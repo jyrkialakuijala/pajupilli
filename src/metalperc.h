@@ -9,7 +9,11 @@
 //     steel beater, a near-instant Hertz contact, wherever on the bottom side
 //     (a little different each time). The low modes barely radiate (a thin
 //     rod): what is heard is the shimmer from 1 to 15 kHz. The mute: the hand
-//     clasps the triangle (a key 80, or the hold); an open stroke lets go.
+//     clasps the triangle (a key 80, until the next open stroke; or the hold, setHold), and presses fingers on it
+//     by degrees as the brightness (CC 74) goes from 64 down to 0 or the mute (setMute, CC 67) up. The sustain
+//     pedal (CC 64) does nothing: an open triangle rings by itself. Key 82, or key 81 held with the mod wheel
+//     over 0.05 (up or down while it is held), is the corner's roll. (On the kit 82 is the shaker: the roll is
+//     -inst triangle's.)
 //   - The cowbell (-inst cowbell; 56): a sheet-iron box, open at the mouth,
 //     its modes as measured on a recorded cowbell (the mouth's breathing near
 //     the note and its neighbours, a cluster at 4-8 x). Two voices on one
@@ -91,6 +95,8 @@ class MetalPercPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
+  void sustainPedal(int cc) override;
+  void setMute(double x) override;
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kMetalPerc, s)); }
   // The beater's speed for a key's velocity (m/s).
   static double speed(int velocity, double dynamics);
@@ -98,11 +104,14 @@ class MetalPercPlayer : public Performer {
  private:
   double ur();
   MetalPercModel& m_;
-  bool hold_ = false;
-  double muteDeg_ = 0;
+  void hand();        // the hand on the triangle, by all that puts it there
+  void rollStroke();
+  bool hold_ = false, clasped_ = false;  // (clasped_: by key 80, until the next open stroke)
+  double muteDeg_ = 0, mute_ = 0;        // (by the brightness; by setMute)
   // Triangle corner roll (key 82, PJ_TRI_ROLL; or held key 81 with mod wheel, PJ_TRI_MODROLL).
   bool rolling_ = false;
   int rollKey_ = -1, rollVel_ = 80, rollSide_ = 0;
+  int openKey_ = -1, openVel_ = 80;  // (key 81 while it is held: the wheel may begin its roll)
   double rollNext_ = 0;
   Rng rng_{streamSeed(Stream::kMetalPerc)};
 };

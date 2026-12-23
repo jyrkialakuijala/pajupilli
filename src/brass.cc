@@ -7,6 +7,9 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
 
 namespace pajupilli {
 namespace {
@@ -189,7 +192,7 @@ const Design kHornDesign = {kHornBore, int(sizeof kHornBore / sizeof kHornBore[0
 // (at 400 mm): measured at 20 C, the bore is ~50 cents sharp with breathed air.
 // Leadpipe 8.7 -> 11.75 mm, the cylinder to ~880 mm, a Bessel bell (eps ~0.6)
 // to 126.8 mm.
-const BorePoint kTrumpetBore[] = {
+constexpr BorePoint kTrumpetBore[] = {
     {0.0, 4.16}, {1.9, 4.07}, {6.0, 4.07}, {42.4, 5.79}, {47.4, 6.20}, {52.5, 6.49}, {57.2, 6.80}, {62.3, 7.10},
     {67.3, 7.49}, {77.4, 8.10}, {77.9, 9.69}, {78.4, 9.58}, {78.9, 8.70}, {81.2, 8.70}, {86.3, 8.80}, {88.2, 8.70},
     {150.5, 10.08}, {200.4, 10.78}, {250.4, 11.38}, {275.4, 11.71}, {308.3, 11.75}, {400.0, 11.75}, {761.4, 11.75},
@@ -202,7 +205,7 @@ const BorePoint kTrumpetBore[] = {
 // Valves 1, 2, 3 (air meets 3, 2, 1): the loops fitted so partials 3..8 drop
 // by their semitones (tools/brass.py -inst trumpet -fit). 1+3 and 1+2+3 are
 // sharp (+27, +48 c): the ring finger kicks the 3rd slide out (ring13, ring123).
-const ValveDef kTrumpetValves[] = {
+constexpr ValveDef kTrumpetValves[] = {
     {765.0, 182.8, 11.75, 2},
     {710.0, 89.1, 11.75, 1},
     {655.0, 281.6, 11.75, 3},
@@ -427,7 +430,7 @@ const Design kTromboneDesign = {kTromboneBore, int(sizeof kTromboneBore / sizeof
 // are steady), and on the bore as fitted the calibration found C#2 +46 c, C4 on its alternate -160 c, A2 not
 // holding and 14 notes not reaching soft; with 40/70/100/130/160 mm the 130 is the first with every note holding,
 // no breath past x1.45 and 7 notes short of soft (160 brought in two more alternates). The cup (9 cm^3) lumped.
-const BorePoint kTubaBore[] = {
+constexpr BorePoint kTubaBore[] = {
     {0.0, 8.30}, {14.0, 8.30}, {90.0, 13.00}, {114.0, 13.11}, {138.0, 13.22}, {162.0, 13.34}, {186.0, 13.45},
     {210.0, 13.57}, {234.0, 13.70}, {258.0, 13.82}, {282.0, 13.95}, {306.0, 14.07}, {330.0, 14.21}, {354.0, 14.34},
     {378.0, 14.47}, {402.0, 14.61}, {426.0, 14.75}, {450.0, 14.89}, {474.0, 15.04}, {498.0, 15.19}, {522.0, 15.34},
@@ -465,7 +468,7 @@ const BorePoint kTubaBore[] = {
 // where it leaves it, the loops fitted to partials 2..10 of each alone (tools/brass.py fit_loops). The combinations
 // come out sharp by length alone, evenly on every partial: 1+3 +31..35 c, 1+2+3 +52..60, 1+4 +35..62, 2+4 +14..46,
 // 1+2+4 +72, 2+3+4 +93 (TMM), as on the real instrument: hence the 4th for 1+3, 2+4 for 1+2+3.
-const ValveDef kTubaValves[] = {
+constexpr ValveDef kTubaValves[] = {
     {1180.5, 626.2, 20.22, 2},
     {1080.5, 293.7, 19.42, 1},
     {1280.5, 980.6, 20.94, 3},
@@ -573,8 +576,8 @@ const Design kTubaDesign = {kTubaBore, int(sizeof kTubaBore / sizeof kTubaBore[0
 // German rotary-valve C trumpet (OrchestraReview Brass #11): exact 2^(-2/12) acoustic scale of the
 // Bb trumpet (written/sounding F#3..F6 at concert pitch, transpose 0).
 constexpr double kCTruScale = 0.8908987181403393;
-const auto kCTruBore = scaleBore(kTrumpetBore, kCTruScale);
-const auto kCTruValves = scaleValves(kTrumpetValves, kCTruScale);
+constexpr auto kCTruBore = scaleBore(kTrumpetBore, kCTruScale);
+constexpr auto kCTruValves = scaleValves(kTrumpetValves, kCTruScale);
 const LipParams kCTruLips = {0.92e-6, 3.7, 7.5, 0.010, 0.074, 1.46e-5, 7.0, 600, 20000, 0.74,
                              1.3, 3.0, 1.05, kCTruValves.data(), 3, nullptr, 0, 0, 0.9 * kCTruScale, 870 * kCTruScale,
                              30.9 * kCTruScale, 57.5 * kCTruScale, 1.2, 2.2};
@@ -584,26 +587,39 @@ const Design kCTruDesign = {kCTruBore.data(), int(kCTruBore.size()), nullptr, 0,
 // Orchestral F tuba (OrchestraReview Brass #11): exact 2^(-5/12) acoustic scale of the CC tuba
 // (pitched a perfect fourth higher: transpose +5 on the CC fingering chart -> sounding A1..Bb4).
 constexpr double kFTubaScale = 0.7491535384383407;
-const auto kFTubaBore = scaleBore(kTubaBore, kFTubaScale);
-const auto kFTubaValves = scaleValves(kTubaValves, kFTubaScale);
+constexpr auto kFTubaBore = scaleBore(kTubaBore, kFTubaScale);
+constexpr auto kFTubaValves = scaleValves(kTubaValves, kFTubaScale);
 const LipParams kFTubaLips = {8.2e-6, 3.6, 7.5, 0.015, 0.074, 2.9e-5, 11.5, 320, 8500, 0.86,
                               1.3, 3.0, 1.05, kFTubaValves.data(), 4, nullptr, 0, 0, 0.5 * kFTubaScale, 1300 * kFTubaScale,
                               0, 0, 1.2, 2.2};
 const Design kFTubaDesign = {kFTubaBore.data(), int(kFTubaBore.size()), nullptr, 0, kTubaNotes, 0.0,
                              5234.3 * kFTubaScale, false, nullptr, 0, {}, {}, &kFTubaLips, kTubaAlt};
 
-// Tuba internal waveguide rate (PJ_TUBA_FS: 0 keeps the calibrated 20/24 kHz defaults matching
-// cal_data.h; 32000 or 48000 opens the upper band above 10 kHz for ff brassiness and tongue noise;
-// OrchestraReview Brass p.1070).
-double tubaFs(double def) {
-  const double f = knob("PJ_TUBA_FS", 0.0);
-  if (f >= 44000.0) return 48000.0;
-  if (f >= 30000.0) return 32000.0;
-  if (f >= 22000.0) return 24000.0;
-  return def;
-}
-
 }  // namespace
+
+// Tuba internal waveguide rate (PJ_TUBA_FS: 0 keeps the calibrated 20/24 kHz defaults matching
+// cal_data.h; 24000, 32000 or 48000 opens the upper band for ff brassiness and tongue noise;
+// applied lazily in findInstrument() so kBrass[] stays constant-initialized).
+double tubaFs(double def) {
+  const char* raw = std::getenv("PJ_TUBA_FS");
+  const double f = knob("PJ_TUBA_FS", 0.0);
+  if (!raw || !*raw || f == 0.0) return def;
+  double chosen = def;
+  if (f >= 44000.0) chosen = 48000.0;
+  else if (f >= 30000.0) chosen = 32000.0;
+  else if (f >= 22000.0) chosen = 24000.0;
+  const bool exact = (f == 24000.0 || f == 32000.0 || f == 48000.0);
+  if (!exact) {
+    static std::mutex mu;
+    static bool warned = false;
+    std::lock_guard<std::mutex> lock(mu);
+    if (!warned) {
+      warned = true;
+      std::fprintf(stderr, "PJ_TUBA_FS=%s: unsupported rate (supported: 0, 24000, 32000, 48000): using %.0f Hz\n", raw, chosen);
+    }
+  }
+  return chosen;
+}
 
 // Horn in F: sounds a fifth below written; 32 kHz (dx 11.2 mm, 342 cells and
 // the loops).
@@ -615,7 +631,7 @@ extern const Instrument kBrass[] = {
     // slide's 134 stretched up to 2x).
     {"trombone", 0, 36, 77, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kTromboneDesign, "trombone"},
     // CC tuba, at pitch; 20 kHz default (dx 17.9 mm, 282 cells and the loops; PJ_TUBA_FS=32000|48000).
-    {"tuba", 0, 28, 65, 1, 1, 1, tubaFs(20000), 0, false, false, 0, 0.3, Kind::kLip, &kTubaDesign, "tuba"},
+    {"tuba", 0, 28, 65, 1, 1, 1, 20000, 0, false, false, 0, 0.3, Kind::kLip, &kTubaDesign, "tuba"},
     {"muted-trumpet", -2, 54, 86, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kMutedTrumpetDesign, "trumpet"},
     // German/orchestral brass variants (OrchestraReview Brass #11):
     {"rotary-trumpet", -2, 54, 87, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kLip, &kTrumpetDesign, "trumpet"},
@@ -623,7 +639,7 @@ extern const Instrument kBrass[] = {
     {"double-horn", -7, 42, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
     {"wiener-horn", -7, 42, 84, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kHornDesign, "horn"},
     {"german-trombone", 0, 36, 77, 1, 1, 1, 32000, 0, false, false, 0, 0.3, Kind::kLip, &kTromboneDesign, "trombone"},
-    {"f-tuba", 5, 28, 65, 0.749154, 1, 1, tubaFs(24000), 0, false, false, 0, 0.3, Kind::kLip, &kFTubaDesign, "tuba"},
+    {"f-tuba", 5, 28, 65, 0.749154, 1, 1, 24000, 0, false, false, 0, 0.3, Kind::kLip, &kFTubaDesign, "tuba"},
 };
 extern const int kNumBrass = int(sizeof kBrass / sizeof kBrass[0]);
 

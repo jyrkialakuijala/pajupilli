@@ -836,12 +836,13 @@ struct ReverseCymbal : Circuit {
 // Each key's level at the output (x the accent's): set so that a stroke at velocity 100 is as loud
 // against a piano as the SoundFonts' Standard kit's same key (src/drumcal_data.h's targets, taken
 // between velocities 96 and 127; the measurement in MANUAL.md, "The drum machines"), then all of
-// it kShiftDb lower: where the Standard kit plays, the median of its keys under those targets against
+// it shiftDbNow() lower: where the Standard kit plays, the median of its keys under those targets against
 // today's piano. The piano has risen 7.4 dB since the targets were measured and the band's levels were
 // kept, so the kit is held to the piano as it was (tools/gmcompare.py KIT_PIANO_AS_SET): with the table
-// of 2026-12-04 its median is 7.3 dB under (with the table before, PJ_DRUMCAL_TABLE=0, it was 8.2: set
-// PJ_DM_SHIFT=-8.2 with it). PJ_DM_SHIFT: dB.
-constexpr double kShiftDb = -7.3;
+// of 2026-12-04 its median is 7.3 dB under (with the table before, PJ_DRUMCAL_TABLE=0, it was 8.2: the default goes
+// with the table, shiftDbNow; a table emitted anew has its own to find). PJ_DM_SHIFT: dB. The TR-909 kit has the 808's gains, its circuits being
+// the 808's: not measured by itself.
+double shiftDbNow() { return knob("PJ_DRUMCAL_TABLE", 1) > 0 ? -7.3 : -8.2; }
 float analogGain(int key) {
   switch (key) {
     case 35: return 5.248f;
@@ -891,7 +892,7 @@ DrumMachineModel::DrumMachineModel(const Instrument& inst)
     : Tube(inst), analog_(analogKit(inst) || tr909Kit(inst)), sh_(new Shared(inst.fs)), c_(53) {
   const double fs = inst.fs;
   const bool is909 = tr909Kit(inst);
-  const double shiftDb = knob("PJ_DM_SHIFT", kShiftDb), shift = std::pow(10.0, shiftDb / 20);
+  const double shiftDb = knob("PJ_DM_SHIFT", shiftDbNow()), shift = std::pow(10.0, shiftDb / 20);
   auto put = [&](int key, Circuit* c) {
     // (the 808's low conga no higher than with the shift before: 1 dB more would peak at 1.67 at velocity 127)
     const double sh = analog_ && key == 64 ? std::pow(10.0, std::min(shiftDb, -8.2) / 20) : shift;
@@ -899,7 +900,7 @@ DrumMachineModel::DrumMachineModel(const Instrument& inst)
     c_[size_t(key - 35)].reset(c);
   };
   if (analog_) {
-    // TR-909 techno voicing (OrchestraReview Drums #12, GS program 26): punchier shorter-decay kick with
+    // TR-909 techno voicing (OrchestraReview Drums #12, program 26, GS's Dance, and 30, its TR-909): punchier shorter-decay kick with
     // brighter attack click, snappier bright snare, tighter toms, and crisp shimmering hi-hats.
     put(35, new BassDrum808(fs, is909 ? 54.0 : 49.5, is909 ? 0.65 : 1.6, is909 ? 4200 : 2500));
     put(36, new BassDrum808(fs, is909 ? 62.0 : 56.0, is909 ? 0.35 : 0.75, is909 ? 5500 : 4000));
@@ -1017,14 +1018,15 @@ void DrumMachinePlayer::soundController(int cc, int value) {
   const double u = (std::clamp(value, 0, 127) - 64) / 64.0;
   if (cc == 75 || cc == 72) decayMul_ = std::exp2(2.0 * u);       // Decay: 0.25x .. 4x
   else if (cc == 74) toneMul_ = std::exp2(2.0 * u);                // Tone/Brightness: 0.25x .. 4x
-  else if (cc == 76 || cc == 71) tuneMul_ = std::exp2(0.5 * u);    // Tune: +-6 semitones
+  // (no pitch: until 2026-12-20 CC 71 and 76 turned it, which are General MIDI 2's resonance and vibrato rate, and a file's
+  // resonance retuned its kick)
   else return;
   m_.setKnobs(decayMul_, tuneMul_, toneMul_);
 }
 
 bool DrumMachinePlayer::setKnob(int k, double x) {
   static const bool kKnobs = knob("PJ_DM_KNOBS", 1) > 0;
-  if (!kKnobs) return false;
+  if (!kKnobs || electronicKit(m_.instrument())) return false;  // (none of its circuits takes them: the common knobs keep theirs)
   const double u = 2.0 * std::clamp(x, 0.0, 1.0) - 1.0;
   if (k == 0) decayMul_ = std::exp2(2.0 * u);       // K1: decay (0.25x .. 4x)
   else if (k == 1) toneMul_ = std::exp2(2.0 * u);   // K2: tone/brightness (0.25x .. 4x)

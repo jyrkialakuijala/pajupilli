@@ -21,6 +21,16 @@ inline bool brassSteady() {
   return on;
 }
 
+// Canonical same-bore brass alias for lip contact / ff-form / table lookup (excludes distinct bores
+// such as muted-trumpet, rotary-trumpet-c, and f-tuba which have their own physical bores).
+inline const char* lipBaseName(const char* name) {
+  if (!name) return "";
+  if (std::strcmp(name, "rotary-trumpet") == 0) return "trumpet";
+  if (std::strcmp(name, "double-horn") == 0 || std::strcmp(name, "wiener-horn") == 0) return "horn";
+  if (std::strcmp(name, "german-trombone") == 0) return "trombone";
+  return name;
+}
+
 // PJ_BRASS_STEADY's lips (num's setting P1, round 3). Not the trumpet: its contact slowed the held
 // settle (median 63 -> 133 ms; z 0.3-1 all over 80 ms but z 0.3, which put 2 notes in a wrong regime),
 // and the share alone moved the approved breaths (the second by -3.4 dB). Not a section's seats
@@ -32,27 +42,45 @@ struct SteadyLips {
   double contact, contactZ, lip2Dyn, contactZSoft;
 };
 constexpr SteadyLips kSteadyLips[] = {
-    {"trumpet", 0, 1, 0, 0},     {"muted-trumpet", 4, 0.5, 0, 0}, {"trombone", 4, 0.75, 0, 0},
-    {"horn", 4, 1, 0, 0},        {"tuba", 8, 1, 0, 0},
+    {"muted-trumpet", 4, 0.5, 0, 0}, {"trombone", 4, 0.75, 0, 0},
+    {"horn", 4, 1, 0, 0},            {"tuba", 8, 1, 0, 0},
 };
 
 inline double lipContactKnob(const char* inst, const char* k, double def, bool steady = true) {
+  const char* const base = lipBaseName(inst);
   if (inst && steady && brassSteady())
     for (const SteadyLips& s : kSteadyLips)
-      if (std::strcmp(s.inst, inst) == 0)
+      if (std::strcmp(s.inst, base) == 0 && s.contact > 0)
         def = !std::strcmp(k, "PJ_LIPCONTACT") ? s.contact : !std::strcmp(k, "PJ_LIPCONTACTZ") ? s.contactZ
               : !std::strcmp(k, "PJ_LIP2_DYN") ? s.lip2Dyn
               : !std::strcmp(k, "PJ_LIPCONTACTZ_SOFT") ? s.contactZSoft : def;
-  std::string up = inst ? inst : "";
-  for (char& ch : up) ch = ch == '-' ? '_' : char(std::toupper(static_cast<unsigned char>(ch)));
-  return knob((std::string(k) + "_" + up).c_str(), knob(k, def));
+  auto lookupSuffixed = [&](const char* who, double fallback) -> double {
+    if (!who || !*who) return fallback;
+    char buf[96];
+    const size_t klen = std::strlen(k);
+    const size_t wlen = std::strlen(who);
+    if (klen + 1 + wlen >= sizeof buf) return fallback;
+    std::memcpy(buf, k, klen);
+    buf[klen] = '_';
+    for (size_t i = 0; i < wlen; ++i)
+      buf[klen + 1 + i] = who[i] == '-' ? '_' : char(std::toupper(static_cast<unsigned char>(who[i])));
+    buf[klen + 1 + wlen] = '\0';
+    return knob(buf, fallback);
+  };
+  double v = knob(k, def);
+  if (base && *base && (!inst || std::strcmp(base, inst) != 0)) v = lookupSuffixed(base, v);
+  if (inst && *inst) v = lookupSuffixed(inst, v);
+  return v;
 }
 
 // (a section's seat, Instrument::plainLips: not PJ_BRASS_STEADY's; a knob set by hand still reaches it)
 inline double lipContactKnob(const Instrument& inst, const char* k, double def) {
   return lipContactKnob(inst.name, k, def, !inst.plainLips);
 }
-inline bool lipContactOn(const Instrument& inst) { return lipContactKnob(inst, "PJ_LIPCONTACT", 0) > 0; }
+inline bool lipContactOn(const Instrument& inst) {
+  if (!inst.lip()) return false;
+  return lipContactKnob(inst, "PJ_LIPCONTACT", 0) > 0;
+}
 
 // A solo brass instrument's ff form (2026-12-04, heard and approved, on by default; weaknesses.md, trumpet): the lips meet
 // when loud (PJ_LIPCONTACT_LOUD, damped PJ_LIPCONTACT_LOUDZ, the low and middle notes': src/horn.cc,
@@ -92,17 +120,23 @@ constexpr FFForm kFFForms[] = {
     {"trombone", 6, 1.4, 0.5, -5.7, 1.35, 25, false, 1.5},
     {"tuba", 6, 2.0, 0.5, -5.7, 1.35, 25, false, 1.5},
 };
-// (by name: a solo player's, not a section's seat; brassFF below sees the seat)
+// (by name: a solo player's, not a section's seat; brassFF below sees the seat and enforces mutual exclusion with lipContactOn)
 inline const FFForm* brassFFByName(const char* name) {
   if (!name) return nullptr;
-  const bool trumpet = std::strcmp(name, "trumpet") == 0;
+  const char* const base = lipBaseName(name);
+  const FFForm* found = nullptr;
+  for (const FFForm& f : kFFForms)
+    if (std::strcmp(f.inst, base) == 0) { found = &f; break; }
+  if (!found) return nullptr;  // (non-brass and unmeasured distinct bores: skip env lookups entirely)
+  const bool trumpet = std::strcmp(base, "trumpet") == 0;
   static const bool tp = knob("PJ_TP_FF", 0) > 0;
   if (!(trumpet && tp) && !(lipContactKnob(name, "PJ_FF", 1, false) > 0)) return nullptr;
-  for (const FFForm& f : kFFForms)
-    if (std::strcmp(f.inst, name) == 0) return &f;
-  return nullptr;  // (the others, the muted trumpet's: not measured; with the trumpet's form its 52-53 jumped 13 dB)
+  return found;
 }
-inline const FFForm* brassFF(const Instrument& inst) { return inst.plainLips ? nullptr : brassFFByName(inst.name); }
+inline const FFForm* brassFF(const Instrument& inst) {
+  if (inst.plainLips || !inst.lip() || lipContactOn(inst)) return nullptr;
+  return brassFFByName(inst.name);
+}
 // The name the players' tables are read by: "NAME+contact" while the contact is on (slurs.cc takes
 // the plain rows of a table that has none of its own).
 // (A brass ff form's own, "NAME+ff", where it was practised: tools/slurs.py with the form on, PJ_FF_NAME=1.)
@@ -112,10 +146,10 @@ inline const FFForm* brassFF(const Instrument& inst) { return inst.plainLips ? n
 // (ending 40-50 c flat), with the table 20 and 0, the cost mean 84.1 -> 75.6 ms; with PJ_BRASS_RESEAT too 3 and 0. 0: as before.)
 inline std::string lipTableName(const Instrument& inst) {
   static const bool kLand = knob("PJ_SLUR_LAND", 1) > 0;
-  return lipContactOn(inst) ? std::string(inst.name) + "+contact"
-         : brassFF(inst)    ? std::string(inst.name) + "+ff"
-         : kLand            ? std::string(inst.name) + "+land"
-                            : std::string(inst.name);
+  const char* const base = lipBaseName(inst.name);
+  if (lipContactOn(inst)) return std::string(base) + "+contact";
+  if (const FFForm* ff = brassFF(inst)) return std::string(ff->inst) + "+ff";
+  return kLand ? std::string(base) + "+land" : std::string(base);
 }
 
 }  // namespace pajupilli

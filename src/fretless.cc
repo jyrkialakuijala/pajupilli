@@ -25,15 +25,7 @@ constexpr double kHalf = 0.0005;
 
 bool fretlessBassInstrument(const Instrument& inst) { return std::strcmp(inst.name, "fretless-bass") == 0; }
 
-FretlessBassModel::FretlessBassModel(const Instrument& inst) : Tube(inst), g_(inst.fs, fretlessBass()) {
-  {
-    // (PJ_EBASS_TUNING named: the strings so from the start, -inst too; -play's director: setTuning().)
-    const BassTuning t = startBassTuning();
-    if (!t.standard() || bassStretch(t)) {
-      tuning_ = t;
-      g_ = Guitar(inst.fs, bassRetuned(fretlessBass(), t, bassStretch(t), bassTuneMm(inst)));
-    }
-  }
+FretlessBassModel::FretlessBassModel(const Instrument& inst) : Tube(inst), g_(inst.fs, bassAtStart(inst, fretlessBass(), &tuning_)) {
   // The DI as the two-pickup bass's (src/ebass.cc): the coils with the cable's 700 pF and the pots into
   // 1 MOhm, a biquad; or (PJ_EBASS_DI unset) the amp, told the same.
   const GuitarSpec& s = g_.spec();
@@ -219,7 +211,6 @@ void FretlessBassPlayer::seed(unsigned s) {
 }
 
 double FretlessBassPlayer::ur() {
-  // (the landings' statistics want better than a 32-bit LCG's low-order runs)
   return rng_.unit();
 }
 
@@ -238,7 +229,7 @@ void FretlessBassPlayer::noteOff(int midi) { pend_.push_back({std::clamp(midi, 0
 
 double FretlessBassPlayer::tuning(int key) const {
   for (const Line& l : line_)
-    if (l.midi == key && l.fret > 0 && !l.harmonic) return 100 * (l.pos - l.fret);
+    if (l.midi == key && l.fret > 0) return 100 * (l.pos - l.fret);
   return 0;
 }
 
@@ -437,6 +428,7 @@ void FretlessBassPlayer::start(size_t k) {
     l.pos = 0;
     g.stop(s, 0);
   }
+  g.bend(s, l.fret > 0 ? 0.0 : 200 * roll_);  // (a stopped note's bend is in its stop)
   // The pluck: index and middle in turn, a rest stroke between the pickups nearer the bridge,
   // more into the board than a fretted player's (the into-board share sets the mwah), and round:
   // the fingertip's pad (18 mm, PJ_FRETLESS_PAD) rolling off the string over 3-5 ms
@@ -453,7 +445,8 @@ void FretlessBassPlayer::start(size_t k) {
     // A natural or artificial harmonic: the fingertip on the node from the stroke to 40-60 ms after; dug in harder.
     depth *= 1.6;
     if (artHarm) from = std::min(from, 0.22 * g.spec().scale * std::exp2(-l.fret / 12.0));
-    g.touch(s, hn, 0.04 + 0.02 * ur(), 300, 0.004, (ur() - 0.5) * 0.0014);
+    const double off = (ur() - 0.5) * 0.0014, held = 0.04 + 0.02 * ur();  // (drawn in this order, as g++ did inside the call)
+    g.touch(s, hn, held, 300, 0.004, off);
   }
   g.pluckPad(s, depth, from, angle, pad_, (0.002 + 0.002 * (1 - v) - 0.0008 * snap_ * v * v * v) * rise_,
              (0.0008 + 0.0006 * (1 - v) - 0.0005 * snap_ * v * v * v * v) * slip_);
@@ -493,7 +486,10 @@ void FretlessBassPlayer::steer(int s, double dt) {
     if (!hold_) m_.bass().damp(s, 40);
   }
   l.age += dt;
-  if (l.fret <= 0 || l.harmonic) {  // (the nut, or a harmonic: nothing to steer)
+  // (An artificial harmonic is stopped by the finger an octave under it: steered as any stopped note. Until 2026-12-20 its
+  // landing's error, a scoop's 15-35 c too, stayed for the whole note.)
+  if (l.fret <= 0) {  // (the nut, or a natural harmonic: no finger to steer; a file's bend is followed all the same)
+    m_.bass().bend(s, 200 * roll_);
     if (squeak_ > 0) m_.bass().rub(s, 0, 0);
     return;
   }
@@ -557,15 +553,12 @@ void FretlessBassPlayer::steer(int s, double dt) {
   m_.bass().stop(s, pos);
   if (squeak_ > 0) {
     // The fingertip sliding (a slide, a scoop, the landing's correction; not the vibrato, which rolls it): its speed along
-    // the string over the outer winding's pitch, the ridges a second it rides over (E 0.70 mm .. G 0.45 [E]: roundwounds'
-    // wrap wire: 0.5-0.7 mm, research/bass_section.md 6.5); faster, a little harder; the level 25-40 dB under the note
+    // the string over the outer winding's pitch (bassWindingPitch), the ridges a second it rides over; faster, a little harder; the level 25-40 dB under the note
     // (research/steel_guitar.md 5.2 [E]): -34 dB on a 2-semitone slide. Below 3 cm/s it hardly catches.
-    // (The five-string's B .130: its wrap wire ~0.80 mm [E].)
-    static const double kPitch[5] = {0.80e-3, 0.70e-3, 0.62e-3, 0.55e-3, 0.45e-3};
     const double L = m_.bass().spec().scale;
     const double v = l.lastPos >= 0 ? std::fabs(L * (std::exp2(-l.lastPos / 12) - std::exp2(-l.pos / 12))) / dt : 0.0;
     l.lastPos = l.pos;
-    if (l.held && v > 0.03) m_.bass().rub(s, v / kPitch[s - low_ + 1], squeak_ * 1.6 * std::sqrt(std::min(v, 2.0) / 0.5));
+    if (l.held && v > 0.03) m_.bass().rub(s, v / bassWindingPitch(s - low_), squeak_ * 1.6 * std::sqrt(std::min(v, 2.0) / 0.5));
     else m_.bass().rub(s, 0, 0);
   }
   if (log_ >= 2 && s == last_) say(stderr, "finger t=%.4f string %d cents %+.2f band %+.2f to %+.2f at %.4f\n", t_, s, 100 * (pos - l.fret), l.band, l.bandTo, pos);

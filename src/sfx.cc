@@ -1,3 +1,6 @@
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+#error "src/sfx.cc needs NaN and infinity as they are (std::isfinite): not -ffinite-math-only, not -ffast-math"
+#endif
 #include "sfx.h"
 #include "vmath.h"
 #include "knob.h"
@@ -5,6 +8,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
 
 namespace pajupilli {
 
@@ -88,15 +94,16 @@ double hertz(double c0, double G, double K) {
 
 // A gong at `pitch` (its (2,0) at the key two octaves up: C4 rings 1047 Hz),
 // from one of the two stamped bowls' tables; its swing kept (a gliding gong
-// is retuned as it rings). Its place across: low left, high right.
+// is retuned as it rings). Its place across: low left, high right (the side signal's plus is left; the other way
+// round until 2026-12-22).
 void Sfx::tuneGong(Gong& G, double pitch, int table) {
   const double scale = hz(pitch + 24) / kGong[table][0][0];
   G.pitch = pitch;
   G.table = table;
-  G.pan = float(0.15 * std::clamp((pitch - 66) / 18, -1.0, 1.0));
+  G.pan = float(-0.15 * std::clamp((pitch - 66) / 18, -1.0, 1.0));
   for (int k = 0; k < Gong::kN; ++k) {
     const double f = kGong[table][k][0] * scale, t60 = kGongRing * kGong[table][k][1] / std::sqrt(scale);
-    const double w = 2 * M_PI * std::min(f, 0.45 * fs_), s = 6.907755 / t60;
+    const double w = 2 * math::kPi * std::min(f, 0.45 * fs_), s = 6.907755 / t60;
     const double wd = std::sqrt(std::max(w * w - s * s, 1e-6)), e = std::exp(-s * dt_);
     const double c = std::cos(wd * dt_), sn = std::sin(wd * dt_);
     G.c00[k] = float(e * (c + s / wd * sn));
@@ -249,8 +256,8 @@ void Sfx::fretStringOn(int s) {
     d.freq[k - 1] = float(f);
     d.t60[k - 1] = float(3 / (1 + (f / 3000) * (f / 3000)));
     d.exc[k - 1] = float(stringShape(k, 0.4 * L, L));
-    d.bridge[k - 1] = float(k * M_PI * T / L);
-    d.back[k - 1] = float(-2 / (k * M_PI));
+    d.bridge[k - 1] = float(k * math::kPi * T / L);
+    d.back[k - 1] = float(-2 / (k * math::kPi));
   }
   set_.setVib(s, d);
   if (!bodySet_) {
@@ -288,7 +295,7 @@ Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
     case kSea:
       bub_.resize(384);
       for (Bubble& b : bub_) b.on = false;
-      bubDcA_ = 1 - std::exp(-2 * M_PI * 5 * dt_);
+      bubDcA_ = 1 - std::exp(-2 * math::kPi * 5 * dt_);
       break;
     case kPhone:
       break;
@@ -309,8 +316,8 @@ Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
         const float x = seat[i].second.first, y = seat[i].second.second;
         // Hands: the cupped palms' air (0.7..2.5 kHz, Q 3..10), each clapper's own.
         const double f = 700 * fastPow(2500.0 / 700, u01()), Q = 3 + 7 * u01();
-        const double r = std::exp(-M_PI * f / Q / fs);
-        c.a1 = float(2 * r * std::cos(2 * M_PI * f / fs));
+        const double r = std::exp(-math::kPi * f / Q / fs);
+        c.a1 = float(2 * r * std::cos(2 * math::kPi * f / fs));
         c.a2 = float(-r * r);
         c.b0 = float(1 - r);
         c.y1 = c.y2 = 0;
@@ -367,6 +374,8 @@ void Sfx::reset() {
   bubDc_ = bubSdDc_ = hissLp_ = hissHp_ = 0;
   for (Clapper& c : cl_) { c.y1 = c.y2 = 0; c.on = false; c.t = 1e9; }
   ringing_.clear();
+  birdF_ = 0;
+  for (Gong& g : gong_) g.still = true;
   for (Shout& s : shout_) {
     s.v.reset();
     s.t = 1e9;
@@ -483,7 +492,7 @@ void Sfx::noteOn(int midi, double vel) {
     case kHeli:
       rotHz_ = 4 + 2 * std::clamp((midi - 36) / 48.0, 0.0, 1.0);
       if (spin_ < 0.05) {  // (a new flight, from somewhere on its circle; one still in the air flies on)
-        orbAng_ = 2 * M_PI * u01();
+        orbAng_ = 2 * math::kPi * u01();
         orbDir_ = u01() < 0.5 ? -1 : 1;
         orbBear_ = 0.6 * urand();
       }
@@ -557,7 +566,7 @@ float Sfx::sample(float* side) {
     case kFret: {
       // The finger's speed along the string: up and down a sine over the slide.
       if (slideT_ < slideDur_) {
-        const double v = vMax_ * std::sin(M_PI * slideT_ / slideDur_);
+        const double v = vMax_ * std::sin(math::kPi * slideT_ / slideDur_);
         windPh_ += v / winding_ * dt_ * (1 + 0.1 * urand());
         if (windPh_ >= 1) {  // a winding knocks the fingertip and the string
           windPh_ -= 1;
@@ -620,7 +629,7 @@ float Sfx::sample(float* side) {
           if (f > 0.45 * fs_) break;
           b.re = 0;
           b.im = 1;
-          b.w = float(2 * M_PI * f * dt_);
+          b.w = float(2 * math::kPi * f * dt_);
           b.c = float(std::cos(b.w));
           b.s = float(std::sin(b.w));
           b.decay = float(std::exp(-d * dt_));
@@ -640,13 +649,14 @@ float Sfx::sample(float* side) {
         // (chirp: the rotation's angle grows a little each sample: the rotation turned by that growth, d, small
         // enough for cos d = 1 - d^2/2, sin d = d. Its sine scaled and the cosine taken back from it, before
         // 2026-12-03, kept the cosine positive: no bubble turned past 9.57 kHz and one asked at 20 kHz sounded near 4.8.
-        // A bubble whose pitch would pass 0.45 fs is let go; the ring there is far down by then.)
+        // A bubble whose pitch would pass 0.45 fs stays there and rings out: let go, until 2026-12-22, one that began
+        // near it was cut at nearly its full swing.)
         const float d = b.w * (b.chirp - 1), cd = 1 - 0.5f * d * d;
         const float c2 = b.c * cd - b.s * d, s2 = b.s * cd + b.c * d;
         b.c = c2;
         b.s = s2;
         b.w += d;
-        if (b.w > float(2 * M_PI * 0.45)) b.on = false;
+        if (b.w > float(2 * math::kPi * 0.45)) b.chirp = 1;  // (it rings out there)
         const float o = b.amp * b.re;
         by += o;
         bsd += b.pan * o;
@@ -675,7 +685,10 @@ float Sfx::sample(float* side) {
     }
     case kBird: {
       // The gestures: syllables (a pressure pulse with a falling tension sweep), gaps.
-      double p = -0.5, f = fLo_;
+      // (between two syllables the throat stays at the last one's pitch: until 2026-12-22 it sprang to the old
+      // song's low note, fLo_, and the labia, still swinging, with it. PJ_BIRD_HOLD=0: so.)
+      static const bool kHoldF = knob("PJ_BIRD_HOLD", 1) > 0;
+      double p = -0.5, f = kHoldF && birdF_ > 0 ? birdF_ : fLo_;
       static const bool kSongs = knob("PJ_BIRD_SONGS", 1) > 0;
       if (kSongs && birdKey_ >= 0) {
         const BirdSong& sg = songs_[song_];
@@ -685,12 +698,12 @@ float Sfx::sample(float* side) {
           const int n = std::max(1, int(std::lround(ph.n * (0.5 + 0.7 * vel_))));
           if (sylT_ >= 0 && sylT_ < ph.dur) {
             const double u = sylT_ / ph.dur;
-            p = std::sin(M_PI * u);
+            p = std::sin(math::kPi * u);
             const double hi = ph.hi * fHiWobble_, lo = ph.lo * fHiWobble_;
             switch (ph.kind) {
               case 0: f = hi * fastPow(lo / hi, u) * (1 + 0.15 * std::exp(-u / 0.08)); break;  // (the hook)
               case 1: f = lo * fastPow(hi / lo, u); break;
-              case 2: f = hi * fastPow(lo / hi, u); p = std::min(1.0, 4 * std::sin(M_PI * u)); break;
+              case 2: f = hi * fastPow(lo / hi, u); p = std::min(1.0, 4 * std::sin(math::kPi * u)); break;
               default: f = hi * fastPow(lo / hi, u); break;
             }
           }
@@ -711,7 +724,7 @@ float Sfx::sample(float* side) {
       } else if (syl_ < sylN_) {
         if (sylT_ < sylDur_) {
           const double u = sylT_ / sylDur_;
-          p = std::sin(M_PI * u);
+          p = std::sin(math::kPi * u);
           f = fHi_ * fastPow(fLo_ / fHi_, u) * (1 + 0.15 * std::exp(-u / 0.08));  // a little hook up at the start
         }
         sylT_ += dt_;
@@ -724,8 +737,9 @@ float Sfx::sample(float* side) {
         sylT_ += dt_;
         if (sylT_ > 0.4) { syl_ = 0; sylT_ = 0; }
       }
+      birdF_ = f;
       // The labia: van der Pol, 8 substeps.
-      const double w = 2 * M_PI * f, mu = 0.25 * w, h = dt_ / 8;
+      const double w = 2 * math::kPi * f, mu = 0.25 * w, h = dt_ / 8;
       by_ += 1e-3 * w * urand() * h;  // (the air's turbulence: what starts the labia)
       for (int s = 0; s < 8; ++s) {
         by_ += h * (mu * (p - bx_ * bx_) * by_ - w * w * bx_);
@@ -733,7 +747,7 @@ float Sfx::sample(float* side) {
       }
       if (!std::isfinite(bx_) || std::fabs(bx_) > 10) bx_ = by_ = 0;
       // The tract (the beak's opening follows the note): a resonance at f, Q 4.
-      const double r = std::exp(-M_PI * f / 4 / fs_), a1 = 2 * r * std::cos(w * dt_), a2 = -r * r;
+      const double r = std::exp(-math::kPi * f / 4 / fs_), a1 = 2 * r * std::cos(w * dt_), a2 = -r * r;
       const double o = (1 - r) * bx_ + a1 * tract1_ + a2 * tract2_;
       tract2_ = tract1_;
       tract1_ = o;
@@ -776,8 +790,8 @@ float Sfx::sample(float* side) {
           if (std::fabs(d) < 1e-4) continue;
           tuneGong(G, std::fabs(d) < 2e-3 ? G.target : G.pitch + d * (1 - std::exp(-64 * dt_ / 0.4)), G.table);
         }
-      const double Fd = 0.2 * ringEnv_ * std::sin(2 * M_PI * ringPh_);
-      const double wa = 2 * M_PI * kArmF0, wb = 2 * M_PI * kBallF0;
+      const double Fd = 0.2 * ringEnv_ * std::sin(2 * math::kPi * ringPh_);
+      const double wa = 2 * math::kPi * kArmF0, wb = 2 * math::kPi * kBallF0;
       // The arm's spring between the armature and the ball.
       const double Fs = kBallM * wb * wb * (ballX_ - armX_) + 2 * kBallZeta * kBallM * wb * (ballV_ - armV_);
       armV_ += (Fd - kArmM * wa * wa * armX_ - 2 * kArmZeta * kArmM * wa * armV_ + Fs) / kArmM * dt_;
@@ -813,8 +827,11 @@ float Sfx::sample(float* side) {
       for (int g = 0; g < kGongs; ++g) {
         Gong& G = gong_[g];
         if (G.pitch < 0) continue;
+        if (G.still && g != tg[0] && g != tg[1]) continue;
         const float imp = float(((g == tg[0] ? F[0] : 0) + (g == tg[1] ? F[1] : 0)) * dt_ / kGongM);
-        float o = 0;
+        if (imp != 0) G.still = false;
+        if (G.still) continue;
+        float o = 0, most = 0;
         if (g == tg[0] && restEnv_ > 1e-3)  // (the ball at rest: on side 0's)
           for (int k = 0; k < Gong::kN; ++k) {
             const float r = 1 - float(restEnv_) * G.rest[k];
@@ -827,6 +844,12 @@ float Sfx::sample(float* side) {
           G.v[k] = G.c10[k] * G.q[k] + G.c11[k] * v0;
           G.q[k] = q;
           o += G.rad[k] * G.v[k];
+          most = std::max(most, std::fabs(G.v[k]));
+        }
+        if (most < 1e-15f && imp == 0) {  // (rung out, 300 dB and more under a stroke: at rest, before the floats go subnormal)
+          std::fill(G.q, G.q + Gong::kN, 0.0f);
+          std::fill(G.v, G.v + Gong::kN, 0.0f);
+          G.still = true;
         }
         // (the low ones a little left, the high ones right)
         y += 0.5f * o;
@@ -862,8 +885,8 @@ float Sfx::sample(float* side) {
         lp = std::min(0.9, heliLpBase_ * Ref / r);
         pan = 0.8 * x / std::hypot(x, z);
         orbAng_ += dA;
-        if (orbAng_ > 2 * M_PI) orbAng_ -= 2 * M_PI;
-        if (orbAng_ < 0) orbAng_ += 2 * M_PI;
+        if (orbAng_ > 2 * math::kPi) orbAng_ -= 2 * math::kPi;
+        if (orbAng_ < 0) orbAng_ += 2 * math::kPi;
       }
       const double rot = rotHz_ * spin_ * dop;
       // Four blades: a passage each quarter turn.
@@ -879,12 +902,12 @@ float Sfx::sample(float* side) {
       const double tz = (tp - 0.012) / 0.006;
       // thickness noise, a negative pulse; its mean over the passage (its area 0.006 sqrt(pi) over
       // the passage's length) given back, so each passage's wave has no offset
-      o -= 0.35 * pulseAmp_[0] * (std::exp(-tz * tz) - 0.006 * std::sqrt(M_PI) * 4 * std::max(rot, 0.1));
+      o -= 0.35 * pulseAmp_[0] * (std::exp(-tz * tz) - 0.006 * std::sqrt(math::kPi) * 4 * std::max(rot, 0.1));
       tailPh_ += 2 * 6.5 * rot * dt_;                                           // the tail rotor (2 blades)
       const double tt = (tailPh_ - std::floor(tailPh_)) / (2 * 6.5 * std::max(rot, 0.1)), zt = (tt - 0.002) / 0.0006;
       o += 0.25 * spin_ * zt * std::exp(-zt * zt);
       whinePh_ += 6800 * spin_ * dop * dt_;
-      o += 0.015 * spin_ * std::sin(2 * M_PI * whinePh_) * (1 + 0.3 * urand());  // the turbine
+      o += 0.015 * spin_ * std::sin(2 * math::kPi * whinePh_) * (1 + 0.3 * urand());  // the turbine
       heliLp_ += lp * (o - heliLp_);  // (the air between: the highs go)
       y = float(0.5 * vel_ * gain * heliLp_);
       sd += float(pan * y);
@@ -903,8 +926,8 @@ float Sfx::sample(float* side) {
         int nz = 0;
         for (Clapper& c : cl_)
           if (c.on && c.k > 0) {
-            c.cph = std::cos(2 * M_PI * c.ph);
-            c.sph = std::sin(2 * M_PI * c.ph);
+            c.cph = std::cos(2 * math::kPi * c.ph);
+            c.sph = std::sin(2 * math::kPi * c.ph);
             zr += c.cph;
             zi += c.sph;
             ++nz;
@@ -925,7 +948,7 @@ float Sfx::sample(float* side) {
               }
             if (n) pull /= n;
             pull += 0.5 * (zi * c.cph - zr * c.sph);  // |Z| sin(arg Z - a)
-            dph = std::max(dph + c.k / (2 * M_PI) * pull * kBlk * dt_, 0.0);
+            dph = std::max(dph + c.k / (2 * math::kPi) * pull * kBlk * dt_, 0.0);
           }
           if (c.ph + dph >= 1) {
             if (clock_ >= c.stopAt) {

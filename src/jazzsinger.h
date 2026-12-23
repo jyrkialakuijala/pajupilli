@@ -208,7 +208,7 @@ class JazzSinger {
   void render(float* out, int n);
   // Where the singer faces after the samples last rendered (SingerDesign.md 11.5, line row 24: the turn and the nod):
   // down (radians: positive bowed, negative lifted) and side (positive to the listener's right), from facing the
-  // microphones; false: not turning (PJ_SINGER_TURN=0, or nothing sung yet).
+  // microphones; false: not turning (PJ_SINGER_POSE=0, or nothing sung yet).
   bool pose(double* down, double* side) const;
   // The chest's own sound in the n samples last rendered (SingerDesign.md 11.5: the trachea's walls through the chest,
   // a radiator of its own under the mouth), already in render()'s output; null: none (PJ_SINGER_CHEST off).
@@ -260,6 +260,8 @@ class JazzSinger {
   void setBend(std::vector<std::pair<double, float>> b) { bend_ = std::move(b); }
   // The notes as the singer will sing them (after setScore: one voice, moved by its octaves).
   const std::vector<SungNote>& sung() const { return note_; }
+  // Ensemble call order: call setScore() on every singer first, then together() (which may re-plan parts via
+  // setScore() and clears any prior meet()/blend() state), then meet() and blend().
   // Two singers' vibratos finding each other on a note they hold together (VibratoWheel.md 7; the author,
   // 2026-12-01: "it can be fun when two singers lock their vibratos"). After both have their scores and
   // before either sings: looks through the notes the two hold together with a vibrato each, chooses some
@@ -278,7 +280,7 @@ class JazzSinger {
   // notes eased. (PJ_SINGER_HARMONY_VIB=0: not done, the choir's share as before.)
   static int blend(const std::vector<JazzSinger*>& singers);
   // Singers hear each other's notes: the balance and the roles, the harmony, the tuning from the lowest voice up
-  // (src/jazzsinger.cc). Called once, when every singer's score is set. Returns the notes whose pitch moved.
+  // (src/jazzsinger.cc). Called once after every singer's setScore(), and before meet() and blend(). Returns the notes whose pitch moved.
   static int together(const std::vector<JazzSinger*>& singers);
   std::string range() const;  // "C4-C6"
   int outside() const { return outside_; }  // notes outside the voice's range as sung
@@ -301,7 +303,8 @@ class JazzSinger {
   // note is clearly nearer its pitch for it on the whole and on no occasion much further. Used in a song
   // under PJ_SINGER_WAYS.
   // (PJ_SINGER_PRACTICE_ONLY=ways: these alone, the notes left as they are in the file;
-  // PJ_SINGER_PRACTICE_VOICE: one voice; PJ_SINGER_PRACTICE_JOBS: how many processes.)
+  // PJ_SINGER_PRACTICE_VOICE: one voice; PJ_SINGER_PRACTICE_OUT: write here instead of outPath;
+  // PJ_SINGER_PRACTICE_JOBS: how many processes.)
   // Writes src/singer_data.h (jobs processes; 0: one a core). Returns 0 if it went well.
   static int practise(const char* outPath, int jobs);
   // The dynamics practice (./pajupilli -singer-dynamics; SingerDesign.md 5.3, PracticingSinging.md 4): each voice
@@ -426,6 +429,8 @@ class JazzSinger {
   int tryWayAt_ = 1;  // (which note of the phrase the way tried leads into)
   float forcePress_ = 0;  // (the dynamics practice: the breath's pressure, in place of the level's)
   void hearOthers(const std::vector<HeardNote>& heard);
+  void readHarmony(const std::vector<HeardNote>& heard);
+  void initScratch(int vi, Style style, int n, float weight = 0.5f);
   std::vector<char> backing_;  // (together(): by note, sung as backing under a line on its own words)
   // (setScore's own score, kept for together() to plan the part again with the section's breaths; and from the plan,
   // each note's written beginning and end and the notes a phrase begins on)
@@ -464,6 +469,7 @@ class JazzSinger {
   std::vector<double> others_;
   std::vector<Phrase> phrase_;
   bool bassPart_ = false, soloAbove_ = false, bassSyl_ = false;
+  int askedVoice_ = -1;  // (setVoice(): requested voice; -1: chosen automatically in plan())
   int voice_ = -1;  // (index into the voices; -1: not chosen yet)
   Style style_ = kJazz;  // (as planned)
   std::vector<float> play_, bright_, mischief_;  // the play at each note: level, colour, mischief (plan())

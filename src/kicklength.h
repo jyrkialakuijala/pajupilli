@@ -1,5 +1,5 @@
 // The kick's length tied to the rhythm: the director's choice for a piece (planKickLength, -play;
-// printed on stderr). Where a kick let ring would run into the next one, the drummer's bass drum is
+// printed on stderr). In a groove, the drummer's bass drum is
 // a magical one, as a modern record's kick sounds: its body flat through a note value of the piece,
 // a sixteenth, an eighth, a dotted eighth, a quarter (in a triplet groove a triplet eighth, two
 // thirds of a quarter), exactly, at the tempo now (SongClock), then dropping quickly. A hand no
@@ -11,16 +11,18 @@
 // machine's kick the same way: the 808's bridged-T's loss (its decay control) held, then let down,
 // the electronic kit's VCA envelope held, then its fall made quick.
 //   Never on the orchestra's bass drum, a jazz kick (an open drum's ring is its sound), a brushed
-//   kit's, a ballad's. Only in a groove (16 kicks or more, 0.4 a beat or more), and only where the
-//   ring is longer than x0.8 the kicks' usual distance (a kick that dies away before the next is left
-//   alone (with PJ_KICK_LEN_HOLD 0; held, the drum is as long as the value whatever its ring). The value:
+//   kit's, a ballad's. Only in a groove (16 kicks or more, 0.4 a beat or more). Held (PJ_KICK_LEN_HOLD over
+//   0, the default), every such groove's kick is as long as the value, whatever its ring; with
+//   PJ_KICK_LEN_HOLD 0 only where the ring is longer than x0.8 the kicks' usual distance (a kick that dies
+//   away before the next is left alone). The value:
 //   of the grid's within the kicks' shortest common distance (one in ten of their distances or more),
 //   60 ms or more (not held: shorter than the drum's ring), the one nearest PJ_KICK_LEN_MS (150) ms.
 //   It sounds "commercial" (the owner, 2026-12-12: more interesting, and more commercial): on by default,
 //   off where the record is meant as a played one: folk, bluegrass or a string band, punk, a garage band
 //   (midifile.cc reads them: the file's name and tracks' words, the instruments, the tempo).
 //   PJ_KICK_LEN (1): 0 never, 1 by the rule, 2 wherever such a kick plays a groove, its ring short or
-//   not, a jazz kick's too, a played record's too.
+//   not, an open (jazz) kick's too outside a jazz piece, a played record's too; a jazz piece's is left open whatever
+//   the mode.
 //   PJ_KICK_LEN_BEATS (0): this value of the quarter note for every piece the rule (or 2) takes.
 //   PJ_KICK_LEN_HOLD (1): the share of the body's loss the hand takes away through the value (0: the
 //   drum's own decay, then the hand). PJ_KICK_LEN_HOLDHZ (150) Hz.

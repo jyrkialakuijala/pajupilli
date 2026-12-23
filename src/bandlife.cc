@@ -32,7 +32,10 @@ bool isCue(CallWord w) { return w != CallWord::kYeah && w != CallWord::kGoOn && 
 LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<double>& beatTimes, const std::vector<double>& bars, double from,
                       const FreePlan& free) {
   LifePlan plan;
-  if (notes.empty() || beatTimes.size() < 16 || bars.size() < 10) return plan;
+  if (notes.empty() || beatTimes.size() < 16 || bars.size() < 10) {
+    plan.summary = "none: no notes, under 16 beats or under 10 bars";
+    return plan;
+  }
   const bool debug = knob("PJ_BAND_DEBUG", 0) > 0;
   auto at = [&](double b) {
     const double x = std::clamp(b, 0.0, double(beatTimes.size() - 1));
@@ -46,7 +49,10 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   std::size_t first = 0;
   while (first + 1 < bars.size() && bars[first + 1] <= from + 1e-6) ++first;
   const int nBars = int(bars.size()) - 1 - int(first);  // (the last one the bar of the last onset)
-  if (nBars < 8) return plan;
+  if (nBars < 8) {
+    plan.summary = "none: under 8 bars of the tune";
+    return plan;
+  }
   auto barAt = [&](int b) { return bars[std::size_t(std::clamp(int(first) + b, 0, int(bars.size()) - 1))]; };
   auto barOf = [&](double beat) {
     int b = int(std::upper_bound(bars.begin(), bars.end(), beat + 1e-6) - bars.begin()) - 1 - int(first);
@@ -72,7 +78,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   std::vector<std::vector<std::pair<double, int>>> line{std::size_t(nBars)};  // (the leader's: place in the bar, pitch class)
   int program[16] = {};
   for (const LifeNote& n : notes) {
-    if (n.beat < from - 1e-6 || n.ch == 9 || bassProgram(n.program)) continue;
+    if (n.beat < from - 1e-6 || n.ch < 0 || n.ch > 15 || n.ch == 9 || bassProgram(n.program)) continue;
     Cell& c = cell[std::size_t(barOf(n.beat))][n.ch];
     ++c.notes;
     c.loud += n.loud;
@@ -155,7 +161,10 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
     if (sayAt(w, who, at(before + j) + 0.015 * gauss(), notBefore, until, strength)) return true;
     return sayAt(w, who, at(before) + 0.012 * gauss(), notBefore, until, strength);
   };
+  // (PJ_BAND_CALLS under 1: fewer of every voice, at 0 none; its draws are made only then, so 1 plays as it did)
+  auto called = [&] { return calls >= 1 || rng.unit() < calls; };
   auto together = [&](double beat, double loud) {
+    if (!called()) return;
     for (int w = 0; w < 4; ++w) {
       const double t = at(beat) + 0.012 + 0.016 * gauss();
       if (rng.unit() < 0.85 && t > voiceFree[w] + 0.05) {
@@ -205,7 +214,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
     CallWord name;
     const double choice = rng.unit();
     // (a cue stands alone: no cheer beside it)
-    if (last && callAtEnd(CallWord::kLastTime, caller, s.to, s.from, 1.0, true)) {
+    if (last && called() && callAtEnd(CallWord::kLastTime, caller, s.to, s.from, 1.0, true)) {
     } else if (next.ch >= 0 && nameOf(program[next.ch], &name) && choice < 0.6 * calls && callAtEnd(name, caller, s.to, s.from, 0.95, false)) {
     } else if (!home && choice < 0.85 * calls && callAtEnd(homeWord, caller, s.to, s.from, 0.95, true)) {
       home = true;  // (it can end a solo too, the owner; once, and the tune's own end then says it the other way)
@@ -223,6 +232,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       const int e = nBars - back;
       if (tEnd + 0.4 - at(barAt(e)) < std::min(4.0, space) || tEnd - at(barAt(e - 1)) > 10) continue;
       if (e - 2 < s.from + 4 || at(barAt(e - 1)) - lastCall < 0.7 * space) continue;
+      if (!called()) break;
       if (callAtEnd(homeWord, someone(personOfCh(s.ch), -1), e, s.from, 1.0, true)) break;
     }
   }
@@ -246,11 +256,14 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       if (e.kind == LifeEvent::kHey) { unisons += e.t - hey > 1; hey = e.t; }
   }
   // The end: a whoop and a "hey" after the last note.
-  plan.ev.push_back({tEnd + 0.40 + 0.05 * rng.unit(), 2, LifeEvent::kWhoop, 0.9});
-  plan.ev.push_back({tEnd + 0.62 + 0.1 * rng.unit(), 0, LifeEvent::kYeeHaw, 0.8});
+  const bool atEnd = called();
+  if (atEnd) {
+    plan.ev.push_back({tEnd + 0.40 + 0.05 * rng.unit(), 2, LifeEvent::kWhoop, 0.9});
+    plan.ev.push_back({tEnd + 0.62 + 0.1 * rng.unit(), 0, LifeEvent::kYeeHaw, 0.8});
+  }
   // Feet, hands, fingers: variations of one thing (the owner), one at a time: each for 32 bars if there is room, at least 16 ("not to change too
   // fast"), with pauses of eight bars (none, or a single foot) between some. The edges lie a few bars into a solo where one is near.
-  int stomps = 0, claps = 0, taps = 0, rests = 0;
+  int stomps = 0, claps = 0, taps = 0, rests = 0, softRests = 0;
   {
     Rng tr(streamSeed(Stream::kBandTurns, notes.size()));  // (its own draws: the calls stay)
     auto tg = [&] { return (tr.sym() + tr.sym() + tr.sym()) / 1.7; };
@@ -424,9 +437,12 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
       if (debug) std::fprintf(stderr, "    (%s: bars %d to %d, from %.2f s)\n", kName[kind], b + 1, e, at(b0));
       rests += kind == kRest;
       if (kind == kRest) {
+        const std::size_t before = plan.ev.size();
         // (someone alone, softly: one who rests a short while on their instrument (a long rest is a stretch of its own), or a foot)
         if (oneDraw < 0.5 && !some.empty()) fingers(lastCh = some[std::size_t(tr.unit() * double(some.size())) % some.size()], b, e, e0, 0.8, 12);
         else if (oneDraw < 0.35 && c > 0 && sounded > kFeet) foot(int(4 * tr.unit()) & 3, b0, e0, 0.4);
+        softRests += plan.ev.size() > before;
+        if (debug && plan.ev.size() > before) std::fprintf(stderr, "    (... but for one softly)\n");
         continue;
       }
       sounded = kind;
@@ -467,7 +483,7 @@ LifePlan planBandLife(const std::vector<LifeNote>& notes, const std::vector<doub
   }
   std::stable_sort(plan.ev.begin(), plan.ev.end(), [](const LifeEvent& a, const LifeEvent& b) { return a.t < b.t; });
   char say[240];
-  std::snprintf(say, sizeof say, "%zu solos; %d calls in words, %d \"hey\"s together, a whoop and a yee-haw at the end; %d foot beats, %d claps, %d finger slaps on a body, %d pauses of none", solo.size(), words, unisons, stomps, claps, taps, rests);
+  std::snprintf(say, sizeof say, "%zu solos; %d calls in words, %d \"hey\"s together, %s at the end; %d foot beats, %d claps, %d finger slaps on a body, %d pauses (%d of them one softly)", solo.size(), words, unisons, atEnd ? "a whoop and a yee-haw" : "nothing", stomps, claps, taps, rests, softRests);
   plan.summary = say;
   return plan;
 }

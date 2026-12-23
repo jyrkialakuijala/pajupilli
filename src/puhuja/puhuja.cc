@@ -14201,6 +14201,7 @@ float Synth::tick() {
     }
     lc.tiltDb = expr_.empty() ? 0.0f : exprTilt_, lc.tiltHz = tiltHz_;  // (Expr::tilt)
     lc.shearX = foldShear_;  // (setFoldShear)
+    lc.viscousX = glottalViscous_;  // (setGlottalViscosity)
     lc.restX = adduction_ * (expr_.empty() ? 1.0f : exprAdduct_);  // (setAdduction, Expr::adduct)
     lc.shield = !expr_.empty() && exprShield_ >= 0 ? std::max(shield_, exprShield_) : shield_, lc.shieldHz = shieldHz_;  // (setTractShield; Expr::shield over it)
     lc.bulge = bulge_, lc.bulgeHz = bulgeHz_, lc.bulgeZeta = bulgeZeta_;  // (setFoldBulge)

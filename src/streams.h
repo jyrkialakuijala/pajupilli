@@ -1,8 +1,10 @@
-// Every random stream's purpose (src/rng.h): one entry for each line, or family of lines, that
+// Every registered random stream's purpose (src/rng.h; the seeds kept from before the registry, its second kind, are not here: they
+// stand where they are drawn, and an entry that says "beyond the first 8 players" has the rest of such a family): one entry for each line, or family of lines, that
 // seeds a stream; never two purposes on one entry. An entry's number is in its streams' seeds:
-// add new ones at the end, never renumber or reuse one (a removed entry's number stays unused).
+// add new ones at the end and move kLastStream to it, never renumber or reuse one (a removed entry's number stays unused).
 // A seed carries 15 bits of the number (src/rng.h streamSeed): entries are 1 .. 32767. tools/seedaudit.py checks
-// the order, the range and that no number is used twice before it does anything else.
+// the order, the range and that no number is used twice before it does anything else, and tools/test.py stream_numbers those
+// and kLastStream: run it with every new entry.
 #pragma once
 
 #include <cstdint>
@@ -11,7 +13,7 @@ namespace pajupilli {
 
 enum class Stream : uint16_t {
   kAccordionPlayer = 1,  // accordion.h
-  kAirNoise = 2,  // airnoise.h
+  kAirNoise = 2,  // airnoise.h (familySeed: beyond the first 8 players; s < 8 kept (0xa1b0 << 32) | s)
   kAtmosphere = 3,  // atmosphere.h
   kBandLife = 4,  // bandlife.cc
   kBandCall = 5,  // bandlife.cc
@@ -98,7 +100,7 @@ enum class Stream : uint16_t {
   kStruckTube = 86,  // modalinst.cc
   kStruckTubeLow = 87,  // modalinst.cc
   kModalChurchBells = 88,  // modalinst.cc
-  kModalPlayer = 89,  // modalinst.cc
+  kModalPlayer = 89,  // modalinst.cc (familySeed: beyond the first 8 players; s < 8 kept (s << 32) | 4711)
   kVibBars = 90,  // modalinst.cc
   kOrganStop = 91,  // organ.cc
   kOrganReedPipe = 92,  // organ.cc
@@ -109,7 +111,7 @@ enum class Stream : uint16_t {
   kOrganArcadePath = 97,  // organroom.h
   kPercExtraNoise = 98,  // percextras.h
   kPercExtras = 99,  // percextras.h
-  kVibrato = 100,  // performer.h
+  kVibrato = 100,  // performer.h (familySeed: beyond the first 8 players; s < 8 kept (s << 32) | 31337)
   kPianoDefault = 101,  // piano.h
   kPianoNoiseDefault = 102,  // piano.h
   kPianoDesign = 103,  // pianoinst.cc
@@ -119,12 +121,12 @@ enum class Stream : uint16_t {
   kPlateBuild = 107,  // plate.cc
   kPlateBloom = 108,  // plate.cc, plate.h
   kFlutePlayer = 109,  // player.cc
-  kFluteBend = 110,  // player.cc
-  kFluteCut = 111,  // player.cc
-  kPanFluteTkk = 112,  // player.cc
-  kFluteAim = 113,  // player.cc
+  kFluteBend = 110,  // player.cc (familySeed: beyond the first 8 players; s < 8 kept 3 * 256 + s)
+  kFluteCut = 111,  // player.cc (familySeed: beyond the first 8 players; s < 8 kept 4 * 256 + s)
+  kPanFluteTkk = 112,  // player.cc (familySeed: beyond the first 8 players; s < 8 kept 2 * 256 + s)
+  kFluteAim = 113,  // player.cc (familySeed: beyond the first 8 players; s < 8 kept 11 * 256 + s)
   kRain = 114,  // rain.h
-  kReedAim = 115,  // reedplayer.cc
+  kReedAim = 115,  // reedplayer.cc (familySeed: beyond the first 8 players; s < 8 kept 12 * 256 + s)
   kReedPlayer = 116,  // reedplayer.cc
   kReedScoop = 117,  // reedplayer.cc
   kBagpipeDrone = 118,  // reedplayer.cc
@@ -140,7 +142,7 @@ enum class Stream : uint16_t {
   kRotary = 128,  // rotary.cc, rotary.h
   kSciFi = 129,  // scifi.h
   kScraperBuild = 130,  // scrapers.cc
-  kScraper = 131,  // scrapers.h
+  kScraper = 131,  // scrapers.h (familySeed: beyond the first 8 players; s < 8 kept (s << 32) | 9157)
   kSfxKey = 132,  // sfx.cc
   kSfxBreathSinger = 133,  // sfx.cc
   kSfxCrowdSinger = 134,  // sfx.cc
@@ -156,8 +158,8 @@ enum class Stream : uint16_t {
   kTonewheelDirt = 144,  // tonewheel.h
   kTonewheelOrgan = 145,  // tonewheel.h
   kTonewheelPlayer = 146,  // tonewheel.h
-  kTubeNoise = 147,  // tube.h
-  kTubeKeys = 148,  // tube.h
+  kTubeNoise = 147,  // tube.h (familySeed: beyond the first 8 players; s < 8 kept (22222 << 32) | s)
+  kTubeKeys = 148,  // tube.h (familySeed: beyond the first 8 players; s < 8 kept (777 << 32) | s)
   kVolumeLine = 149,  // volumeline.cc
   kWoodVibrator = 150,  // woodperc.cc
   kWoodPercPlayer = 151,  // woodperc.h
@@ -294,7 +296,17 @@ enum class Stream : uint16_t {
   kBrushExtras = 282,  // snareinst.cc SnarePlayer held brush roll (GS 25 / XG 29) & rim-edge accent (XG 34) (PJ_BRUSH_EXTRAS)
   kOrganPosauneWood = 283,  // organ.cc each Posaune 16' pipe's wooden resonator, its own build (PJ_POSAUNE_WOOD)
   kDrumMachineNoise = 284,  // drummachine.cc DrumMachineModel::Shared: the 808's and 909's noise source (snare, clap, maracas, hats' hiss), by the voice
-  kLastStream = kDrumMachineNoise,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kStickSnareRim = 285,  // sticksnare.h StickSnare::rng_, the rim shots' phases, by the voice (was kStickSnareBuild for every voice)
+  kSonHand = 286,  // sonplan.cc planSon: each hand's wander and weight, by the role (the bass the last)
+  kSlapLeft = 287,  // ebass.h (the slap basses' fretting hand: when it slaps, how hard, where)
+  kReedKan = 288,    // reedplayer.h (the shehnai's touched grace notes: whether, above or below)
+  kEchoes = 289,     // echoes.h (the tape machine's scrape flutter and where its wheels stand, by the voice; the first: 4721)
+  kBrightness = 290,  // brightness.h (its one stream, by the voice; the first: 4057)
+  kGoblins = 291,  // goblins.h (its one stream, by the voice; the first: 9127)
+  kBarsStrike = 292,  // bars.h / bars.cc Bars::rng_ strike scatter & doublet angle (by the voice; s == 0 kept 2024)
+  kBarsFelt = 293,  // bars.h / bars.cc Bars::feltRng_ felt rubbing & swing misses (by the voice; s == 0 kept 2025)
+  kBarsRoll = 294,  // barsinst.h / barsinst.cc BarsPlayer::rng_ roll timing/velocity jitter (by the voice; s == 0 kept 0xba7501)
+  kLastStream = kBarsRoll,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");

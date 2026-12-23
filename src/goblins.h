@@ -96,6 +96,10 @@ class PyrophoneModel : public Tube {
     float hist[kDelay];                // the velocity at the flame (the lag's line)
   };
 
+ public:
+  // (the player's or voice's number, its own draws; 0: as it was built)
+  void seed(unsigned s) { rng_.reseed(s ? streamSeed(Stream::kGoblins, s) : 9127); }
+
  private:
   void controlStep() override {}
   float sample() override;
@@ -128,7 +132,7 @@ class PyrophonePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { m_.seed(s); }
   bool setKnob(int k, double x) override;
 
  private:

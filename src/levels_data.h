@@ -4,8 +4,9 @@
 // +31.8 dB). Emitting the file again would lose the hand rows: merge, do not overwrite.
 // An instrument without a row plays at 0 dB (levelTrimByName, src/instruments.cc; a drum kit's piece at its
 // drumTrimDb, src/drumkit.cc, which is 0 for anything that is not one): the electric grand, vibraphone,
-// steel drums, taiko, sitar, banjo, shamisen, koto, kalimba, strings, slow-strings, tremolo-strings, pizzicato-strings and orchestra-hit have none (lens review 2026-12-17, LensFixes.md: not
-// added, their file levels in src/gmlevels_data.h were measured as they are).
+// steel drums, taiko, sitar, banjo, shamisen, koto, kalimba, strings, slow-strings, tremolo-strings, pizzicato-strings, orchestra-hit, the gran cassa (concert-bass-drum), the agogo, the caxixi, the church organ's stop plan (organ-plan) and the single-pitched effects (tinkle-bell to gunshot) have none (lens review 2026-12-17, LensFixes.md: not
+// added, their file levels in src/gmlevels_data.h were measured as they are). tools/test.py table_rows holds the list: another
+// without a row fails there. Every trim beyond +-18 dB is one set by hand, also where its line does not say so.
 #pragma once
 namespace pajupilli {
 struct LevelTrim { const char* name; float db; };
@@ -20,7 +21,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"clarinet-a", 3.6f},
     {"oehler-clarinet", 3.8f},
     {"classical-clarinet", 4.0f},
-    {"eb-clarinet", 2.5f},
+    {"eb-clarinet", 5.3f},  // (by hand 2026-12-20: a part at velocity 90 as loud as the clarinet's, A-weighted, in -play)
     {"bass-clarinet", 4.5f},
     {"oboe", -0.5f},
     {"wiener-oboe", -0.2f},
@@ -91,7 +92,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"contrabass", 1.3f},
     {"cello", -5.4f},
     {"viola", -5.1f},  // (measured against the cello; tools/levels.py -emit will redo it)
-    {"classical-viola", -5.1f},
+    {"classical-viola", 0.5f},  // (by hand 2026-12-20: a part at velocity 90 as loud as the viola's, A-weighted, in -play; 5.6 dB under it at the viola's trim)
     {"violin", -8.8f},  // (measured against the viola; tools/levels.py -emit will redo it. Violin.md Step 1: 2.6 dB louder; the bow's place by loudness 1.5)
     {"fiddle", -9.7f},  // (the violin's, and 0.9 dB louder than it, measured: Violin.md Step 2)
     {"kontra", -9.7f},  // (Transylvanian flat-bridge kontra: fiddle setup)
@@ -123,14 +124,14 @@ constexpr LevelTrim kLevelTrims[] = {
     {"overdriven-guitar", -4.5f},  // (measured -23.7 LUFS at three notes)
     {"distortion-guitar", -11.2f},  // (measured -17.0 LUFS at three notes)
     {"guitar-harmonics", 15.1f},  // (tools/levels.py's measure(): -43.3 LUFS untrimmed, the median -28.2)
-    {"electric-bass", 9.7f},  // (measured -37.9 LUFS at three notes, through the fliptop, the DI and the optical compressor; the bare DI -34.7)
+    {"electric-bass", 9.7f},  // (measured -37.9 LUFS at three notes, through the fliptop, the DI and the optical compressor; the bare DI -34.7) (the fliptop of that day: it plays the 8x10 stack by default now, not measured again through it)
     {"pick-bass", 10.8f},  // (tools/levels.py's measure(): -39.0 LUFS untrimmed through the bass stack, the DI and the FET compressor; the median -28.2)
     {"fretless-bass", 16.4f},  // (tools/levels.py's measure(): -44.6 LUFS untrimmed through "fretless-di": the round pad's pluck, D#4 high on the G string; the median -28.2)
     {"slap-bass-1", 7.7f},  // (tools/levels.py's measure(): -35.9 LUFS untrimmed through the slap DI, the 4x10 and the FET compressor; the median -28.2)
     {"slap-bass-2", 8.4f},  // (-36.6 LUFS untrimmed: the active J popped, the same chain)
     {"muted-guitar", 8.6f},  // (-44.4 LUFS by the 1 s rule: a muted note is short; set so its strokes are as loud as the clean guitar's over 100 ms)
     {"harpsichord", 21.7f},  // (its own boards, 2026-12-03: 2.3 dB louder untrimmed than on the grand's, -49.4 against -51.7 LUFS; the trim less by that)
-    {"harpsichord-8", 24.9f},  // (1.1 dB louder: -49.3 against -50.4 LUFS)
+    {"harpsichord-8", 21.1f},  // (by hand 2026-12-20: a part as loud as the harpsichord's, A-weighted, in -play; at 24.9 it stood 3.8 dB over; 1.1 dB louder: -49.3 against -50.4 LUFS)
     {"harpsichord-full", 16.6f},  // (3.4 dB louder, the 16' on its own board: -45.0 against -48.4 LUFS)
     {"jazz-kick", -4.3f},
     {"jazz-kick-20", -5.4f},
@@ -207,10 +208,10 @@ constexpr LevelTrim kLevelTrims[] = {
     // organ's level is its registrations' and src/gmlevels_data.h's +2.7 dB to the General MIDI fonts,
     // measured with none; its default before a plan registers it is -inst organ's, -26.6 LUFS untrimmed)
     {"organ-88", -0.3f},
-    {"organ-crescendo", -6.6f},  // (at mp, the default position, at the common level: fff ~8 dB over it)  // (the default registration: Principal 8', the swell's Gedackt 8', the Subbass 16' on the bass line)
+    {"organ-crescendo", -6.6f},  // (at mp, the default position, at the common level: fff ~8 dB over it)
     {"hand-clap", 0.0f},     // (by hand, by the peak: ~0.6 at velocity 100; ~10 dB under the common loudness, as short sounds are)
-    {"claves", 1.0f},        // (by hand: a peak ~0.8 at velocity 100)
-    {"wood-blocks", 0.0f},   // (by hand, by the peak: ~0.8 at velocity 100; ~9 dB under the common loudness)
+    {"claves", 1.0f},        // (by hand: a peak of 0.73 at velocity 100 with it, dry, 2026-12-20)
+    {"wood-blocks", 0.0f},   // (by hand, by the peak: 1.09 the high block, 0.87 the low at velocity 100, dry, since their own output is 3.4 dB up, src/woodperc.cc; ~6 dB under the common loudness)
     {"surdo", -0.2f},
     {"bell-tree", -4.5f},
     {"accordion", -3.7f},  // (measured -24.5 LUFS at three notes, the median -28.2)
@@ -221,11 +222,11 @@ constexpr LevelTrim kLevelTrims[] = {
     {"tonewheel", 0.6f},           // (its output x5 (+14 dB: a Rotary is loud, the room hears it so; heard from 4 m in a room, ~3 dB under
                                   // its close microphones), then 3 dB over the common level: in a
                                   // band it sat ~3 dB under TiMidity's FluidR3 organ, against the band, in 5 GM files)
-    {"drawbar-organ", 0.6f},
+    {"drawbar-organ", 0.6f},  // (the organs by the tonewheel's, whose output was raised 14 dB as above: some 9 dB over the table's common level, on purpose)
     {"tonewheel-upper-manual", 0.6f},
     {"tonewheel-lower-manual", 0.6f},
     {"tonewheel-pedal", 0.6f},
-    {"percussive-organ", 4.1f},  // (measured -41.3: the ping decays within the measured second; +3 dB as above)
-    {"rock-organ", -4.2f},         // (measured -31.9, the 122 driven hot; +3 dB as above)
+    {"percussive-organ", 4.1f},  // (2026-12-20: -23.0 LUFS untrimmed by tools/levels.py measure(), the ping decays within the second; with it -18.9, the drawbar organ -19.0)
+    {"rock-organ", -4.2f},         // (2026-12-20: -13.9 untrimmed, the 122 driven hot; with it -18.1)
 };
 }  // namespace pajupilli

@@ -147,6 +147,11 @@ struct GuitarSpec {
   // more, as a fret's with a finger behind it); a stroke's swing on each string x this (a slacker string than the one the
   // spec was made for gives more to the same hand: sqrt(T0 / T)); the capo's fret (scale and frets already from it).
   double nutLoss = 1;
+  // How much less a mode moves the neck near its ends, a bolt-on or set neck's dead spots strongest round the frets 6-11 (0:
+  // alike everywhere); and whether a stopped string's fundamental too is tuned against the body's pull, as the saddle is set
+  // (the guitars; a bass's open strings alone).
+  bool neckProfile = false;
+  bool stoppedTuned = false;
   double give[6] = {1, 1, 1, 1, 1, 1};
   int capo = 0;
   // The string stretched by its own swing (tension modulation; off by default: no cost, no change): each string's axial
@@ -213,7 +218,8 @@ class Guitar {
   // the finger hooks under the string and pulls it out from the body before it slips off).
   void pop(int s, double depth, double fromBridge, double angle, double width, double rise, double slip);
   // A slapping thumb (research/slap_bass_1.md 5.3): a mass `mass` (kg) on a flesh spring
-  // `stiffness` (N/m), `width` (m) wide, starting `gap` (m) off string s at `fromBridge` and
+  // `stiffness` (N/m), `width` (m) wide, starting `gap` (m) off string s at `fromBridge` (negative:
+  // that far from the stopped end instead) and
   // coming at `speed` (m/s) along `angle` (rad from the top's plane: ~1.3 into the body; ~-1.3
   // an upstroke, out of it). It strikes and rebounds: from 2 ms after it first touches, the
   // forearm's turn pulls it back at `lift` (m/s^2). The flesh is lossy: `damping` (s/m), Hunt
@@ -381,14 +387,14 @@ class Guitar {
   void shapeAt(Str& st, float* shape, double fromBridge, double width, double apart = 0);
   void push(Str& st, const float* shape, float (*to)[kMaxModes], double angle);
   double field(int p, double gap) const;  // the magnet's field on its axis (arbitrary units)
-  float pickups();
   template <bool kArch>
   float run();   // sample(), the archtop's path or the rest's
   bool arch_ = false;
   float contact(Str& st, float& hold);  // a held pick's force on the string this sample (N)
   float thumbForce(Str& st, float& hold);  // a thumb's force on the string this sample (N)
   // The frets (fretContact): each fret's towards-the-board shape for each mode, both directions
-  // (fretA_[string][fret][dir][mode]), its clearance and its compliance; the write-back factors.
+  // (fretA_[string][fret][dir][mode]), and its clearance: a string past a crown is thrown back (fretBounce),
+  // what it lies too deep projected out of its modes (fretStep).
   void placeFrets(int s);
   void fretStep(Str& st, int s, float& y0, float& y1);
   // The fretless's board (GuitarSpec::board): kBoardPts points behind the stopping finger, each
@@ -403,8 +409,8 @@ class Guitar {
   uint32_t boardLive_[kStrings] = {};
   double boardClock_[kStrings] = {};
   static constexpr int kMaxFrets = 24;
-  std::vector<float> fretA_, fretK_;  // kStrings*kMaxFrets*2*kMaxModes; kStrings*4*kMaxModes
-  float fretClear_[kStrings][kMaxFrets] = {}, fretG_[kStrings][kMaxFrets] = {};
+  std::vector<float> fretA_;  // kStrings*kMaxFrets*2*kMaxModes
+  float fretClear_[kStrings][kMaxFrets] = {};
   double crown_[kStrings][kMaxFrets + 1] = {}, saddleH_[kStrings] = {};
   uint32_t fretLive_[kStrings] = {};  // (the gate: the frets the string could reach now)
   float fretTail_[kStrings][kMaxFrets] = {};  // (and how far the modes above the 32nd could add there)

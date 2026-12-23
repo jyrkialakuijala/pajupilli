@@ -273,6 +273,7 @@ class Ensemble {
     int lo, hi;             // ... folded by octaves into this range
     float gain;
     bool stops;             // its players stop with the eighth (not the piano, the drum)
+    bool strings = false;   // the string section, four instruments in one block
     bool run = false, roll = false;  // a grace run up to its note; a rolled chord
     double lead = 0;        // its players act this long after a key (noteLead, and their own speaking time)
     int fixedKey = -1;      // (a drum: always this key, whatever the hit's)
@@ -281,11 +282,22 @@ class Ensemble {
   struct Hit {
     int key;
     double tuttiAt;         // when the chord lands
+    double runEnd = 0;      // when the runs' last notes do
     double offAt = -1;      // the key let go early: when the hit ends
     bool stopped = false;   // the eighth is over
     std::vector<HitEvent> ev;  // by time
     size_t next = 0;        // the first not yet played
+    std::vector<std::pair<int, int>> shares;  // section, pitch: sounding by another hit's stroke, held by this one too
+    std::vector<std::pair<int, int>> holding; // (section, pitch) pairs counted in hitTrack_->held
   };
+  struct HitTracker {
+    static constexpr int kMaxSec = 16;
+    uint16_t held[kMaxSec][128] = {};
+    uint16_t shared[kMaxSec][128] = {};
+    double lastRun[kMaxSec][128] = {};
+  };
+  bool hitHolds(const Hit& h, int section, int pitch) const;
+  void hitLetGo(const Hit& h, int section, int pitch);
   void initOrchestra(const RoomSpec* room);
   void hitOn(int key, int velocity);
   void hitOff(int key, bool all, bool force);
@@ -303,6 +315,7 @@ class Ensemble {
     bool late;       // (a double bass: held back by the others' pizzicato wait)
     double habit;    // its seat's own lateness (s)
     int body = 0;    // (its key's body velocity: bodyNext; 0: as vel)
+    bool again = false;  // (the key it still plays struck anew: let go and begun again)
   };
   void initStrings(const Instrument& inst, const RoomSpec* room);
   void initBowed(const Instrument& inst, const Calibration& cal, const RoomSpec* room, const BowedSeats& b);
@@ -353,6 +366,7 @@ class Ensemble {
   void shareAll(void (Performer::*set)(double), double x);
   void shareCue(const Cue& c);
   void shareAssign();
+  const Slot* stringSeat(int key) const;
   void shareRender(float* left, float* right, int n);
  public:
   // (-play) A part of the shared string orchestra: its fader is each of its players' own level
@@ -401,6 +415,8 @@ class Ensemble {
   // (a file's choir parts as one choir: src/choir.cc joinChoir)
   Ensemble* choirHost_ = nullptr;
   int choirClient_ = 0;
+  int choirNumber_ = -1;  // (its dealing's stream: initChoir)
+  void choirBand(int self);  // (its channel told to the choir it sings in)
   void choirKey(int who, int key, int velocity, int acc = 0, const BodyCourse* course = nullptr, double ivDb = 0);
   void choirFader(float g);
  public:
@@ -451,7 +467,7 @@ class Ensemble {
   // section standing in its own block, the index-th of count across the stage from the left
   // (src/choir.cc; the director's reading, src/midifile.cc).
   void setChoirRole(int part, int index, int count);
-  void setChoirStyle(int style);  // 0 default, 1 baroque/lutheran, 2 gospel, 3 bulgarian
+  void setChoirStyle(int style);  // ChoirStyle (src/choir.h), of every choir of the render
  private:
   double choirKey(int key, bool share) const;
   std::shared_ptr<ChoirState> choir_;
@@ -469,7 +485,7 @@ class Ensemble {
   void brassSetDynamics(double d);
   void brassOn(int key, int velocity);
   void brassOff(int key);
-  void brassAssign(bool onset);
+  void brassAssign();
   void brassRender(float* left, float* right, int n);
   std::shared_ptr<BrassState> brass_;
   bool mixFixed_ = false;  // (a section's players: their sum not evened to one player's level)
@@ -481,6 +497,7 @@ class Ensemble {
   std::vector<Section> kids_;
   std::vector<std::unique_ptr<Calibration>> kidCals_;
   std::vector<Hit> hits_;
+  std::unique_ptr<HitTracker> hitTrack_;
   std::vector<float> hitL_, hitR_;
   bool mixed_ = false;
   bool mono_ = false;

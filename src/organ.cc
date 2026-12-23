@@ -5,8 +5,11 @@
 #include "heard.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <complex>
+#include <cstdint>
+#include <fstream>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -62,7 +65,7 @@ PipeVoicing gedackt(double hz) {
   // speech consonant above C5 so treble pipes do not start like a sine wave).
   static const bool kTrebTr = knob("PJ_ORGAN_TREBLE_TRANSIENT", 1) > 0;
   const double trebPuff = kTrebTr && hz > 523.25 ? 1 + 2.2 * std::clamp(std::log2(hz / 523.25), 0.0, 2.5) : 1.0;
-  v.puff = knob("PJ_GEDACKT_PUFF", 0.25) * std::max(1.0, std::sqrt(262 / hz)) * trebPuff;
+  v.puff = knob("PJ_GEDACKT_PUFF", 0.1) * std::max(1.0, std::sqrt(262 / hz)) * trebPuff;  // (0.1, not 0.25: with the treble drive below, the small pipes' first-overtone lead at the attack (the test's §8a measure) read +15..+29 dB; this and PJ_PRIN_PUFF 0.12 bring it to the recording's +1..+8)
   v.puffTime = std::clamp(0.1 * fastPow(262 / hz, 0.4), kTrebTr ? 0.025 : 0.04, 0.2);
   // A big pipe's foot and its bore fill slowly: the bass speaks gently, its
   // wind rising over ~20 ms at 8' C (the recorded Bourdon's bass ~100-260 ms
@@ -87,7 +90,7 @@ PipeVoicing gedackt(double hz) {
     // Above C5 narrower mouths, less flow: the treble no louder than C5
     // (it was ~6 dB an octave louder: shrill, "stressed"), as the recorded
     // Bourdon (level, if anything, falling a little towards the top).
-    static const double kTreble = knob("PJ_GEDACKT_TREBLE", 1.0);
+    static const double kTreble = knob("PJ_GEDACKT_TREBLE", 0.15);  // (0.15, not 1: a flatter treble drive, so the small stopped pipes' fundamental locks in before the puff reads as a twelfth lead (see PJ_GEDACKT_PUFF); the level still falls to the top as the design's table and the calibration hold it)
     v.drive = fastPow(523.25 / hz, kTreble);
   }
   return v;
@@ -138,7 +141,7 @@ double speakingHz(P p, Enclosure e, int src, int srcTop, float hear, double fs, 
   // (the fundamental alone: two band-passes at the pitch, Q 4, the octave
   // ~35 dB down: a reed's or a string's harmonics up to 20 dB over its
   // fundamental would cross zero too)
-  const double w0 = 2 * M_PI * p.hz() * p.ratio() / fs, al = std::sin(w0) / 8;
+  const double w0 = 2 * math::kPi * p.hz() * p.ratio() / fs, al = std::sin(w0) / 8;
   // (in double: at 30 Hz the poles stand within 1e-3 of the unit circle)
   const double bb0 = al / (1 + al), ba1 = 2 * std::cos(w0) / (1 + al), ba2 = -(1 - al) / (1 + al);
   double x1 = 0, x2 = 0, m1 = 0, m2 = 0, p1 = 0, p2 = 0, q1 = 0, q2 = 0, prev = 0;
@@ -256,11 +259,11 @@ PipeVoicing principal(double hz) {
   v.jetLp = 3.0;
   v.breath = knob("PJ_PRIN_BREATH", 0.03);
   const double trebPuff = kTrebTr && hz > 523.25 ? 1 + 2.2 * std::clamp(std::log2(hz / 523.25), 0.0, 2.5) : 1.0;
-  v.puff = knob("PJ_PRIN_PUFF", 0.2) * std::max(1.0, std::sqrt(262 / hz)) * trebPuff;
+  v.puff = knob("PJ_PRIN_PUFF", 0.12) * std::max(1.0, std::sqrt(262 / hz)) * trebPuff;  // (0.12, not 0.2: see PJ_GEDACKT_PUFF)
   v.puffTime = std::clamp(0.08 * std::pow(262 / hz, 0.5), kTrebTr ? 0.025 : 0.02, 0.2);
   v.footRise = knob("PJ_PRIN_FOOT", 0.012) * std::clamp(std::pow(262 / hz, 1.0), 0.2, 4.0);
   static const double kAir = knob("PJ_PRIN_AIR", 0.95);
-  v.drive = hz < 523.25 ? fastPow(523.25 / hz, kAir) : fastPow(523.25 / hz, knob("PJ_PRIN_TREBLE", 1.0));
+  v.drive = hz < 523.25 ? fastPow(523.25 / hz, kAir) : fastPow(523.25 / hz, knob("PJ_PRIN_TREBLE", 0.35));  // (0.35, not 1: see PJ_GEDACKT_TREBLE)
   return v;
 }
 
@@ -351,7 +354,8 @@ PipeVoicing quintadena(double hz) {
 // Gamba 8' (GrandOrgue's demo set): in the bass harmonics 2-5 as strong as
 // the fundamental or stronger, ~-20 dB to the 12th, -35 .. -55 to the 18th;
 // thinner up the compass (at 370 Hz the 2nd and 3rd ~-7, at 1.5 kHz ~-12).
-PipeVoicing gamba(double hz) {
+// freinFrom: where its frein harmonique starts to come in (Hz; whole half an octave up): F#2 of an 8' rank.
+PipeVoicing gamba(double hz, double freinFrom = 92.5) {
   PipeVoicing v = principal(hz);
   v.maxModes = 24;
   const double o = std::log2(std::max(hz, 65.4) / 65.4);  // octaves over 8' C
@@ -385,7 +389,7 @@ PipeVoicing gamba(double hz) {
   // while the foot fills, a shallower scoop into the pitch), its toe open
   // (the wind regulated at the flue: the foot fills in half the time, the
   // level the lower cut-up loses back, ~+0.8 dB).
-  const double fw = std::clamp(2 * std::log2(hz / 92.5), 0.0, 1.0);
+  const double fw = std::clamp(2 * std::log2(hz / freinFrom), 0.0, 1.0);
   v.freinHz = knob("PJ_GAMBA_FREIN", 5.0) * fw;
   v.chiff *= 1 - (1 - knob("PJ_GAMBA_FREINCHIFF", 0.25)) * fw;
   v.tauFrac -= knob("PJ_GAMBA_CUTUP", 0.03) * fw;
@@ -414,9 +418,11 @@ PipeVoicing salicional(double hz) {
 // A Violon(bass) 16' (2026-12-04): the Pedal's string, wider than the Gamba (often of wood). Before it
 // was the Gamba, whose bass is bridged to the Principal's voicing below 8' C, so its lower octave was
 // a Principal. Its own: the string's tilt and roll a share PJ_VIOLON_MIX of the Gamba's, from its own
-// C up (the bridge by the rank's compass, not 8' C), the frein from its own bottom too.
+// C up (the bridge by the rank's compass, not 8' C), the frein too where asked, an octave under the
+// 8' rank's (PJ_VIOLON_FREIN=46.25, from its own F#). (By default the Gamba's 92.5 Hz, none on its lowest 18
+// pipes, as it was heard and regulated: the other +0.3 dB in the roller's forte, for the owner's ear, 2026-12-22.)
 PipeVoicing violon(double hz) {
-  PipeVoicing v = gamba(hz);
+  PipeVoicing v = gamba(hz, std::max(1.0, knob("PJ_VIOLON_FREIN", 92.5)));
   const PipeVoicing p = principal(hz);
   const double s = knob("PJ_VIOLON_MIX", 0.8);
   const double o = std::log2(std::max(hz, 32.7) / 32.7);  // octaves over 16' C
@@ -598,7 +604,9 @@ ReedVoicing reedVoicing(Family f, double hz, Voice voice = Voice::kNone) {
   v.rollHz = std::max(v.rollHz, knob("PJ_REED_TREBLE_ROLL", 6.0) * hz);
   const double up = std::log2(hz / 262), line1 = f == kOboe ? 4 : 12, line2 = f == kOboe ? 5 : 6;
   v.level = fastPow(10.0, -knob("PJ_REED_LINE", 1.0) * (line1 * std::clamp(up, 0.0, 1.0) + line2 * std::max(0.0, up - 1)) / 20);
-  if (v.pressure > p0 && p0 < 1) v.level *= fastPow((1 - p0) / (1 - v.pressure), 0.91);
+  v.pressure = std::min(v.pressure, 0.99);
+  if (v.pressure > p0 && p0 < 1.0 && v.pressure < 1.0)
+    v.level *= fastPow((1 - p0) / std::max(1e-3, 1 - v.pressure), 0.91);
   return v;
 }
 
@@ -913,12 +921,13 @@ double temperamentOf(OrganTemperament temperament, int key) {
   if (tunedToMaqam()) return keyCents(key);  // (the piece's maqam: src/maqam.h)
   const double pcShift = concertPitchCents();
   if (temperament == kJyrkiSpectral || temperament == kJyrkiHeuristic || temperament == kTet12) return pcShift;
-  const int pc = key % 12;
+  const int pc = ((key % 12) + 12) % 12;
   if (temperament == kMeantone) {
-    static const int kLow = int(knob("PJ_ORGAN_MEANTONE_LOW", -3));
+    static const int kLow = knobInt("PJ_ORGAN_MEANTONE_LOW", -3, -100, 100);
     const double kFifth = 1200 * std::log2(5.0) / 4;
-    const int f = kLow + ((pc * 7 - kLow) % 12 + 12) % 12;
-    return (kFifth - 700) * (f - 3) + pcShift;
+    const int f = kLow + (((pc * 7 - kLow) % 12) + 12) % 12;
+    const int fA = kLow + (((9 * 7 - kLow) % 12) + 12) % 12;
+    return (kFifth - 700) * (f - fA) + pcShift;
   }
   const double kPure = 1200 * std::log2(1.5), P = 12 * kPure - 8400, S = 1200 * std::log2(81.0 / 80);  // (the Pythagorean and syntonic commas)
   // (C-G G-D D-A A-E E-B B-F# F#-C# C#-G# G#-Eb Eb-Bb Bb-F F-C)
@@ -930,7 +939,7 @@ double temperamentOf(OrganTemperament temperament, int key) {
   const double* d = temperament == kKirnberger3 ? kirnberger : temperament == kNeidhardt ? neidhardt : temperament == kWerckmeister3 ? werckmeister3 : lehman;
   auto at = [&](int target) {  // (up the circle from C to this pitch class: against equal)
     double c = 0;
-    for (int i = 0, q = 0; q != target; ++i, q = (q + 7) % 12) c += kPure + d[i] - 700;
+    for (int i = 0, q = 0; i < 12 && q != target; ++i, q = (q + 7) % 12) c += kPure + d[i] - 700;
     return c;
   };
   return at(pc) - at(9) + pcShift;
@@ -1057,6 +1066,16 @@ const Preset kPresets[] = {
                 "clairon4,rohrgedackt8,posoctave4,gedacktflote4,sesquialtera,cromorne8,untersatz32,principalbass16,subbass16,"
                 "violonbass16,octavbass8,choralbass4,pedmixtur4,posaune16,pedtrompete8"},
 };
+// Whether a word of a stop list names this preset. A name that is a stop's too ("sesquialtera") is the preset only
+// where it stands alone; in a list it is the stop. (Until 2026-12-22 always the preset, whose Rohrgedackt, Gedacktflöte
+// and Subbass 16' came along unasked.)
+bool presetNamed(const Preset& pr, const std::string& word, bool alone) {
+  if (word != pr.name) return false;
+  if (alone) return true;
+  for (const Stop& st : kStops)
+    if (word == st.token) return false;
+  return true;
+}
 
 // How strongly a pipe's jet hears the field at its mouth (its enclosure's,
 // its neighbours').
@@ -1177,14 +1196,21 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
                     : gDisposition == 1 ? "j_hw_principal8,j_bw_gedackt8,j_p_subbass16" : "principal8,gedackt8,subbass16";
   zones_ = name == "organ-88";
   if (name == "organ")
-    if (const char* e = std::getenv("PJ_ORGAN_STOPS")) stops = e;
-  // (a preset's name expands to its stops; a stop named twice is drawn once)
+    if (const char* e = std::getenv("PJ_ORGAN_STOPS"); e && *e) stops = e;
+  auto trimToken = [](std::string s) {
+    size_t a = 0, b = s.size();
+    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+    return s.substr(a, b - a);
+  };
+  // (a preset's name expands to its stops; a stop named twice is drawn once. "sesquialtera" is a preset's name and a
+  // stop's: alone it is the preset, in a list the stop: presetNamed)
   std::string expanded;
   for (size_t at = 0; at <= stops.size();) {
     const size_t e = std::min(stops.find(',', at), stops.size());
-    std::string tok = stops.substr(at, e - at);
+    std::string tok = trimToken(stops.substr(at, e - at));
     for (const Preset& pr : kPresets)
-      if (tok == pr.name) tok = pr.stops;
+      if (presetNamed(pr, tok, stops.find(',') == std::string::npos)) tok = pr.stops;
     if (!tok.empty()) expanded += (expanded.empty() ? "" : ",") + tok;
     at = e + 1;
   }
@@ -1192,13 +1218,20 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   stops.clear();
   for (size_t at = 0; at <= expanded.size();) {
     const size_t e = std::min(expanded.find(',', at), expanded.size());
-    const std::string tok = expanded.substr(at, e - at);
+    const std::string tok = trimToken(expanded.substr(at, e - at));
     if (!tok.empty() && std::find(seen.begin(), seen.end(), tok) == seen.end()) {
       seen.push_back(tok);
       stops += (stops.empty() ? "" : ",") + tok;
     }
     at = e + 1;
   }
+  // Track added kStops indices so combining "all"/"crescendo" with explicit stops never duplicates ranks (Tfe38524d, Tc591377f).
+  std::vector<char> built(std::size(kStops), 0);
+  auto addOnce = [&](int idx) {
+    if (built[size_t(idx)]) return;
+    built[size_t(idx)] = 1;
+    addRank(idx);
+  };
   for (size_t at = 0; at <= stops.size();) {
     const size_t e = std::min(stops.find(',', at), stops.size());
     const std::string tok = stops.substr(at, e - at);
@@ -1206,14 +1239,14 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
     if (tok == "all") {  // (every stop built, none drawn: played by manuals, registered as it goes)
       byManual_ = true;
       for (const Stop& st : kStops)
-        if (ofThisOrgan(st)) addRank(int(&st - kStops));
+        if (ofThisOrgan(st)) addOnce(int(&st - kStops));
       at = e + 1;
       continue;
     }
     if (tok == "crescendo") {  // (the roller: every stop built, drawn by the roller's position)
       crescendo_ = true;
       for (const Stop& st : kStops)  // (the roller's steps name the large organ's stops)
-        if (std::strncmp(st.token, "j_", 2) != 0) addRank(int(&st - kStops));
+        if (std::strncmp(st.token, "j_", 2) != 0) addOnce(int(&st - kStops));
       at = e + 1;
       continue;
     }
@@ -1231,7 +1264,7 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
     }
     for (const Stop& st : kStops)
       if (tok == st.token) {
-        addRank(int(&st - kStops));
+        addOnce(int(&st - kStops));
         found = true;
       }
     if (!found && !tok.empty()) std::fprintf(stderr, "organ: no stop %s\n", tok.c_str());
@@ -1284,17 +1317,19 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   setTremulants();
   split_ = int(knob("PJ_ORGAN_SPLIT", 55));
   setSwell(0.75);
+  kWarmupReed_ = knob("PJ_ORGAN_WARMUP_REED", -0.1);
   // The microphones: the enclosures' places across the gallery as their
   // highs' level difference (at most ~6 dB: PJ_ORGAN_WIDTH), optionally time.
-  static const double kWidth = knob("PJ_ORGAN_WIDTH", 0.5), kItd = knob("PJ_ORGAN_ITD", 0.0);  // (s; spaced microphones' time difference, ~0.0006: off by default, as it combs the mono sum)
-  xoverA_ = float(1 - std::exp(-2 * M_PI * knob("PJ_ORGAN_XOVER", 300.0) / fs));
+  const double kWidth = knob("PJ_ORGAN_WIDTH", 0.5), kItd = std::max(0.0, knob("PJ_ORGAN_ITD", 0.0));  // (s; spaced microphones' time difference, ~0.0006: off by default, as it combs the mono sum)
+  xoverA_ = float(1 - std::exp(-2 * math::kPi * knob("PJ_ORGAN_XOVER", 300.0) / fs));
   mic_.resize(enc_.size());
   for (size_t i = 0; i < enc_.size(); ++i) {
-    const double p = std::clamp(enc_[i].pan() * kWidth, -1.0, 1.0);
+    const double pan = enc_[i].pan();
+    const double p = std::clamp(pan * kWidth, -1.0, 1.0);
     mic_[i].gL = float(1 - p);
     mic_[i].gR = float(1 + p);
-    const int d = std::min(63, int(std::lround(std::fabs(enc_[i].pan()) * kItd * fs)));
-    (p < 0 ? mic_[i].delayR : mic_[i].delayL) = d;
+    const int d = std::clamp(int(std::lround(std::fabs(pan) * kItd * fs)), 0, 63);
+    (pan < 0 ? mic_[i].delayR : mic_[i].delayL) = d;
   }
   for (Pipe& pp : pipes_) pp.baseRatio = pp.p.ratio();
   // The playing data back into the tuning (PJ_ORGAN_TUNEFILE: pitch logs,
@@ -1302,47 +1337,87 @@ OrganModel::OrganModel(const Instrument& inst) : Tube(inst) {
   // periods, a spread under 2 c) retuned by half its mean deviation in play
   // (averaged over the logs): a tuner's correction in the finished organ,
   // damped so that one registration's pull does not mistune the others.
-  if (const char* tf = std::getenv("PJ_ORGAN_TUNEFILE"))
-    if (FILE* f = std::fopen(tf, "r")) {
+  if (const char* tf = std::getenv("PJ_ORGAN_TUNEFILE"); tf && *tf && !offWord(tf)) {
+    std::ifstream in(tf);
+    if (!in) {
+      std::fprintf(stderr, "organ: cannot open PJ_ORGAN_TUNEFILE=%s: %s\n", tf, std::strerror(errno));
+    } else {
       std::map<std::pair<int, int>, std::pair<double, double>> acc;  // (rank, key) -> (sum of means x periods, periods)
-      char line[512];
-      while (std::fgets(line, sizeof line, f)) {
-        if (line[0] == '#') continue;
-        char tok[64];
-        int key, rank;
-        double hz, mean, sd, lo, hi, secs;
-        long periods;
-        if (std::sscanf(line, "%63s %d %lf %lf %lf %lf %lf %lf %ld %d", tok, &key, &hz, &mean, &sd, &lo, &hi, &secs, &periods,
-                        &rank) != 10 || periods < 100 || sd > 2)
+      std::string line;
+      int skipped = 0;
+      while (std::getline(in, line)) {
+        size_t p = 0;
+        while (p < line.size() && (line[p] == ' ' || line[p] == '\t')) ++p;
+        if (p == line.size() || line[p] == '#') continue;
+        // Parse 10 whitespace-separated tokens with locale-independent parseDoubleC (T32c8fc85, T2915bb17).
+        std::vector<std::string> fields;
+        while (p < line.size() && fields.size() < 11) {
+          size_t q = p;
+          while (q < line.size() && line[q] != ' ' && line[q] != '\t' && line[q] != '\r') ++q;
+          fields.push_back(line.substr(p, q - p));
+          p = q;
+          while (p < line.size() && (line[p] == ' ' || line[p] == '\t' || line[p] == '\r')) ++p;
+        }
+        auto parseNum = [](const std::string& s, double& v) {
+          const char* end = nullptr;
+          return parseDoubleC(s.c_str(), &end, &v) && end && *end == '\0' && std::isfinite(v);
+        };
+        double keyD = 0, hz = 0, mean = 0, sd = 0, lo = 0, hi = 0, secs = 0, periodsD = 0, rankD = 0;
+        if (fields.size() != 10 || !parseNum(fields[1], keyD) || !parseNum(fields[2], hz) || !parseNum(fields[3], mean) ||
+            !parseNum(fields[4], sd) || !parseNum(fields[5], lo) || !parseNum(fields[6], hi) || !parseNum(fields[7], secs) ||
+            !parseNum(fields[8], periodsD) || !parseNum(fields[9], rankD)) {
+          ++skipped;
           continue;
+        }
+        const int key = int(std::lround(keyD)), rank = int(std::lround(rankD));
+        const int64_t periods = int64_t(std::llround(periodsD));
+        if (rank < 0 || size_t(rank) >= std::size(kStops) || fields[0] != kStops[rank].token || key < 0 || key > 127 ||
+            !(hz > 0) || !(sd >= 0.0 && sd <= 2.0) || std::fabs(mean) > 200.0 || periods < 100) {
+          if (rank < 0 || size_t(rank) >= std::size(kStops) || fields[0] != kStops[rank].token ||
+              !(sd >= 0.0) || std::fabs(mean) > 200.0)
+            ++skipped;
+          continue;
+        }
         auto& a = acc[{rank, key}];
-        a.first += mean * periods;
-        a.second += periods;
+        a.first += mean * double(periods);
+        a.second += double(periods);
       }
-      std::fclose(f);
+      if (in.bad()) std::fprintf(stderr, "organ: I/O error reading PJ_ORGAN_TUNEFILE=%s\n", tf);
       int n = 0;
-      static const double kDamp = knob("PJ_ORGAN_TUNEDAMP", 0.5);
+      const double kDamp = knob("PJ_ORGAN_TUNEDAMP", 0.5);
       for (Pipe& pp : pipes_) {
         auto it = acc.find({pp.stop, pp.key});
-        if (it == acc.end()) continue;
+        if (it == acc.end() || !(it->second.second > 0)) continue;
         const double mean = it->second.first / it->second.second;
-        pp.baseRatio *= std::exp2(-kDamp * mean / 1200);
+        const double nextRatio = pp.baseRatio * std::exp2(-kDamp * mean / 1200);
+        if (!std::isfinite(nextRatio) || !(nextRatio > 0.25 && nextRatio < 4.0)) continue;
+        pp.baseRatio = nextRatio;
         pp.p.tune(pp.baseRatio);
         ++n;
       }
-      std::fprintf(stderr, "organ: %d pipes retuned from %s\n", n, tf);
+      std::fprintf(stderr, "organ: %d pipes retuned from %s%s\n", n, tf,
+                   skipped ? (" (" + std::to_string(skipped) + " malformed/mismatched rows skipped)").c_str() : "");
     }
+  }
   ji_ = knob("PJ_ORGAN_JI", 1) != 0 && !tunedToMaqam() && (gTemperament == kJyrkiSpectral || gTemperament == kJyrkiHeuristic);  // (the temperament is the tuning: nothing retunes it)
-  std::fill(std::begin(jiSince_), std::end(jiSince_), -1L);
-  std::fill(std::begin(jiPlanAt_), std::end(jiPlanAt_), -1000000L);
-  pitchLog_ = std::getenv("PJ_ORGAN_PITCHLOG") != nullptr;
+  std::fill(std::begin(jiSince_), std::end(jiSince_), int64_t(-1));
+  std::fill(std::begin(jiPlanAt_), std::end(jiPlanAt_), int64_t(-1000000));
+  if (const char* pl = std::getenv("PJ_ORGAN_PITCHLOG"); pl && *pl && !offWord(pl)) {
+    pitchLogPath_ = pl;
+    pitchLog_ = true;
+  }
   if (pitchLog_)
     for (Pipe& pp : pipes_) {  // (a band-pass at its pitch, Q 8)
-      const double w0 = 2 * M_PI * pp.target / fs_, al = std::sin(w0) / 16;
+      const double w0 = 2 * math::kPi * pp.target / fs_, al = std::sin(w0) / 16;
       pp.log.b0 = al / (1 + al);
       pp.log.a1 = 2 * std::cos(w0) / (1 + al);
       pp.log.a2 = -(1 - al) / (1 + al);
     }
+  if (const char* wt = std::getenv("PJ_WIND_TRACE"); wt && *wt && !offWord(wt)) {
+    windTrace_ = std::fopen(wt, "w");
+    if (!windTrace_)
+      std::fprintf(stderr, "organ: cannot open PJ_WIND_TRACE=%s: %s\n", wt, std::strerror(errno));
+  }
   encPipes_.assign(enc_.size(), {});
   encActive_.assign(enc_.size(), {});
   encWatch_.assign(enc_.size(), {});
@@ -1442,8 +1517,8 @@ PipeVoicing voicing(Family f, double hz, Voice voice = Voice::kNone) {
     // +30, against the recorded Octavin's 5-11)
     if (const double w = std::clamp((std::log2(hz / 1046.5) - 0.02) / 0.98, 0.0, 1.0); w > 0 && f != kString)
       v.edge *= 1 - w * (1 - (v.stopped ? knob("PJ_SMALL_EDGE_S", 1.0)
-                              : f == kOpenFlute || f == kHarmonicFlute ? knob("PJ_SMALL_EDGE_F", 0.85)
-                              : knob("PJ_SMALL_EDGE", 0.65)));
+                              : f == kOpenFlute || f == kHarmonicFlute ? knob("PJ_SMALL_EDGE_F", 0.55)
+                              : knob("PJ_SMALL_EDGE", 0.65)));  // (the flutes 0.55, not 0.85: with the small pipes' quicker pallet (src/organpipe.h) their octave lead read +15 dB; at 0.55 it is the recording's ~+9)
     v.edgeVar = knob("PJ_JET_EDGEVAR", 0.1);
     v.edgeSlow = knob("PJ_JET_EDGESLOW", 1.0);
     v.edgeDrive = knob("PJ_JET_EDGEDRIVE", 0.5);
@@ -1478,7 +1553,12 @@ PipeVoicing voicing(Family f, double hz, Voice voice = Voice::kNone) {
 }  // namespace
 
 OrganModel::~OrganModel() {
-  if (std::getenv("PJ_WIND_LOG")) std::fprintf(stderr, "organ wind: lowest chest %.4f\n", wind_.lowest());
+  if (windTrace_) {
+    if (std::fclose(windTrace_) != 0 && !windTraceErr_)
+      std::fprintf(stderr, "organ: error closing PJ_WIND_TRACE file: %s\n", std::strerror(errno));
+    windTrace_ = nullptr;
+  }
+  if (knob("PJ_WIND_LOG", 0) > 0) std::fprintf(stderr, "organ wind: lowest chest %.4f\n", wind_.lowest());
   if (pitchLog_) writePitchLog();
 }
 
@@ -1487,26 +1567,40 @@ OrganModel::~OrganModel() {
 // how long (s): the wind's sag, the neighbours' and the field's pull, the
 // head starts, as a tuner would hear them.
 void OrganModel::writePitchLog() const {
-  FILE* f = std::fopen(std::getenv("PJ_ORGAN_PITCHLOG"), "w");
-  if (!f) return;
-  std::fprintf(f, "# stop key target_hz mean_cents sd_cents lo_cents hi_cents seconds periods rank\n");
+  if (pitchLogPath_.empty()) return;
+  const std::string tmp = pitchLogPath_ + ".tmp." + std::to_string(static_cast<long>(getpid()));
+  FILE* f = std::fopen(tmp.c_str(), "w");
+  if (!f) {
+    std::fprintf(stderr, "organ pitch log: cannot open %s for writing: %s\n", tmp.c_str(), std::strerror(errno));
+    return;
+  }
+  bool ok = std::fprintf(f, "# organ_pitchlog v1\n# stop key target_hz mean_cents sd_cents lo_cents hi_cents seconds periods rank\n") >= 0;
   double worst = 0;
   const Pipe* worstPipe = nullptr;
   int count = 0;
   for (const Pipe& pp : pipes_) {
     const Pipe::PitchLog& L = pp.log;
     if (L.n < 20) continue;
-    const double m = L.sum / L.n, sd = std::sqrt(std::max(0.0, L.sum2 / L.n - m * m));
-    std::fprintf(f, "%s %d %.3f %+.2f %.2f %+.2f %+.2f %.2f %ld %d\n", kStops[pp.stop].token, pp.key, pp.target, m, sd, L.lo,
-                 L.hi, L.sounding / fs_, L.n, pp.stop);
+    const double m = L.sum / double(L.n), sd = std::sqrt(std::max(0.0, L.sum2 / double(L.n) - m * m));
+    if (std::fprintf(f, "%s %d %.3f %+.2f %.2f %+.2f %+.2f %.2f %lld %d\n", kStops[pp.stop].token, pp.key, pp.target, m, sd, L.lo,
+                     L.hi, double(L.sounding) / fs_, static_cast<long long>(L.n), pp.stop) < 0) {
+      ok = false;
+      break;
+    }
     ++count;
     if (std::fabs(m) > std::fabs(worst)) {
       worst = m;
       worstPipe = &pp;
     }
   }
-  std::fclose(f);
-  std::fprintf(stderr, "organ pitch log: %d pipes to %s", count, std::getenv("PJ_ORGAN_PITCHLOG"));
+  ok = ok && !std::ferror(f);
+  if (std::fclose(f) != 0) ok = false;
+  if (!ok || std::rename(tmp.c_str(), pitchLogPath_.c_str()) != 0) {
+    std::fprintf(stderr, "organ pitch log: write/rename failed for %s: %s\n", pitchLogPath_.c_str(), std::strerror(errno));
+    std::remove(tmp.c_str());
+    return;
+  }
+  std::fprintf(stderr, "organ pitch log: %d pipes to %s", count, pitchLogPath_.c_str());
   if (worstPipe) std::fprintf(stderr, " (the farthest on average: %s key %d, %+.1f c)", kStops[worstPipe->stop].token, worstPipe->key, worst);
   std::fprintf(stderr, "\n");
 }
@@ -1521,12 +1615,22 @@ void OrganModel::writePitchLog() const {
 static double organA4() {
   static const double kA4 = [] {
     const char* s = std::getenv("PJ_ORGAN_PITCH");
-    if (!s || !*s || std::strcmp(s, "auto") == 0) return 440.0;
-    if (std::strcmp(s, "baroque") == 0 || std::strcmp(s, "cammerton") == 0) return 415.0;
-    if (std::strcmp(s, "chorton") == 0) return 465.0;
-    if (std::strcmp(s, "schnitger") == 0) return 489.0;
-    const double v = std::atof(s);
-    return (v >= 380.0 && v <= 500.0) ? v : 440.0;
+    if (!s || !*s) return 440.0;
+    std::string w = s;
+    while (!w.empty() && (w.front() == ' ' || w.front() == '\t')) w.erase(w.begin());
+    while (!w.empty() && (w.back() == ' ' || w.back() == '\t')) w.pop_back();
+    std::string lo = w;
+    for (char& ch : lo)
+      if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    if (lo.empty() || lo == "auto" || lo == "0" || lo == "off") return 440.0;
+    if (lo == "baroque" || lo == "cammerton") return 415.0;
+    if (lo == "chorton") return 465.0;
+    if (lo == "schnitger") return 489.0;
+    const char* end = nullptr;
+    double v = 0;
+    if (parseDoubleC(w.c_str(), &end, &v) && end && *end == '\0' && std::isfinite(v) && v >= 380.0 && v <= 500.0) return v;
+    std::fprintf(stderr, "PJ_ORGAN_PITCH=%s: expected auto, baroque, chorton, schnitger, or 380..500 Hz: 440 used\n", s);
+    return 440.0;
   }();
   return kA4;
 }
@@ -1535,20 +1639,19 @@ void OrganModel::addRank(int stop) {
   const Stop& st = kStops[stop];
   const double fs = fs_;
   Rng rng(streamSeed(Stream::kOrganStop, uint32_t(stop)));
-  // (its offset against the other ranks, -1 .. 1 of PJ_ORGAN_RANK_HZ; the
-  // two stopped flutes set: the Rohrgedackt at 0 Hz, the Gedackt +0.15 Hz,
-  // PJ_ORGAN_ROHR_HZ, PJ_ORGAN_GEDACKT_HZ: their pair's slow beat)
-  // (PJ_ORGAN_SWELL_TUNE=1, OrchestraReview Keyboards #10: tune the Swell's stops to the Hauptwerk
-  // at playing temperature (warm 0 C) and tighten unison rank/pipe drift (~0.045 Hz) so two unison 8'
-  // stops breathe gently without a 9-10 dB dry cipher swing over 1-7 s; 0: old 0.3 C / 0.22 Hz drift.)
+  // (its offset against the other ranks, +-PJ_ORGAN_RANK_HZ Hz (0.045 Hz default under PJ_ORGAN_SWELL_TUNE=1);
+  // the two stopped flutes are set directly in Hz: Rohrgedackt 0 Hz, Gedackt +0.04 Hz (+0.15 with SWELL_TUNE=0),
+  // PJ_ORGAN_ROHR_HZ / PJ_ORGAN_GEDACKT_HZ, independent of PJ_ORGAN_RANK_HZ (T2f3efd75).
+  // Two unison pipes on different ranks can beat by up to 2 * (kRankHz + kPipeHz), i.e. 0.18 Hz at 0.045 Hz.)
   static const bool kSwellTune = knob("PJ_ORGAN_SWELL_TUNE", 1) > 0;
-  double rankHz = rng.uniform();
+  const double kRohr = knob("PJ_ORGAN_ROHR_HZ", 0.0),
+               kGed = knob("PJ_ORGAN_GEDACKT_HZ", kSwellTune ? 0.04 : 0.15),
+               kRankHz = std::max(0.0, knob("PJ_ORGAN_RANK_HZ", kSwellTune ? 0.045 : 1.0 / 4.5));
+  double rankHz = rng.uniform() * kRankHz;
   {
-    static const double kRohr = knob("PJ_ORGAN_ROHR_HZ", 0.0),
-                        kGed = knob("PJ_ORGAN_GEDACKT_HZ", kSwellTune ? 0.04 : 0.15),
-                        kRank = knob("PJ_ORGAN_RANK_HZ", kSwellTune ? 0.045 : 1.0 / 4.5);
     const std::string tok = kStops[stop].token;
-    if (kRank > 0 && (tok == "gedackt8" || tok == "rohrgedackt8")) rankHz = (tok == "gedackt8" ? kGed : kRohr) / kRank;
+    if (tok == "gedackt8") rankHz = kGed;
+    else if (tok == "rohrgedackt8") rankHz = kRohr;
   }
   const double warm = st.div == kSW ? knob("PJ_SWELL_WARM", kSwellTune ? 0.0 : 0.3) : 0.0;  // degrees C over the church
   const double warmCents = 1200 * std::log2(std::sqrt((293.15 + warm) / 293.15));
@@ -1568,22 +1671,21 @@ void OrganModel::addRank(int stop) {
   };
   const double a4 = organA4();
   for (int m = lo; m <= hi; ++m) {
-    const double hz = a4 * std::exp2((m - 69) / 12.0) * ratio(m);
-    (offset(hz) ? nOff : nChest)[(m - lo) % 2]++;
+    const double hzNom = a4 * std::exp2((m - 69) / 12.0) * ratio(m);
+    (offset(hzNom) ? nOff : nChest)[(m - lo) % 2]++;
   }
   int iChest[2] = {0, 0}, iOff[2] = {0, 0};
   const int first = int(pipes_.size());
   for (int m = lo; m <= hi; ++m) {
     static const double kDetune = knob("PJ_ORGAN_DETUNE", 0.0);  // (c: an offset in cents too, if wanted)
-    // (a little life: each pipe +- 1/4.5 Hz off its stop, its stop +- 1/4.5 Hz off
-    // the others: two pipes beat at most ~0.44 Hz whatever their pitch, a slow
-    // swell; pure intervals alone sound clinical)
-    static const double kPipeHz = knob("PJ_ORGAN_DETUNE_HZ", kSwellTune ? 0.045 : 1.0 / 4.5),
-                        kRankHz = knob("PJ_ORGAN_RANK_HZ", kSwellTune ? 0.045 : 1.0 / 4.5);
+    // (a little life: each pipe +-kPipeHz off its stop, its stop +-kRankHz off the others:
+    // worst-case unison beat across ranks is 2 * (kRankHz + kPipeHz).)
+    static const double kPipeHz = knob("PJ_ORGAN_DETUNE_HZ", kSwellTune ? 0.045 : 1.0 / 4.5);
     // (the céleste's offset and the pipes' and ranks' life x every unison's PJ_DETUNE: src/detune.h)
     const double dA = detuneAll();
     const double cents = warmCents + dA * (st.cents + kDetune * rng.uniform()) + temperamentCents(m);
-    const double hz = a4 * std::exp2((m - 69) / 12.0 + cents / 1200) * ratio(m) + dA * (rankHz * kRankHz + kPipeHz * rng.uniform());
+    const double hzNom = a4 * std::exp2((m - 69) / 12.0) * ratio(m);
+    const double hz = a4 * std::exp2((m - 69) / 12.0 + cents / 1200) * ratio(m) + dA * (rankHz + kPipeHz * rng.uniform());
     Pipe pp;
     // (the smallest pipes run oversampled: their jet's travel a few samples
     // at 48 kHz, too coarse for them to lock)
@@ -1651,6 +1753,8 @@ void OrganModel::addRank(int stop) {
       // -23, the 8' -37: the owner heard "some register huffing and puffing about 8 dB too loud" (2026-12-17); of
       // 0, -8 and -12 dB, the Mixtur alone: "-12 db seems correct for mixtur puff", then "-12 db is good, but could be -15 db for mixtur".
       // PJ_ORGAN_MIXTURE_PUFF_DB, -15; 0: as before.)
+      // (The Larigot and the 1' of the large organ, ratio 0 too for their break in the top octave, are taken with them:
+      // -15, not the small ranks' -12, as in the pleno the owner heard and kept.)
       if (st.ratio <= 0) {
         static const double kMixPuff = fastPow(10.0, knob("PJ_ORGAN_MIXTURE_PUFF_DB", -15) / 20);
         v.puff *= kMixPuff;
@@ -1731,7 +1835,7 @@ void OrganModel::addRank(int stop) {
     const float regGain = float(fastPow(10.0, regulationDb(st.token) / 20));
     const int side = (m - lo) % 2;
     const double outer = side == 0 ? -1 : 1;
-    const bool off = offset(hz);
+    const bool off = offset(hzNom);  // (same nominal pitch as counting pass so iOff/iChest match nOff/nChest, Ta3fc61fc)
     const int j = off ? iOff[side]++ : iChest[side]++;  // 0: the biggest of its side (here)
     const int n = std::max(1, (off ? nOff : nChest)[side] - 1);
     Vec3 at;
@@ -1801,7 +1905,7 @@ void OrganModel::addRank(int stop) {
     pp.hear /= regGain;
     if (pedal && isReed(st.fam)) {  // (inside the case: PJ_PEDREED_CASE_DB down above PJ_PEDREED_CASE_HZ)
       pp.caseHz = float(knob("PJ_PEDREED_CASE_HZ", 300));
-      pp.caseA = float(1 - std::exp(-2 * M_PI * pp.caseHz / fs));
+      pp.caseA = float(1 - std::exp(-2 * math::kPi * pp.caseHz / fs));
       pp.caseG = float(fastPow(10.0, -knob("PJ_PEDREED_CASE_DB", 5) / 20));
     }
     if (pedal && (std::string(kStops[stop].token) == "posaune16" || std::string(kStops[stop].token) == "j_p_posaun16")) {
@@ -1812,7 +1916,7 @@ void OrganModel::addRank(int stop) {
       Rng placeRng(streamSeed(Stream::kOrganPipePlace, uint32_t(stop), uint32_t(m)));  // (its own stream)
       auto draw = [&placeRng] { return placeRng.unit(); };
       const double fc = 400 * std::exp2(2 * draw()), peakDb = kColor * (2 * draw() - 1), tiltDb = 0.6 * kColor * (2 * draw() - 1);
-      const double A = fastPow(10.0, peakDb / 40), w = 2 * M_PI * fc / fs, al = std::sin(w) / (2 * 0.8), a0 = 1 + al / A;
+      const double A = fastPow(10.0, peakDb / 40), w = 2 * math::kPi * fc / fs, al = std::sin(w) / (2 * 0.8), a0 = 1 + al / A;
       // (the groove and the foot behind the pallet, ReedPipe::setGroove: PJ_POSAUNE_TOE, the toe's
       // resistance, smaller for a more open toe and more overshoot; < 0, by default: off)
       static const double kToe = knob("PJ_POSAUNE_TOE", -1), kGrooveHz = knob("PJ_POSAUNE_GROOVE_HZ", 45);
@@ -1849,7 +1953,7 @@ void OrganModel::addRank(int stop) {
           // pipe's own spread kept)
           const double level = fastPow(10.0, kWood * (0.3 + 0.5 * wood.sym()) / 20);
           pp.p.r.individualize(detune, stretch, qScale, leak, level);
-          if (std::getenv("PJ_POSAUNE_WOOD_TRACE"))
+          if (knob("PJ_POSAUNE_WOOD_TRACE", 0) > 0)
             std::fprintf(stderr, "    (posaune %s key %d: resonator %+.2f %%, stretch %.4f, Q x %.2f, leak %.2f, level %+.2f dB)\n",
                          kStops[stop].token, m, 100 * detune, stretch, qScale, leak, 20 * std::log10(level));
         }
@@ -1858,10 +1962,10 @@ void OrganModel::addRank(int stop) {
       sp.on = kDb != 0 || kColor != 0 || knob("PJ_POSAUNE_DARK_DB", -8) != 0;
       sp.b0 = float((1 + al * A) / a0), sp.b1 = float(-2 * std::cos(w) / a0), sp.b2 = float((1 - al * A) / a0);
       sp.a1 = sp.b1, sp.a2 = float((1 - al / A) / a0);
-      sp.tiltA = float(1 - std::exp(-2 * M_PI * 1500 / fs)), sp.tiltG = float(fastPow(10.0, tiltDb / 20));
+      sp.tiltA = float(1 - std::exp(-2 * math::kPi * 1500 / fs)), sp.tiltG = float(fastPow(10.0, tiltDb / 20));
       sp.gain = float(fastPow(10.0, kDb / 20));
       static const double kDarkDb = knob("PJ_POSAUNE_DARK_DB", -8), kDarkHz = knob("PJ_POSAUNE_DARK_HZ", 500);
-      sp.darkA = float(1 - std::exp(-2 * M_PI * kDarkHz / fs)), sp.darkG = float(fastPow(10.0, kDarkDb / 20));
+      sp.darkA = float(1 - std::exp(-2 * math::kPi * kDarkHz / fs)), sp.darkG = float(fastPow(10.0, kDarkDb / 20));
       sp.holdN = int(kHoldMs * 1e-3 * fs), sp.decay = float(std::exp(-1 / (kFadeMs * 1e-3 * fs)));
     }
     if (pp.os > 1 && organDecim()) {
@@ -1886,7 +1990,7 @@ void OrganModel::addRank(int stop) {
 static std::string organCachePath(const char* inst) {
   const char* home = std::getenv("HOME");
   struct stat st;
-  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || stat("/proc/self/exe", &st) != 0) return "";
+  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || !*home || stat("/proc/self/exe", &st) != 0) return "";
   uint64_t h = 1469598103934665603ull;  // FNV-1a
   auto mix = [&h](const void* d, size_t n) {
     for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const unsigned char*>(d)[i]) * 1099511628211ull;
@@ -1894,7 +1998,12 @@ static std::string organCachePath(const char* inst) {
   mix(binaryIdentity().data(), binaryIdentity().size());
   mix(&gDisposition, sizeof gDisposition);
   mix(&gTemperament, sizeof gTemperament);
-  if (tunedToMaqam()) mix(keyTuning().cents, sizeof keyTuning().cents);
+  if (tunedToMaqam()) {
+    mix(keyTuning().cents, sizeof keyTuning().cents);
+  } else {
+    const double cpc = concertPitchCents();
+    mix(&cpc, sizeof cpc);
+  }
   std::vector<std::string> env;
   for (char** e = environ; *e; ++e)
     if (std::strncmp(*e, "PJ_", 3) == 0) {
@@ -1937,21 +2046,23 @@ static std::vector<float> modelSpectrum(AnyPipe p, double target, double fs, int
     } else {
       for (int k = 0; k < os; ++k) v += p.sample(1.0f, 0.0f);
     }
-    if (n >= warm) y[n - warm] = v / os * (0.5 - 0.5 * std::cos(2 * M_PI * (n - warm + 0.5) / N));
+    if (n >= warm) y[n - warm] = v / os * (0.5 - 0.5 * std::cos(2 * math::kPi * (n - warm + 0.5) / N));
   }
   const int K = std::max(1, int(std::min(40.0, std::min(16000.0, 0.45 * fs) / target)));
   std::vector<float> out(K);
   double top = 0;
   std::vector<double> lv(K);
-  for (int k = 1; k <= K; ++k) {  // (Goertzel at k x its pitch)
-    const double w = 2 * M_PI * k * target / fs, c = 2 * std::cos(w);
+  for (int k = 1; k <= K; ++k) {  // (Goertzel at k x its pitch; cancellation-free power formula, T837df525)
+    const double w = 2 * math::kPi * k * target / fs, cw = std::cos(w), c = 2 * cw;
     double s1 = 0, s2 = 0;
     for (int n = 0; n < N; ++n) {
       const double s0 = y[n] + c * s1 - s2;
       s2 = s1;
       s1 = s0;
     }
-    lv[k - 1] = std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - c * s1 * s2));
+    const double d = s1 - s2;
+    const double pwr = d * d + 2.0 * (1.0 - cw) * s1 * s2;
+    lv[k - 1] = std::sqrt(std::max(0.0, pwr));
     top = std::max(top, lv[k - 1]);
   }
   for (int k = 0; k < K; ++k) out[k] = float(top > 0 ? lv[k] / top : 0);
@@ -1959,22 +2070,51 @@ static std::vector<float> modelSpectrum(AnyPipe p, double target, double fs, int
 }
 
 void OrganModel::calibrate() {
+  constexpr uint64_t kCacheMagic = 0x504A4F5247414E32ull;  // "PJORGAN2"
+  constexpr uint32_t kCacheVer = 2;
+  auto fnvUpdate = [](uint64_t h, const void* d, size_t nbytes) {
+    const auto* p = static_cast<const unsigned char*>(d);
+    for (size_t i = 0; i < nbytes; ++i) h = (h ^ p[i]) * 1099511628211ull;
+    return h;
+  };
   const int n = int(pipes_.size());
   const std::string path = organCachePath(inst_.name);
   if (!path.empty())
     if (FILE* f = std::fopen(path.c_str(), "rb")) {
+      uint64_t magic = 0, storedCrc = 0, crc = 1469598103934665603ull;
+      uint32_t ver = 0, count = 0;
+      bool ok = std::fread(&magic, sizeof magic, 1, f) == 1 && magic == kCacheMagic &&
+                std::fread(&ver, sizeof ver, 1, f) == 1 && ver == kCacheVer &&
+                std::fread(&count, sizeof count, 1, f) == 1 && count == uint32_t(n);
+      if (ok) {
+        crc = fnvUpdate(crc, &magic, sizeof magic);
+        crc = fnvUpdate(crc, &ver, sizeof ver);
+        crc = fnvUpdate(crc, &count, sizeof count);
+      }
       std::vector<double> r(n);
-      bool ok = int(std::fread(r.data(), sizeof(double), n, f)) == n;
+      ok = ok && int(std::fread(r.data(), sizeof(double), n, f)) == n;
+      if (ok) {
+        crc = fnvUpdate(crc, r.data(), sizeof(double) * size_t(n));
+        for (int i = 0; i < n && ok; ++i) ok = std::isfinite(r[i]) && r[i] > 0.25 && r[i] < 4.0;
+      }
       std::vector<std::vector<float>> sp(n);
       for (int i = 0; i < n && ok; ++i) {  // (each pipe's spectrum: its modes' count, their levels)
         uint32_t c = 0;
         ok = std::fread(&c, sizeof c, 1, f) == 1 && c < 1024;
         if (!ok) break;
+        crc = fnvUpdate(crc, &c, sizeof c);
         sp[i].resize(c);
         ok = std::fread(sp[i].data(), sizeof(float), c, f) == c;
+        if (ok && c > 0) {
+          crc = fnvUpdate(crc, sp[i].data(), sizeof(float) * size_t(c));
+          for (float v : sp[i])
+            if (!std::isfinite(v) || v < 0.0f) { ok = false; break; }
+        }
       }
       std::vector<float> err(n);  // (each pipe's calibration's error, for the summary)
       ok = ok && int(std::fread(err.data(), sizeof(float), n, f)) == n;
+      if (ok) crc = fnvUpdate(crc, err.data(), sizeof(float) * size_t(n));
+      ok = ok && std::fread(&storedCrc, sizeof storedCrc, 1, f) == 1 && storedCrc == crc;
       ok = ok && std::fgetc(f) == EOF;
       std::fclose(f);
       if (ok) {
@@ -1988,6 +2128,13 @@ void OrganModel::calibrate() {
     }
   const int threads = std::clamp(int(knob("PJ_ORGAN_THREADS", 4)), 1, 32);
   std::atomic<int> next{0};
+  const int calDbgKey = [] {
+    const char* e = std::getenv("PJ_CALDBG");
+    if (!e || !*e || offWord(e)) return -1;
+    const char* end = nullptr;
+    double v = 0;
+    return parseDoubleC(e, &end, &v) && end && *end == '\0' && std::isfinite(v) && v >= 0 && v <= 127 ? int(std::lround(v)) : -1;
+  }();
   // (each pipe's error as last measured, cents: a flue's at its last pass, before its last
   // proportional step; a reed's the best it was left at; NaN: it never spoke)
   std::vector<float> err(n, std::nanf(""));
@@ -1998,25 +2145,35 @@ void OrganModel::calibrate() {
       // resonator's together, follows a retuning unevenly - a plateau, then
       // steep: secant steps on the last two tries, until within half a cent)
       double r0 = 0, g0 = 0, bestR = pp.p.ratio(), bestE = 1e9;
+      bool silentBreak = false;
       for (int it = 0; it < (pp.p.reed ? 6 : 3); ++it) {
         const double r1 = pp.p.ratio(), got = speakingHz(pp.p, enc_[pp.enc], pp.src, pp.srcTop, pp.hear, fs_, pp.os, pp.gain);
         if (got > 0 && std::fabs(std::log2(got / pp.target)) < bestE) {
           bestE = std::fabs(std::log2(got / pp.target));
           bestR = r1;
         }
-        if (std::getenv("PJ_CALDBG") && pp.key == std::atoi(std::getenv("PJ_CALDBG")))
+        if (calDbgKey >= 0 && pp.key == calDbgKey)
           std::fprintf(stderr, "cal %s key %d pass %d: got %.4f want %.4f ratio %.5f\n", kStops[pp.stop].token, pp.key, it, got, pp.target, r1);
-        if (got <= 0) break;
+        if (got <= 0) {
+          silentBreak = true;
+          break;
+        }
         err[i] = float(1200 * std::log2(got / pp.target));
         if (pp.p.reed && std::fabs(1200 * std::log2(got / pp.target)) < 0.5) break;
-        double next = r1 * pp.target / got;
+        double nextR = r1 * pp.target / got;
         if (pp.p.reed && it > 0 && std::fabs(got - g0) > 1e-4 * got) {
           const double sec = r1 + (pp.target - got) * (r1 - r0) / (got - g0);
-          if (sec > 0.9 * r1 && sec < 1.1 * r1) next = sec;
+          if (sec > 0.9 * r1 && sec < 1.1 * r1) nextR = sec;
         }
+        nextR = std::clamp(nextR, std::max(0.25, 0.5 * r1), std::min(4.0, 2.0 * r1));
         r0 = r1;
         g0 = got;
-        pp.p.tune(next);
+        pp.p.tune(nextR);
+      }
+      // Restore best speaking ratio for flues if a later step drove the pipe silent (T5ce44360).
+      if (!pp.p.reed && silentBreak) {
+        pp.p.tune(bestR);
+        if (bestE >= 1e8) err[i] = std::nanf("");
       }
       // (a reed still off by more than 2 c: its pitch jumps between two
       // regimes there; the closest of a fine scan of tunings, 0.1 % apart,
@@ -2032,17 +2189,17 @@ void OrganModel::calibrate() {
         if (1200 * bestE > 2) {
           const double r = bestR;
           double best = r, bestErr = bestE;
-          for (int i = -15; i <= 15; ++i) {
-            pp.p.tune(r * (1 + 0.001 * i));
+          for (int k = -15; k <= 15; ++k) {
+            pp.p.tune(r * (1 + 0.001 * k));
             const double g = speakingHz(pp.p, enc_[pp.enc], pp.src, pp.srcTop, pp.hear, fs_, pp.os, pp.gain);
             if (g > 0 && std::fabs(std::log2(g / pp.target)) < bestErr) {
               bestErr = std::fabs(std::log2(g / pp.target));
-              best = r * (1 + 0.001 * i);
+              best = r * (1 + 0.001 * k);
             }
           }
           pp.p.tune(best);
           if (bestErr < 1) err[i] = float(1200 * bestErr);
-          if (std::getenv("PJ_CALDBG") && pp.key == std::atoi(std::getenv("PJ_CALDBG")))
+          if (calDbgKey >= 0 && pp.key == calDbgKey)
             std::fprintf(stderr, "cal %s key %d scan: best ratio %.5f, %.2f c off\n", kStops[pp.stop].token, pp.key, best, 1200 * bestErr);
         }
       }
@@ -2054,20 +2211,36 @@ void OrganModel::calibrate() {
   for (int t = 1; t < threads; ++t) pool.emplace_back(work);
   work();
   for (std::thread& t : pool) t.join();
-  if (!path.empty())
-    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+  if (!path.empty()) {
+    static std::atomic<uint64_t> tmpSeq{0};
+    const std::string tmp = path + ".tmp." + std::to_string(static_cast<long>(getpid())) + "." +
+                            std::to_string(tmpSeq.fetch_add(1, std::memory_order_relaxed));
+    if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
+      uint64_t crc = 1469598103934665603ull;
+      auto writeChecked = [&](const void* d, size_t sz, size_t cnt) {
+        if (cnt == 0) return true;
+        crc = fnvUpdate(crc, d, sz * cnt);
+        return std::fwrite(d, sz, cnt, f) == cnt;
+      };
+      const uint32_t count = uint32_t(n);
+      bool ok = writeChecked(&kCacheMagic, sizeof kCacheMagic, 1) &&
+                writeChecked(&kCacheVer, sizeof kCacheVer, 1) &&
+                writeChecked(&count, sizeof count, 1);
       for (const Pipe& pp : pipes_) {
         const double r = pp.p.ratio();
-        std::fwrite(&r, sizeof r, 1, f);
+        if (!(ok = ok && writeChecked(&r, sizeof r, 1))) break;
       }
       for (const Pipe& pp : pipes_) {
         const uint32_t c = uint32_t(pp.spectrum.size());
-        std::fwrite(&c, sizeof c, 1, f);
-        std::fwrite(pp.spectrum.data(), sizeof(float), c, f);
+        if (!(ok = ok && writeChecked(&c, sizeof c, 1) && writeChecked(pp.spectrum.data(), sizeof(float), c))) break;
       }
-      std::fwrite(err.data(), sizeof(float), n, f);
-      std::fclose(f);
+      ok = ok && writeChecked(err.data(), sizeof(float), size_t(n));
+      ok = ok && std::fwrite(&crc, sizeof crc, 1, f) == 1;
+      ok = ok && std::fflush(f) == 0;
+      if (std::fclose(f) != 0) ok = false;
+      if (!ok || std::rename(tmp.c_str(), path.c_str()) != 0) std::remove(tmp.c_str());
     }
+  }
   calSummary(err);
 }
 
@@ -2095,7 +2268,7 @@ void OrganModel::calSummary(const std::vector<float>& err) {
                   err[worst[k].second]);
     offList += b;
   }
-  if (off + mute == 0 && !std::getenv("PJ_CAL_SAY")) return;
+  if (off + mute == 0 && !(knob("PJ_CAL_SAY", 0) > 0)) return;
   std::fprintf(stderr, "organ: calibration of %zu pipes: %d off by more than %.0f c%s%s%s, %d not speaking%s%s%s\n", err.size(), off, kWarn,
                off ? " (" : "", offList.c_str(), off > 6 ? ", ...)" : off ? ")" : "", mute, mute ? " (" : "", muteList.c_str(),
                mute > 6 ? ", ...)" : mute ? ")" : "");
@@ -2105,20 +2278,26 @@ void OrganModel::calSummary(const std::vector<float>& err) {
 // distance: its rank's neighbours on its side (a whole tone and two away), and
 // the same key's pipes in the neighbouring rows of its chest (a unison or
 // an octave a hand's breadth away: they pull each other, "Mitnahme").
+// Indexed via byKey_/byPedal_ in O(N) instead of O(N^2) (Te1106463).
 void OrganModel::linkNeighbours() {
   static const double kNear = knob("PJ_ORGAN_NEAR", 0.3);
   const int n = int(pipes_.size());
   for (int a = 0; a < n; ++a) {
     Pipe& pa = pipes_[a];
     std::vector<std::pair<double, int>> cand;
-    for (int b = 0; b < n; ++b) {
-      if (b == a || pipes_[b].enc != pa.enc) continue;
+    const auto consider = [&](int b) {
+      if (b == a || pipes_[b].enc != pa.enc) return;
       const Pipe& pb = pipes_[b];
       const bool sameRank = pb.stop == pa.stop && std::abs(pb.key - pa.key) <= 4;
       const bool sameKey = pb.key == pa.key && pb.stop != pa.stop;
-      if (!sameRank && !sameKey) continue;
+      if (!sameRank && !sameKey) return;
       const double dx = pb.at.x - pa.at.x, dy = pb.at.y - pa.at.y, dz = pb.at.z - pa.at.z;
       cand.push_back({std::sqrt(dx * dx + dy * dy + dz * dz) + 0.03, b});
+    };
+    const int kLo = std::max(0, pa.key - 4), kHi = std::min(127, pa.key + 4);
+    for (int k = kLo; k <= kHi; ++k) {
+      for (int b : byKey_[k]) consider(b);
+      for (int b : byPedal_[k]) consider(b);
     }
     std::sort(cand.begin(), cand.end());
     for (int c = 0; c < 4 && c < int(cand.size()); ++c) {
@@ -2148,7 +2327,8 @@ void OrganModel::drawPallet(int div, int key, bool opening) {
   }
   static const double kSoft = knob("PJ_ORGAN_SOFTTOUCH", 1.0);
   const double slow = 1 + kSoft * touch * (opening ? 1.5 : 1.0);
-  const double t = ((opening ? 0.024 : 0.030) + bass) * slow + kVar * palletRng_.uniform();
+  static const double kPallet = knob("PJ_ORGAN_PALLET", 1.0);
+  const double t = ((opening ? 0.024 : 0.030) * kPallet + bass) * slow + kVar * palletRng_.uniform();
   (opening ? palletOpen_ : palletClose_)[div][key] = float(std::max(0.004, t));
 }
 
@@ -2184,7 +2364,7 @@ double OrganModel::liveTouch(int midi) {
   }
   recent_.push_back({now_, midi});
   if (midi >= 60) groupTop_ = std::max(groupTop_, midi);
-  if (std::getenv("PJ_ORGAN_TOUCHDBG") && t > 0)
+  if (knob("PJ_ORGAN_TOUCHDBG", 0) > 0 && t > 0)
     say(stderr, "touch %.2f s key %d (previous %d): %.2f\n", now_ / fs_, midi, prevHigh_, t);
   return t;
 }
@@ -2261,7 +2441,7 @@ std::vector<std::string> organRegistrationTokens(const std::string& list) {
     const size_t e = std::min(list.find(',', at), list.size());
     std::string tok = list.substr(at, e - at);
     for (const Preset& pr : kPresets)
-      if (tok == pr.name) tok = pr.stops;
+      if (presetNamed(pr, tok, list.find(',') == std::string::npos)) tok = pr.stops;
     for (size_t b = 0; b <= tok.size();) {
       const size_t f = std::min(tok.find(',', b), tok.size());
       if (f > b) toks.push_back(tok.substr(b, f - b));
@@ -2324,7 +2504,7 @@ void OrganModel::setRegistration(const std::string& list) {
     const size_t e = std::min(list.find(',', at), list.size());
     std::string tok = list.substr(at, e - at);
     for (const Preset& pr : kPresets)
-      if (tok == pr.name) tok = pr.stops;
+      if (presetNamed(pr, tok, list.find(',') == std::string::npos)) tok = pr.stops;
     if (!tok.empty()) stops += (stops.empty() ? "" : ",") + tok;
     at = e + 1;
   }
@@ -2403,11 +2583,11 @@ void OrganModel::headStart(Pipe& pp) {
     const int N = int(organHist_.size());
     double wsum = 0;
     for (int k = 0; k < n && k < 32; ++k) {
-      std::complex<double> acc = 0, ph = std::polar(1.0, -2 * M_PI * hz[k] / fs_ * (N - 1));
-      const std::complex<double> rot = std::polar(1.0, 2 * M_PI * hz[k] / fs_);
+      std::complex<double> acc = 0, ph = std::polar(1.0, -2 * math::kPi * hz[k] / fs_ * (N - 1));
+      const std::complex<double> rot = std::polar(1.0, 2 * math::kPi * hz[k] / fs_);
       double ws = 0;
       for (int t = 0; t < N; ++t) {
-        const double w = 0.5 - 0.5 * std::cos(2 * M_PI * (t + 0.5) / N);
+        const double w = 0.5 - 0.5 * std::cos(2 * math::kPi * (t + 0.5) / N);
         acc += w * double(organHist_[(organPos_ + t) % N]) * std::conj(ph);
         ph *= rot;
         ws += w;
@@ -2466,8 +2646,10 @@ void OrganModel::refreshKeys() {
       Pipe& pp = pipes_[i];
       // (its key down; or, by an octave coupler on its chest, the key an octave above or below)
       bool keyDown = keyOnChest(pp.div, m);
-      if (!keyDown && ((octDown_[pp.div] && keyOnChest(pp.div, m + 12)) || (octUp_[pp.div] && keyOnChest(pp.div, m - 12))))
-        keyDown = oct = drawn_[pp.stop];
+      if (!keyDown && ((octDown_[pp.div] && keyOnChest(pp.div, m + 12)) || (octUp_[pp.div] && keyOnChest(pp.div, m - 12)))) {
+        keyDown = true;
+        oct |= drawn_[pp.stop];
+      }
       const bool want = keyDown && drawn_[pp.stop];
       chan[pp.div] |= want;
       if (drawn_[pp.stop]) drain[pp.div] += pp.flow;
@@ -2608,6 +2790,12 @@ void OrganModel::resetAir() {
   for (Pipe& p : pipes_) {
     p.p.reset();
     p.y = 0;
+    p.footPrev = 0;
+    p.keyed = false;
+    p.live = p.puffLive = false;
+    std::fill(std::begin(p.blk), std::end(p.blk), 0.0f);
+    std::fill(std::begin(p.blkTop), std::end(p.blkTop), 0.0f);
+    std::fill(std::begin(p.blkPuff), std::end(p.blkPuff), 0.0f);
     if (p.decOn) {
       p.dec.reset();
       p.decTop.reset();
@@ -2619,8 +2807,26 @@ void OrganModel::resetAir() {
     p.speech.was = false;
     p.speech.hold = 0;
   }
+  for (auto& g : grooveOpen_) std::fill(std::begin(g), std::end(g), false);
   for (Enclosure& e : enc_) e.reset();
   wind_.reset();
+  std::fill(std::begin(windNow_), std::end(windNow_), 1.0f);
+  for (auto& row : windBlk_) std::fill(std::begin(row), std::end(row), 1.0f);
+  std::fill(std::begin(church_), std::end(church_), 0.0f);
+  std::fill(std::begin(naveIn_), std::end(naveIn_), 0.0f);
+  std::fill(std::begin(naveL_), std::end(naveL_), 0.0f);
+  std::fill(std::begin(naveR_), std::end(naveR_), 0.0f);
+  std::fill(std::begin(naveP_), std::end(naveP_), 0.0f);
+  std::fill(std::begin(naveDiff_), std::end(naveDiff_), 0.0f);
+  for (auto& row : roomOut_) std::fill(std::begin(row), std::end(row), 0.0f);
+  std::fill(organHist_.begin(), organHist_.end(), 0.0f);
+  organPos_ = 0;
+  for (auto& row : encOut_) row.fill(0.0f);
+  for (auto& row : encField_) row.fill(0.0f);
+  for (auto& row : encRest_)
+    for (auto& ch : row) ch.fill(0.0f);
+  for (auto& row : zoneNow_) row.fill(0.0f);
+  for (auto& row : zoneIn_) row.fill(0.0f);
   for (Mic& mc : mic_) {
     mc.lo1 = mc.lo2 = 0;
     std::fill(std::begin(mc.ringL), std::end(mc.ringL), 0.0f);
@@ -2636,6 +2842,8 @@ void OrganModel::resetAir() {
   side_.clear();
   last_ = 0;
   blockPos_ = kBlock;
+  // Re-open any keys still held so resetAir() recovers cleanly without stranding held notes silent (Tbc00a233).
+  refreshKeys();
 }
 
 // The enclosures' places in the church (src/organroom.h's coordinates: the
@@ -2719,15 +2927,14 @@ void OrganModel::buildPaths() {
       int from = pp.rsrc;
       if (pp.p.reed) {
         if (!pp.speech.on) continue;
-        Vec3 top = pp.at;
-        top.y += 0.95 * 343 / (2 * pp.hz);
-        OrganRoom::V3 w = world(pp.enc, top);
+        // addRank() already placed reed pp.at at the resonator top; do not add resonator length twice (T9efb0601).
+        OrganRoom::V3 w = world(pp.enc, pp.at);
         w.z = nave_.caseBox(placeOf(pp.enc).caseId).hi.z + 0.05;
         from = nave_.addSource(w, OrganRoom::kNoCase, false, 0.25, 0.0, setOf(pp.enc), pp.hz);
       }
       Rng h(streamSeed(Stream::kOrganPipeAim, uint32_t(pp.stop), uint32_t(pp.key), uint32_t(pp.enc)));  // (the pipe's own: its stop, key, enclosure)
       auto draw = [&] { return h.sym(); };
-      const double yaw = draw() * 55 * M_PI / 180, pitch = draw() * 20 * M_PI / 180;
+      const double yaw = draw() * 55 * math::kPi / 180, pitch = draw() * 20 * math::kPi / 180;
       pp.rpuff = nave_.addAimed(from, {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)}, kLobe);
     }
   }
@@ -2785,8 +2992,8 @@ void OrganModel::takeEarly(int n, float* l, float* r, float g) {
   earlyL_.clear();
   earlyR_.clear();
   if (naveOn_) {
-    // (the late field as the shared room's was: its microphones' gain (in g)
-    // and the player's velocity, not the instrument's gain and level trim)
+    // (the late field: its microphones' gain, the player's velocity and the level trim (in g), as the early sound's,
+    // x lateTrim_: setupNave)
     const int hl = int(lateL_.size()), ml = std::min(n, hl);
     const float gl = g * lateTrim_ * naveGain_;
     for (int i = 0; i < ml; ++i) {
@@ -2948,7 +3155,7 @@ void OrganModel::renderEnclosure(int e) {
         if (pp.keyed) {
           ++L.since;
           ++L.sounding;
-          if (L.prev < 0 && v >= 0 && L.since > long(std::max(0.15, 20 / pp.target) * fs_)) {  // (once spoken)
+          if (L.prev < 0 && v >= 0 && L.since > int64_t(std::max(0.15, 20 / pp.target) * fs_)) {  // (once spoken)
             const double t = double(L.sounding) - v / (v - L.prev);
             if (L.lastCross >= 0) {
               // (against where it is meant to be now: its just offset too)
@@ -3041,14 +3248,14 @@ void OrganModel::justSolve() {
   // own and the other new keys, and the keys the score has on then. Keys about to be let go do not
   // pull it; keys about to come do, as partners only, each tuned when it lands.)
   bool virt[128] = {};
-  if (gTemperament == kJyrkiHeuristic && jiAheadN_ > 0 && now_ - jiAheadAt_ < long(0.04 * fs_)) {
+  if (gTemperament == kJyrkiHeuristic && jiAheadN_ > 0 && now_ - jiAheadAt_ < int64_t(0.04 * fs_)) {
     bool ahead[128] = {};
     for (int q = 0; q < jiAheadN_; ++q) ahead[jiAhead_[q] & 127] = true;
     int k = 0, list[64];
     for (int m = 0; m < 128 && k < 64; ++m) {
-      bool down = held_[m];
+      bool down = held_[m] || octHeld_[m];
       for (int d = 0; d < 4; ++d) down |= heldOn_[d][m];
-      const bool landing = down && now_ - jiSince_[m] < long(0.04 * fs_);
+      const bool landing = down && now_ - jiSince_[m] < int64_t(0.04 * fs_);
       if (!landing && !ahead[m]) continue;
       list[k++] = m;
       virt[m] = !down;
@@ -3060,7 +3267,7 @@ void OrganModel::justSolve() {
     }
   }
   const bool same = sig == jiSig_;
-  if (same && now_ - jiSolved_ < long(0.1 * fs_)) return;
+  if (same && now_ - jiSolved_ < int64_t(0.1 * fs_)) return;
   const double decay = same ? std::exp(-double(now_ - jiSolved_) / fs_ / 3.0) : 1.0;
   jiSig_ = sig;
   jiSolved_ = now_;
@@ -3133,7 +3340,7 @@ void OrganModel::justSolve() {
       for (auto& p : mer) pw += p.second * p.second;
       for (auto& p : mer) p.second /= std::sqrt(std::max(pw, 1e-30));
       spec[i] = mer;
-      if (std::getenv("PJ_JI_SPECDBG")) {  // (its 32 strongest partials: frequency / the key's 8' pitch, level)
+      if (knob("PJ_JI_SPECDBG", 0) > 0) {  // (its 32 strongest partials: frequency / the key's 8' pitch, level)
         std::fprintf(stderr, "spec key %d:", m);
         for (auto& p : spec[i]) std::fprintf(stderr, " %.3f:%.4f", std::exp2(p.first), p.second);
         std::fprintf(stderr, "\n");
@@ -3192,12 +3399,12 @@ void OrganModel::justSolve() {
       continue;
     }
     double t = c[i];
-    if (young[i] && now_ - jiPlanAt_[note[i]] < long(0.25 * fs_)) t = jiPlan_[note[i]];
+    if (young[i] && now_ - jiPlanAt_[note[i]] < int64_t(0.25 * fs_)) t = jiPlan_[note[i]];
     // (a short note keeps the tuning it started with: its pitch is hard to place, a bend in it is not.
     // Only a key held past PJ_JI_SHORT_MS, 600, moves, and a little at a time)
-    static const double kShortMs = knob("PJ_JI_SHORT_MS", 600);
+    static const double kShortMs = std::clamp(knob("PJ_JI_SHORT_MS", 600), 0.0, 1e9);
     if (!young[i]) {
-      const bool isShort = now_ - jiSince_[note[i]] < long(kShortMs * 1e-3 * fs_);
+      const bool isShort = now_ - jiSince_[note[i]] < int64_t(kShortMs * 1e-3 * fs_);
       t = isShort ? jiTarget_[note[i]] : std::clamp(t, jiTarget_[note[i]] - 3, jiTarget_[note[i]] + 3);
     }
     jiTarget_[note[i]] = std::clamp(t, -lim[i], lim[i]);
@@ -3233,18 +3440,18 @@ void OrganModel::justGlide() {
 // flat on the whole, -0.1 of the flues' rise.
 void OrganModel::climateStep() {
   static const double kDT = knob("PJ_ORGAN_WARMUP_C", 1.0), kDRH = knob("PJ_ORGAN_WARMUP_RH", 5.0),
-                      kSecs = knob("PJ_ORGAN_WARMUP_SECS", 600), kReed = knob("PJ_ORGAN_WARMUP_REED", -0.1);
+                      kSecs = knob("PJ_ORGAN_WARMUP_SECS", 600);
   if (now_ % (kBlock * 512) != 0) return;
   const double u = std::clamp(double(now_) / fs_ / std::max(kSecs, 1.0), 0.0, 1.0);
   const double flue = 1200 * std::log2(std::sqrt((293.15 + kDT * u) / 293.15) * (1 + 0.000035 * kDRH * u));
-  double before[16];
-  std::copy(encAir_, encAir_ + 16, before);
   airStep(double(now_) / fs_);
+  // Compare against last-applied encAirApplied_ so slow draft dissipation retunes cleanly (T6032b5e2).
   bool moved = std::fabs(flue - climate_[0]) >= 0.02;
-  for (size_t e = 0; e < enc_.size(); ++e) moved |= std::fabs(encAir_[e] - before[e]) * 2.95 >= 0.02;
+  for (size_t e = 0; e < enc_.size(); ++e) moved |= std::fabs(encAir_[e] - encAirApplied_[e]) * 2.95 >= 0.02;
   if (!moved) return;
   climate_[0] = flue;
-  climate_[1] = kReed * flue;
+  climate_[1] = kWarmupReed_ * flue;
+  std::copy(encAir_, encAir_ + 16, encAirApplied_);
   for (int i = 0; i < int(pipes_.size()); ++i) retune(i);
 }
 
@@ -3271,7 +3478,7 @@ void OrganModel::airStep(double t) {
     }
     air_.push_back(ev);
     static const char* kWhere[5] = {"the main case and the Positiv", "the swell boxes", "the left side", "the right side", "the nave"};
-    if (std::getenv("PJ_ORGAN_SAY"))
+    if (knob("PJ_ORGAN_SAY", 0) > 0)
       say(stderr, "organ: at %.0f s %s air (%+.1f C) reaches %s\n", t, ev.dT > 0 ? "warm" : "cold", ev.dT, kWhere[ev.region]);
     // (the next, exponentially apart)
     airNext_ = t - kEvery * std::log(std::max(1e-3, 0.5 + 0.5 * airRng_.uniform()));
@@ -3282,9 +3489,9 @@ void OrganModel::airStep(double t) {
     const AirEvent& ev = air_[i];
     const double a = t - ev.t0;
     double w;
-    if (a < ev.rise) w = 0.5 - 0.5 * std::cos(M_PI * a / ev.rise);
+    if (a < ev.rise) w = 0.5 - 0.5 * std::cos(math::kPi * a / ev.rise);
     else if (a < ev.rise + ev.hold) w = 1;
-    else if (a < ev.rise + ev.hold + ev.fall) w = 0.5 + 0.5 * std::cos(M_PI * (a - ev.rise - ev.hold) / ev.fall);
+    else if (a < ev.rise + ev.hold + ev.fall) w = 0.5 + 0.5 * std::cos(math::kPi * (a - ev.rise - ev.hold) / ev.fall);
     else {
       air_.erase(air_.begin() + i);
       continue;
@@ -3362,13 +3569,17 @@ void OrganModel::renderBlock() {
     for (int d = 0; d < 4; ++d) windBlk_[d][s] = windFix_ > 0 ? windFix_ : wind_.pressure(d);
   }
   // (PJ_WIND_TRACE: each block's time, the four chests' pressures (their pallet boxes'), the reservoirs',
-  // the demand (L/s), the swell's tremulant's rate now)
-  static FILE* trace = std::getenv("PJ_WIND_TRACE") ? std::fopen(std::getenv("PJ_WIND_TRACE"), "w") : nullptr;
-  if (trace)
-    std::fprintf(trace, "%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %.2f %.2f %.2f %.3f\n", double(now_) / fs_,
-                 wind_.pressure(0), wind_.pressure(1), wind_.pressure(2), wind_.pressure(3), wind_.reservoir(0),
-                 wind_.reservoir(1), wind_.reservoir(2), wind_.reservoir(3), demand[0], demand[1], demand[2], demand[3],
-                 wind_.tremHz(1));
+  // the demand (L/s), the swell's tremulant's rate now; per-instance checked handle, T924a6a2d)
+  if (windTrace_ && !windTraceErr_) {
+    if (std::fprintf(windTrace_, "%.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.2f %.2f %.2f %.2f %.3f\n", double(now_) / fs_,
+                     wind_.pressure(0), wind_.pressure(1), wind_.pressure(2), wind_.pressure(3), wind_.reservoir(0),
+                     wind_.reservoir(1), wind_.reservoir(2), wind_.reservoir(3), demand[0], demand[1], demand[2], demand[3],
+                     wind_.tremHz(1)) < 0 ||
+        std::ferror(windTrace_)) {
+      windTraceErr_ = true;
+      std::fprintf(stderr, "organ: write error on PJ_WIND_TRACE: %s\n", std::strerror(errno));
+    }
+  }
 }
 
 float OrganModel::sample() {
@@ -3453,14 +3664,37 @@ const float* OrganModel::takeSide(int n) {
 
 OrganPlayer::OrganPlayer(OrganModel& m) : Performer(m), m_(m) {
   zones_ = m.zones();
-  if (const char* e = std::getenv("PJ_ORGAN_SPLITS")) std::sscanf(e, "%d,%d", &split1_, &split2_);
+  if (const char* e = std::getenv("PJ_ORGAN_SPLITS"); e && *e) {
+    char *end1 = nullptr, *end2 = nullptr;
+    const long s1 = std::strtol(e, &end1, 10);
+    bool ok = end1 && end1 != e;
+    if (ok) {
+      while (*end1 == ' ' || *end1 == '\t') ++end1;
+      ok = *end1 == ',';
+    }
+    long s2 = 0;
+    if (ok) {
+      s2 = std::strtol(end1 + 1, &end2, 10);
+      ok = end2 && end2 != end1 + 1;
+      if (ok) {
+        while (*end2 == ' ' || *end2 == '\t') ++end2;
+        ok = *end2 == '\0' && s1 >= 0 && s1 < s2 && s2 <= 127;
+      }
+    }
+    if (ok) {
+      split1_ = int(s1);
+      split2_ = int(s2);
+    } else {
+      std::fprintf(stderr, "PJ_ORGAN_SPLITS=%s: expected s1,s2 with 0 <= s1 < s2 <= 127: defaults %d,%d used\n",
+                   e, split1_, split2_);
+    }
+  }
   pedalUp_ = int(knob("PJ_ORGAN_PEDAL_UP", 12));
   std::fill(std::begin(keyDiv_), std::end(keyDiv_), -1);
 }
 
 void OrganPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
-  note_ = midi;
   blowing_ = true;
   if (!zones_) {
     // (a key beyond the manuals' C2..C7 played octaves in, as -play's fold (PJ_ORGAN_FOLD) does for a
@@ -3473,6 +3707,7 @@ void OrganPlayer::noteOn(int midi, int velocity) {
       while (key < OrganModel::kLo) key += 12;
       while (key > OrganModel::kHi) key -= 12;
     }
+    note_ = key;
     keyTo_[midi] = key;
     keyDiv_[midi] = 0;
     m_.open(key);
@@ -3493,10 +3728,18 @@ void OrganPlayer::noteOn(int midi, int velocity) {
   } else if (zone == 1) {
     div = 1;
   } else {
-    div = organZoneRegistration(std::max(level_, 0)).rightHand;
+    div = rightHand_ >= 0 ? rightHand_ : organZoneRegistration(std::max(level_, 0)).rightHand;
     while (key > OrganModel::kHi) key -= 12;
   }
-  if (keyDiv_[midi] >= 0) m_.closeOn(keyDiv_[midi], keyTo_[midi]);
+  if (keyDiv_[midi] >= 0) {
+    const int prevDiv = keyDiv_[midi], prevKey = keyTo_[midi];
+    keyDiv_[midi] = -1;
+    bool stillHeld = false;
+    for (int m = 0; m < 128; ++m)
+      if (keyDiv_[m] == prevDiv && keyTo_[m] == prevKey) { stillHeld = true; break; }
+    if (!stillHeld) m_.closeOn(prevDiv, prevKey);
+  }
+  note_ = key;
   keyDiv_[midi] = div;
   keyTo_[midi] = key;
   m_.openOn(div, key);
@@ -3508,26 +3751,27 @@ void OrganPlayer::noteOn(int midi, int velocity) {
 // of the same split: a hand running across key 48 or 65 keeps its division. (0: the fixed splits, as
 // before 2026-12-04.)
 int OrganPlayer::zoneOf(int midi) {
-  static const int kH = int(knob("PJ_ORGAN_SPLITHYST", 4));
-  static const double kHold = knob("PJ_ORGAN_SPLITHOLD", 1.5);
+  const int kH = int(knob("PJ_ORGAN_SPLITHYST", 4));
+  const double kHold = knob("PJ_ORGAN_SPLITHOLD", 1.5);
   int z = midi < split1_ ? 0 : midi < split2_ ? 1 : 2;
-  if (kH <= 0) return z;
-  const int b = std::abs(midi - split1_) <= std::abs(midi - split2_) ? split1_ : split2_;
-  const int below = b == split1_ ? 0 : 1;  // (the zones either side of it: below, below + 1)
-  if (midi >= b - kH && midi < b + kH) {
-    const Recent* line = nullptr;
-    for (int i = 0; i < std::min(recentN_, 16); ++i) {
-      const Recent& r = recent_[i];
-      const int d = std::abs(r.key - midi);
-      if (clock_ - r.at > kHold || d > 7) continue;
-      // (its line: near in pitch and in time, a semitone weighed as a quarter of a second)
-      if (!line || d + 4 * (clock_ - r.at) < std::abs(line->key - midi) + 4 * (clock_ - line->at)) line = &r;
+  if (kH > 0) {
+    const int b = std::abs(midi - split1_) <= std::abs(midi - split2_) ? split1_ : split2_;
+    const int below = b == split1_ ? 0 : 1;  // (the zones either side of it: below, below + 1)
+    if (midi >= b - kH && midi < b + kH) {
+      const Recent* line = nullptr;
+      for (int i = 0; i < std::min(recentN_, 16); ++i) {
+        const Recent& r = recent_[i];
+        const int d = std::abs(r.key - midi);
+        if (clock_ - r.at > kHold || d > 7) continue;
+        // (its line: near in pitch and in time, a semitone weighed as a quarter of a second)
+        if (!line || d + 4 * (clock_ - r.at) < std::abs(line->key - midi) + 4 * (clock_ - line->at)) line = &r;
+      }
+      if (line && (line->div == below || line->div == below + 1)) z = line->div;
     }
-    if (line && (line->div == below || line->div == below + 1)) z = line->div;
+    recent_[recentN_++ % 16] = {clock_, midi, z};
+    if (recentN_ >= 32) recentN_ -= 16;
   }
-  recent_[recentN_++ % 16] = {clock_, midi, z};
-  if (recentN_ >= 32) recentN_ -= 16;
-  if (std::getenv("PJ_ORGAN_ZONEDBG")) std::fprintf(stderr, "zone %.2f s key %d: %d\n", clock_, midi, z);
+  if (knob("PJ_ORGAN_ZONEDBG", 0) > 0) std::fprintf(stderr, "zone %.2f s key %d: %d\n", clock_, midi, z);
   return z;
 }
 
@@ -3537,15 +3781,16 @@ void OrganPlayer::zoneLevel() {
   const double x = std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
   const int level = x < 0.04 ? -1 : std::clamp(int((x - 0.04) / 0.12), 0, 7);
   if (level == level_) return;
-  const int oldHand = organZoneRegistration(std::max(level_, 0)).rightHand;
+  const int oldHand = rightHand_;
   level_ = level;
   if (level < 0) {
     m_.setRegistration("");
   } else {
     const ZoneRegistration z = organZoneRegistration(level);
+    rightHand_ = z.rightHand;
     m_.setRegistration(z.stops);
     m_.setSwell(z.swell);
-    if (z.rightHand != oldHand)
+    if (oldHand >= 0 && z.rightHand != oldHand)
       for (int k = 0; k < 128; ++k)
         if (keyDiv_[k] == oldHand) {  // (the right hand's keys, wherever its line put them)
           m_.closeOn(oldHand, keyTo_[k]);
@@ -3554,7 +3799,7 @@ void OrganPlayer::zoneLevel() {
         }
   }
   const char* name = OrganModel::dynamicName(x);
-  if (name != lastLevel_ && std::getenv("PJ_ORGAN_SAY")) say(stderr, "organ: %s\n", name);
+  if (name != lastLevel_ && knob("PJ_ORGAN_SAY", 0) > 0) say(stderr, "organ: %s\n", name);
   lastLevel_ = name;
 }
 
@@ -3571,8 +3816,11 @@ void OrganPlayer::noteOff(int midi) {
   }
   midi &= 127;
   if (keyDiv_[midi] < 0) return;
-  m_.closeOn(keyDiv_[midi], keyTo_[midi]);
+  const int div = keyDiv_[midi], key = keyTo_[midi];
   keyDiv_[midi] = -1;
+  for (int m = 0; m < 128; ++m)
+    if (keyDiv_[m] == div && keyTo_[m] == key) return;
+  m_.closeOn(div, key);
 }
 
 void OrganPlayer::setHold(bool) {}  // (an organ has no sustain pedal)
@@ -3590,7 +3838,7 @@ void OrganPlayer::render(float* out, int n) {
     const double x = std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
     m_.setRoller(x);
     const char* name = OrganModel::dynamicName(x);
-    if (name != lastDyn_ && std::getenv("PJ_ORGAN_SAY")) say(stderr, "organ: %s\n", name);
+    if (name != lastDyn_ && knob("PJ_ORGAN_SAY", 0) > 0) say(stderr, "organ: %s\n", name);
     lastDyn_ = name;
   } else {
     m_.setSwell(std::clamp(1.5 * (dyn_ + breathCtl_), 0.03, 1.0));

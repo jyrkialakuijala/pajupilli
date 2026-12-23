@@ -16,8 +16,8 @@
 // Ensemble::windEar) hear it through bandPull (below), and write back where they have each note
 // (setCents), so the others hear them as played.
 // The order of hearing (research/fretless_bass.md 7.6): a note of a part that tunes by ear (byEar)
-// is heard only by the notes that came after it, more than 35 ms later; of notes begun within
-// 35 ms of each other (a chord struck together) the lower is heard by the higher (a unison: the
+// is heard only by the notes that came after it; notes begun within 35 ms of the first of them
+// are one group (a chord struck together), where the lower is heard by the higher (a unison: the
 // lower channel by the higher). The newcomer fits in, as within a section (Ensemble::retune: the
 // young fit the old). Who hears whom is then a fixed order, never a loop: two winds cannot chase
 // each other round (A to B's -14 c, B to A's, ...), the first of them hears only the fixed-pitch
@@ -27,6 +27,7 @@
 // temperament, as far as they are alone (with a piano sounding, the piano holds them).
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 namespace pajupilli {
@@ -49,21 +50,33 @@ struct BandNote {
   double at = 0;      // when it began (s, the set's clock)
   bool byEar = false; // its part tunes it by ear (heard in order: above)
   bool wind = false;  // ... a wind's (its cents in the winds' common healing: drift())
-  double earShare = 0;  // (a wind's) how much of its pull comes from other parts tuning by ear
+  double group = 0;   // when the notes it began together with (within 35 ms) began: the order of hearing's
+  double earShare = 0;  // (a wind's) how much of its pull comes from other wind parts tuned by ear (ear == 2)
+  // Cached normalized spectrum (refreshed in SoundingSet::on/setCents so bandPull avoids per-block recomputation).
+  double cachedG0 = 0, cachedInvQp = 0, cachedA4Cents = -1e9, cachedCents = -1e9;
+  float cachedQw[24] = {};
+  int cachedNq = 0;
+  bool cachedTube = false;
 };
 
 class SoundingSet {
  public:
   // ear: 0 a fixed pitch, 1 tuned by ear (the fretless), 2 a wind by ear.
   // rings: the note rings on after its key whatever its family (a koto's strings: nothing stops them).
-  void on(int ch, int key, int pitch, int velocity, int fam, int ear = 0, bool rings = false);
+  // cents: how the note is tuned against equal temperament, where its instrument is tuned and does not tune by ear
+  // (BandNote::cents); kAsGrand: a piano's as the concert grand's, any other's 0.
+  // name, sounding: the instrument's, and its key, for how fast its note falls (src/decay_data.h, measured; none: its family's).
+  static constexpr double kAsGrand = 1e9;
+  void on(int ch, int key, int pitch, int velocity, int fam, int ear = 0, bool rings = false, double cents = kAsGrand, const char* name = nullptr);
   void off(int ch, int key);
   void pedal(int ch, bool down);
   void step(double dt);              // the ringing notes fall; the faint leave
   void setCents(int ch, int key, double cents);
   const std::vector<BandNote>& notes() const { return n_; }
   unsigned version() const { return version_; }  // changes whenever a note comes or goes
-  bool pedalDown(int ch) const { return ch >= 0 && ch < 16 && pedal_[ch]; }
+  bool pedalDown(int ch) const { return ch >= 0 && size_t(ch) < pedal_.size() && pedal_[size_t(ch)] != 0; }
+  // The group (BandNote::group) of a note begun at `at`: a listener's.
+  double groupOf(double at) const;
   double now() const { return t_; }  // (the clock: step's dt summed)
   // The winds' common healing (c/s; research/fretless_bass.md 7.6): the wind notes' tuning, each
   // as far as its pull comes from other winds (earShare: what the fixed-pitch parts ask for is
@@ -77,8 +90,11 @@ class SoundingSet {
 
  private:
   std::vector<BandNote> n_;
-  double t_ = 0, drift_ = 0;
-  bool pedal_[16] = {};
+  double t_ = 0, drift_ = 0, group_ = -1e9;
+  static constexpr int kRecentGroups = 32;
+  double recentGroups_[kRecentGroups] = {};
+  int recentGroupCount_ = 0, recentGroupHead_ = 0;
+  std::vector<uint8_t> pedal_;
   unsigned version_ = 0;
 };
 
@@ -111,12 +127,30 @@ struct BandListener {
   // before it in the order of hearing; the note itself (same pitch, begun within 35 ms) left out.
   bool hearOwn = false;
 };
-// (earWeight: the part of the weight from notes tuned by ear, if asked.)
+// (earWeight: the part of the weight from wind notes tuned by ear (ear == 2), if asked.)
 double bandPull(const SoundingSet& band, const BandListener& me, double* weight, double* earWeight = nullptr);
-// (-play) The file is a jazz trio's (a piano and an upright bass: src/midifile.cc's rule): its GM
-// 36 is an upright, and a fretless forced onto it plays its keyboard legato without slides.
+// (-play) Set by the file player as it reads the file, one file a process. The file is a jazz band's: a piano and an
+// upright bass among whatever else plays (src/midifile.cc's rule): its GM 36 is an upright, and a fretless forced onto
+// it plays its keyboard legato without slides. (The trio proper is the next one.)
 bool& jazzBandFile();
 // (-play) ... and only pianos, the upright and the drums in it (src/midifile.cc gJazzTrio).
 bool& jazzTrioFile();
+
+// RAII scope guard that restores jazzBandFile() and jazzTrioFile() on scope exit so sequential
+// in-process renders never leak per-file jazz flags.
+struct ScopedJazzBandFile {
+  bool prevBand, prevTrio;
+  ScopedJazzBandFile() : prevBand(jazzBandFile()), prevTrio(jazzTrioFile()) {}
+  ScopedJazzBandFile(bool band, bool trio) : prevBand(jazzBandFile()), prevTrio(jazzTrioFile()) {
+    jazzBandFile() = band;
+    jazzTrioFile() = trio;
+  }
+  ~ScopedJazzBandFile() {
+    jazzBandFile() = prevBand;
+    jazzTrioFile() = prevTrio;
+  }
+  ScopedJazzBandFile(const ScopedJazzBandFile&) = delete;
+  ScopedJazzBandFile& operator=(const ScopedJazzBandFile&) = delete;
+};
 
 }  // namespace pajupilli

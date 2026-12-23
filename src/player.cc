@@ -7,7 +7,12 @@
 #include <cstdlib>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <mutex>
+#include <set>
+#include <string>
+#include <utility>
 
 #include "director.h"
 #include "knob.h"
@@ -67,14 +72,14 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   pipes_ = inst_.design && inst_.design->pipes;
   shaku_ = std::strcmp(inst_.name, "shakuhachi") == 0;
   flattBy_ = std::strcmp(inst_.family, "recorder") == 0 || std::strcmp(inst_.name, "baroque-flute") == 0 ? 1
-             : std::strcmp(inst_.name, "whistle") == 0 || std::strcmp(inst_.name, "ocarina") == 0 ? 2 : 0;  // (a pan flute; the blown bottles, a pan flute of glass)
+             : std::strcmp(inst_.family, "whistle") == 0 || std::strcmp(inst_.family, "ocarina") == 0 ? 2 : 0;  // (a pan flute; the blown bottles, a pan flute of glass)
   bottles_ = pipes_ && inst_.design->pipes[0].neck > 0;
   kJugTrim_ = knob("PJ_JUGTRIM", kJugTrim_);
   kBend_ = knob("PJ_PAN_BENDK", kBend_);
   kBendProb_ = knob("PJ_PAN_BEND", kBendProb_);
   kVialTrim_ = knob("PJ_VIALTRIM", kVialTrim_);
   kJugKick_ = knob("PJ_JUG_KICK", kJugKick_);
-  kJugKickT_ = knob("PJ_JUG_KICKT", kJugKickT_);
+  kJugKickT_ = knobFrom("PJ_JUG_KICKT", kJugKickT_, 0, true, "the pop's periods (PJ_JUG_KICK=0: no pop)");
   kJugKickTop_ = knob("PJ_JUG_KICKTOP", kJugKickTop_);
   kJugKickW_ = knob("PJ_JUG_KICKW", kJugKickW_);
   kJugKickWTau_ = std::max(1e-4, knob("PJ_JUG_KICKWTAU", kJugKickWTau_));
@@ -113,24 +118,25 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   // D4 by 3.4 dB and its centroid by 7 % (dry, no gain), now 5.4 dB and 23 % (and -12 .. +2 c, was
   // -4 .. 0). From the second octave up the notes hold only from about mezzo-forte: as before. The
   // concert flutes only: the piccolo, alto and bass flutes with it broke slurs (tools/test.py family:
-  // piccolo 62->74 at 0.8 8 c, alto 71->74 at 0.2 42 frames off, bass 84->86 25 %); the duct and
-  // end-blown flutes keep 0.6: the recorders' levels are the owner's (key by key, "never refit").
+  // piccolo 62->74 at 0.8 8 c, alto 71->74 at 0.2 42 frames off, bass 84->86 25 %); the
+  // end-blown flutes keep 0.6; the duct flutes have their own, PJ_DUCTDYNP below (or PJ_REC_DYNP), and this does nothing there.
   kDynP_ = knob("PJ_DYNP", inst_.kind == Kind::kFlute && (!std::strcmp(inst_.name, "flute") || !std::strcmp(inst_.name, "flute-c")) ? 1.05 : 0.6);
   kVelDyn_ = knob("PJ_VELDYN", 0.35);
   kDuctDynP_ = knob("PJ_DUCTDYNP", 0.35);  // (a duct's breath from pp to ff, x e^(this (dyn - 0.5)))
   // (the recorders: a wider breath, x e^(PJ_REC_DYNP 1.0 (dyn - 0.5)): its colour moves with the dynamics, the
   // sharpness it brings shaded away (shadePitch_); the level stays the gain's, the owner's key by key)
   // (off by default: tried 2026-12-14 on the soprano's G5, v20 -> v127, the centroid went 1.35 1.55 1.30 1.85 1.46
-  // 1.45 x f0: the shaded vent darkens the tone as much as the breath brightens it, and the loud end came 2-3 dB
-  // over the owner's levels; the shading needs the darkening offset, or the breath's colour shaped, first)
+  // 1.45 x f0, up and down with no clear rise for the breath: one note, one reading each, unexplained; and the loud end
+  // came 2-3 dB over the owner's levels)
   shadePitch_ = std::strcmp(inst_.family, "recorder") == 0 && knob("PJ_REC_SHADE", 0) > 0;
   if (shadePitch_) kDuctDynP_ = knob("PJ_REC_DYNP", 1.0);
   air_ = knob("PJ_AIR", 0.35);
   wander_ = knob("PJ_WANDER", 1);
   kAttackKick_ = knob("PJ_ATTACKKICK", 1);
   // Ocarina swell, wobble & residual hiss steadying (PJ_OCARINA_STEADY=1, OrchestraReview
-  // Saxophones/Flutes #9): keeps wobble < 1.5 c, post-attack overshoot < 1 dB, noise < -30 dB.
-  if (std::strcmp(inst_.name, "ocarina") == 0 && knob("PJ_OCARINA_STEADY", 1) > 0) {
+  // Saxophones/Flutes #9): less wander, attack push and breath, aimed at a wobble under 1.5 c, an
+  // overshoot after the attack under 1 dB and noise under -30 dB (the aims: nothing here measures them).
+  if (std::strcmp(inst_.family, "ocarina") == 0 && knob("PJ_OCARINA_STEADY", 1) > 0) {  // (all three sizes; until 2026-12-20 the alto alone)
     wander_ *= 0.30;
     kAttackKick_ *= 0.20;
     breath_ *= 0.55;
@@ -154,11 +160,35 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
   kJoinTry_ = int(knob("PJ_JOINTRY", 0));        // (experiments: every overlapped key joined so)
 }
 
+// A note's finger gain before the ear has judged it (PJ_FLATT_PRIOR: the flattement's, below).
+// The dip the finger's flattement is given at its whole reach (cents, PJ_FLATT_CENTS), peak. 23: what the owner heard
+// and approved ("eased 1/4, 1/2, full", 2026-12-13) as 20, by an ear that took the mean over the cycle's top, 0.88 of it.
+static double flattCents() {
+  static const double k = knobFrom("PJ_FLATT_CENTS", 23, 0, true, "the flattement's dip, cents, over 0");
+  return k;
+}
+// PJ_FLATT_TEST (tests): the finger held this near on every note, the ear and what it learns stopped; -1: not.
+static double flattTest() {
+  static const double k = knob("PJ_FLATT_TEST", -1);
+  return k;
+}
+static double flattPrior() {
+  static const double k = knobFrom("PJ_FLATT_PRIOR", 0.4, 0, true, "the finger's first reach (PJ_FLATTEMENT=0: no flattement)");
+  return k;
+}
+
 void Player::noteOn(int midi, int velocity) {
-  if (!info(midi)) return;
+  if (!info(midi)) {
+    if (!unplayable_[midi & 127]) {
+      unplayable_[midi & 127] = true;
+      say(stderr, "%s (player %u): no fingering for key %d: not played\n", inst_.name, aimSeed_, midi);
+    }
+    return;
+  }
   // (a note the director did not cue just now has no shape of its own: none is carried over)
   if (!ownFresh_) own_.on = false;
   ownFresh_ = false;
+  if (trillOver_) trill_ = nullptr, trillBase_ = -1, trillOver_ = false;
   pressKey(midi);
   // (a tin whistle's repeated note, its air still on: a cut; under PJ_WHISTLE_CUT_CHANGE=1,
   // OrchestraReview Saxophones/Flutes #5, accented/strong-beat steps between different notes in a
@@ -166,16 +196,18 @@ void Player::noteOn(int midi, int velocity) {
   // (the shakuhachi's: an atari, a finger struck on the note's first vent; Ro, all closed, has none: its breath alone)
   static const bool kCutChange = knob("PJ_WHISTLE_CUT_CHANGE", 1) > 0;
   const bool whistleChangeCut = kCutChange && whistle_ && cutWait_ > 0 && midi != note_ && blowing_ &&
-                                info(midi)->holes[0] != 'o' && ((cued_ && cue_.v[kCueAccent] >= 0.35f) || velocity >= 88);
-  const bool cut = (cutWait_ > 0 && midi == note_ && blowing_ &&
-                    (shaku_ ? std::strpbrk(info(midi)->holes, "oh") != nullptr : info(midi)->holes[0] != 'o')) ||
-                   whistleChangeCut;  // (not over the open C#)
+                                played(midi)->holes[0] != 'o' && ((cued_ && cue_.v[kCueAccent] >= 0.35f) || velocity >= 88);
+  // (under PJ_HOLES no finger is lifted for it: tongued, as any)
+  const bool cut = !ownHoles_ && ((cutWait_ > 0 && midi == note_ && blowing_ &&
+                    (shaku_ ? std::strpbrk(played(midi)->holes, "oh123456789") != nullptr : played(midi)->holes[0] != 'o')) ||
+                   whistleChangeCut);  // (not over the open C#)
+  const bool waited = cutWait_ > 0;  // (its air has not stopped since the last note: sinceOff_ is an older release's)
   cutWait_ = 0;
   const bool legato = note_ >= 0 && blowing_ && (stackTop_ > 1 || hold_);
   const Articulation art = articulate(midi, velocity, legato);
   // Slurring up into a higher register: the flutist kicks the jet over
   // (faster air, lips closer to the edge for a moment), or the old mode stays.
-  if (legato && info(note_) && info(midi)->harmonic > info(note_)->harmonic) regKick_ = slurKick(midi);
+  if ((legato || whistleChangeCut) && info(note_) && played(midi)->harmonic > played(note_)->harmonic) regKick_ = slurKick(midi);
   {  // One note of a trill pair slurred over the other (either held): the
      // fingers stay on the lower note and the trill key(s) give the upper.
     const int w = midi - inst_.transpose, tr = inst_.transpose;
@@ -199,17 +231,14 @@ void Player::noteOn(int midi, int velocity) {
     cancelGlide();  // a trill is never a glide
   }
   // (the aim: a phrase begins after a breath or after the director's phrase end; this note ends one)
-  if (!legato && (sinceOff_ > 0.35 || aimEnd_)) aimNew_ = true;
+  if (!legato && ((sinceOff_ > 0.35 && !waited) || aimEnd_)) aimNew_ = true;
   aimEnd_ = cued_ && cue_.v[kCuePhraseEnd] > 0.5f;
   aimSince_ = 0;
   keyClock_ = 0;
   lastKey_ = midi;
   const int from = note_;
   note_ = midi;
-  flattHi_ = flattLo_ = flattClock_ = 0;  // (the ear's flattement sums: this note's own)
-  flattNh_ = flattNl_ = 0;
-  if (!legato) flattCycle_ = -1, flattCounted_ = 0, flattArmed_ = false;  // (the finger eases in again on a new breath's note; a slurred one goes on)
-  flattHeard_ = 0;
+  if (!legato) flattCycle_ = -1;  // (the finger eases in again on a new breath's note; a slurred one goes on)
   keyVel_ = velocity;
   if (kJoinTry_) joinCue_ = kJoinTry_;
   joinTongue_ = joinCue_ == 3 && legato;
@@ -231,11 +260,7 @@ void Player::noteOn(int midi, int velocity) {
   // A slurred note moves there over ~60 ms; a new attack starts there. (A
   // glide's soft key is its sign, not a diminuendo.)
   if (art != kArtGlide) velDynTarget_ = kVelDyn_ * (velocity - 64) / 63.0;
-  if (shadePitch_ && note_ >= 0 && note_ < 128) shadeOf_[note_][shadeBin_] = float(shadeD_);  // (the last note's, kept)
-  if (shadePitch_ && midi >= 0 && midi < 128) {
-    shadeBin_ = std::clamp(int(std::lround((velDynTarget_ / std::max(kVelDyn_, 1e-3) + 1) * 2)), 0, 4);
-    shadeD_ = shadeOf_[midi][shadeBin_];
-  }
+  earToNote(from);
   armBody(art != kArtGlide ? std::exchange(nextBody_, 0) : (nextBody_ = 0));
   // A slur this player has practised (src/slurs.h): its gesture; one found unplayable is tongued
   // lightly ("du"), as is one practised with a touch of the tongue (a soft "d" on a wide leap).
@@ -274,6 +299,7 @@ void Player::noteOn(int midi, int velocity) {
               : a == kAccent ? kAccent : (!three && velocity >= 50) ? kTu : kDu;
     practised_ = false;
   }
+  const bool cuedTongue = kFluteDouble && tongueCue_ > 0 && (a1 == kTu || a1 == kDu || a1 == kGu || a1 == kKu);  // (a syllable asked for: not turned into "lu")
   tongueCue_ = 0;
   // Semi-slurred (the director's kCueJoin, or a live overlapped key struck a little harder than the one
   // before): the air goes on, the tongue only brushes it ("lu", "ru"). A slur's practised gesture under
@@ -282,7 +308,7 @@ void Player::noteOn(int midi, int velocity) {
   if (!trill_ && art != kArtGlide && from >= 0 && from != midi && legato) {
     const bool brush = joinCue_ == 2 || (joinCue_ == 0 && art == kArtTongueLegato && velocity < kRetongue_ / std::max(0.3, hardness_));
     if ((brush || joinCue_ == 1) && pipes_ && !panRun) a1 = kLu;
-    if (brush && !pipes_ && kSemi_ > 0) {
+    if (brush && !pipes_ && !cuedTongue && kSemi_ > 0) {
       if (slurGesture(inst_.name, from, midi, std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0), &gesture_, sinceOn_) && !gesture_.fails) {
         practised_ = true;
         slurDir_ = midi > from ? 1 : -1;
@@ -300,9 +326,9 @@ void Player::noteOn(int midi, int velocity) {
     pipeNote_ = midi;
     if (pipes_ && a == kSlur && art == kArtSlur && !trill_ && pipe >= 0 && from >= 0) {
       const int down = pipe - midi;
-      const bool bent = pipe != from;  // (the last note already bent on this pipe)
+      const bool bent = pipe != from && !tilted_;  // (the last note already bent on this pipe; tilted_: still that note's)
       const double p = kBendProb_ * (down == 1 ? 0.65 : down == 2 ? 0.35 : 0);
-      if (down >= 0 && down <= 2 && (bent || 0.5 * (bendRng_.uniform() + 1) < p)) {
+      if (kBendProb_ > 0 && down >= 0 && down <= 2 && (bent || 0.5 * (bendRng_.uniform() + 1) < p)) {
         pipeNote_ = pipe;
         a1 = kSlur;
         practised_ = false;
@@ -313,27 +339,13 @@ void Player::noteOn(int midi, int velocity) {
     a1 = kSlur;
     practised_ = false;
   }
-  // The nai's diatonic row (OrchestraReview: "my instrument is diatonic"): a nai is a row of the piece's
-  // major scale (a minor piece's relative major: a doina's raised seventh is tilted, as on the instrument),
-  // and a note not in it is played on the pipe a semitone above, the pipe tilted so that the lower lip covers
-  // more of it: the pitch down, the tone darker and softer (the bend's own cover, x kBend_ a semitone). A
-  // tongued one is tilted before the breath starts; a slurred one tilts with the lip (~50 ms, as a bend).
-  // PJ_PAN_DIATONIC 0: every note on its own pipe (a chromatic pan flute).
   tilted_ = false;
-  {
-    static const bool kRow = knob("PJ_PAN_DIATONIC", 1) > 0;
-    const SongClock& sc = SongClock::get();
-    if (kRow && pipes_ && !bottles_ && pipeNote_ == midi && sc.tonic >= 0 && info(midi + 1)) {
-      static const bool kMajorRow[12] = {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1};
-      const int row = sc.minor ? (sc.tonic + 3) % 12 : sc.tonic;
-      const int pc = ((midi - row) % 12 + 12) % 12;
-      if (!kMajorRow[pc]) {
-        pipeNote_ = midi + 1;
-        tilted_ = true;
-        practised_ = false;
-        if (a1 != kSlur) bend_ = 1;
-      }
-    }
+  if (pipeNote_ == midi) ownPipe(midi);
+  if (tilted_) {
+    practised_ = false;
+    if (a1 != kSlur) bend_ = 1;
+  } else if (pipes_ && a1 != kSlur && pipeNote_ == midi) {
+    bend_ = 0;  // (a tongued note on its own pipe: the last one's tilt or lips are not its own)
   }
   if (a1 != kSlur) velDyn_ = velDynTarget_;
   // Accent: a pressure overshoot growing with velocity above ~50 (tongued only).
@@ -375,11 +387,18 @@ void Player::noteOn(int midi, int velocity) {
       runTarget_ = midi;
       runAt_ = 0;
       note_ = runNotes_[runAt_++];
-      pipeNote_ = note_;
+      ownPipe(note_);
       runNext_ = runStep_;
     }
   }
   runFrom_ = -1;
+  // (PJ_ATTACK_DEBUG: what the player made of the articulation decided: Performer::articulation() names the decision)
+  if (static const bool kDbg = knob("PJ_ATTACK_DEBUG", 0) > 0; kDbg) {
+    auto nm = [](Attack x) { return x == kSlur ? "slur" : x == kBreath ? "breath" : x == kDu ? "du" : x == kTu ? "tu" : x == kAccent ? "accent" : x == kLu ? "lu" : x == kGu ? "gu" : x == kKu ? "ku" : "?"; };
+    std::fprintf(stderr, "attack: %s seat %u %.3f s note %d v%d: decided %s, for it %s%s, played %s%s%s%s%s%s%s\n", inst_.name, aimSeed_, now_, midi, velocity, articulation(), nm(a), art == kArtGlide ? " (a glide)" : "", nm(a1),
+                 cut ? ", a cut" : "", semi_ ? ", semi-slur" : "", practised_ ? ", a practised slur" : "", a == kSlur && a1 != kSlur && gesture_.fails ? ", no gesture for the slur" : "",
+                 tilted_ ? ", on a tilted pipe" : pipeNote_ != note_ && pipes_ ? ", bent on its pipe" : "", trill_ ? ", on a trill key" : "");
+  }
   applyNote(a1);
   // The cut: a finger above the note lifted and put back. Which: the G finger (the third hole) over
   // the bottom hand's notes, else the finger two above the last closed hole, the top one over B; none
@@ -387,19 +406,19 @@ void Player::noteOn(int midi, int velocity) {
   // quick. (The whistle players' cuts: Larsen, The Essential Guide to Irish Flute and Tin Whistle.)
   rollStage_ = 0;
   if (cut) {
-    const char* holes = info(midi)->holes;
+    const char* holes = played(midi)->holes;
     int k = 0;
     while (k < kHoles && holes[k] && holes[k] != 'o') ++k;
     if (shaku_) {
       // The atari (shakuhachi): the note's first vent struck shut and let go, 25-40 ms, the pitch dipping a step
       // or more under the note and back: the honkyoku's way to say a note again without the tongue.
       std::strncpy(cutHoles_, holes, kHoles);
-      char* v = std::strpbrk(cutHoles_, "oh");
+      char* v = std::strpbrk(cutHoles_, "oh123456789");
       if (v) *v = 'x';
       flute_.setHoles(cutHoles_, 2.0);
       leadHoles_ = holes;
       leadSpeed_ = 2.0;
-      leadLeft_ = 0.025 + 0.015 * rng_.unit();  // (the player's own stream: cutRng_ is a kept literal)
+      leadLeft_ = 0.025 + 0.015 * rng_.unit();  // (the player's own stream, as the approved ones were drawn)
     } else if (k > 0) {
       const int lift = k >= 4 ? 2 : std::max(0, k - 2);
       std::strncpy(cutHoles_, holes, kHoles);
@@ -409,13 +428,18 @@ void Player::noteOn(int midi, int velocity) {
       leadSpeed_ = 2.0;
       leadLeft_ = 0.02 + 0.015 * cutRng_.unit();
     }
-  } else if (whistle_ && !shaku_ && cued_ && cue_.v[kCueOwnLen] >= 0.30f) {
-    // Traditional Irish whistle long roll on held notes in a reel/jig (PJ_WHISTLE_ROLL=1, OrchestraReview
+  } else if (whistle_ && !shaku_ && !ownHoles_ && cued_ && cue_.v[kCueOwnLen] >= 0.30f) {
+    // Traditional Irish whistle long roll on held notes in a reel/jig (PJ_WHISTLE_ROLL=1: a folk piece, its beat 0.6 s or
+    // shorter, a note up to 1.2 s, and not where the file player has written the whistle's rolls itself, PJ_WHISTLE_ORN,
+    // src/midifile.cc; until 2026-12-20 in any piece, and on top of those; OrchestraReview
     // Saxophones #5; 2 forces every eligible note, 0 disables): brief upper cut (~22 ms) followed by a
     // brief lower finger strike/tap (~22 ms) inside the sustained note.
     static const int kRoll = int(knob("PJ_WHISTLE_ROLL", 1));
-    if (kRoll > 0) {
-      const char* holes = info(midi)->holes;
+    static const bool kWritten = knob("PJ_WHISTLE_ORN", 1) > 0;
+    const bool dance = folkPiece() && SongClock::get().beatLen <= 0.6 && cue_.v[kCueOwnLen] <= 1.2f &&
+                       !(kWritten && std::strcmp(inst_.name, "whistle") == 0);
+    if (kRoll >= 2 || (kRoll == 1 && dance)) {
+      const char* holes = played(midi)->holes;
       int k = 0;
       while (k < kHoles && holes[k] && holes[k] != 'o') ++k;
       if (k > 0 && k < 6 && holes[k] == 'o' && (kRoll >= 2 || cutRng_.unit() < 0.65)) {
@@ -436,6 +460,39 @@ void Player::noteOn(int midi, int velocity) {
   }
 }
 
+// The nai's diatonic row (OrchestraReview: "my instrument is diatonic"): a nai is a row of the piece's
+// major scale (a minor piece's relative major: a doina's raised seventh is tilted, as on the instrument),
+// and a note not in it is played on the pipe a semitone above, the pipe tilted so that the lower lip covers
+// more of it: the pitch down, the tone darker and softer (the bend's own cover, x kBend_ a semitone). A
+// tongued one is tilted before the breath starts; a slurred one tilts with the lip (~50 ms, as a bend).
+// PJ_PAN_DIATONIC 0: every note on its own pipe (a chromatic pan flute).
+// (a played piece's notes alone, cued_: the calibration, cached for any piece, measures each on its own pipe)
+void Player::ownPipe(int midi) {
+  pipeNote_ = midi;
+  tilted_ = false;
+  static const bool kRow = knob("PJ_PAN_DIATONIC", 1) > 0;
+  const SongClock& sc = SongClock::get();
+  if (!kRow || !pipes_ || bottles_ || !cued_ || sc.tonic < 0 || !info(midi + 1)) return;
+  static const bool kMajorRow[12] = {1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1};
+  const int row = sc.minor ? (sc.tonic + 3) % 12 : sc.tonic;
+  if (kMajorRow[((midi - row) % 12 + 12) % 12]) return;
+  pipeNote_ = midi + 1;
+  tilted_ = true;
+}
+
+// Another note under the fingers (note_, from `from`): what the ear gathers is this one's own: the flattement's sums,
+// the shading kept by note and loudness (velDynTarget_).
+void Player::earToNote(int from) {
+  flattHi_ = flattLo_ = flattDh_ = flattDl_ = 0;
+  flattNh_ = flattNl_ = flattHeard_ = 0;
+  if (!shadePitch_) return;
+  if (from >= 0 && from < 128) shadeOf_[from][shadeBin_] = float(shadeD_);
+  if (note_ >= 0 && note_ < 128) {
+    shadeBin_ = std::clamp(int(std::lround((velDynTarget_ / std::max(kVelDyn_, 1e-3) + 1) * 2)), 0, 4);
+    shadeD_ = shadeOf_[note_][shadeBin_];
+  }
+}
+
 void Player::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
   liftKey(midi);
@@ -443,17 +500,26 @@ void Player::noteOff(int midi) {
   lastKey_ = midi;
   if (trill_) {  // the trill ends when neither of its notes is held
     const int lo = trill_->lo + inst_.transpose, hi = trill_->hi + inst_.transpose;
-    if (!held_[lo] && !held_[hi]) { trill_ = nullptr; trillBase_ = -1; }
+    if (!held_[lo] && !held_[hi]) {
+      // (its upper note sounding on, under the pedal or dying away: still the lower note's fingering with the trill key,
+      // and its lips; over with the next note)
+      if (note_ == hi && midi == hi && blowing_ && stackTop_ == 0) trillOver_ = true;
+      else trill_ = nullptr, trillBase_ = -1;
+    }
   }
-  if (runTarget_ >= 0 && midi == runTarget_) {  // (let go during its run: the run ends on the pipe it reached)
+  if (runTarget_ >= 0 && midi == runTarget_) {  // (let go during its run)
+    if (stackTop_ == 0 && hold_) return;  // (the pedal holds it: the run goes on to it)
     runTarget_ = -1;
-    note_ = midi;
+    midi = note_;  // (the run ends on the pipe it reached: the note is that one's, not a bend from it to the target)
   }
   if (midi != note_) return;
   if (stackTop_ > 0) {  // fall back to the last held key, slurred
-    if (info(stack_[stackTop_ - 1])->harmonic > info(note_)->harmonic && !trill_) regKick_ = slurKick(stack_[stackTop_ - 1]);
+    if (played(stack_[stackTop_ - 1])->harmonic > played(note_)->harmonic && !trill_) regKick_ = slurKick(stack_[stackTop_ - 1]);
+    const int from = note_;
     note_ = stack_[stackTop_ - 1];
-    pipeNote_ = note_;
+    earToNote(from);
+    ownPipe(note_);
+    rollStage_ = 0;  // (a whistle's roll was the note's let go)
     keyVel_ = 64;  // lifting fingers: the springs do most of the work
     applyNote(kSlur);
   } else if (!hold_) {
@@ -461,6 +527,7 @@ void Player::noteOff(int midi) {
     static const bool kCuts = knob("PJ_WHISTLE_CUTS", 1) > 0, kAtari = knob("PJ_SHAKU_ATARI", 1) > 0;
     if (((kCuts && whistle_) || (kAtari && shaku_)) && !pipes_) {
       cutWait_ = 0.04;
+      cutOff_ = false;
       return;
     }
     blowing_ = false;  // stop blowing; the fingering stays
@@ -469,8 +536,8 @@ void Player::noteOff(int midi) {
   }
 }
 
-// How hard to kick an upward register slur: with little air the jet needs a
-// firm push, with a lot of air a full kick overblows past the note (piccolo D7).
+// Each player its own draws (s: the voice or seat) and, but for the first, its own ways: the vibrato's rate and depth,
+// the flutter, the pan flute's threes.
 void Player::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kFlutePlayer, s));
   aimSeed_ = s;
@@ -497,12 +564,15 @@ double Player::semiFloor() const {
 }
 
 // The touch in a line, by the note: a low note's air column rings on longer and needs a longer touch to be
-// heard, (x (440 / f)^0.4); a quick note has no room for it (at most an eighth of it).
-double Player::touchScale() const {
+// heard, (x (440 / f)^0.4); a quick note has no room for it (at most an eighth of it, whatever the touch, base s long:
+// until 2026-12-20 reckoned by the semi-slur's, and a tongued join took up to a fifth).
+double Player::touchScale(double base) const {
   const double s = std::clamp(fastPow(440.0 / noteFrequency(std::max(note_, 0)), 0.4), 0.5, 2.0);
-  return joinLen_ > 0 ? std::min(s, 0.125 * joinLen_ / std::max(1e-3, kSemiClosed_)) : s;
+  return joinLen_ > 0 ? std::min(s, 0.125 * joinLen_ / std::max(1e-3, base)) : s;
 }
 
+// How hard to kick an upward register slur: with little air the jet needs a
+// firm push, with a lot of air a full kick overblows past the note (piccolo D7).
 double Player::slurKick(int to) {
   const double dyn = dyn_ + breathCtl_ + velDyn_;
   // Up into a vented fingering (the C# hole open as a vent: D5, D#5, D6 and
@@ -510,7 +580,7 @@ double Player::slurKick(int to) {
   // closer, at any dynamics: with the dispersive jet, G5 -> D6 stayed on the
   // vented fingering's second mode with the octave slurs' kick.
   // A short, strong kick (40 ms): a long one overshot the pitch by 60 cents.
-  const char* h = info(to)->holes;
+  const char* h = played(to)->holes;
   if (!inst_.design && h[2] == 'o' && h[3] == 'x') {
     kickT_ = kVentKickT_;
     // (soft, harder still: x(1 + 0.5 (0.5 - dyn)), PJ_VENTKICKSOFT (2 moved the alto flute; 1 swung it 3 c); G5 -> D6 at 0.2 stayed on the
@@ -523,26 +593,31 @@ double Player::slurKick(int to) {
 }
 
 void Player::setHold(bool h) {
+  // (a whistle's note let go just before the pedal came, its breath still on for a cut: let go, not held by it)
+  if (h && !hold_ && cutWait_ > 0 && stackTop_ == 0) cutOff_ = true;
   hold_ = h;
   if (!h && stackTop_ == 0 && blowing_) {
     blowing_ = false;
     sinceOff_ = 0;
     rollStage_ = 0;
-    released();
+    const double waited = cutWait_ > 0 && !shaku_ ? 0.04 - cutWait_ : 0;
+    cutWait_ = 0;  // (not let go a second time at the wait's end)
+    released(waited);
   }
 }
 
 const char* Player::holesFor(int midi) {
   trillCover_ = 1;
   onTrillKey_ = false;
+  if (!trill_) trillTold_ = nullptr;
   if (!trill_ || midi == trillBase_) {
     // (PJ_FLUTE_HARMONIC=1, OrchestraReview Flute/Clarinet #13: play upper-register flute notes
     // on the low-octave fundamental fingering overblown onto harmonic 2 for veiled orchestral
     // harmonic timbre; 0: normal fingerings bit-for-bit.)
     static const bool kHarm = knob("PJ_FLUTE_HARMONIC", 0) > 0;
     if (kHarm && inst_.kind == Kind::kFlute && !pipes_ && midi - 12 >= inst_.lo + inst_.transpose && info(midi - 12))
-      return info(midi - 12)->holes;
-    return info(midi)->holes;
+      return played(midi - 12)->holes;
+    return played(midi)->holes;
   }
   onTrillKey_ = true;
   trillClock_ = 0;
@@ -550,10 +625,11 @@ const char* Player::holesFor(int midi) {
   lastCross_ = -1;
   // The upper note: the lower note's fingering with the trill key(s) open.
   // Key 1 = the D trill key (hole 2), key 2 = the D# trill key (hole 1).
-  std::strncpy(trillHoles_, info(trillBase_)->holes, kHoles);
+  std::strncpy(trillHoles_, played(trillBase_)->holes, kHoles);
   for (const char* k = trill_->keys; *k; ++k) trillHoles_[*k == '1' ? 1 : 0] = 'o';
   trillCover_ = fastPow(trill_->cover, kTrillCover_);
-  say(stderr, "%s\n", trill_->name);
+  if (trillTold_ != trill_) say(stderr, "%s (player %u) %.3f s: %s\n", inst_.name, aimSeed_, now_, trill_->name);
+  trillTold_ = trill_;
   return trillHoles_;
 }
 
@@ -561,9 +637,36 @@ void Player::applyNote(Attack a) {
   // Key velocity = finger speed: 64 moves a key in 10 ms, 127 in 5 ms, 1 in 20 ms;
   // a faster finger lands the pad harder (a louder key click).
   flute_.selectPipe(pipes_ && pipeNote_ >= 0 ? pipeNote_ : note_);
-  const char* ov = std::getenv("PJ_HOLES");  // any fingering (experiments)
   flute_.setGlide(takeHoleGlide());
-  const char* holes = ov && *ov ? ov : holesFor(note_);
+  const char* holes = holesFor(note_);
+  // (PJ_HOLES: any fingering, for experiments. Read once, held to the fingerings' letters and to this instrument's
+  // count of them, as the reed player's is: anything else is said and not played)
+  static const std::string kOv = [] {
+    const char* e = std::getenv("PJ_HOLES");
+    std::string h = e ? e : "";
+    if (h.find_first_not_of("oxh123456789") != std::string::npos) {
+      std::fprintf(stderr, "PJ_HOLES=%s: not a fingering (o, x, h, 1 .. 9 for each hole): ignored\n", h.c_str());
+      h.clear();
+    }
+    return h;
+  }();
+  ownHoles_ = false;  // (PJ_HOLES played: no cut or roll then, which are made from the table's fingering)
+  if (!kOv.empty()) {
+    // (the Boehm flute's are written with 16 letters, the B foot's key, the 17th, open where left out)
+    const size_t n = inst_.design ? size_t(inst_.design->nHoles) : size_t(kHoles);
+    // (said once an instrument, taken or not, not for every note of a file)
+    static std::mutex m;
+    static std::set<std::string> told;
+    bool first;
+    {
+      std::lock_guard<std::mutex> l(m);
+      first = told.insert(inst_.name).second;
+    }
+    if (n > 0 && (kOv.size() == n || (!inst_.design && kOv.size() + 1 == n))) holes = kOv.c_str(), ownHoles_ = true;
+    if (first && ownHoles_) std::fprintf(stderr, "PJ_HOLES=%s: %s plays every note so\n", kOv.c_str(), inst_.name);
+    else if (first)
+      std::fprintf(stderr, "PJ_HOLES=%s: %zu holes, %s has %zu: not used\n", kOv.c_str(), kOv.size(), inst_.name, n);
+  }
   const double fingerSpeed = std::exp2((keyVel_ - 64) / 63.0) * (practised_ ? gesture_.fingers : 1);
   leadLeft_ = 0;
   tongueFloor_ = 0;
@@ -587,9 +690,11 @@ void Player::applyNote(Attack a) {
   const bool soft = practised_ && gesture_.tongue > 0;
   practised_ = false;
   blowing_ = true;
+  noteClock_ = 0;
   // A new note: the lips start from its calibrated place; the ear takes over.
   if (!gliding()) earCorr_ = 0;
   earClock_ = 0;
+  heardAge_ = 1e9;  // (nothing heard of this note yet)
   if (!onTrillKey_) lastCross_ = -1;
   switch (a) {
     case kSlur: return;
@@ -600,7 +705,7 @@ void Player::applyNote(Attack a) {
       glottisClock_ = 0;
       break;
     case kDu:  // soft tongue: short seal, gentle release (a practised slur's "d": its own length)
-      tongueClosed_ = soft ? gesture_.tongue : joinTongue_ && !pipes_ ? kJoinTongue_ * touchScale() : 0.002;
+      tongueClosed_ = soft ? gesture_.tongue : joinTongue_ && !pipes_ ? kJoinTongue_ * touchScale(kJoinTongue_) : 0.002;
       tongueRelease_ = 0.008;
       lungAttack_ = 0.005;
       break;
@@ -610,7 +715,7 @@ void Player::applyNote(Attack a) {
       lungAttack_ = 0.005;
       tongueFloor_ = 0.35;
       if (!pipes_) {  // (a fingered flute's: the tongue's brush long enough for the fingers to change under it)
-        tongueClosed_ = (semi_ ? kSemiClosed_ : 0.004) * touchScale();
+        tongueClosed_ = (semi_ ? kSemiClosed_ : 0.004) * touchScale(semi_ ? kSemiClosed_ : 0.004);
         tongueRelease_ = kSemiRelease_;
         tongueFloor_ = semi_ ? semiFloor() : 0.5 * semiFloor();
       }
@@ -632,7 +737,7 @@ void Player::applyNote(Attack a) {
       // Soft keys: a slow push and a lazy tongue (16 ms); hard keys: a fast
       // push and a sharp release (2 ms).
       const double v = keyVel_ / 127.0;
-      tongueClosed_ = joinTongue_ && !pipes_ ? kJoinTongue_ * touchScale() : 0.004;
+      tongueClosed_ = joinTongue_ && !pipes_ ? kJoinTongue_ * touchScale(kJoinTongue_) : 0.004;
       tongueRelease_ = 0.002 + 0.014 * (1 - v);
       lungAttack_ = 0.005 * std::exp2((64 - keyVel_) / 40.0);
       break;
@@ -736,14 +841,30 @@ void Player::direct(const Cue& c) {
 
 double Player::bendCents() const {
   if (knob("PJ_FLUTE_BEND", 1) <= 0) return 0;
-  if (shaku_) return 150;
-  if (pipes_) return 80;
-  return 50;
+  return bendUnit();
 }
+
+// The wheel's reach in cents a unit, the one place it is written: what a file's bend is scaled by (bendCents) and what
+// the ear aims at (bendAim).
+double Player::bendUnit() const { return shaku_ ? 150 : pipes_ ? 80 : 50; }  // (the shakuhachi's down, the meri's reach; up the lips give less: shakuBend)
+
+double Player::bendAim() const {
+  static const bool kOn = knob("PJ_FLUTE_BEND", 1) > 0, kShakuOld = knob("PJ_SHAKU_BENDK", 33) <= 0;
+  if (!kOn) return 0;
+  if (shaku_) return kShakuOld ? (roll_ < 0 ? bendUnit() : 60.0) * roll_ : shakuBend();
+  return bendUnit() * roll_;
+}
+
+// The shakuhachi's bend, in cents: the wheel's 150 a unit, down to 150 (meri: the chin down, the jet longer and the
+// rim covered, the note darker and softer, 10 dB at a semitone) and up to 40 (kari: past it the note collapses, 10 dB
+// down at +45 c and 20 at +55, its octave taking over). Until 2026-12-20 the lips were turned a fourth as far and the
+// ear asked for 60 c a unit upward, against a wheel scaled by 150: a file's +-50 c came out as +18 and -28.
+// PJ_SHAKU_BENDK: the cents one unit of the lips' turn gives (33, measured D4 .. D6; 0: as before).
+double Player::shakuBend() const { return std::clamp(bendUnit() * roll_, -bendUnit(), 40.0); }
 
 // The long note's own shape now (Player::direct, src/longnote.h), followed in ~60 ms: a breath, not a step.
 void Player::shapeOwn(double dt) {
-  const double to = own_.on && note_ >= 0 && blowing_ ? longShapeAt(own_, sinceOn_, dt, vib_.env(), ownSink_) : 0.0;
+  const double to = own_.on && note_ >= 0 && blowing_ ? longShapeAt(own_, noteClock_, dt, vib_.env(), ownSink_) : 0.0;
   ownDyn_ += (1 - std::exp(-dt / 0.06)) * (to - ownDyn_);
 }
 
@@ -803,7 +924,7 @@ void Player::render(float* out, int n) {
       if (note_ >= 0 && (held_[runTarget_] || hold_)) {
         const bool last = runAt_ >= runN_;
         note_ = last ? runTarget_ : runNotes_[runAt_++];
-        pipeNote_ = note_;
+        ownPipe(note_);
         runNext_ = runStep_;
         if (last) runTarget_ = -1;
         applyNote(kSlur);
@@ -813,10 +934,10 @@ void Player::render(float* out, int n) {
     }
     if (cutWait_ > 0 && (cutWait_ -= bdt) <= 0) {  // (no note came: the breath stops as it would have)
       cutWait_ = 0;
-      if (stackTop_ == 0 && !hold_) {
+      if (stackTop_ == 0 && (!hold_ || cutOff_)) {
         blowing_ = false;
         sinceOff_ = 0;
-        released();
+        released(shaku_ ? 0 : 0.04);  // (the wait, noteOff's: a staccato is one by its key. The shakuhachi's ends with the breath)
       }
     }
     if (leadLeft_ > 0 && (leadLeft_ -= bdt) <= 0) flute_.setHoles(leadHoles_, leadSpeed_);
@@ -852,7 +973,7 @@ void Player::render(float* out, int n) {
       lipTarget *= std::exp(trillCorr_[trill_ - kTrills]);
       if (!heldTold_ && trillClock_ > kTrillHeld_) {  // held on the key: say how the lips sit
         heldTold_ = true;
-        say(stderr, "%s: held, lips %+.0f c\n", trill_->name,
+        say(stderr, "%s (player %u) %.3f s: %s: held, lips %+.0f c\n", inst_.name, aimSeed_, now_, trill_->name,
                      116 * trillCorr_[trill_ - kTrills]);
       }
     }
@@ -896,7 +1017,8 @@ void Player::render(float* out, int n) {
       if (siku_) air += kSikuAir;
       // The shakuhachi's muraiki: forte is more wind, not a purer tone (honkyoku lives on the breath): over mezzo
       // forte the lips open wider and less focused, the jet's rush grows with it, and a strong attack rushes in
-      // with a burst of it (PJ_SHAKU_MURAIKI: the wind's growth, dB from mf to the top; 0: as the concert flute).
+      // with a burst of it (PJ_SHAKU_MURAIKI: the wind's growth, dB from mf to the top, 18; 0: as the concert flute,
+      // the velocity's breath noise below off too).
       double mura = 0;
       if (shaku_) {
         static const double kMura = knob("PJ_SHAKU_MURAIKI", 18);
@@ -928,7 +1050,8 @@ void Player::render(float* out, int n) {
       // (a pipe bent or tilted down: the lips roll in with the pipe and the jet runs a little longer, the breath a
       // little lower, x exp(PJ_PAN_TILTJET 0.15 / PJ_PAN_TILTBREATH -0.15 a semitone): measured on a doina's Eb4 and
       // F#4 (2026-12-13), with the cover alone a tilted note fell 12 dB and brightened (its fundamental lost);
-      // with these 4-5 dB under its own pipe, in tune, the tone as dark (larger: the pipe jumps register))
+      // with these 4-5 dB under its own pipe, in tune, the tone as dark (larger: the pipe jumps register). With the
+      // second cut of PJ_NAI_TILT_COLOR below, as it plays (2026-12-20): about 6 dB under, Eb4, F#4 and Bb4 within 1.3 c)
       static const double kTiltJet = knob("PJ_PAN_TILTJET", 0.15), kTiltBreath = knob("PJ_PAN_TILTBREATH", -0.15);
       if (pipes_ && bend_ > 0) e.jetLen *= std::exp(kTiltJet * bend_);
       // (a practised slur's lips, the flutist's way into another register: not harder blowing but
@@ -949,18 +1072,16 @@ void Player::render(float* out, int n) {
       const double fp = en == pipeNote_ && pipes_ ? fw * std::exp2((pipeNote_ - note_) / 12.0) : fw;
       const double t = std::clamp(std::log(fp / 261.6) / std::log(1760 / 261.6), 0.0, 1.2);
       // The lips follow the dynamics: coverage learned soft, mezzo-forte and loud.
-      double ct;
-      {
-        const double lo = std::max(dynLo[en], 0.15);
-        const double cl = std::log(coverLoTrim[en]), cm = std::log(coverTrim[en]),
-                     ch = std::log(coverHiTrim[en]);
-        if (dyn < 0.5) ct = cl + (cm - cl) * std::clamp((dyn - lo) / std::max(0.5 - lo, 1e-3), 0.0, 1.0);
-        else ct = cm + (ch - cm) * std::min(1.0, (dyn - 0.5) / (kCalDynHi - 0.5));
-        ct = std::exp(ct) * glideCover(en, dyn);
-      }
+      const double ct = coverAt(en, dyn) * glideCover(en, dyn);
       static const bool kFluteBend = knob("PJ_FLUTE_BEND", 1) > 0;
-      const double rollK = (kFluteBend && roll_ != 0) ? (shaku_ ? 0.50 : 0.42) : 0.3;
-      e.uncovered = (6.0 - 2.5 * t) * 1e-3 * ke * ct * trillLip_ * std::exp(rollK * roll_ - kBend_ * bend_);
+      static const double kShakuBendK = knob("PJ_SHAKU_BENDK", 33);
+      // (the chin follows in ~15 ms: a file's wheel comes in steps, up to 1.3 dB each at this reach)
+      if (shaku_ && kShakuBendK > 0) shakuTurn_ += (1 - std::exp(-bdt / 0.015)) * (shakuBend() / kShakuBendK - shakuTurn_);
+      const bool turns = shaku_ && kFluteBend && kShakuBendK > 0;
+      const double turn = turns ? shakuTurn_ : roll_;
+      // (the chin still on its way back from a bend when the wheel is at 0: its gain the bend's to the end)
+      const double rollK = turns ? 0.50 : (kFluteBend && roll_ != 0) ? (shaku_ ? 0.50 : 0.42) : 0.3;
+      e.uncovered = (6.0 - 2.5 * t) * 1e-3 * ke * ct * trillLip_ * std::exp(rollK * turn - kBend_ * bend_);
       // (the airier phrase end sags flat: the lips uncover a little more, by ear)
       // (a small rim bends far: x (261.6 / f)^0.5, at most 0.35; fitted C3..G6)
       if (endAir_ > 0) e.uncovered *= std::exp(std::min(0.35, kPanEndTune_ * std::sqrt(261.6 / fw)) * endAir_ * kPanEndAir_ / 0.3);
@@ -1003,8 +1124,9 @@ void Player::render(float* out, int n) {
       static const bool kOcarinaCalm = knob("PJ_OCARINA_CALM", 1) > 0;
       const bool isOcarina = std::strcmp(inst_.family, "ocarina") == 0;
       const double wScale = kOcarinaCalm && isOcarina ? 0.35 : 1.0;
-      e.y0 = kY0_ * ke * fastPow(261.6 / fw, kY0Exp_) * brightness_ * 1e-3 * (1 + 0.3 * wander_ * wScale * w2b_) *
-             (1 - kKickY_ * (kOcarinaCalm && isOcarina ? 0.35 : 1.0) * regKick_) * std::exp(-kGeoY_ * geo);
+      // (a duct's aim and breath are its own, below: PJ_Y0, PJ_Y0EXP, PJ_KICKY, PJ_P and PJ_DYNP do nothing there)
+      e.y0 = kY0_ * ke * fastPow(261.6 / fw, kY0Exp_) * brightness_ * 1e-3 * (1 + 0.3 * wander_ * w2b_) *
+             (1 - kKickY_ * regKick_) * std::exp(-kGeoY_ * geo);
       // Piccolo middle-octave purity (PJ_PICC_PURE=1, OrchestraReview Flute/Clarinet #9): centre the
       // jet gently on E6..B6 (MIDI 88..95) so E6 keeps a pure fundamental (centroid <= 1.6*f0); 0: prior.
       static const bool kPiccPure = knob("PJ_PICC_PURE", 1) > 0;
@@ -1012,7 +1134,7 @@ void Player::render(float* out, int n) {
       // Flute low-register H2/H3 balance & full-compass dynamic jet swing (PJ_FLUTE_LOWH3=1,
       // PJ_FLUTE_JET_DYN=1; OrchestraReview Flute/Clarinet #3 & #4): ease low-octave y0 out of the
       // H3 null and scale jet swing monotonically with dynamics across all registers of transverse
-      // flutes and piccolo (1.0 at mf dyn=0.5, 0.72 at pp, 1.42 at ff) so v100/v115/v127 stay distinct.
+      // flutes and piccolo (1.0 at mf, dyn 0.5; 0.90 from dyn 0.12 down; 1.38 at dyn 1) so v100/v115/v127 stay distinct.
       e.agcSwing = 1.0;
       static const bool kLowH3 = knob("PJ_FLUTE_LOWH3", 1) > 0;
       static const bool kJetDyn = knob("PJ_FLUTE_JET_DYN", 1) > 0;
@@ -1035,14 +1157,17 @@ void Player::render(float* out, int n) {
       if (kDuctCol && (inst_.kind == Kind::kDuct || inst_.kind == Kind::kEndBlown) && !bottles_)
         e.breathColour = std::clamp(2.0 * (dyn - 0.5), -1.0, 1.0);
       // Nai pan-flute chromatic accidental tilt colour (PJ_NAI_TILT_COLOR=1, OrchestraReview
-      // Saxophones/Flutes #7): tilted chromatic pipes sound darker and ~2.5 dB softer than open pipes.
+      // Saxophones/Flutes #7): tilted chromatic pipes sound darker than open ones, by this ~2.5 dB
+      // softer; with the tilt itself ~6 dB in all.
       static const bool kNaiTilt = knob("PJ_NAI_TILT_COLOR", 1) > 0;
       if (kNaiTilt && pipes_ && !bottles_ && tilted_)
         e.breathColour = std::max(-1.0, e.breathColour - 0.55);
-      // Shakuhachi velocity-scaled muraiki breath noise (PJ_SHAKU_MURAIKI=1, OrchestraReview
-      // Saxophones/Flutes #6): scales edge/breath hiss from 0.55x at pp to 2.4x at ff (~-30..-18 dB).
-      static const bool kShakuMura = knob("PJ_SHAKU_MURAIKI", 1) > 0;
-      const double shakuNoise = (kShakuMura && shaku_) ? fastPow(2.2, 2.0 * (dyn - 0.5)) : 1.0;
+      // Shakuhachi velocity-scaled muraiki breath noise (with any PJ_SHAKU_MURAIKI over 0, OrchestraReview
+      // Saxophones/Flutes #6): scales edge/breath hiss x 2.2^(2 (dyn - 0.5)), 0.45 at 0 to 2.2 at 1.
+      // On top of the muraiki's own growth (its 18 dB) and the air's: from mf to the top some 27 dB in all.
+      // (its share by the knob: at 18 as written here, at 9 half of it in dB)
+      static const double kShakuMura = std::max(0.0, knob("PJ_SHAKU_MURAIKI", 18)) / 18;
+      const double shakuNoise = (kShakuMura > 0 && shaku_) ? fastPow(2.2, 2.0 * (dyn - 0.5) * kShakuMura) : 1.0;
       e.noise = breath_ * noiseCtl_ * inst_.noise * (0.4 + 1.7 * air) * shakuNoise * (mura > 0 ? fastPow(10.0, mura / 20) : 1.0);
       if (blowing_) lungTarget = 0.8 * f * std::exp(kDynP_ * (dyn - 0.5)) * pressTrim[en] * kP_ * pressScale_ * (1 + kKickP_ * regKick_);
       if (kNaiTilt && pipes_ && !bottles_ && tilted_) lungTarget *= 0.85;
@@ -1076,7 +1201,7 @@ void Player::render(float* out, int n) {
         // The breath tunes by ear on the note (the ear's correction), the
         // roll (pitch bend) blows harder or softer.
         const double ductRollK = (kFluteBend && roll_ != 0) ? 0.50 : 0.4;
-        lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, dyn) * trillLip_ * std::exp(kDuctDynP_ * (dyn - 0.5) + ductRollK * roll_) *
+        lungTarget = blowing_ ? p0 * coverTrim[en] * glideCover(en, 0.5) * trillLip_ * std::exp(kDuctDynP_ * (dyn - 0.5) + ductRollK * roll_) *
                                     pressScale_ * (1 + 0.5 * kKickP_ * (kOcarinaCalm && isOcarina ? 0.35 : 1.0) * regKick_) *
                                     (sinceSlur_ < 2 ? std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_)) : 1.0)
                               : 0;
@@ -1094,6 +1219,7 @@ void Player::render(float* out, int n) {
     // Tongue: closed for 4 ms while the mouth fills, then opens.
     tongueClock_ += bdt;
     sinceOn_ += bdt;
+    noteClock_ += bdt;
     sinceOff_ += bdt;
     if (tongueClock_ < tongueClosed_) e.tongue = 0;
     else e.tongue = std::min(1.0, (tongueClock_ - tongueClosed_) / tongueRelease_);
@@ -1109,13 +1235,17 @@ void Player::render(float* out, int n) {
     // drifting a little with the breath support (~1 Hz wander), breathing.
     const double sv = turnVibrato(bdt);  // (with the director's delay, where there is one: src/windplayer.h)
     // (PJ_FLUTE_NAT_VIB, 1: Boehm flutes carry natural breath vibrato on held notes even without
-    // a director cue (~10 % pressure depth in modern/Romantic playing, ~6 % Classical, ~2 % Baroque/HIP;
+    // a director cue, but not on the calibration's and the measurements' straight tone, setWander(0) (~10 % pressure depth in modern/Romantic playing, ~6 % Classical, ~2 % Baroque/HIP;
     // OrchestraReview Flute #5). Excluded: Baroque flute, recorders, whistles, ocarina, shakuhachi,
-    // pan flutes. Respects vibOut() (PJ_VIB=0) and blooms smoothly via vib_.env(). 0: old.)
+    // pan flutes. Respects vibOut() (PJ_VIB_OUT=0) and blooms smoothly via vib_.env(). 0: old.)
     static const double kFluteNatVib = knob("PJ_FLUTE_NAT_VIB", 1.0);
     const bool boehm = inst_.kind == Kind::kFlute && !pipes_ && !flattBy_ && !shaku_;
-    const double natBase = pieceEra() == 1 ? 0.02 : pieceEra() == 2 ? 0.06 : 0.10;
-    const double natVib = boehm && kFluteNatVib > 0 && wander_ > 0 ? vibOut() * (kFluteNatVib * natBase) * vib_.depthMul * vib_.env() : 0.0;
+    // (a cued note's: x the cue's depth up to a plain note's, 0.05, so that a note the director wants straight is, and
+    // one it wants little on has little; until 2026-12-20 the same on every note, over most of what the cue asked.
+    // PJ_FLUTE_NAT_CUE=0: as then)
+    static const bool kNatCue = knob("PJ_FLUTE_NAT_CUE", 1) > 0;
+    const double natBase = (pieceEra() == 1 ? 0.02 : pieceEra() == 2 ? 0.06 : 0.10) * (kNatCue && cued_ ? std::clamp(vibDepth_ / 0.05, 0.0, 1.0) : 1.0);
+    const double natVib = boehm && kFluteNatVib > 0 && !straight_ ? vibOut() * (kFluteNatVib * natBase) * vib_.depthMul * vib_.env() : 0.0;
     const double vib = std::max(vibratoDepth(), natVib);
     // Accented attack: a short pressure overshoot.
     double accent = 1 + 0.25 * velAccent_ * std::exp(-sinceOn_ / 0.04);
@@ -1127,20 +1257,23 @@ void Player::render(float* out, int n) {
       // only, half as near: the second register's vent too sensitive, a full shading would crack it. A Baroque long
       // note: the finger while it is soft, the breath's vibrato joining at its swell's peak (more at the climax),
       // the finger again as it tapers, so that it does not sag flat (PJ_FLATT_MID, the breath's share there).)
+      // (PJ_FLATT_POW, the law below: 0 or less, straight; fitted on two notes of the alto recorder, for the others
+      // taken over, the ear's nudges closing on the depth)
+      static const double kPow = knob("PJ_FLATT_POW", 2.3);
+      auto nearOf = [](double d) { return kPow > 0 ? std::pow(d, 1 / kPow) : d; };
       double near = 0;
       if (flatt_ > 0 && note_ >= 0 && flute_.hoverable()) {
         static const double kRim = knob("PJ_REC_FLATT_RIM", 0.5), kMid = knob("PJ_FLATT_MID", 0.45);
         const double rim = played(note_) && played(note_)->harmonic > 1 ? kRim : 1.0;
         double share = flatt_;
         if (flattBy_ == 1) {
-          const double x = sinceOn_ / std::max(joinLen_, 0.2), u = (x - flattPeak_) / 0.2;
+          const double x = noteClock_ / std::max(joinLen_, 0.2), u = (x - flattPeak_) / 0.2;
           share *= 1 - std::min(0.9, kMid * (1 + 0.6 * flattClimax_)) * std::exp(-u * u);
         }
         // (the finger's whole reach at half the breath vibrato's usual depth: a Baroque reading's ornamental cue)
         // (a note not yet heard: a cautious reach, 0.4 of the usual (the alto's dips at the whole reach run 29 c on G4
         // to 89 c on Bb4: the first, eased cycle rather under than over, the ear then corrects it))
-        static const double kPrior = knob("PJ_FLATT_PRIOR", 0.4);
-        if (flattGain_[note_] <= 0) flattGain_[note_] = kPrior;
+        if (flattGain_[note_] <= 0) flattGain_[note_] = flattPrior();
         // (the ease-in: a cycle ends at its bottom, sv's minimum, the finger farthest: the step there unheard)
         static const double kEase1 = knob("PJ_FLATT_EASE1", 0.25), kEase2 = knob("PJ_FLATT_EASE2", 0.5);
         // (the cycles end at sv's bottom, where the finger is farthest: each step of the ease taken there, unheard.
@@ -1158,10 +1291,9 @@ void Player::render(float* out, int n) {
         flattDsv_ = dsv;
         static const double kEase3 = knob("PJ_FLATT_EASE3", 1);  // (a test's: the whole cycle's share)
         const double ease = flattCycle_ < 0 ? (vib > 0.0005 ? 0.1 : 0.0) : flattCycle_ == 0 ? kEase1 : flattCycle_ == 1 ? kEase2 : kEase3;
-        flattEase_ = ease;
         if (static const bool kDbgE = knob("PJ_FLATT_DEBUG", 0) > 0; kDbgE && flattEnd_)
-          std::fprintf(stderr, "flatt bottom: note %d t %.3f cycle %d counted %d ease %.2f vib %.4f gain %.2f share %.2f env %.2f\n", note_, sinceOn_, flattCycle_,
-                       flattCounted_, ease, vib, note_ >= 0 ? flattGain_[note_] : 0.0, share, vib_.env());
+          std::fprintf(stderr, "flatt bottom: %s seat %u note %d t %.3f cycle %d ease %.2f vib %.4f gain %.2f share %.2f env %.2f\n", inst_.name, aimSeed_, note_, sinceOn_, flattCycle_,
+                       ease, vib, note_ >= 0 ? flattGain_[note_] : 0.0, share, vib_.env());
         // (the dip wanted, a share of the whole, d, made by the finger's nearness: measured on the alto's G4 and Bb4
         // (frozen ear, 2026-12-13), the dip grows as nearness^2.3 (0.5: 1/5 of the whole, 0.85: 2/3), so the
         // nearness for d is d^(1 / 2.3): the ease's quarter and half are of the swing heard (5, 10, 20 c), and each
@@ -1171,30 +1303,33 @@ void Player::render(float* out, int n) {
         const double d = std::clamp(ease * flattGain_[note_] * share * vibFull / 0.025 * 0.5 * (1 + sv), 0.0, 1.0);
         flattD_ = d;
         flattDpk_ = std::min(1.0, ease * flattGain_[note_] * share * vibFull / 0.025);
-        flattNorm_ = ease * share * vibFull / 0.025;
-        const double R = flute_.hoverRange();
-        static const double kPow = knob("PJ_FLATT_POW", 2.3);
-        near = (kPow > 0 ? std::pow(d, 1 / kPow) : d) * rim;
-        (void)R;
-        if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 0; kDbg) {
-          static thread_local double tk = 0;
-          if ((tk += bdt) > 0.2) { tk = 0; std::fprintf(stderr, "flatt note %d vib %.4f sv %+.2f share %.2f near %.2f hole %d\n", note_, vib, sv, share, near, int(flute_.hoverable())); }
-        }
+        flattNorm_ = flattDpk_ / flattGain_[note_];  // (what the finger was given: its reach ends at 1)
+        near = nearOf(d) * rim;
         // (the breath's share at its grown depth, eased with the finger: vl was max(0, 1 - vt - vh) x vib)
         vl *= (1 - share) * (vib_.env() > 0.05 ? ease / vib_.env() : 1.0);
       } else if (flatt_ > 0) {
         vl *= 0.5;
+        flattCycle_ = -1;  // (the finger rests under this note: it eases in again after it)
+        flattEnd_ = false;
+        flattD_ = flattDpk_ = flattNorm_ = 0;
+        flattDsv_ = sv - flattSv_;
+        flattSv_ = sv;
       }
+      flattFinger_ = near;
       // (the shading for pitch under the flattement: one finger, their dips added in the dip's own units)
       if (shadePitch_ && note_ >= 0 && flute_.hoverable() && shadeD_ > 0) {
-        static const double kPowS = knob("PJ_FLATT_POW", 2.3), kRimS = knob("PJ_REC_FLATT_RIM", 0.5);
+        static const double kRimS = knob("PJ_REC_FLATT_RIM", 0.5);
         const double rimS = played(note_) && played(note_)->harmonic > 1 ? kRimS : 1.0;
         const double dF = flatt_ > 0 ? flattD_ : 0.0;
-        near = std::pow(std::min(1.0, dF + shadeD_), 1 / kPowS) * rimS;
+        near = nearOf(std::min(1.0, dF + shadeD_)) * rimS;
       }
-      static const double kTest = knob("PJ_FLATT_TEST", -1);  // (tests: the finger held this near on every note)
-      flute_.setHover(kTest >= 0 ? kTest : near);
-      flattNear_ = near;
+      if (flattTest() >= 0) flattFinger_ = near = flattTest();
+      flute_.setHover(near);
+      if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 0; kDbg && (flatt_ > 0 || shadeD_ > 0) && (flattSaid_ += bdt) > 0.2) {
+        flattSaid_ = 0;
+        std::fprintf(stderr, "flatt %s seat %u note %d vib %.4f sv %+.2f near %.2f shade %.2f heard %+.1f c%s\n", inst_.name, aimSeed_, note_, vib, sv, near,
+                     shadeD_, heard_, heardNow() ? "" : " (an old reading: nothing within a fourth of the note now)");
+      }
     }
     // (the hand: the rim covered a little more and less as the instrument rocks; covered, flatter)
     // (the shakuhachi's head: its own reach, the chin over a wide rim, PJ_SHAKU_HEADK; and one-sided, the note
@@ -1226,7 +1361,9 @@ void Player::render(float* out, int n) {
       for (int k = 0; k < m; ++k) out[i + k] *= float(ownGain_ += a * (g1 - ownGain_));
     }
     if (kTrillTune_ > 0 && note_ >= 0) {
-      if (trillEar) listen(out + i, m, trillCorr_[trill_ - kTrills], 0, trillClock_, 116, kTrillTune_);
+      // Pitch-wheel target offset so Player's ear follows the bend instead of undoing it (PJ_FLUTE_BEND=1).
+      const double bendC = bendAim();
+      if (trillEar) listen(out + i, m, trillCorr_[trill_ - kTrills], earCents_ + bendC, trillClock_, 116, kTrillTune_);
       // (an instrument's own note: tuned from its own pitch, not pulled to the tempered one by
       // the lips; pulled, the shakuhachi's kan F5 wavered as its jet was pushed off its place)
       else if (ear_ || (flattBy_ && flatt_ > 0 && note_ >= 0 && flattGain_[note_] > 0) || (shadePitch_ && note_ >= 0 && flute_.hoverable())) {
@@ -1238,7 +1375,7 @@ void Player::render(float* out, int n) {
         double none = earCorr_;
         // (a recorder that shades for pitch: its breath is the colour's, so the ear's breath only answers a flat
         // note (more breath); a sharp one is the finger's to shade, the breath taking it only once the shading is
-        // at its depth (0.7 of the dip))
+        // at its depth (PJ_REC_SHADE_MAX, 0.9 of the dip))
         static const double kShadeMax = knob("PJ_REC_SHADE_MAX", 0.9), kFlatOk = knob("PJ_REC_FLAT_OK", 6);
         const bool shading = shadePitch_ && flute_.hoverable() && shadeD_ < kShadeMax - 0.01;
         const double was = earCorr_;
@@ -1246,7 +1383,10 @@ void Player::render(float* out, int n) {
         // in a playing tonal piece without ensemble JI override, lift the leading tone (degree 11) +7 c.
         static const double kLeadCents = knob("PJ_WIND_LEADING", 1) > 0 ? 7.0 : 0.0;
         const SongClock& sc = SongClock::get();
-        const double leadC = kLeadCents > 0 && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&
+        // (not over the Baroque flute's temperament, below: that has its own leading tones)
+        static const int kBfTemp = int(knob("PJ_BAROQUE_FLUTE_TEMP", 1));
+        const bool bfTemp = std::strcmp(inst_.name, "baroque-flute") == 0 && kBfTemp > 0 && (kBfTemp >= 2 || sc.playing) && !tunedToMaqam() && std::fabs(earCents_) < 0.5;
+        const double leadC = kLeadCents > 0 && !bfTemp && !(std::strcmp(inst_.name, "baroque-flute") == 0 && kBfTemp <= 0) && sc.playing && sc.tonic >= 0 && !tunedToMaqam() &&
                              std::fabs(earCents_) < 0.5 && ((note_ - sc.tonic) % 12 + 12) % 12 == 11 ? kLeadCents : 0.0;
         // Baroque traverso Kirnberger III unequal temperament & historical A4 (OrchestraReview
         // Flute/Clarinet p.625): PJ_BAROQUE_FLUTE_TEMP=1 applies Kirnberger III during -play
@@ -1254,56 +1394,63 @@ void Player::render(float* out, int n) {
         // physically scaled bore pitch.
         double bfC = 0.0;
         if (std::strcmp(inst_.name, "baroque-flute") == 0) {
-          static const int kBfTemp = int(knob("PJ_BAROQUE_FLUTE_TEMP", 1));
-          if (kBfTemp > 0 && (kBfTemp >= 2 || sc.playing) && !tunedToMaqam() && std::fabs(earCents_) < 0.5)
+          if (bfTemp)
             bfC += temperamentCentsOf(kKirnberger3, note_);
-          static const double kBfA4 = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
-          if (kBfA4 > 350.0 && kBfA4 < 500.0) bfC += 1200.0 * std::log2(kBfA4 / 440.0);
+          static const double kBfA4 = [] {
+            const double a = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
+            return a > 350.0 && a < 500.0 ? a : 0.0;  // (the bore's builder says so: src/flute.cc)
+          }();
+          if (kBfA4 > 0) bfC += 1200.0 * std::log2(kBfA4 / 440.0);
         }
-        // Pitch-wheel target offset so Player's ear follows the bend instead of undoing it (PJ_FLUTE_BEND=1).
-        static const bool kFluteBend = knob("PJ_FLUTE_BEND", 1) > 0;
-        const double bendC = kFluteBend
-                                 ? (shaku_ ? (roll_ < 0 ? 150.0 : 60.0) * roll_ : (pipes_ ? 80.0 : 50.0) * roll_)
-                                 : 0.0;
-        listen(out + i, m, ear_ && (!fl || flattNear_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC + bfC + bendC, earClock_, flute_.duct() ? 150 : 116,
+        listen(out + i, m, ear_ && flattTest() < 0 && (!fl || flattFinger_ < 0.05) ? earCorr_ : none, earCents_ + ownCents[note_] + leadC + bfC + bendC, earClock_, flute_.duct() ? 150 : 116,
                kTrillTune_);
         if (shading && earCorr_ < was) earCorr_ = was;
         // (and a soft note's flatness, to PJ_REC_FLAT_OK cents, left as it is: a recorder's piano sits a little low,
         // its softer breath the colour's (the ear's breath back up to pitch had taken all of it))
         if (shadePitch_ && flute_.hoverable() && earCorr_ > was && heard_ > -kFlatOk) earCorr_ = was;
         // (the shading for pitch: while the finger's flattement is away, a sharp note shaded down, over ~0.15 s
-        // (PJ_REC_SHADE_T), a flat one let up; the dip asked as the note's learned share (20 c over its gain))
-        if (shadePitch_ && earClock_ > 0.12 && note_ >= 0 && flute_.hoverable() && (!fl || flattD_ < 0.05)) {
+        // (PJ_REC_SHADE_T), a flat one let up; the dip asked as the note's learned share (PJ_FLATT_CENTS over its gain))
+        if (shadePitch_ && flattTest() < 0 && heardNow() && earClock_ > 0.12 && note_ >= 0 && flute_.hoverable() && (!fl || flattD_ < 0.05)) {
           static const double kShadeT = knob("PJ_REC_SHADE_T", 0.15);
-          if (flattGain_[note_] <= 0) flattGain_[note_] = 0.4;
+          if (flattGain_[note_] <= 0) flattGain_[note_] = flattPrior();
           const double err = std::clamp(heard_, -40.0, 40.0);
           static const double kShadeMaxI = knob("PJ_REC_SHADE_MAX", 0.9);
-          shadeD_ = std::clamp(shadeD_ + double(m) / fs_ / kShadeT * err * flattGain_[note_] / 20 * 0.5, 0.0, kShadeMaxI);
+          shadeD_ = std::clamp(shadeD_ + double(m) / fs_ / kShadeT * err * flattGain_[note_] / flattCents() * 0.5, 0.0, kShadeMaxI);
         }
         if (fl && earClock_ > 0.1) {
           // (judged cycle by cycle, at each bottom: the dip heard near the cycle's own peak against the finger away,
           // over the ease the cycle had (the dip follows the share asked: see the gap's law above), so that the eased
           // cycles teach the ear too, before the first whole one)
-          static const double kCents = knob("PJ_FLATT_CENTS", 20);
-          if (flattDpk_ > 0.02 && flattD_ > 0.7 * flattDpk_) { flattHi_ += heard_; ++flattNh_; }
-          else if (flattD_ < 0.05 * std::max(flattDpk_, 0.02)) { flattLo_ += heard_; ++flattNl_; }
+          const double kCents = flattCents();
+          // (a reading a period of the note, each counted once, with the share asked when it came: until 2026-12-20 the
+          // last one again every 16 samples, so that one crossing could pass for three readings)
+          if (heardAge_ > 0 || !heardNow()) {}  // (nothing new; another register, or no pitch yet: no sample of the finger's)
+          else if (flattDpk_ > 0.02 && flattD_ > 0.7 * flattDpk_) { flattHi_ += heard_; flattDh_ += flattD_; ++flattNh_; }
+          else if (flattD_ < 0.05 * std::max(flattDpk_, 0.02)) { flattLo_ += heard_; flattDl_ += flattD_; ++flattNl_; }
           static const bool kLearn = knob("PJ_FLATT_LEARN", 1) > 0;
           if (flattEnd_) {
             // (judged only where the dip asked is big enough to hear, 2 c, and the one heard plausible: a release's
             // fall or a slur's step is not the finger's (a -55 c 'dip' had thrown a note's reach x2.5))
             const double asked = kCents * flattJudged_ * flattGain_[note_];
-            const double rawDip = flattNh_ > 0 && flattNl_ > 0 ? flattLo_ / flattNl_ - flattHi_ / flattNh_ : 0.0;
-            if (kLearn && flattNh_ > 2 && flattNl_ > 2 && asked > 2 && rawDip > 0.5 && rawDip < 6 * asked + 10) {
+            // (the means over the cycle's top and over the finger away, brought to its peak by the shares asked there)
+            const double span = flattNh_ > 0 && flattNl_ > 0 ? flattDh_ / flattNh_ - flattDl_ / flattNl_ : 0.0;
+            const double rawDip = span > 0.01 ? (flattLo_ / flattNl_ - flattHi_ / flattNh_) * flattJudged_ * flattGain_[note_] / span : 0.0;
+            // (a dip of nothing, or upward, is not learned from: where the breath keeps a share of the vibrato its own
+            // swing, the other way, hides a finger that works)
+            const char* const why = flattTest() >= 0 ? "a test" : !kLearn ? "learning off" : flattNh_ <= 2 || flattNl_ <= 2 ? "too few readings" : asked <= 2 ? "little asked"
+                                    : rawDip <= 0.5 ? "no dip heard" : rawDip >= 6 * asked + 10 ? "too deep to be the finger's" : nullptr;
+            if (!why) {
               // (the dip over the share asked (ease, the breath's share, the depth: flattNorm_); the first two judged
               // cycles, the eased ones, are the practice: corrected almost whole, so that the full one lands; then gently)
               const double dip = rawDip / std::max(0.1, flattJudged_);
               const double r = kCents / std::max(dip, 3.0);
-              flattGain_[note_] = std::clamp(flattGain_[note_] * (flattHeard_++ < 2 ? std::clamp(std::pow(r, 0.85), 0.4, 2.0) : std::clamp(std::sqrt(r), 0.7, 1.4)),
+              flattGain_[note_] = std::clamp(flattGain_[note_] * (flattHeard_++ < 2 && flattJudged_ < 0.95 ? std::clamp(std::pow(r, 0.85), 0.4, 2.0) : std::clamp(std::sqrt(r), 0.7, 1.4)),
                                              0.05, 4.0);
-              if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 0; kDbg)
-                std::fprintf(stderr, "flatt ear: note %d dip %.1f (near %d, away %d) -> gain %.2f\n", note_, dip, flattNh_, flattNl_, flattGain_[note_]);
             }
-            flattHi_ = flattLo_ = flattClock_ = 0;
+            if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 0; kDbg)
+              std::fprintf(stderr, "flatt ear: %s seat %u note %d asked %.1f c, heard %.1f (readings near %d, away %d): %s%s, gain %.2f\n", inst_.name, aimSeed_, note_, asked, rawDip, flattNh_,
+                           flattNl_, why ? "not counted: " : "learned", why ? why : "", flattGain_[note_]);
+            flattHi_ = flattLo_ = flattDh_ = flattDl_ = 0;
             flattNh_ = flattNl_ = 0;
           }
         }

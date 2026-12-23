@@ -710,12 +710,29 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
   }
   plan.strokes = st;
   std::stable_sort(plan.strokes.begin(), plan.strokes.end(), [](const JazzStroke& a, const JazzStroke& b) { return a.t < b.t; });
+  // (counted as they stand in the plan: a phrase told again in octaves, a trill or an enclosure has taken some away)
+  if (!manner.lines) {
+    slurs = slides = scoops = ghosts = falls = breaths = vibs = curls = 0;
+    halves = 0;
+    for (const JazzStroke& s : st) {
+      slurs += s.how == JazzStroke::kSlur;
+      if (s.how == JazzStroke::kSlide) ++(s.even ? halves : slides);
+      scoops += s.how == JazzStroke::kScoop;
+      ghosts += s.how == JazzStroke::kGhost;
+      falls += s.fall > 0;
+      breaths += s.cut > 0;
+      vibs += s.vib > 0;
+      curls += s.curl > 0;
+    }
+  }
   if (kDebug) {
+    for (const auto& a : plan.adds) std::fprintf(stderr, "    added %8.3f .. %8.3f %3d v%d\n", a.t, a.off, a.key, a.vel);
+    for (const auto& d : plan.drops) std::fprintf(stderr, "    left out %8.3f %3d\n", d.t, d.key);
     for (size_t i = 0; i < notes.size(); ++i)
       std::fprintf(stderr, "    time %8.3f beat %7.2f %3d %+6.1f ms%s\n", notes[i].t, notes[i].beat, notes[i].key, 1e3 * dt[i], len[i] > 0 ? " clipped" : "");
     static const char* const kHow[] = {"pick", "slur", "slide", "scoop", "trill", "ghost"};
     for (const JazzStroke& s : plan.strokes)
-      std::fprintf(stderr, "    plan %8.3f %3d s%d f%-2d %s%s x%.2f%s vib %.0f curl %.0f fall %.0f\n", s.t, s.key, 6 - s.string, s.fret, kHow[s.how], s.way > 0 ? " down" : s.way < 0 ? " up" : "", s.vel, s.joins ? " joins" : "", s.vib, s.curl, s.fall);
+      std::fprintf(stderr, "    plan %8.3f %3d %s %s%s x%.2f%s vib %.0f curl %.0f fall %.0f\n", s.t, s.key, s.string < 0 ? "free" : ("s" + std::to_string(6 - s.string) + " f" + std::to_string(s.fret)).c_str(), kHow[s.how], s.way > 0 ? " down" : s.way < 0 ? " up" : "", s.vel, s.joins ? " joins" : "", s.vib, s.curl, s.fall);
   }
   char say[900];
   std::snprintf(say, sizeof say, "%d notes of line in %zu phrases (%d told again)%s%s: %d slurs, %d slides, %d scoops, %d swallowed, %d falls, %d breaths, %d vibratos, %d curls, %d chords slid into; %d anticipated, %d enclosures, %d trills, %d in octaves; picked %.0f softer",
@@ -729,7 +746,7 @@ JazzPlan planJazzGuitar(const std::vector<JazzNote>& notes, const std::vector<Ri
     plan.summary += say;
   }
   if (plan.grid && kTime > 0) {
-    std::snprintf(say, sizeof say, "; the time (%s): the line %+.0f .. %+.0f ms (%d notes pushed), %d chords comped and %d four to the bar %+.0f .. %+.0f ms, %d with the hi-hat's foot, %d behind the snare's accents, %d answering them, %d low ones clipped, %d without their root, %d by the fingers, %d dead strokes",
+    std::snprintf(say, sizeof say, "; the time, before any slide's lead or anticipation (%s): the line %+.0f .. %+.0f ms (%d notes pushed), %d chords comped and %d four to the bar %+.0f .. %+.0f ms, %d with the hi-hat's foot, %d behind the snare's accents, %d answering them, %d low ones clipped, %d without their root, %d by the fingers, %d dead strokes",
                   drums ? "by the ride" : basses ? "by the bass" : "alone", lineLo <= lineHi ? 1e3 * lineLo : 0.0, lineLo <= lineHi ? 1e3 * lineHi : 0.0, pushed, comped, fours,
                   compLo <= compHi ? 1e3 * compLo : 0.0, compLo <= compHi ? 1e3 * compHi : 0.0, locked, yielded, answered, clipped, rootless, fleshed, scratches);
     plan.summary += say;

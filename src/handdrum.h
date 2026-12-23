@@ -5,8 +5,8 @@
 //     closed by the head and open at its foot. Its quarter-wave modes are
 //     driven by the volume the head sweeps and press back on it; the foot
 //     radiates what the pipe does not take back. A conga's 76 cm barrel puts
-//     its first one near 100 Hz (the bass tone); a bongo's short shell near
-//     its own note.
+//     its first one near 100 Hz (the bass tone); the bongo's
+//     and the timbale's short shells have none (the head's air alone), the darbuka's is a goblet, a vessel with a neck.
 //   - The hand: a soft, heavy, lossy mallet (flesh on bone, Hunt-Crossley),
 //     thrown from where the head is now, so a stroke meets the ring. An open
 //     tone bounces off; a closed (mute) tone stays pressed a moment and damps
@@ -80,6 +80,7 @@ class HandDrum {
   struct Gesture {
     double mass = 1, K = 1, band = 1, lift = 1;
     double muteForce = 0, muteTime = 0, muteDamp = 1, muteR = -1;
+    double headDamp = 1;  // (the whole head's damping, x: a hand lying across it)
     double click = 1;  // (the contact's own crack: the air squeezed out between the fingers and the skin)
   };
   // hand: 0 or 1, the striker (the hand, or the timbalero's stick). PJ_HD_HANDS: a hand still down on
@@ -96,6 +97,7 @@ class HandDrum {
   void damp(double r, double theta, double force, double hold);
   float sample();
   void reset();
+  long notFinite() const { return notFinite_; }  // (how often its model ran out of numbers)
   bool asleep() const { return asleep_; }
   void setPitch(double ratio) { head_.setPitch(ratio); }
   void setMuteDamp(double mul) { muteDampMul_ = mul; head_.setDamping(mul); }
@@ -155,6 +157,7 @@ class HandDrum {
   int footPos_ = 0;
   double footK_ = 0, shellK_ = 0, clickK_ = 0;
   bool asleep_ = true;
+  long notFinite_ = 0;
   int quiet_ = 0;
 };
 

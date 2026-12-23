@@ -47,7 +47,8 @@ int choose(std::vector<RecorderNote>& n, size_t a, size_t b) {
     const double gap = n[i + 1].on - end;
     if (gap < -0.05 || n[i + 1].on <= n[i].on + 0.03) continue;  // (held over it, or one chord)
     const double share = double(std::min(i + 1 - a, b - i - 1)) / double(b - a);
-    const double score = std::max(gap, 0.0) + 0.3 * std::min(longest, 2.0) + 0.2 * share + (n[i].last ? 1 : 0);
+    // (a silence before any join, however long the note before it; a slur's overlap or a joined note is no breath)
+    const double score = (gap > 0.03 ? 10 + gap : 0.0) + 0.3 * std::min(longest, 2.0) + 0.2 * share + (n[i].last ? 1 : 0);
     if (score > best) { best = score; cut = i + 1; }
   }
   if (cut > a) return choose(n, a, cut) + choose(n, cut, b);

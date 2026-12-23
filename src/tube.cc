@@ -208,7 +208,7 @@ void Tube::addRadiators(bool window, double windowX) {
     radKind_[nRad_] = kind;
     radGain1_[nRad_] = float(kRho / (4 * M_PI) * fs_);
     radCell_[nRad_] = cell;
-    radDelay_[nRad_] = std::max(0, int(std::lround(dist / kC * fs_)));
+    radDelay_[nRad_] = std::clamp(int(std::lround(dist / kC * fs_)), 0, kOutRing - 1);  // (the ring's length: 7 m at 48 kHz)
     radGain_[nRad_] = float(kRho / (4 * M_PI * dist) * fs_);
     ++nRad_;
   };
@@ -232,6 +232,7 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
   for (int i = 0; i < nHoles_; ++i) {
     if (!hole_[i].present) continue;
     const char c = i < n ? pattern[i] : 'o';
+    hole_[i].atRest = hole_[i].open == hole_[i].target;
     // ('1'..'9': a finger shading the hole, its edge that many tenths of the way off it: a player's half-hole
     // slid to tune the note, as the shehnai's komal notes are.)
     hole_[i].target = c == 'x' ? 0 : c == 'h' ? (hole_[i].finger ? kHalf_ : 0.5) : c >= '1' && c <= '9' ? 0.1 * (c - '0') : 1;
@@ -247,7 +248,9 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
       // (to or from a partial opening: the way by the openings, as updateHoles reads it)
       const bool partial = kEndShape_ > 0 && (partialOpening(h.target) || partialOpening(h.strokeTarget));
       const bool opening = partial ? restShape(h.target) > holeShape(h, h.open) : h.target > h.open;
-      if (h.closing == opening) idx[k++] = i;
+      // (A stroke to begin: the hole at rest, or going the other way. Until 2026-12-20 the other way alone: a hole closed since
+      // the start counts as opening, so a glide's first opening of it popped open in 10 ms.)
+      if (h.closing == opening || h.atRest) idx[k++] = i;
     }
     const bool up = glide_ > 0;
     std::sort(idx, idx + k, [&](int a, int b) { return up ? hole_[a].x > hole_[b].x : hole_[a].x < hole_[b].x; });
@@ -267,24 +270,18 @@ void Tube::setHoles(const char* pattern, double fingerSpeed) {
 void Tube::findHoverHole() {
   int prev = -1, found = -1;
   if (static const bool kDbg3 = knob("PJ_FLATT_DEBUG", 0) > 2; kDbg3) {
-    static int n = 0;
-    if (++n % 500 == 0) {
-      std::fprintf(stderr, "holes %d:", nHoles_);
+    if (++saidHoles_ % 500 == 0) {
+      std::fprintf(stderr, "%s holes %d:", inst_.name, nHoles_);
       for (int i = 0; i < nHoles_; ++i) std::fprintf(stderr, " [%d x%.0f t%.2f f%d p%d]", i, hole_[i].x * 1e3, hole_[i].target, int(hole_[i].finger), int(hole_[i].present));
       std::fprintf(stderr, "\n");
     }
   }
-  if (std::strcmp(inst_.name, "ocarina") == 0) {
+  if (std::strcmp(inst_.family, "ocarina") == 0) {
     for (int i = 0; i < nHoles_; ++i)
       if (hole_[i].present && hole_[i].finger && hole_[i].target == 1 && (found < 0 || hole_[i].b < hole_[found].b)) found = i;
-    if (found != hoverHole_) {
-      hoverMoved_ = hoverMoved_ || hoverGap_ > 0;
-      hoverHole_ = found;
-    }
-    return;
   }
   double px = -1;
-  for (;;) {  // (the finger holes in order down the bore)
+  while (std::strcmp(inst_.family, "ocarina") != 0) {  // (the finger holes in order down the bore)
     int nx = -1;
     for (int i = 0; i < nHoles_; ++i)
       if (hole_[i].present && hole_[i].finger && hole_[i].x > px && (nx < 0 || hole_[i].x < hole_[nx].x)) nx = i;
@@ -299,13 +296,13 @@ void Tube::findHoverHole() {
     if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 1; kDbg) {
       char t[64] = {};
       for (int i = 0; i < nHoles_ && i < 63; ++i) t[i] = hole_[i].target == 0 ? 'x' : hole_[i].target == 1 ? 'o' : '~';
-      std::fprintf(stderr, "vent: %s -> hole %d\n", t, found);
+      std::fprintf(stderr, "%s vent: %s -> hole %d\n", inst_.name, t, found);
     }
   }
 }
 
 void Tube::setHover(double near) {
-  static const double kMin = knob("PJ_FLATT_GAP", 0.4) * 1e-3;  // (the nearest the player may go; its ear sets how near, Player)
+  static const double kMin = knobFrom("PJ_FLATT_GAP", 0.4, 0, true, "a gap (mm)") * 1e-3;  // (the nearest the player may go; its ear sets how near, Player)
   findHoverHole();  // (the fingering may have come by restHoles, or a cut's or a trill's own: found again each block)
   kHoverMin_ = kMin;
   const double g = near <= 0 || hoverHole_ < 0 ? 0 : kHoverFar_ * std::pow(kHoverMin_ / kHoverFar_, std::min(near, 1.0));
@@ -315,15 +312,14 @@ void Tube::setHover(double near) {
     hoverMoved_ = true;
   }
   if (static const bool kDbg = knob("PJ_FLATT_DEBUG", 0) > 1; kDbg && hoverHole_ >= 0) {
-    static int n = 0;
-    if (++n % 200 == 0) {
+    if (++saidHover_ % 200 == 0) {
       const Hole& h = hole_[hoverHole_];
       const double g0 = hoverGap_;
       hoverGap_ = 0;
       const Branch b0 = holeBranch(h);
       hoverGap_ = g0;
       const Branch b1 = holeBranch(h);
-      std::fprintf(stderr, "hover hole %d x %.1f mm b %.2f mm tSeries %.2f mm gap %.2f mm: g %.3g -> %.3g, rs %.3g -> %.3g, open %.2f\n", hoverHole_,
+      std::fprintf(stderr, "%s hover hole %d x %.1f mm b %.2f mm tSeries %.2f mm gap %.2f mm: g %.3g -> %.3g, rs %.3g -> %.3g, open %.2f\n", inst_.name, hoverHole_,
                    h.x * 1e3, h.b * 1e3, h.tSeries * 1e3, g0 * 1e3, b0.g, b1.g, b0.rs, b1.rs, h.open);
     }
   }
@@ -447,7 +443,7 @@ void Tube::updateHoles(double dtBlock) {
       }
       opening = sEnd > sNow;
     }
-    const bool newStroke = h.closing == opening || dtBlock == 0;
+    const bool newStroke = h.closing == opening || dtBlock == 0 || h.glideStroke > 0;
     if (newStroke || retarget) {  // a new stroke (or reversal): keep the pad where it is
       if (sNow < 0) sNow = holeShape(h, h.open);
       if (kEndShape_ > 0) {
@@ -634,6 +630,17 @@ void Tube::resetAir() {
   std::fill(radPrev_, radPrev_ + kMaxHoles + 2, 0.0f);
   std::fill(radPrev2_, radPrev2_ + kMaxHoles + 2, 0.0f);
   dcX_ = dcY_ = 0;
+  // (the parts sent to the room have filters of their own, fed the same samples: not finite once, they stayed so and the
+  // part silent for the rest of the render. What waits for the room keeps its length, in step with the output.)
+  std::fill(aimNow_, aimNow_ + kMaxHoles + 2, 0.0f);
+  std::fill(aimDcX_, aimDcX_ + kMaxHoles + 2, 0.0f);
+  std::fill(aimDcY_, aimDcY_ + kMaxHoles + 2, 0.0f);
+  beamLp_[0] = beamLp_[1] = spreadLow_ = 0;
+  ringX_[0] = ringX_[1] = ringY_[0] = ringY_[1] = ringAirLp_ = 0;
+  for (auto& b : aimBuf_)
+    for (float& v : b) if (!std::isfinite(v)) v = 0;
+  for (auto& b : spreadBuf_)
+    for (float& v : b) if (!std::isfinite(v)) v = 0;
 }
 
 void Tube::stepBore(float* pOld, float* jIn) {
@@ -872,9 +879,10 @@ void Tube::feedRing(const float* x, int n, const float* chest) {
   if (aimBuf_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
     for (int b = 0; b < parts(); ++b) aimBuf_[b].clear();
   for (int i = 0; i < n; ++i) {
-    const float c = ringChest_ && chest ? chest[i] : 0.0f;
+    // (nothing not finite into the ring's own state: it would not come out again)
+    const float c = ringChest_ && chest && std::isfinite(chest[i]) ? chest[i] : 0.0f;
     if (ringChest_) aimBuf_[1 + beamBands_].push_back(c);
-    const double in = x[i] - c, y = ringB_ * (in - ringX_[1]) - ringA1_ * ringY_[0] - ringA2_ * ringY_[1];
+    const double in = std::isfinite(x[i]) ? double(x[i]) - c : 0.0, y = ringB_ * (in - ringX_[1]) - ringA1_ * ringY_[0] - ringA2_ * ringY_[1];
     ringX_[1] = ringX_[0], ringX_[0] = in, ringY_[1] = ringY_[0], ringY_[0] = y;
     double rest = in - y;
     if (beamBands_ == 2) {  // (the air: the rest's highs, ahead)

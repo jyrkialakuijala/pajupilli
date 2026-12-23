@@ -122,6 +122,8 @@ class Shaker {
     bool thrown = false, second = false;
   };
   Gest gest_[2];
+  struct Slap { double in, speed; int dir; double tight; };  // a slap still due, its hand's next gesture begun (in s)
+  std::vector<Slap> slaps_[2];
   double rollT_[2] = {};
   void hit(Shell& s, float J);
   void hitWall(Shell& s, float J, bool far);
@@ -182,6 +184,8 @@ class Shaker {
   // brevity; more here, the discs' edges and cupping); 0: every mode alike.
   float hardHz_ = 0, hard_ = 0;
   // The cabasa's twist: speed now (m/s), its course.
+  int resets_ = 0;  // (a state run away and reset)
+  double twistFrom_ = 0;  // (the speed a soft turn goes on from)
   double twistS_ = 0, twistPeak_ = 0, twistT_ = 0, twistDur_ = 0;
   bool twistHeld_ = false, twistOn_ = false, releasing_ = false;
   double releaseT_ = 0, releaseFrom_ = 0;
@@ -210,8 +214,8 @@ class ShakerModel : public Tube {
   std::vector<float> side_, sideOut_;
 };
 
-// The hands. Velocity is the hand's speed at its stop (0.3 .. 2.5 m/s, about
-// as velocity^1.2: General MIDI's 30 dB from 16 to 127). Maracas: the two
+// The hands. Velocity is the hand's speed at its stop (up to 2.5 m/s, as
+// velocity^1.0 .. 1.4 by instrument, noteOn: with the grains thrown, General MIDI's 30 dB from 16 to 127). Maracas: the two
 // hands in turn; the shaker: push and pull in turn (the pull weaker); the
 // cabasa: a twist as long as the key is held (at least 60 .. 150 ms).
 class ShakerPlayer : public Performer {

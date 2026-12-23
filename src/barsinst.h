@@ -29,10 +29,11 @@ class BarsModel : public Tube {
     side_.clear();
     return sideOut_.data();
   }
+  void seed(unsigned s) override;
   void resetAir() override;
 
  private:
-  static BarDesign designOf(const Instrument& inst);
+  static std::shared_ptr<const BarDesign> designOf(const Instrument& inst);
   void controlStep() override {}
   float sample() override;
   Bars bars_;
@@ -58,22 +59,24 @@ class BarsPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override;
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
   double tuning(int key) const override { return cents_[key & 127]; }
   int lowest() const { return m_.bars().lowMidi(); }
   // The tubular bells: the director says this key's next release is a stop (a clashing harmony
   // comes): the felt fully down at once, not the half pedal's slow dying out.
-  void stopNext(int midi) { stop_[keyOf(midi)] = true; }
+  void stopNext(int midi) { stop_[playedOn_[midi & 127] >= 0 ? playedOn_[midi & 127] : keyOf(midi)] = true; }
 
  private:
   int keyOf(int midi) const;
   int faceFor(int velocity);
-  void stroke(int key, int velocity, double scale);
+  void stroke(int key, int velocity, double scale, double t);
   void rollStep(double t);
   double pull(int key, int midi, double* weight) const;
   BarsModel& m_;
   bool down_[Bars::kMaxKeys] = {};
+  int held_[Bars::kMaxKeys] = {};  // (the MIDI keys down on each bar: two an octave apart can share one)
+  int playedOn_[128];              // (the bar each MIDI key struck, -1: up)
   bool stop_[Bars::kMaxKeys] = {};
   const SoundingSet* band_ = nullptr;
   int self_ = -1;

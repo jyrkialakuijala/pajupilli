@@ -20,20 +20,20 @@ PianoDesign brightGrandDesign() {
   d.seed = 7007;
   static const double kE = 2.02e11, kRho = 7850;
   // (research/bright_grand.md 3, 5, 7: the scale, the felt.)
-  static const double kA0 = knob("PJ_BRIGHTGRAND_A0", 1.66), kE2 = knob("PJ_BRIGHTGRAND_E2", 1.16);
-  static const double kF2 = knob("PJ_BRIGHTGRAND_F2", 0.76);       // the lowest plain string, x the grand's length
-  static const double kGauge = knob("PJ_BRIGHTGRAND_GAUGE", 0.96);  // its wire, x the grand's diameter (to 1 at C5)
+  static const double kA0 = knobFrom("PJ_BRIGHTGRAND_A0", 1.66, 0, true, "a length, m"), kE2 = knobFrom("PJ_BRIGHTGRAND_E2", 1.16, 0, true, "a length, m");
+  static const double kF2 = knobFrom("PJ_BRIGHTGRAND_F2", 0.76, 0, true, "a length, x the grand's");       // the lowest plain string, x the grand's length
+  static const double kGauge = knobFrom("PJ_BRIGHTGRAND_GAUGE", 0.96, 0, true, "a diameter, x the grand's");  // its wire, x the grand's diameter (to 1 at C5)
   // (The felt 2 / 2.5 x the grand's and its loose outer layer half as thick made every blow bright,
   // the soft ones too: one colour at any touch, a toy's. A soft note is to be soft here as well,
   // the brightness a shade over the grand's that comes with the blow: research/bright_grand.md 11.)
-  static const double kHard = knob("PJ_BRIGHTGRAND_HARD", 1.3);    // the felt's stiffness at C4, x the grand's
-  static const double kHardTop = knob("PJ_BRIGHTGRAND_HARDTOP", 1.5);  // ... from C6 up
+  static const double kHard = knobFrom("PJ_BRIGHTGRAND_HARD", 1.3, 0, true, "a stiffness, x the grand's");    // the felt's stiffness at C4, x the grand's
+  static const double kHardTop = knobFrom("PJ_BRIGHTGRAND_HARDTOP", 1.5, 0, true, "a stiffness, x the grand's");  // ... from C6 up
   // (the felt's loose outer layer a little thinner than the grand's: pressed denser; it is what
   // keeps a middling blow dark, research/piano.md 11: the brightness's main lever here)
   static const double kNap = knob("PJ_BRIGHTGRAND_NAP", 0.85);     // the nap, x the grand's thickness
   static const double kNapK = knob("PJ_BRIGHTGRAND_NAPK", 1.0);    // ... and its stiffness, x the grand's
   static const double kColour = knob("PJ_BRIGHTGRAND_COLOUR", 0.0);  // the felt's hardening under a hard blow, + the grand's
-  static const double kMass = knob("PJ_BRIGHTGRAND_MASS", 1.0);     // the hammers' mass, x the grand's
+  static const double kMass = knobFrom("PJ_BRIGHTGRAND_MASS", 1.0, 0, true, "a mass, x the grand's");     // the hammers' mass, x the grand's
   // (The Yamaha C7's scale, the owner 2026-12-18: "bright piano should copy from Yamaha C7 design, particularly the bridge
   // design". Its bass bridge carries A0 .. G2, 23 copper-wound keys (the break G2 / G#2 since the scale of ~1990, a
   // technician's account), where the Steinway D's carries 20 (A0 .. E2): F2, F#2 and G2 wound too, on the bass bridge's
@@ -42,7 +42,7 @@ PianoDesign brightGrandDesign() {
   static const int kWound = knob("PJ_BRIGHT_C7", 1) != 0 ? 23 : 20;
   const PianoKey g20 = d.key[19];  // (the grand's top wound string: the core and tension the added wound keys take)
   const double gLenPlain = d.key[kWound].len;
-  const double kPlain0 = kWound == 23 ? knob("PJ_BRIGHT_C7_GS2", 1.40) / gLenPlain : kF2;
+  const double kPlain0 = kWound == 23 ? knobFrom("PJ_BRIGHT_C7_GS2", 1.40, 0, true, "a length, m") / gLenPlain : kF2;
   for (int key = 1; key <= 88; ++key) {
     PianoKey& s = d.key[key - 1];
     const double f = 440 * std::exp2((key - 49) / 12.0);

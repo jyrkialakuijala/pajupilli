@@ -127,12 +127,12 @@ bool baroqueCatalogue(const std::string& path) {
 
 bool& jazzPiece() {
   static bool jazz = false;
-  return jazz;
+  return bareOr(jazz);
 }
 
 bool& ampedPiece() {
   static bool amped = false;
-  return amped;
+  return bareOr(amped);
 }
 
 bool& rotaryRoom() {
@@ -141,11 +141,16 @@ bool& rotaryRoom() {
 }
 bool& flamencoPiece() {
   static bool flamenco = false;
-  return flamenco;
+  return bareOr(flamenco);
 }
+bool& folkPiece() {
+  static bool folk = false;
+  return bareOr(folk);
+}
+
 bool& tangoPiece() {
   static bool tango = false;
-  return tango;
+  return bareOr(tango);
 }
 std::vector<std::pair<double, double>>& tangoDrags() {
   static std::vector<std::pair<double, double>> drags;
@@ -154,7 +159,7 @@ std::vector<std::pair<double, double>>& tangoDrags() {
 
 int& pieceEra() {
   static int era = 0;
-  return era;
+  return bareOr(era);
 }
 
 // Jazz, from what a listener hears first (research/bass_amps.md 13.6): swung eighths (the off-beat

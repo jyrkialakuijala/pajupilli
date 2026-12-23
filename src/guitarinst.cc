@@ -160,6 +160,8 @@ float GuitarModel::strings() {
   const float x = g_.sample();
   if (__builtin_expect(g_.nanResets() != nanSeen_, 0)) {
     nanSeen_ = g_.nanResets();
+    if (nanSeen_ == 1 || nanSeen_ % 100 == 0)
+      std::fprintf(stderr, "%s: a string's state not finite, all six set still (%d times by now)\n", instrument().name, nanSeen_);
     resetAir();
     ++resets_;
   }
@@ -364,8 +366,13 @@ void GuitarPlayer::noteOn(int midi, int velocity) {
 }
 
 void GuitarPlayer::noteOff(int midi) {
-  for (size_t i = 0; i < asked_.size(); ++i)
-    if (asked_[i].midi == midi) { asked_.erase(asked_.begin() + i); return; }  // (let go before it was played)
+  // (Let go before it was played: the stroke before it on this key, if one is held, is what ends; else the note is struck and
+  // let go at once, play(). Until 2026-12-20 the new stroke was taken back and the old one left held, or nothing sounded.)
+  bool holding = false;
+  for (int s = 0; s < Guitar::kStrings; ++s) holding = holding || (held_[s] && note_on_[s] == midi);
+  if (!holding)
+    for (Asked& a : asked_)
+      if (a.midi == midi && !a.gone) { a.gone = true; return; }
   if (chopMask_ && !hold_)
     for (int s = 0; s < Guitar::kStrings; ++s)
       if (((chopMask_ >> s) & 1) && note_on_[s] == midi) { chop(); break; }
@@ -398,6 +405,17 @@ void GuitarPlayer::noteOff(int midi) {
   }
 }
 
+// (PJ_GUITAR_STRUMDEBUG: each stroke, and each key asked for that no string sounds)
+void GuitarPlayer::tellStrum(int way, int strings) const {
+  static const bool kTell = std::getenv("PJ_GUITAR_STRUMDEBUG") != nullptr;
+  const SongClock& sc = SongClock::get();
+  if (kTell) say(stderr, "  (%s %.3f s, beat %.2f: %s, %d strings, gap %.3f s, swing %.3f s)\n", inst_.name, sc.now, sc.beat, way > 0 ? "down" : "up", strings, gapBefore_, swing_);
+}
+void guitarNotPlayed(const char* who, int key, const char* why) {
+  static const bool kTell = std::getenv("PJ_GUITAR_STRUMDEBUG") != nullptr || std::getenv("PJ_GHARM_DEBUG") != nullptr;
+  if (kTell) say(stderr, "  (%s %.3f s: key %d not played: %s)\n", who, SongClock::get().now, key, why);
+}
+
 // The chop (handplan.h; PJ_GUITAR_CHOP): as the stroke's first key is let go, the heel of the strumming hand comes down on
 // all six strings by the bridge, a little before the fingers ease off. It knocks them (a pad's push 3 cm from the saddle,
 // a tenth of a millimetre or less: the "chk") and lies there: every string dies at PJ_GUITAR_CHOPRATE (1/s; 150, -20 dB in
@@ -421,8 +439,7 @@ void GuitarPlayer::chop() {
       d.where = 0.25;  // (by the saddle: the clamp's 3 cm)
       d.how = 3;
       d.dead = kRate * (0.85 + 0.3 * ur());
-      d.bare = true;
-      due_.push_back(d);
+      due_.push_back(d);  // (not bare: on an electric it would be plucked by a finger, and not stopped, as until 2026-12-20)
     } else {
       g.damp(s, kRate * (0.85 + 0.3 * ur()));
     }
@@ -665,7 +682,9 @@ void GuitarPlayer::play() {
       for (size_t i = 1; i + 1 < asked_.size() && !drop; ++i)
         if (std::min(asked_[i].midi - asked_[i - 1].midi, asked_[i + 1].midi - asked_[i].midi) == gap) drop = i;
     }
-    asked_.erase(asked_.begin() + (drop ? drop : 1));
+    const size_t out = drop ? drop : 1;
+    notPlayed(asked_[out].midi, "over six notes at once");
+    asked_.erase(asked_.begin() + long(out));
   }
   // The distortion guitar (GM 31: research/distortion_guitar.md 8.1-8.2). A root and its fifth
   // low on the neck are a power chord: he adds the octave on the next string. And the palm on
@@ -698,11 +717,12 @@ void GuitarPlayer::play() {
   const bool bare = hs ? hs->bare && !driven_ && !muted_ : !electric_ && !steel_;
   // Bossa / fingerstyle block pinch (PJ_GUITAR_PINCH=1, OrchestraReview Guitars #3): on a bare-hand
   // guitar, a 3-4 note chord over a held thumb bass (or a 3-note treble block >= G3) is plucked
-  // together by i-m-a with a few ms spread and no alternating up-strokes, not swept as a strum.
+  // together by i-m-a with a few ms spread and no alternating up-strokes, not swept as a strum. (Played live: a part with a
+  // hand plan has its blocks from there, handplan.h, PJ_GUITAR_BLOCK. Until 2026-12-20 over the plan's strums too.)
   static const bool kPinch = knob("PJ_GUITAR_PINCH", 1) > 0;
   const bool bassHeld = held_[0] || held_[1] || held_[2];
   const int loMidi = asked_.empty() ? 0 : asked_.front().midi;
-  const bool pinchChord = kPinch && bare && (asked_.size() == 3 || asked_.size() == 4) &&
+  const bool pinchChord = kPinch && !hs && bare && (asked_.size() == 3 || asked_.size() == 4) &&
                           ((bassHeld && loMidi >= 52) || (asked_.size() == 3 && loMidi >= 55));
   const bool together = pinchChord ? false : (hs ? hs->strum && asked_.size() >= 3 : asked_.size() >= 5 || (asked_.size() >= 3 && strumming_ > 0));
   if (together) {
@@ -738,8 +758,7 @@ void GuitarPlayer::play() {
     strumWay_ = way;
     strumming_ = 1.5;
     noteStrum(way);
-    say(stderr, "%s", strumWay_ > 0 ? "down\n" : "up\n");
-    if (std::getenv("PJ_GUITAR_STRUMDEBUG")) say(stderr, "  (beat %.2f, %zu notes, gap %.3f s, swing %.3f s)\n", SongClock::get().beat, asked_.size(), gapBefore_, swing_);
+    tellStrum(way, int(asked_.size()));
   }
   // (-reinstrument) A key under the low E: its octave and twelfth, pinched (the missing note's 2nd and 3rd partials).
   if (beyond_ && !together && asked_.size() <= 4) {
@@ -770,7 +789,7 @@ void GuitarPlayer::play() {
     const int key = a.key >= 0 ? a.key : a.midi;
     HarmonicSpot h;
     const FitPlace* fp = placeNow(places_, &placeAt_, key);
-    if (fp && fp->string < 0) continue;  // (left out)
+    if (fp && fp->string < 0) { notPlayed(key, "left out by the part's plan"); continue; }
     double hc = 0;
     const bool laid = fp && fp->n > 0 && !taken[fp->string] && harmonicAt(g.spec(), midi, fp->string, fp->n, hand_, &h, &hc);
     if (fp && fp->n == 0 && fp->string2 < 0) midi = fp->midi;
@@ -788,6 +807,7 @@ void GuitarPlayer::play() {
       due_.back().harm = h.n;
       cutIn_[h.string] = -1;
       let_[h.string].on = glide_[h.string].on = joins_[h.string] = false;
+      chopped_[h.string] = false;
       ring_[h.string] = 0;
       lineString_ = -1;
       if (pure_[h.string] != 0) g.bend(h.string, 0);
@@ -802,8 +822,8 @@ void GuitarPlayer::play() {
       fretOf_[h.string] = h.fret;
       vibCents_[h.string] = 0;
       vibW_[h.string].setAngle(0);
-      bendString_ = -1;
-      bendSet_ = 0;
+      // (a harmonic does not bend, and leaves the chord's other strings to the wheel)
+      if (order == 0) bendString_ = -1, bendSet_ = 0;
       lastMidi_ = -1;
       ++order;
       continue;
@@ -891,7 +911,7 @@ void GuitarPlayer::play() {
         slur = slide = scoop = false;
       }
     }
-    if (best < 0) continue;
+    if (best < 0) { notPlayed(key, "no string free for it"); continue; }
     const int fret = midi - kOpen[best], wasFret = fretOf_[best];
     taken[best] = true;
     minString = best + 1;
@@ -966,12 +986,16 @@ void GuitarPlayer::play() {
     if (!together && !pinchChord && count <= 2) {
       const int way = strokeString_[0] >= 0 ? (best > strokeString_[0] ? 1 : best < strokeString_[0] ? -1 : 0) : 0;
       const int wayBefore = strokeString_[1] >= 0 && strokeString_[0] >= 0 ? (strokeString_[0] > strokeString_[1] ? 1 : strokeString_[0] < strokeString_[1] ? -1 : 0) : 0;
-      const bool run = !(hs && !hs->strum && bare) && !(kPinch && bare && bassHeld) && way != 0 && way == wayBefore && strokeAgo_[0] < 0.06 && strokeAgo_[1] < 0.12;
+      // (a bass held under the fingers from before: an arpeggio over it, no strum. A strum's own first strings are held too, but
+      // not for longer than it lasts: until 2026-12-20 they kept a bare hand's down stroke from being known as one)
+      bool bassUnder = false;
+      for (int s = 0; s < 3; ++s) bassUnder = bassUnder || (held_[s] && s != best && age_[s] > 0.12);
+      const bool run = !(hs && !hs->strum && bare) && !(kPinch && bare && bassUnder) && way != 0 && way == wayBefore && strokeAgo_[0] < 0.06 && strokeAgo_[1] < 0.12;
       if (run) {
         strumming_ = 1.5;
         strumWay_ = way;
         if (!inRun_) {  // (once a stroke: at its third string)
-          say(stderr, "%s", way > 0 ? "down\n" : "up\n");
+          tellStrum(way, 3);
           noteStrum(way);
         }
       }
@@ -1090,7 +1114,8 @@ void GuitarPlayer::play() {
       // The nail's release on the nylon guitar (OrchestraReview, the Spanish maker's "brillo"): the string runs off the
       // nail's edge in about 0.15 ms at a mezzo-forte, quicker the faster the finger (the slide's length over its speed,
       // ~v^-0.5), not the 0.5 ms that held every partial above ~1.5 kHz down (the 3.15 kHz band of E3 at v90 -48 dB under
-      // the peak; the steel guitar's bare finger 0.11 ms). The flesh's slip stays. PJ_NYLON_NAILSLIP=1: as before.
+      // the peak; the steel guitar's bare finger 0.11 ms). The flesh's slip stays. PJ_NYLON_NAILSLIP: the quick release's length over the
+      // old one's at v 0.7 (1: as long there, still shorter louder and longer softer).
       // The owner (2026-12-14): "both A and B are valid and show the ranges": the old release's colour at velocity 40 and
       // below, the quick one's at 100 and above, and between them a mix, 65 % of the quick one round 70 (PJ_NYLON_EDGEMIX),
       // the release times mixed.
@@ -1234,10 +1259,11 @@ void GuitarPlayer::play() {
     vibHz_[best] = 5.0 + 1.2 * ur();
     if (slide_ && count == 1 && fret > 0) {
       // (The bar's vibrato: the hand rocks it along the string, both ways round the note, 20-40 c from peak to peak at
-      // 5-7 Hz, on most held notes: research/steel_guitar.md.)
+      // 5-7 Hz, on most held notes: research/steel_guitar.md. x the player's own vibrato, PJ_GUITAR_VIBRATO, deeper in the
+      // blues, PJ_SLIDE_BLUES: both passed it by until 2026-12-20. Its rate is drawn as it begins, render().)
       static const double kSlideVib = knob("PJ_GUITAR_SLIDE_VIB", 1.0);
-      vibCents_[best] = ur() < 0.85 ? kSlideVib * (20 + 20 * ur()) : 0;
-      vibHz_[best] = 5.2 + 1.6 * ur();
+      vibCents_[best] = ur() < 0.85 ? vibrato_ * kSlideVib * (20 + 20 * ur()) : 0;
+      (void)ur();  // (the rate once drawn here)
     }
     vibW_[best].setAngle(0);
     ++order;
@@ -1277,7 +1303,12 @@ void GuitarPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   Guitar& g = m_.guitar();
   riffTime(n);
-  if (!asked_.empty()) play();
+  if (!asked_.empty()) {
+    std::vector<int> gone;  // (struck and let go since the last block)
+    for (const Asked& a : asked_) if (a.gone) gone.push_back(a.midi);
+    play();
+    for (int k : gone) noteOff(k);
+  }
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
@@ -1429,7 +1460,7 @@ void GuitarPlayer::render(float* out, int n) {
         }
         // (After such a note the hand waits again, as long as it waited at first.)
         const bool on = held_[s] && vibCents_[s] > 0 && age_[s] > after && (since > age_[s] - 0.15 || since > after);
-        if (on && vib_[s] <= 0) vibHz_[s] = (5.3 - 0.8 * slow + 0.5 * busy) * (0.94 + 0.12 * ur());
+        if (on && vib_[s] <= 0) vibHz_[s] = slide_ && fretOf_[s] > 0 ? 5.2 + 1.6 * ur() : (5.3 - 0.8 * slow + 0.5 * busy) * (0.94 + 0.12 * ur());
         vib_[s] = on ? std::min(1.0, vib_[s] + step / 0.4) : std::max(0.0, vib_[s] - step / 0.05);
         // With nothing else to do, the hand also mends a minor third: equal
         // temperament's is 16 cents narrower than the pure 6 : 5, and a
@@ -1743,8 +1774,10 @@ void HarmonicsPlayer::noteOn(int midi, int velocity) {
 }
 
 void HarmonicsPlayer::noteOff(int midi) {
-  for (size_t i = 0; i < asked_.size(); ++i)
-    if (asked_[i].midi == midi) { asked_.erase(asked_.begin() + i); return; }
+  for (int s = 0; s < Guitar::kStrings; ++s)
+    if (held_[s] && note_on_[s] == midi) { held_[s] = false; return; }
+  for (Asked& a : asked_)  // (let go before it was played: struck all the same)
+    if (a.midi == midi && !a.gone) { a.gone = true; return; }
   // (A harmonic rings on: the key's release lifts nothing.)
   for (int s = 0; s < Guitar::kStrings; ++s)
     if (note_on_[s] == midi) held_[s] = false;
@@ -1784,7 +1817,10 @@ void HarmonicsPlayer::play() {
   Guitar& g = m_.guitar();
   const GuitarSpec& spec = g.spec();
   std::sort(asked_.begin(), asked_.end(), [](const Asked& a, const Asked& b) { return a.midi < b.midi; });
-  if (asked_.size() > size_t(Guitar::kStrings)) asked_.erase(asked_.begin() + 1, asked_.end() - (Guitar::kStrings - 1));
+  while (asked_.size() > size_t(Guitar::kStrings)) {
+    notPlayed(asked_[1].midi, "over six notes at once");
+    asked_.erase(asked_.begin() + 1);
+  }
   bool taken[Guitar::kStrings] = {};
   const size_t count = asked_.size();
   int order = 0;
@@ -1797,7 +1833,7 @@ void HarmonicsPlayer::play() {
     while (midi > 108) midi -= 12;
     int s = -1, fret = 0, n = 2;
     while (!place(midi, taken, &s, &fret, &n) && midi > 52) midi -= 12;
-    if (s < 0) continue;
+    if (s < 0) { notPlayed(a.midi, "no string free for it"); continue; }
     taken[s] = true;
     if (fret > 0) hand_ += 0.5 * (fret - hand_);
     const double v = std::clamp(a.velocity, 1, 127) / 127.0;
@@ -1838,11 +1874,11 @@ void HarmonicsPlayer::play() {
     note_on_[s] = a.midi;
     fretOf_[s] = fret;
     nOf_[s] = n;
-    held_[s] = true;
+    held_[s] = !a.gone;
     rested_[s] = false;
     age_[s] = 0;
     if (std::getenv("PJ_GHARM_DEBUG"))
-      say(stderr, "harmonic %d: string %d fret %d n %d (%s), pick %.0f mm, depth %.2f mm, ear %.3f\n", a.midi, s + 1, fret, n,
+      say(stderr, "harmonic key %d played %d: string %d (the low E 1) fret %d n %d (%s), pick %.0f mm, depth %.2f mm, ear %.3f\n", a.midi, midi, s + 1, fret, n,
                    fret ? "touched" : "natural", where * 1000, depth * 1000, ear);
     ++order;
   }

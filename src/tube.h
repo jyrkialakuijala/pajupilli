@@ -8,6 +8,10 @@
 #include <cmath>
 #include <cstdint>
 
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+#error "build with -fno-finite-math-only: the recovery from a model's blow-up (processLoop) tests std::isfinite"
+#endif
+
 #include "bore.h"
 #include "instrument.h"
 #include "rng.h"
@@ -27,7 +31,8 @@ class Tube {
   const Instrument& instrument() const { return inst_; }
 
   // Fingering, hole 1 .. n: 'o' open, 'x' closed, 'h' half-holed (a finger
-  // hole a quarter open), '1'..'9' shaded (that many tenths open); left out: open. fingerSpeed scales how fast the
+  // hole: the finger a quarter off, a key's half), '1'..'9' shaded (the finger that many tenths of its way off); the area
+  // open is the smoothstep of that (h 0.16, 3 0.22, 6 0.65: PJ_HOLE_ENDSHAPE, holeShape); left out: open. fingerSpeed scales how fast the
   // fingers move (key velocity: 1 = 10 ms, 2 = 5 ms). Springs take their own time.
   virtual void setHoles(const char* pattern, double fingerSpeed = 1);
   // The next setHoles glides (a portamento) over |s| seconds: the fingers
@@ -41,7 +46,6 @@ class Tube {
   // little darker. near: 0 the finger away (~12 mm) .. 1 at its nearest (PJ_FLATT_GAP, 0.4 mm), log-spaced.
   void setHover(double near);
   bool hoverable() const { return hoverHole_ >= 0; }  // (the fingering has a first vent to hover over)
-  double hoverRange() const { return kHoverFar_ / kHoverMin_; }  // (setHover's gap: away / nearest)
   // A pan flute: the pipe for this note (others: nothing).
   virtual void selectPipe(int /*midi*/) {}
   // Another instrument and player of the same kind: its own noise and key timing.
@@ -50,7 +54,7 @@ class Tube {
     keyRng_.reseed(familySeed((uint64_t(777) << 32) | s, Stream::kTubeKeys, s));
   }
 
-  // Render n mono samples (Pa at 1 m, roughly).
+  // Render n mono samples (the pressure at 1 m, Pa, roughly, x outScale()).
   virtual void process(float* out, int n);
   // The room's sound pressure outside (Pa) for the next samples of process(),
   // one per sample at the model's rate; it acts on the open holes, the end and
@@ -217,6 +221,7 @@ class Tube {
     double stroke = 0.010;        // duration of the current stroke (s)
     double wait = 0;              // the stroke starts after this delay (s)
     float thRe = 0, thIm = 0;     // landing thud: the pad on its felt (flow, m^3/s)
+    bool atRest = true;           // (setHoles: it lay where it was sent)
     bool held = false;            // pressed into its felt by a closing stroke
     double padIn = 0;             // air the pad pushes into the bore (m^3/s)
     double tClosed = 0;           // closed chimney length, incl. matching volume (m)
@@ -264,6 +269,7 @@ class Tube {
   // Flattement (setHover): the hole the finger hovers over (-1: none), its gap (m; 0: away), the
   // branches to be recomputed, the nearest gap and the fingertip's pad radius (m).
   int hoverHole_ = -1;
+  int saidHoles_ = 0, saidHover_ = 0;  // (PJ_FLATT_DEBUG 2, 3: this one's blocks since it last said)
   double hoverGap_ = 0, kHoverMin_ = 0.4e-3, kHoverFar_ = 12e-3, kHoverPad_ = 6.5e-3;
   bool hoverMoved_ = false;
   void findHoverHole();
@@ -291,7 +297,18 @@ class Tube {
     if (__builtin_expect(!finite, 0)) {
       resetAir();
       std::fill(out, out + n, 0.0f);
+      // (and this block's share of what waits for the room, huge where not yet infinite)
+      // (aimed, the parts run ahead of the delayed sound checked here, by the longest of its delays: as much more)
+      long back = n;
+      for (int r = 0; aim_ && r < nRad_; ++r) back = std::max<long>(back, n + radDelay_[r] + 64);
+      auto mute = [back](std::vector<float>& b) { std::fill(b.end() - std::min<long>(back, long(b.size())), b.end(), 0.0f); };
+      for (auto& b : aimBuf_) mute(b);
+      for (auto& b : spreadBuf_) mute(b);
+      // (said at the first, and once more where it goes on: a fault that stays is silence for good)
       ++resets_;
+      if (resets_ == 1 || resets_ == 100)
+        std::fprintf(stderr, "%s: its model ran out of numbers, %s\n", inst_.name,
+                     resets_ == 1 ? "a block muted and the air reset" : "100 blocks muted by now: a knob out of its range?");
     }
   }
   float finish(float y);

@@ -4,7 +4,8 @@
 //     Geometry: Pearl PF-661 measured by Dickens (UNSW), see research/keywork.md.
 //   - Designs (src/designs.cc): a duct forms the jet (recorder, ocarina), or
 //     the lips blow across the open top of a pipe (shakuhachi, pan flute).
-// Jet: Verge / Fabre / de la Cuadra jet-drive model, see research/jet_and_losses.md.
+//   - The blown bottles: a vessel with a neck, and its glass wall.
+// Jet: the drive at the edge after Verge / Fabre / de la Cuadra, its bending by Fletcher's displacement (PJ_JETMODEL 1), see research/jet_and_losses.md.
 // Player: lungs as a pressure set-point, the mouth one compliance, the tongue a
 // valve, the lip slit (or the windway) a Bernoulli orifice with jet inertia
 // (research/player_and_controller.md).
@@ -122,8 +123,8 @@ class Flute : public Tube {
   // A bottle's glass wall (thin lead crystal): its shell modes (circumferential n lobes, m half
   // waves along the body; Soedel's formula for a closed cylinder) driven by the air's pressure
   // inside through the wall's asymmetries (blown glass is never even: each mode a split pair,
-  // beating), radiating as a flow beside the neck's. Bank 0 the bottle at the lips, bank 1 the
-  // last one, still ringing. PJ_GLASS scales the coupling (0: no wall), PJ_GLASS_H the wall's
+  // beating), radiating as a flow beside the neck's. Bank 0 the bottle at the lips, banks 1 and 2
+  // the last two, still ringing. PJ_GLASS scales the coupling (0: no wall), PJ_GLASS_H the wall's
   // thickness, PJ_GLASS_Q the damping, PJ_GLASS_DB how much louder than a real one it is heard,
   // PJ_GLASS_HAND the hand that holds it (0: none), PJ_GLASS_TUNE the lowest glass tone
   // in the note's frequencies (0: by PJ_GLASS_KEY: on the piece's key, 1, or as the thickness gives it, 0).

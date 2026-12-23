@@ -80,8 +80,12 @@ class RainModel : public Tube {
     std::vector<Bowl> bowls;
     int quiet = 0;
   };
-  struct Bubble { double re, im, c, s, decay, chirp, amp, pan; };
+  struct Bubble { double re, im, c, s, decay, chirp, amp, pan, w; };  // (w: the rotation's angle a sample)
   struct Tick { int pos, len; double amp, pan; };
+
+ public:
+  // (the player's or voice's number, its own draws; 0: as it was built)
+  void seed(unsigned s) { rng_.reseed(s ? streamSeed(Stream::kRain, s) : 977); }
 
  private:
   void controlStep() override {}
@@ -112,7 +116,7 @@ class RainPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { m_.seed(s); }
   bool setKnob(int k, double x) override;
 
  private:

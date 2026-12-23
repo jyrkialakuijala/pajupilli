@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "learningbare.h"
 #include "iqa.h"
 #include "maqam.h"
 #include "velline.h"
@@ -239,12 +240,13 @@ bool& rotaryRoom();
 // ... a ballad (Direction::ballad): the jazz guitar's amp keeps its stiff, warm cone (src/guitaramp.cc, the owner 2026-12-14).
 inline bool& balladPiece() {
   static bool ballad = false;
-  return ballad;
+  return bareOr(ballad);
 }
 // ... flamenco (Direction::flamenco): the nylon guitarist's rasgueado, golpe and picado, a flamenco guitar.
 bool& flamencoPiece();
 // ... tango (Direction::tango): the bandoneón's marcato en cuatro (src/accordion.cc).
 bool& tangoPiece();
+bool& folkPiece();  // (dir.folk: a folk tune or dance)
 // ... its arrastres: (the moved onset, s; how long before its beat, s), drawn by midifile.cc, swelled by the bandoneón.
 std::vector<std::pair<double, double>>& tangoDrags();
 // ... its era as the director read it (0: not read, 1 Baroque, 2 Classical, 3 Romantic, 4 jazz or a band): the Baroque's

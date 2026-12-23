@@ -12,6 +12,9 @@
 //   - pea-whistle (71 short, 72 long): a pea whistle, the jet driving a small
 //     cavity, the pea trilling it.
 //
+//   - charrasca (its own keys, not General MIDI's: 73 down, 74 up, 75 down winding down, 76 the long one): a
+//     fork drawn over a notched metal tube.
+//
 // Each is its own instrument (one object living through the song; a new
 // stroke takes the stick, cloth or breath where it is).
 #pragma once
@@ -73,7 +76,7 @@ class ScraperModel : public Tube {
   // The whistle: the breath (0 .. 1) for dur (s).
   void blow(double breath, double dur);
   // The breath let go: the whistle ends now, but not before `least` s from its start.
-  void unblow(double least) { if (wt_ < wDur_) wDur_ = std::max(wt_, least); }
+  void unblow(double least) { if (wt_ < wDur_) wDur_ = std::min(wDur_, std::max(wt_, least)); }  // (never longer than it was to be)
   bool asleep() const { return asleep_; }
   double testResponse() const override { return last_; }
   void resetAir() override;
@@ -82,10 +85,12 @@ class ScraperModel : public Tube {
     Tube::seed(s);
     rng_.reseed(streamSeed(Stream::kScraperModel, uint64_t(kind_), 1, s));
   }
-  // Measurements (tests): impacts so far (guiro, vibraslap), the cuica's
+  // Measurements (tests): impacts so far (guiro, vibraslap, charrasca), the cuica's
   // head pitch ratio now, the whistle's pea rate.
   int impacts() const { return impacts_; }
   double thumb() const { return thumb_; }
+  double peaRate() const { return peaRate_; }
+  int resets() const { return resets_; }  // (its state run away and reset)
 
  private:
   void controlStep() override {}
@@ -143,13 +148,17 @@ class ScraperModel : public Tube {
   std::vector<Ring> sBox_, sPin_;
   Ring sPinEach_[kPins][3];  // per-pin detuned metallic resonators (PJ_VIBRASLAP_PINS)
 
+  void sayReset();
+  int resets_ = 0;
+  bool gRest_ = false;  // (the stick left on the notches after a joined stroke)
+  double gHeld_ = 0;    // (... and the press it is held with, as heard)
   // Whistle: the cavity (pressure, its rate), the breath's envelope, the pea.
   double wp_ = 0, wq_ = 0, wBreath_ = 0, wTarget_ = 0, wt_ = 0, wDur_ = 0, peaPh_ = 0, peaRate_ = 30;
   Ring wNoise_;
 };
 
 // The player: the keys as General MIDI's. Velocity is the stroke's speed and
-// press (guiro), the cloth's speed and grip (cuica), the slap (vibraslap),
+// press (guiro, charrasca), the cloth's speed and grip (cuica), the slap (vibraslap),
 // the breath (whistle). Each stroke a little different (a hand).
 class ScraperPlayer : public Performer {
  public:

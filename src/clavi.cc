@@ -39,7 +39,7 @@ const double kStiff[][2] = {{1, 5e-4}, {6, 2e-4}, {12, 6.6e-5}, {23, 4.7e-5}, {3
 // The held string's decay (research 4.3): T60 20 s at 100 Hz, 8 s at 1 kHz,
 // 1.5 s at 5 kHz (only the ends take energy: the tailpiece and the rubber).
 double heldDecay(double f) {
-  static const double kScale = knob("PJ_CLAV_SUSTAIN", 1.0);
+  static const double kScale = knobFrom("PJ_CLAV_SUSTAIN", 1.0, 0, true, "a factor on a decay time");
   const double T60 = f < 1000 ? 20 * fastPow(std::max(f, 30.0) / 100, -0.398) : 8 * fastPow(f / 1000, -1.04);
   return 6.91 / (T60 * kScale);
 }
@@ -61,7 +61,7 @@ ClaviModel::ClaviModel(const Instrument& inst)
              : std::strcmp(inst.name, "clavi-early") == 0 ? Model::kEarly
                                                           : Model::kMiddle),
       dt_(1.0 / inst.fs) {
-  static const double kYarn = knob("PJ_CLAV_YARN", 1.0);  // x the yarn's damping (worn yarn: less)
+  static const double kYarn = knobFrom("PJ_CLAV_YARN", 1.0, 0, false, "a factor on a damping");  // x the yarn's damping (worn yarn: less)
   static const double kSide = knob("PJ_CLAV_SIDE", 0.6);  // the share of keys below E4 that beat
   // (The keys' beating is drawn once, PJ_CLAV_SET the set: Stream::kClaviBeat's instance; a literal
   // 4244 until 2026-12-05.)
@@ -644,7 +644,14 @@ void ClaviPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   // (Tests: PJ_CLAV_TONE the switches' bits, PJ_CLAV_PICKUP the selector, PJ_CLAV_MUTE the bar,
   // PJ_CLAV_WAH the pedal's place, PJ_CLAV_ENV the envelope filter, PJ_CLAV_PRESS cents.)
-  static const double kTone = knob("PJ_CLAV_TONE", -1), kPick = knob("PJ_CLAV_PICKUP", -1);
+  // (the switches' bits 0 .. 15, 0 all of them off: silence, as on the instrument; the selector 0 .. 3; -1 the player's)
+  auto within = [](const char* name, double top) {
+    const double v = knob(name, -1);
+    if (v < 0 || v <= top) return v;
+    std::fprintf(stderr, "%s=%g: not 0 .. %g: the player's own\n", name, v, top);
+    return -1.0;
+  };
+  static const double kTone = within("PJ_CLAV_TONE", 15), kPick = within("PJ_CLAV_PICKUP", 3);
   static const double kMute = knob("PJ_CLAV_MUTE", 0), kWah = knob("PJ_CLAV_WAH", -1);
   static const double kEnv = knob("PJ_CLAV_ENV", -1), kPress = knob("PJ_CLAV_PRESS", -1);
   static const double kBend = knob("PJ_CLAV_BEND", 10);  // the pressing's most (cents)

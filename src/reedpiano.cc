@@ -114,7 +114,8 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     // sweet and fundamental-led while hard blows cross the slot for asymmetric 200A bark;
     // 0: the earlier u = (x - x0) / w calibration.)
     K.w = 1.2e-3 * (1.2 - 0.4 * t);
-    K.x0 = ((kPickupNew ? 0.25 : 0.28) + 0.05 * h.sym() * kWear) * K.w;
+    // (signed: which side of the slot the reed rests on, the variant's)
+    K.x0 = (kPickupNew ? 0.25 + 0.05 * h.sym() * kWear : -(0.28 + 0.05 * h.sym() * kWear)) * K.w;
     K.asym = 0.28;
     K.sens = 1.0 + 0.08 * kWear * h.sym();
 
@@ -128,8 +129,8 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
     // Stiffness scaled with key so contact is a fraction of the fundamental period.
     K.k = 4.0e9 * std::exp(3.2 * t);
 
-    // Calibrate action so a 1 m/s blow leaves tip velocity ~ 2.2 m/s (bass) .. 1.0 m/s (treble),
-    // putting C3 (midi 48) near u ~ 1 at ff for strong asymmetric bark while staying sweet at pp.
+    // Calibrate the action so a 1 m/s blow leaves the tip at 0.50 m/s (bass) .. 0.29 m/s (treble) (PJ_REEDPIANO_PICKUP=0:
+    // 1.10 .. 0.65); the hardest key's blow is 3.5 m/s.
     auto blow = [&](double v) {
       Key T = K;
       T.awake = true;
@@ -137,19 +138,7 @@ ReedPianoModel::ReedPianoModel(const Instrument& inst) : Tube(inst), dt_(1.0 / i
       T.xh = -1e-4;
       T.vh = v;
       for (int i = 0; i < int(0.03 / dts) && T.hammer; ++i) {
-        double ys = 0, vs = 0;
-        for (int n = 0; n < T.nm; ++n) {
-          ys += T.m[n].phiS * T.m[n].re;
-          vs -= T.m[n].phiS * T.m[n].w * T.m[n].im;
-        }
-        const double c = T.xh - ys;
-        if (c > 0) {
-          const double F = std::max(0.0, T.k * fastPow(c, T.alpha) * (1 + T.mu * (T.vh - vs)));
-          for (int n = 0; n < T.nm; ++n) T.m[n].im -= F * T.m[n].phiS / T.m[n].mass * dts / T.m[n].w;
-          T.vh -= F / T.M * dts;
-        } else if (T.vh < 0) {
-          T.hammer = false;
-        }
+        if (!contactStep(T, dts) && T.vh < 0) T.hammer = false;
         T.xh += T.vh * dts;
         for (int n = 0; n < T.nm; ++n) rotate(T.m[n], true);
       }
@@ -222,6 +211,23 @@ inline void ReedPianoModel::rotate(Mode& m, bool sub) {
   m.im = d * (s * re + c * im);
 }
 
+inline bool ReedPianoModel::contactStep(Key& K, double dts) {
+  double ys = 0, vs = 0;
+  for (int n = 0; n < K.nm; ++n) {
+    ys += K.m[n].phiS * K.m[n].re;
+    vs -= K.m[n].phiS * K.m[n].w * K.m[n].im;
+  }
+  const double c = K.xh - ys;
+  if (c <= 0) return false;
+  const double F = std::max(0.0, K.k * fastPow(c, K.alpha) * (1 + K.mu * (K.vh - vs)));
+  for (int n = 0; n < K.nm; ++n) {
+    Mode& m = K.m[n];
+    m.im -= F * m.phiS / m.mass * dts / m.w;
+  }
+  K.vh -= F / K.M * dts;
+  return true;
+}
+
 float ReedPianoModel::sample() {
   const double dts = dt_ / kSub;
   double iSum = 0;
@@ -230,22 +236,7 @@ float ReedPianoModel::sample() {
     if (K.bent != bend_) retune(K, bend_);
     if (K.hammer) {
       for (int s = 0; s < kSub; ++s) {
-        double ys = 0, vs = 0;
-        for (int n = 0; n < K.nm; ++n) {
-          ys += K.m[n].phiS * K.m[n].re;
-          vs -= K.m[n].phiS * K.m[n].w * K.m[n].im;
-        }
-        const double c = K.xh - ys;
-        if (c > 0) {
-          const double F = std::max(0.0, K.k * fastPow(c, K.alpha) * (1 + K.mu * (K.vh - vs)));
-          for (int n = 0; n < K.nm; ++n) {
-            Mode& m = K.m[n];
-            m.im -= F * m.phiS / m.mass * dts / m.w;
-          }
-          K.vh -= F / K.M * dts;
-        } else if (K.vh < 0) {
-          K.vh = std::min(K.vh, -1.0);
-        }
+        if (!contactStep(K, dts) && K.vh < 0) K.vh = std::min(K.vh, -1.0);  // (thrown back: it falls at 1 m/s or more)
         K.xh += K.vh * dts;
         for (int n = 0; n < K.nm; ++n) rotate(K.m[n], true);
       }
@@ -264,8 +255,7 @@ float ReedPianoModel::sample() {
       v -= K.m[n].w * K.m[n].im;
     }
     // Electrostatic pickup: C(x) = Cr / (1 + u^2 + a*u), i = V0 * dC/dt
-    static const bool kPickupNew = knob("PJ_REEDPIANO_PICKUP", 1) > 0;
-    const double u = (kPickupNew ? x + K.x0 : x - K.x0) / K.w;
+    const double u = (x + K.x0) / K.w;
     const double q = std::max(0.25, 1 + u * u + K.asym * u);
     const double dCdx = -(2 * u + K.asym) / (K.w * q * q);
     iSum += K.sens * dCdx * v;
@@ -346,14 +336,10 @@ void ReedPianoPlayer::sustainPedal(int cc) {
 bool ReedPianoPlayer::setKnob(int k, double x) {
   if (k == 2) {  // K3: tremolo rate (3 .. 9 Hz, 200A ~5.7 Hz)
     rate_ = 3.0 + 6.0 * std::clamp(x, 0.0, 1.0);
-    if (depth_ < 0) depth_ = 0.35;
-    m_.setTremolo(rate_, depth_);
     return true;
   }
   if (k == 3) {  // K4: tremolo intensity
     depth_ = std::clamp(x, 0.0, 1.0);
-    if (rate_ < 0) rate_ = 5.7;
-    m_.setTremolo(rate_, depth_);
     return true;
   }
   return false;

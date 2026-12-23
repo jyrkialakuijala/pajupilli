@@ -1,7 +1,7 @@
-// The concert grand as an instrument of the program (-inst grand-piano): the
-// model (piano.h) behind the Tube and Performer interfaces, as the double
-// bass is (bassinst.h). One voice is the whole piano: its player takes every
-// key (the ensemble's pool is one voice).
+// PianoModel / PianoPlayer host behind Tube and Performer (piano.h):
+// hosts grand-piano, bright-piano, upright-piano, honky-tonk, dulcimer, and
+// (via HarpsichordPlayer) harpsichord / harpsichord-8 / harpsichord-full.
+// One voice is the whole instrument: its player takes every key.
 #pragma once
 
 #include <algorithm>
@@ -24,6 +24,9 @@ bool setPianoTuning(const std::string& name);
 const char* pianoTuningName();
 // The grand's tuning of a key against equal temperament (cents; 0 for the tunings set by partials or a temperament).
 double pianoTuningCents(int midi);
+// How a piano or harpsichord that has been built in this process is tuned (cents against equal temperament: its stretch,
+// its temperament, a maqam), by its own strings as designed; 0 for what is not one, has not been built, or lacks the key.
+double pianoKeyCents(const Instrument& inst, int midi);
 // -hammer_pos X: where the grand's hammers strike, a share of the string's length from its far end
 // from the bridge (default 0.125).
 void setPianoHammerPos(double share);
@@ -123,8 +126,9 @@ class PianoModel : public Tube {
   float breathSample();
   Rng footRng_{streamSeed(Stream::kPianoFootVoice)};  // (seed(): by the voice)
   float actGain_ = 0, hallAct_ = 1, blendAct_ = 1;
-  float trim_ = 1;
-  float airLp_ = 0;  // (the air's pressure under the high-pass of the case's open underside: its low-passed part)  // (the concert grand's strings x this: its level kept through the physics review of 2026-12-18)
+  float trim_ = 1;  // (the instrument's strings x this: level kept through the physics review of 2026-12-18)
+  float airLpGain_ = 1, airLpA_ = 0;
+  float airLp_ = 0;  // (the air's pressure under the high-pass of the case's open underside: its low-passed part)
   double hallShare_ = 0;
   // The top keys' hammer tick: the hard felt on a short, thin string, a faint hiss of high,
   // inharmonic overtones gone in a few ms (above ~4 kHz; from D6, fully from E7).
@@ -140,7 +144,7 @@ class PianoModel : public Tube {
   std::vector<float> partPlace_, partOut_;
   std::vector<std::vector<float>> part_;
   float treble_ = 0, trebleA_ = 0, trebleM_ = 0, trebleS_ = 0;  // (the honky-tonk's lifted highs)
-  float eqG_[2] = {}, eqA_[2] = {}, eqM_[2] = {}, eqS_[2] = {};  // (the pianos' mild lift of the highs: two shelves)
+  float eqG_[2] = {}, eqA_[2] = {}, eqM_[2] = {}, eqS_[2] = {}, eqR_[Piano::kRegions][2] = {};  // (the pianos' mild lift of the highs: two shelves)
   float air_ = 0, airA_ = 0, airM_ = 0, airS_ = 0;              // (... and its top)
   float lpB_[3] = {}, lpA_[2] = {}, lpZm_[2] = {}, lpZs_[2] = {};  // (... rolled off: no hiss)
   bool lpOn_ = false;
@@ -195,6 +199,8 @@ class PianoPlayer : public Performer {
   // The half pedal's law, the grand's (PJ_PIANO_HALFPEDAL, _HALFLO 38, _HALFHI 76), shared by every piano whose
   // pedal lifts the dampers on a rail (the electric grand's too): from the sustain controller cc, the share of the
   // dampers' weight the rail carries (0 .. 1, Piano::damperCarry), and whether they are lifted clear (cc >= hi).
+  // carry(): the contact's share while the felts still touch; 0 again once they are clear, when there is no contact to
+  // carry: lifted() says which. 0 <= lo < hi <= 127 (halfPedal() holds the knobs to it).
   struct HalfPedal {
     double lo, hi;
     double carry(int cc) const { return cc >= hi ? 0.0 : std::clamp((cc - lo) / (hi - lo), 0.0, 1.0); }
@@ -208,7 +214,8 @@ class PianoPlayer : public Performer {
   void softPedal(int cc);
   void setMute(double x) override;
   // The sostenuto (CC 66; PJ_PIANO_SOSTENUTO=0: ignored as before): pressed, it catches the dampers of the keys down
-  // at that moment and holds them up until it is let go; the keys played after it are damped as usual.
+  // at that moment (with the sustain pedal down, every damper: all are up) and holds them up until it is let go; the keys
+  // played after it are damped as usual.
   void sostenuto(int cc);
   // (-play) The next note's strike place in the grand's middle register, 1/n at full share (the per-note choice:
   // PJ_PIANO_STRIKENOTE, src/pianostrike.h); taken by that note.
@@ -220,12 +227,13 @@ class PianoPlayer : public Performer {
   double pedalMoved(bool h);
   PianoModel& m_;
   bool down_[Piano::kKeys] = {};
+  bool held2_[128] = {};  // (the MIDI notes held: two an octave apart may be one key of a smaller compass, fold())
   bool sost_[Piano::kKeys] = {};  // (the dampers the sostenuto holds up)
   bool sostDown_ = false;
   // (the pedal: its controller's last value and when it came (s), the time now, the speed it
   // gave, whether it is down, the draws for each release's own speed)
   int pedalCC_ = 0;
-  double pedalT_ = -1, now_ = 0, nextSpeed_ = -1, plannedUp_ = -1;
+  double pedalT_ = -1, nextSpeed_ = -1, plannedUp_ = -1;
   bool pedalDown_ = false, lastUp_ = false;
   double landLoud_ = 1;  // (the dampers' landing x this: half pedal, the share of their weight on the strings)
   Rng pedalRng_{streamSeed(Stream::kPianoPedal)};

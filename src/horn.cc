@@ -76,7 +76,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kGlotNoise_ = knob("PJ_GLOTNOISE", 0.5);
   kQ_ = knob("PJ_LIPQ", 1);               // the lips' Q, x the design's
   kQExp_ = knob("PJ_LIPQEXP", 0.4);       // ... rising as (fl / 300 Hz)^this above 300 Hz
-  kTractQ_ = knob("PJ_TRACTQ", 6);       // the vowel's resonance (Embouchure::tract): its Q
+  kTractQ_ = knobFrom("PJ_TRACTQ", 6, 0, true, "a resonance's Q");       // the vowel's resonance (Embouchure::tract): its Q
   kEps_ = knob("PJ_LIPEPS", 0.02) * 1e-3;  // the opening's smoothing near shut (m)
   contactK_ = lipContactKnob(inst, "PJ_LIPCONTACT", 0);  // (the lips' soft contact: lipcontact.h)
   contactZ_ = lipContactKnob(inst, "PJ_LIPCONTACTZ", 0.5);

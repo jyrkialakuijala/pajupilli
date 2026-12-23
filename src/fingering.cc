@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 #include "heard.h"
 #include "knob.h"
@@ -39,7 +40,7 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
   if (kOn <= 0 || n == 0) return p;
   const StopHand h = stopHand(inst);
   const bool bass = std::strcmp(inst, "contrabass") == 0, fiddle = std::strcmp(inst, "fiddle") == 0;
-  const bool cello = std::strcmp(inst, "cello") == 0, viola = std::strcmp(inst, "viola") == 0;
+  const bool cello = std::strcmp(inst, "cello") == 0, viola = std::strcmp(inst, "viola") == 0 || std::strcmp(inst, "classical-viola") == 0;
   // (how far up a string the line goes, semitones: by the era's playing and the instrument)
   const int romTop = cello ? 16 : viola ? 17 : 19;
   const int topPos = era == 2 ? romTop : 12;
@@ -49,8 +50,8 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
   for (size_t i = 0; i < n; ++i)
     for (size_t j = i + 1; j < n && in[j].on < off(i); ++j)
       if (std::min(off(i), off(j)) - std::max(in[i].on, in[j].on) > 0.05) alone[i] = alone[j] = 0;
-  // The score's marks: each note's (0: none).
-  std::vector<int> mark(n, 0);
+  // The score's marks: each note's (-1: none yet; 0: ord.).
+  std::vector<int> mark(n, -1);
   for (size_t i = 0; i < n && i < marks.size(); ++i) mark[i] = marks[i];
   // The string a note goes to in the first positions (the highest whose open note is under it, within a fifth up:
   // a violinist's first and third positions), the measure of whether one string changes anything.
@@ -62,6 +63,7 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
   };
   // Phrases: the notes alone, joined (the next within 0.25 s of the end of this one).
   std::string chosen;
+  std::set<int> strange;  // (marks no string of it answers to)
   int sulCount[4] = {};
   for (size_t a = 0; a < n;) {
     if (!alone[a]) { ++a; continue; }
@@ -96,6 +98,8 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
     const double sing = melodic ? legato * std::clamp((med - 0.18) / 0.4, 0.0, 1.0) : 0.0;
     const int mk = mark[a];
     const int ms = mk > 0 ? markString(mk, h) : -1;
+    const bool honoured = mk > 0 && (ms >= 0 || ms == -2);
+    if (mk > 0 && !honoured) strange.insert(mk);
     int s = -1;
     const char* why = "";
     if (mk > 0 && ms >= 0) {  // (the score's own string: every note it has)
@@ -104,7 +108,7 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
     } else {
       // The director's: one string, by the era, for a singing phrase; or the score's una corda, any phrase.
       const bool una = mk > 0 && ms == -2;
-      const bool wants = una || (!fiddle && !bass && len >= 3 && dur >= 1.2 &&
+      const bool wants = una || (mk != 0 && !fiddle && !bass && len >= 3 && dur >= 1.2 &&
                                  (era == 2 ? sing >= 0.35 : era == 1 ? legato >= 0.7 && med >= 0.45 && sing >= 0.6 : false));
       if (wants) {
         const int lim = una ? romTop : topPos;
@@ -128,10 +132,10 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
         if (in[i].key >= h.open[s] && in[i].key - h.open[s] <= 26) p.string[i] = s, ++on;
       if (on > 0) {
         ++p.phrases;
-        p.marked += mk > 0;
+        p.marked += honoured;
         ++sulCount[s];
         // The shifts on it: the expressive ones slid (see the header).
-        const double kSlide = knob("PJ_SUL_SLIDE", 1) * (era == 2 || mk > 0 ? 0.13 : 0.08);
+        const double kSlide = knob("PJ_SUL_SLIDE", 1) * (era == 2 || honoured ? 0.13 : 0.08);
         for (size_t i = a + 1; i < b; ++i) {
           if (p.string[i] != s || p.string[i - 1] != s) continue;
           const int step = in[i].key - in[i - 1].key;
@@ -149,12 +153,13 @@ OneStringPlan planOneString(const std::vector<BowedNote>& in, const char* inst, 
           ++p.slides;
         }
         if (chosen.size() < 400)
-          chosen += strf("%s%.1f s: sul %s (%s, %zu notes %s%d-%s%d, legato %.0f %%, %.2f s a note)", chosen.empty() ? "" : "; ", in[a].on,
-                         kNames[h.open[s] % 12], why, len, kNames[lo % 12], lo / 12 - 1, kNames[hi % 12], hi / 12 - 1, 100 * legato, med);
+          chosen += strf("%s%.1f s: sul %s (%s, %s%zu notes %s%d-%s%d, legato %.0f %%, %.2f s a note)", chosen.empty() ? "" : "; ", in[a].on,
+                         kNames[h.open[s] % 12], why, size_t(on) < len ? strf("%d the string has of ", on).c_str() : "", len, kNames[lo % 12], lo / 12 - 1, kNames[hi % 12], hi / 12 - 1, 100 * legato, med);
       }
     }
     a = b;
   }
+  for (int mk : strange) std::fprintf(stderr, "%s: the string mark %d (CC 82) is none of its strings: its own choice there\n", inst, mk);
   if (p.phrases > 0) {
     std::string strings;
     for (int k = 0; k < 4; ++k)

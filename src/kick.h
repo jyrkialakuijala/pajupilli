@@ -1,3 +1,6 @@
+// The bass drums (src/kick.cc kKicks: size, heads, damping, beater and port of each kind): the jazz kicks, 16" to 22", the
+// studio kick (ported, pillowed) and the gran cassa (concert-bass-drum: 34", a mallet in the hand: no pedal, never buried; a
+// mute and a short note's end damp it by hand, and src/kicklength.h leaves it alone). Told here for the first of them:
 // The jazz bass drum (-inst jazz-kick, jazz-kick-20; research/kick.md): the
 // bebop kick, 18" x 14" (or 20" x 14"), both heads on, no port, tuned high
 // and open, a felt beater.
@@ -57,9 +60,15 @@ class Kick {
  public:
   Kick(double fs, const KickSpec& spec);
   // A stroke: the beater's speed at the head (m/s), where (share of the
-  // radius); bury: the foot stays on.
+  // radius); bury: the foot stays on. One beater: a stroke while it is still going in is that same stroke (nothing
+  // done, its speed unread); on a buried beater it is lifted and thrown on time; on its way back it waits until clear.
   void strike(double speed, double r, bool bury);
-  void setBury(bool b) { bury_ = b; }  // the foot on the pedal, or lifted
+  // The foot on the pedal, or lifted (a drum asleep under its buried beater wakes: the beater comes off the head).
+  void setBury(bool b) {
+    if (bury_ && !b && active_) asleep_ = false, quiet_ = 0;
+    bury_ = b;
+  }
+  int resets() const { return resets_; }  // (its state run out of numbers and begun anew)
   // The magical hand (src/kicklength.h) for the stroke just struck: it lifts now, holds the body
   // through `len` s and comes down on both heads to end the drum there (0: none; the drum rings).
   void hand(double len);
@@ -101,7 +110,7 @@ class Kick {
   std::vector<float> micB_[2], micR_[2];
   float prev_[2] = {}, hpC_ = 0, lastC_ = 0, aC_ = 0, side_ = 0;
   bool asleep_ = true;
-  int quiet_ = 0;
+  int quiet_ = 0, resets_ = 0;
   float pOutB_ = 0, pOutR_ = 0;  // the room outside the batter and the resonant head (Pa)
   KickHand hand_;
   double handAlpha_ = 10, handX_ = 1, handXl_ = 1;  // (the slowest low mode's loss, nepers a second; the hand's x now, above and under its holdHz)
@@ -120,6 +129,7 @@ class KickModel : public Tube {
   float sample() override;
   Kick kick_;
   float last_ = 0;
+  int kickResets_ = 0;
   std::vector<float> side_, sideOut_;
   std::vector<float> delay_;  // the room's pressure, for the far head (the shell's depth late)
   int delayPos_ = 0;
@@ -128,7 +138,7 @@ class KickModel : public Tube {
 // The drummer's right foot. Keys: General MIDI's 35 (Acoustic Bass Drum: the
 // beater a little lower, more of the drum's ring) and 36 (Bass Drum 1: nearer
 // the middle, rounder). Velocity is the beater's speed: feathered quarters at
-// 20 .. 70 (0.2 .. 1 m/s), accents and "bombs" above. The hold (the sustain
+// 20 .. 70 (0.45 .. 2.1 m/s), accents and "bombs" above. The hold (the sustain
 // pedal; on the drum channel CC 64) is the heel down, the beater buried;
 // PJ_KICK_BURY=1 buries every stroke.
 class KickPlayer : public Performer {
@@ -144,7 +154,9 @@ class KickPlayer : public Performer {
 
  private:
   double ur();
+  bool buries() const;
   KickModel& m_;
+  const bool cassa_;  // (the gran cassa: struck by hand)
   Rng rng_{4241u};
   double now_ = 0, onAt_ = -1, mute_ = 0;
 };

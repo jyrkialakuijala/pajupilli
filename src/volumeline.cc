@@ -429,20 +429,22 @@ int holdUnderVibrato(std::vector<std::pair<double, float>>& line, const std::vec
 bool windLoudness(const char* inst, int key, double breath, double& db, double& midDb) {
   // (a brass ff form on, lipcontact.h brassFF: its own map, "NAME+ff", measured with it, where there is one)
   char ff[48] = "";
-  if (brassFFByName(inst) && std::strlen(inst) < sizeof ff - 4) {
-    std::strcpy(ff, inst);
-    std::strcat(ff, "+ff");
-    for (const LineMap& m : kLineMaps)
-      if (std::strcmp(m.inst, ff) == 0) { inst = ff; break; }
+  if (const FFForm* ffForm = brassFFByName(inst)) {
+    const char* const base = ffForm->inst;
+    if (std::strlen(base) < sizeof ff - 4) {
+      std::strcpy(ff, base);
+      std::strcat(ff, "+ff");
+      for (const LineMap& m : kLineMaps)
+        if (std::strcmp(m.inst, ff) == 0) { inst = ff; break; }
+    }
   }
   for (const LineMap& m : kLineMaps) {
     if (std::strcmp(m.inst, inst) != 0) continue;
-    const int i = std::clamp(key - m.lo, 0, m.n - 1);
-    const double x = std::clamp(breath * 10 - 1, 0.0, 8.0);
-    const int a = std::min(7, int(x));
-    const float* r = m.db + 9 * i;
+    const double x = std::clamp((breath - kLineMapBreathLo) / kLineMapBreathStep, 0.0, double(kLineMapBreaths - 1));
+    const int a = std::min(kLineMapBreaths - 2, int(x));
+    const float* r = m.row(key);
     db = r[a] + (r[a + 1] - r[a]) * (x - a);
-    midDb = r[4];
+    midDb = r[kLineMapBreaths / 2];
     return true;
   }
   return false;

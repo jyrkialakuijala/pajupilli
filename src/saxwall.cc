@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "knob.h"
+#include "vmath.h"
 
 namespace pajupilli {
 namespace {
@@ -19,7 +20,6 @@ struct Mode {
 
 }  // namespace
 
-thread_local bool SaxWall::calibrating = false;
 
 SaxWall::SaxWall(double fs, const std::vector<int>& cells, const std::vector<double>& xi, const std::vector<double>& radius,
                  double cellLen) {
@@ -30,42 +30,42 @@ SaxWall::SaxWall(double fs, const std::vector<int>& cells, const std::vector<dou
   for (double r : radius) rm += r;
   rm /= std::max(1, nc_);
   const double len = cellLen * nc_;
-  h_ = knob("PJ_SAX_WALL_H", 0.55e-3) * std::pow(rm / 0.05, 0.3);  // (the alto's 0.55 mm, thicker on the larger)
+  h_ = knobFrom("PJ_SAX_WALL_H", 0.55e-3, 0, true, "a wall thickness") * std::pow(rm / 0.05, 0.3);  // (the alto's 0.55 mm, thicker on the larger)
   const double gain = std::max(1e-3, knob("PJ_SAX_WALL_GAIN", 1));
   // (the air column loaded by the wall as at its physical size whatever the gain, PJ_SAX_WALL_LOAD x that: grown x30
   // and more, the wall's compliance against a bell cell's air fed back a sample late ran away near Nyquist)
   load_ = float(knob("PJ_SAX_WALL_LOAD", 1) / gain);
-  const double rimX = knob("PJ_SAX_WALL_RIM", 2), asym = knob("PJ_SAX_WALL_ASYM", 0.02);
-  const double memb = knob("PJ_SAX_WALL_MEMB", 1), zeta = knob("PJ_SAX_WALL_ZETA", 0.004);
+  const double rimX = knobFrom("PJ_SAX_WALL_RIM", 2, 0, true, "a frequency factor"), asym = knob("PJ_SAX_WALL_ASYM", 0.02);
+  const double memb = knobFrom("PJ_SAX_WALL_MEMB", 1, 0, false, "a stiffening"), zeta = knobFrom("PJ_SAX_WALL_ZETA", 0.004, 0, false, "a damping ratio");
   const double top = std::min(0.4 * fs, 12000.0);
   std::vector<Mode> md;
   const double cb = std::sqrt(kE / (12 * kRhoW * (1 - kNu * kNu)));
   for (int n = 2; n <= 6; ++n) {  // the free rim's ovalling
-    const double f = rimX * h_ / (rm * rm) * cb * n * (n * n - 1) / std::sqrt(n * n + 1.0) / (2 * M_PI);
+    const double f = rimX * h_ / (rm * rm) * cb * n * (n * n - 1) / std::sqrt(n * n + 1.0) / (2 * math::kPi);
     for (int s = 0; s < 2; ++s) md.push_back({n, 0, s, f * (s ? 1.004 : 1)});
   }
   for (int n = 0; n <= 4; ++n) {  // Donnell's, one half wave along
-    const double lam = M_PI * rm / len, nl = n * n + lam * lam;
+    const double lam = math::kPi * rm / len, nl = n * n + lam * lam;
     const double w2 = kE / (kRhoW * (1 - kNu * kNu) * rm * rm) *
                       ((1 - kNu * kNu) * lam * lam * lam * lam / (nl * nl) + h_ * h_ / (12 * rm * rm) * nl * nl);
-    const double f = std::sqrt(w2) / (2 * M_PI);
+    const double f = std::sqrt(w2) / (2 * math::kPi);
     for (int s = 0; s < (n ? 2 : 1); ++s) md.push_back({n, 1, s, f * (s ? 1.004 : 1)});
   }
   md.erase(std::remove_if(md.begin(), md.end(), [top](const Mode& m) { return m.f > top; }), md.end());
   if (md.size() > 64) md.resize(64);  // (step's sums)
   n_ = int(md.size());
-  auto psi = [&](const Mode& m, double x) { return m.fam == 0 ? x * x : std::sin(M_PI * x); };
-  auto dpsi = [&](const Mode& m, double x) { return m.fam == 0 ? 2 * x : M_PI * std::cos(M_PI * x); };  // d/dxi
+  auto psi = [&](const Mode& m, double x) { return m.fam == 0 ? x * x : std::sin(math::kPi * x); };
+  auto dpsi = [&](const Mode& m, double x) { return m.fam == 0 ? 2 * x : math::kPi * std::cos(math::kPi * x); };  // d/dxi
   auto ang = [](const Mode& m, double t) { return m.n == 0 ? 1.0 : m.sin ? std::sin(m.n * t) : std::cos(m.n * t); };
   auto dang = [](const Mode& m, double t) { return m.n == 0 ? 0.0 : m.sin ? m.n * std::cos(m.n * t) : -m.n * std::sin(m.n * t); };
   // The shapes, their gradients (along, round: per metre) on the grid; the area element.
   const int G = kGX * kGT;
-  const double dA = (len / kGX) * (2 * M_PI * rm / kGT);
+  const double dA = (len / kGX) * (2 * math::kPi * rm / kGT);
   std::vector<double> ph(n_ * G), gx(n_ * G), gt(n_ * G);
   for (int i = 0; i < n_; ++i)
     for (int a = 0; a < kGX; ++a)
       for (int b = 0; b < kGT; ++b) {
-        const double x = (a + 0.5) / kGX, t = 2 * M_PI * (b + 0.5) / kGT;
+        const double x = (a + 0.5) / kGX, t = 2 * math::kPi * (b + 0.5) / kGT;
         const int p = i * G + a * kGT + b;
         ph[p] = psi(md[i], x) * ang(md[i], t);
         gx[p] = dpsi(md[i], x) / len * ang(md[i], t);
@@ -76,7 +76,7 @@ SaxWall::SaxWall(double fs, const std::vector<int>& cells, const std::vector<dou
   for (int i = 0; i < n_; ++i) {
     double m2 = 0;
     for (int p = 0; p < G; ++p) m2 += ph[i * G + p] * ph[i * G + p];
-    const double M = kRhoW * h_ * m2 * dA / gain, w = 2 * M_PI * md[i].f;
+    const double M = kRhoW * h_ * m2 * dA / gain, w = 2 * math::kPi * md[i].f;
     freq_[i] = md[i].f;
     M_[i] = float(M);
     K_[i] = float(M * w * w);
@@ -89,7 +89,7 @@ SaxWall::SaxWall(double fs, const std::vector<int>& cells, const std::vector<dou
   coup_.assign(n_ * nc_, 0);
   for (int i = 0; i < n_; ++i)
     for (int c = 0; c < nc_; ++c) {
-      const double area = 2 * M_PI * radius[c] * cellLen * psi(md[i], std::clamp(xi[c], 0.0, 1.0));
+      const double area = 2 * math::kPi * radius[c] * cellLen * psi(md[i], std::clamp(xi[c], 0.0, 1.0));
       coup_[i * nc_ + c] = float(md[i].n == 0 ? area : area * asym * (md[i].sin ? 0.3 : 1.0));
     }
   // The stretching (von Karman's, as the cymbal's plate: e = |grad w|^2 / 2, its energy c4 |grad w|^4 over the
@@ -104,14 +104,14 @@ SaxWall::SaxWall(double fs, const std::vector<int>& cells, const std::vector<dou
     gdt_.assign(size_t(ng_) * n_, 0);
     for (int a = 0; a < gx0; ++a)
       for (int b = 0; b < gt0; ++b) {
-        const double x = (a + 0.5) / gx0, t = 2 * M_PI * (b + 0.5) / gt0;
+        const double x = (a + 0.5) / gx0, t = 2 * math::kPi * (b + 0.5) / gt0;
         const int pnt = a * gt0 + b;
         for (int i = 0; i < n_; ++i) {
           gdx_[size_t(pnt) * n_ + i] = float(dpsi(md[i], x) / len * ang(md[i], t));
           gdt_[size_t(pnt) * n_ + i] = float(psi(md[i], x) * dang(md[i], t) / rm);
         }
       }
-    c4_ = float(4 * kE * h_ / (8 * (1 - kNu * kNu)) / gain * (len * 2 * M_PI * rm / ng_));
+    c4_ = float(4 * kE * h_ / (8 * (1 - kNu * kNu)) / gain * (len * 2 * math::kPi * rm / ng_));
     // (how strong, at a motion of h of one mode alone, over its own stiffness: for the gate and the sub-steps)
     for (int i = 0; i < n_; ++i) {
       double f = 0;
@@ -134,7 +134,7 @@ SaxWall::SaxWall(double fs, const std::vector<int>& cells, const std::vector<dou
     (void)ph; (void)gx; (void)gt;
   }
   {
-    const double r = knob("PJ_SAX_WALL_GATE", 1e-3);
+    const double r = knobFrom("PJ_SAX_WALL_GATE", 1e-3, 0, false, "a gate");
     gate_ = h_ * (s4_ > 0 ? std::sqrt(r / s4_) : 1e9);
   }
   q_.assign(n_, 0);
@@ -186,8 +186,9 @@ double SaxWall::step(Bore& bore) {
   const double r = big / h_, stiff = std::sqrt(1 + 3 * s4_ * r * r);
   // (omega ds <= PJ_SAX_WALL_COUR (0.8) at the stiffest's effective omega; each mode's omega^2 pre-warped for the step, so its
   // discrete swing keeps its frequency: (2 / ds) sin(omega ds / 2))
-  static const double kCour = knob("PJ_SAX_WALL_COUR", 0.8);  // (1.2 ran away grown x300)
-  const int sub = std::clamp(int(std::ceil(wMax_ * stiff * dt_ / kCour)), 1, 64);
+  static const double kCour = knobFrom("PJ_SAX_WALL_COUR", 0.8, 0, true, "a Courant number");  // (1.2 ran away grown x300)
+  const double want = std::ceil(wMax_ * stiff * dt_ / kCour);
+  const int sub = std::isfinite(want) ? int(std::clamp(want, 1.0, 64.0)) : 64;
   const float ds = float(dt_ / sub);
   if (sub != warpSub_) {
     warpSub_ = sub;
@@ -196,6 +197,7 @@ double SaxWall::step(Bore& bore) {
       ww_[i] = float(x * x);
     }
   }
+  bool ran = false;
   double vsum[64] = {};
   for (int st = 0; st < sub; ++st) {
     for (int i = 0; i < n_; ++i) f_[i] = fa_[i];
@@ -210,7 +212,7 @@ double SaxWall::step(Bore& bore) {
         const float sw = c4_ * (wx * wx + wt * wt), sx = sw * wx, sy = sw * wt;
         for (int i = 0; i < n_; ++i) f_[i] -= sx * ax[i] + sy * at[i];
       }
-      ++nlRuns_;
+      ran = true;
     }
     for (int i = 0; i < n_; ++i) {
       v_[i] += ds * (invM_[i] * f_[i] - ww_[i] * q_[i] - dw_[i] * v_[i]);
@@ -218,6 +220,7 @@ double SaxWall::step(Bore& bore) {
       vsum[i] += v_[i];
     }
   }
+  if (ran) ++nlRuns_;  // (a sample, not a sub-step)
   bool bad = false;
   for (int i = 0; i < n_; ++i) bad |= !std::isfinite(q_[i]) || std::fabs(q_[i]) > 50 * h_;
   if (bad) {  // (a guard: a grown wall run away)

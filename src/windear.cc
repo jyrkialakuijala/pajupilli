@@ -42,10 +42,15 @@ int Ensemble::windEar(const Instrument& in) {
   // (The bowed strings, a stopping finger: the violin, the viola, the cello, alone or in the
   // string ensembles; src/bassinst.cc BowPlayer::render. Not the double bass, the band's ground.)
   static const bool kStrings = knob("PJ_STRING_EAR", 1) > 0;
+  // (The pizzicato section, the plucked strings' family in the band: PJ_PIZZ_EAR=1, its stopping fingers tune too;
+  // 0: at its written pitches, as it has always been.)
+  static const bool kPizzEar = knob("PJ_PIZZ_EAR", 0) > 0;
+  if (kStrings && kPizzEar && std::strcmp(in.name, "pizzicato-strings") == 0) return kBandStrings;
   if (kStrings && fam == kBandStrings &&
       (std::strcmp(in.name, "violin") == 0 || std::strcmp(in.name, "fiddle") == 0 || std::strcmp(in.name, "viola") == 0 || std::strcmp(in.name, "cello") == 0 ||
+       std::strcmp(in.name, "classical-viola") == 0 || std::strcmp(in.name, "kontra") == 0 ||
        std::strcmp(in.name, "strings") == 0 || std::strcmp(in.name, "slow-strings") == 0 ||
-       std::strcmp(in.name, "tremolo-strings") == 0 || std::strcmp(in.name, "pizzicato-strings") == 0))
+       std::strcmp(in.name, "tremolo-strings") == 0))
     return kBandStrings;
   return -1;
 }
@@ -54,13 +59,14 @@ void Ensemble::setBand(const SoundingSet* band, int self, int fam) {
   band_ = band;
   self_ = self;
   earFam_ = fam;
-  earLim_ = knob("PJ_WIND_EAR_LIM", 15);
-  earLog_ = int(knob("PJ_WIND_EAR_LOG", 0));
+  earLim_ = std::clamp(knob("PJ_WIND_EAR_LIM", 15), 0.0, 1200.0);
+  earLog_ = int(std::clamp(knob("PJ_WIND_EAR_LOG", 0), 0.0, 2.0));
   // (A lone brass player sets its lips for the pull; the brass section's seats are set for their
   // tuning by their own players, src/hornplayer.cc, and their roll is the section's bend.)
   rollFeed_ = fam >= 0 && !brass_ && !f_.empty() && f_[0].v->instrument().lip();
   if (brass_)  // (the brass section's players: its seats listen)
     for (Section& k : kids_) k.ens->setBand(band, self, fam);
+  choirBand(self);
   if (strings_) stringsBand(band, self, fam);  // (the string ensemble's players, src/stringsect.cc)
 }
 
@@ -101,6 +107,7 @@ double Ensemble::bandHear(int slot, int note, double* weight, double* earShare) 
 
 bool Ensemble::bandEar(double dt) {
   bool moved = false;
+  auto channel = [&](const Slot& s) { return s.earSelf >= -1 ? s.earSelf : self_; };  // (a shared string player: its part's)
   for (int i = 0; i < int(f_.size()); ++i) {
     Slot& s = f_[i];
     const Performer& p = s.v->player();
@@ -119,7 +126,7 @@ bool Ensemble::bandEar(double dt) {
       s.bandAt = now_;
       s.bandVersion = band_->version();
       if (earLog_)
-        say(stderr, "wind ear: t=%.3f ch %d %s note %d pull %+.1f c (w %.5f) -> %+.1f c\n", band_->now(), self_,
+        say(stderr, "wind ear: t=%.3f ch %d %s note %d pull %+.1f c (w %.5f) -> %+.1f c\n", band_->now(), channel(s),
                      s.v->instrument().name, note, pull, w, s.band);
       continue;
     }
@@ -132,7 +139,7 @@ bool Ensemble::bandEar(double dt) {
       // (A change under 3 c let be; with next to nothing to hear, back to the tempered pitch.)
       if (w >= kFloor && std::fabs(want - s.bandTo) >= kLetBe) {
         if (earLog_ >= 2)
-          say(stderr, "wind ear: t=%.3f ch %d note %d to %+.1f c (w %.5f)\n", band_->now(), self_, note, want, w);
+          say(stderr, "wind ear: t=%.3f ch %d player %d note %d to %+.1f c (w %.5f)\n", band_->now(), channel(s), i, note, want, w);
         s.bandTo = want;
       }
     }
@@ -164,7 +171,8 @@ void Ensemble::bandSend() {
     if (f_.size() > 1 && ji_ && s.tunedNote != s.earNote) continue;
     const double c = (s.tunedNote == s.earNote ? s.cents : s.band) * jiScale_;
     if (earLog_ >= 2 && c != s.shown) {
-      say(stderr, "wind tune: t=%.4f ch %d note %d band %+.2f -> %+.2f c\n", band_->now(), self_, s.earNote, s.band, c);
+      say(stderr, "wind tune: t=%.4f ch %d %s note %d band %+.2f -> %+.2f c\n", band_->now(),
+          s.earSelf >= -1 ? s.earSelf : self_, s.v->instrument().name, s.earNote, s.band, c);
       s.shown = c;
     }
     if (c == s.sent) continue;
@@ -185,7 +193,7 @@ void Ensemble::bandRoll() {
   // them twice, a trumpet asked +12 c by the band at +19, asked -12 c at -21; the player's alone
   // +11 / -13.)
   static const bool kRollTune = knob("PJ_BRASS_ROLLTUNE", 1) > 0;
-  for (Slot& s : f_) s.v->player().setLipRoll(wheel_ + (kRollTune ? s.sent / kCentsPerRoll : 0.0));
+  for (Slot& s : f_) s.v->player().setLipRoll(wheel_ + (kRollTune && kCentsPerRoll > 0 ? s.sent / kCentsPerRoll : 0.0));
 }
 
 void Ensemble::bandRhs(int n, const int* idx, const bool* young, int ny, double kMean, int top, double topPull, double* b) const {
@@ -202,11 +210,13 @@ void Ensemble::bandRhs(int n, const int* idx, const bool* young, int ny, double 
 
 double Ensemble::keyShare(int key) const {
   if (!listens() || key < 0 || key > 127) return 0;
+  if (strings_) { const Slot* s = stringSeat(key); return s ? s->earShare : 0.0; }
   if (choir_) return choirKey(key, true);
   if (brass_) {
-    for (const Section& k : kids_)
-      for (const Slot& s : k.ens->f_)
-        if (s.earNote >= 0 && (s.earNote - key) % 12 == 0) return s.earShare;
+    for (const bool octave : {false, true})  // (the seat on the key's own note before one an octave off, in every family)
+      for (const Section& k : kids_)
+        for (const Slot& s : k.ens->f_)
+          if (s.earNote == key || (octave && s.earNote >= 0 && (s.earNote - key) % 12 == 0)) return s.earShare;
     return 0;
   }
   const int o = owner_[key];
@@ -215,15 +225,13 @@ double Ensemble::keyShare(int key) const {
 
 double Ensemble::keyCents(int key) const {
   if (!listens() || key < 0 || key > 127) return 0;
+  if (strings_) { const Slot* s = stringSeat(key); return s ? s->sent : 0.0; }
   if (choir_) return choirKey(key, false);
   if (brass_) {  // (the seat playing it: the key's own note, or an octave of it)
-    for (const Section& k : kids_) {
-      const Ensemble& kid = *k.ens;
-      for (const Slot& s : kid.f_)
-        if (s.earNote == key) return s.sent;
-      for (const Slot& s : kid.f_)
-        if (s.earNote >= 0 && (s.earNote - key) % 12 == 0) return s.sent;
-    }
+    for (const bool octave : {false, true})
+      for (const Section& k : kids_)
+        for (const Slot& s : k.ens->f_)
+          if (s.earNote == key || (octave && s.earNote >= 0 && (s.earNote - key) % 12 == 0)) return s.sent;
     return 0;
   }
   const int o = owner_[key];

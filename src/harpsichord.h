@@ -13,9 +13,12 @@
 //     rows do not pluck together but one after another (the stagger).
 //   - The rows pluck at different places: the back 8' an eighth of the
 //     string from the nut in the bass to a third in the treble, the front 8'
-//     15 mm further on (rounder), the 16' nearer the nut.
+//     15 mm nearer the nut for a nasal upper-manual echo voice (PJ_HPSI_NASAL_UPPER=1;
+//     0: 15 mm further on, rounder), the 16' nearer the nut.
 //   - The two directions a string swings in are tuned 0.8 % apart by the
 //     bridge pin: the tone's slow beating and its two-stage decay.
+//   - The buff (lute) stop rests felt lightly against the strings near the nut
+//     (PJ_HPSI_BUFF, or automatically on quiet echoes when PJ_HPSI_BUFF_LEVEL > 0).
 //
 //   - Its own soundboards (tools/harpsichordboard.py, src/harpsichordboard_data.h):
 //     a thin spruce main board (2.6-5 mm, grain along the spine, unbarred under
@@ -26,8 +29,8 @@
 //     over the board towards the bentside (PJ_HPSI_MIC*). PJ_HPSI_GRANDBOARD=1:
 //     the first form's grand board and microphones, for comparison.
 //
-// (Not built yet: the lengths behind the bridges, the air in the case, the
-// buff and lute stops and the pedal instrument of the plan.)
+// (Not built yet: the lengths behind the bridges, the air in the case, and
+// the pedal instrument of the plan.)
 #pragma once
 
 #include <string>
@@ -46,14 +49,15 @@ bool harpsichord(const Instrument& inst);  // -inst harpsichord, harpsichord-8, 
 // own), 1 French, 2 Italian / intimate; by the composer (and the title), harpsichordStyleOf; set once a piece.
 int harpsichordStyleOf(const std::string& composer, const std::string& title);
 void setHarpsichordStyle(int style);
-PianoDesign harpsichordDesign();
+PianoDesign harpsichordDesign(const char* name);
 
-// The player. The registers: `harpsichord` 8' + 8' (General MIDI's), `-8` the
-// back 8' alone, `-full` 16' 8' 8' 4'; PJ_HPSI_STOPS (e.g. "16,8,4") says
-// otherwise. The sustain pedal: none by default, as a period harpsichord has none (a file's CC 64 is a
+// The player. The registers: `harpsichord` follows the terraced registration plan (PJ_HPSI_PLAN=1) by default
+// (unless PJ_HPSI_STOPS or non-auto PJ_HPSI_COUPLE is given; uncued it plays 8' + 8'), `-8` plays the back 8' alone,
+// and `-full` plays 16' 8' 8' 4' (excluding the terraced plan); PJ_HPSI_STOPS (e.g. "16,8,4") overrides all presets.
+// The sustain pedal: none by default, as a period harpsichord has none (a file's CC 64 is a
 // pianist's pedalling, and it drew the 16' and the 4' in the middle of a piece: OrchestraReview, keyboards
 // 12); PJ_HPSI_PEDAL=1: a register pedal, as the revival instruments had: down, it adds the 16' and the 4'
-// to what is drawn (they take hold at the next pluck). Keys outside F1 .. F6 are folded in by octaves.
+// to what is drawn (including when PJ_HPSI_PLAN=1; they take hold at the next pluck). Keys outside F1 .. F6 are folded in by octaves.
 class HarpsichordPlayer : public Performer {
  public:
   static constexpr int kChoirs = 4, kKeys = 61, kLow = 29;  // choirs: 8' back, 8' front, 4', 16'
@@ -70,24 +74,26 @@ class HarpsichordPlayer : public Performer {
   void setHand(int h) { hand_ = h; }
 
  private:
-  bool buff_[kChoirs] = {};
+  bool buff_[kChoirs] = {};  // (a row with the buff (lute) stop on: its felt resting on the strings by the nut)
   int lastManual_ = 0, hand_ = -1;
   // (the registration plan, PJ_HPSI_PLAN: on; its last terrace level, its 16' at it; the bass's onsets a second, a
   // leaky count over 2 s; the clock)
   bool plan_ = false, plan16_ = false;
   int rows_[kKeys] = {};  // (the rows each key plucked last: its jacks' return ticks)
   float planL_ = -1;
-  double bassRate_ = 0, bassT_ = 0, clock_ = 0;  // (a row with the buff (lute) stop on: its felt resting on the strings by the nut)
+  double bassRate_ = 0, bassT_ = 0, clock_ = 0;
   int keyOf(int midi) const;
   PianoModel& m_;
   Rng rng_{streamSeed(Stream::kHpsiQuill, 0)};
   bool on_[kChoirs] = {true, true, false, false};
   bool down_[kKeys] = {};
   struct Due { double in; int key; double speed; bool buff = false; };
-  std::vector<Due> due_;  // jacks on their way up
-  // Wooden jack-return tick & rail thump on key release (PJ_HPSI_JACKTICK).
-  struct JackTick { double in, t, fRail, fTongue, amp; };
-  std::vector<JackTick> ticks_;
+  std::vector<Due> due_;  // jacks on their way up (coalesced per string, capped at kChoirs * kKeys)
+  // Wooden jack-return tick & rail thump on key release (PJ_HPSI_JACKTICK): fixed-size ring buffer.
+  static constexpr int kMaxTicks = 32;
+  struct JackTick { double in = 0, t = 0, fRail = 0, fTongue = 0, amp = 0; bool on = false; };
+  JackTick ticks_[kMaxTicks] = {};
+  int tickNext_ = 0;
 };
 
 }  // namespace pajupilli

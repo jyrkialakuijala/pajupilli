@@ -59,7 +59,8 @@ PianoDesign dulcimerDesign() {
     // The hammers: a few grams of wood, their striking face leather: far
     // harder than a piano's felt, and no soft outer layer.
     s.mh = 1e-3 * (3.5 - 1.5 * (key - 1) / 87.0);
-    s.K *= hard;
+    s.K *= hard;  // (and the losses below: shares of the grand's own, grandDesign(). What changes those there changes these:
+                  // the dulcimer is heard again then. PJ_PIANO_DUMPKEYS=2 prints what they come to.)
     s.p = 2.2;
     s.colour = 0;
     s.nap = 0;

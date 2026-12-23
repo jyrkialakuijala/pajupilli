@@ -36,19 +36,20 @@
 // negligible but in special cases; Kausel, Moore et al. on brass bells: a few dB near the bell's
 // resonances; Whitehouse 2003): see weaknesses.md, the saxophones, 2026-12-06.
 #pragma once
+#include <cstdint>
 
 #include <vector>
 
 #include "bore.h"
+#include "learningbare.h"
 
 namespace pajupilli {
 
 class SaxWall {
  public:
-  // (set in the calibration's threads: it learns the bare instrument, the wall a load too small to move its
+  // (not in the calibration's threads, learningBare(): it learns the bare instrument, the wall a load too small to move its
   // settings at its physical size, and the grown wall's cost (sub-steps, the stretching's tables) would make the
   // learning take hours; PJ_SAX_WALL* are not in the calibration's key)
-  static thread_local bool calibrating;
   // cells: the bore's cells over the bell's last stretch, xi their place along it (0 .. 1, 1 the
   // rim), radius and length (m) each; fs the bore's rate.
   SaxWall(double fs, const std::vector<int>& cells, const std::vector<double>& xi, const std::vector<double>& radius,
@@ -85,7 +86,7 @@ class SaxWall {
   // ones; s4_ the strongest mode's alone at a motion of h, over its stiffness)
   double gate_ = 0, s4_ = 0;
  public:
-  long nlRuns_ = 0;  // (samples the nonlinearity ran: for measures)
+  std::int64_t nlRuns_ = 0;  // (samples the nonlinearity ran: for measures)
 };
 
 }  // namespace pajupilli

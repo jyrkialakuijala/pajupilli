@@ -111,9 +111,6 @@ class SnarePlayer : public Performer {
     m_.snare().hand(0).reseed(s, 0);
     m_.snare().hand(1).reseed(s, 1);
   }
-  // The beat (the swirl's turns follow it): beats per minute, and where in
-  // the bar it is now (in beats, 0 .. 4).
-  void setBeat(double bpm, double inBar) { bpm_ = bpm; beat_ = inBar; }
   static double strokeSpeed(int velocity, double dynamics);  // m/s
 
  private:
@@ -124,7 +121,7 @@ class SnarePlayer : public Performer {
   SnareModel& m_;
   Rng rng_{streamSeed(Stream::kSnarePlayer, 0)};
   bool swirl_ = false;
-  double load_ = 0, bpm_ = 120, beat_ = 0, phase_ = 0;
+  double load_ = 0, phase_ = 0;
   bool loop_ = true;
   double sinceTap_ = 100, gap_ = 0.5, ownLoad_ = 0.4, weight_ = 0, gaps_[4] = {};
   int nGaps_ = 0;

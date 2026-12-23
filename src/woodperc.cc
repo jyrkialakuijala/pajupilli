@@ -46,7 +46,7 @@ bool woodPerc(const Instrument& inst) {
   return std::strcmp(inst.name, "claves") == 0 || std::strcmp(inst.name, "wood-blocks") == 0;
 }
 
-// The blocks' output: 0.18 set by the peak (~0.8 at velocity 100), the drum calibration's rows measured so. Their
+// The blocks' output: 0.18 set by the peak (~0.8 at velocity 100; at 0.266 the high block 1.09, the low 0.87, dry, 2026-12-20), the drum calibration's rows measured so. Their
 // kit gain was then +9.3 dB (the Standard kit; +9.0, +9.4 the others), of which a voice gives +6 into the room
 // and the rest to the direct sound alone (drumkit.cc drumTrimDb): their room 3.3 dB under every other drum's.
 // The model's own output 3.4 dB higher (x1.48, 0.266) and the rows moved by as much: the whole gain in the
@@ -63,17 +63,17 @@ WoodPercModel::WoodPercModel(const Instrument& inst)
     // The held clave (0) and the striker (1): rosewood, 20 cm x 3 cm, 160 g
     // (research 2: 2540 - 2570 Hz measured on such a pair; the recorded GM
     // claves 2156 Hz). The held one 2.45 kHz, the striker 6 % lower.
-    define(0, knob("PJ_CLAVES_HZ", 2450), 0);
-    define(1, knob("PJ_CLAVES_HZ", 2450) * 0.94, 0);
-    gain_ = knob("PJ_CLAVES_GAIN", 0.03);  // (a peak ~0.3 at velocity 100; the trim then small)
+    define(0, knob("PJ_CLAVES_HZ", 2450));
+    define(1, knob("PJ_CLAVES_HZ", 2450) * 0.94);
+    gain_ = knob("PJ_CLAVES_GAIN", 0.03);  // (a peak of 0.65 at velocity 100, dry, before the trim: measured 2026-12-20)
   } else {
-    define(0, kBlockData[0].f0, 0);
-    define(1, kBlockData[1].f0, 0);
+    define(0, kBlockData[0].f0);
+    define(1, kBlockData[1].f0);
     gain_ = blocksGain();
   }
 }
 
-void WoodPercModel::define(int vib, double f0, double detune) {
+void WoodPercModel::define(int vib, double f0) {
   ModalSet::Def def;
   def.one = true;
   def.zShare = 0;
@@ -97,7 +97,7 @@ void WoodPercModel::define(int vib, double f0, double detune) {
     for (int m = 1; m <= 4; ++m) {
       const double bm = freeRoot(m);
       const double sm = kTimo ? bm * bm / std::sqrt(1 + bm * bm * kShear) : bm * bm;
-      const double f = f0 * (1 + detune) * sm / s1;
+      const double f = f0 * sm / s1;
       if (f > 20000) break;
       def.freq[n] = float(f);
       const double t = vib == 0 ? (m == 1 ? 0.30 : 0.09 / m) : (m == 1 ? 0.12 : 0.04 / m);
@@ -112,7 +112,7 @@ void WoodPercModel::define(int vib, double f0, double detune) {
     def.modalMass = 0.05f;
     def.n = 7;
     for (int k = 0; k < 7; ++k) {
-      def.freq[k] = float(b.f0 * (1 + detune) * b.ratio[k]);
+      def.freq[k] = float(f0 * b.ratio[k]);
       def.t60[k] = float(b.t60[k] * knob("PJ_BLOCKS_T60", 1.0));
       // The sound ~ f x rad x the shape at the stroke: rad to the recorded levels.
       def.rad[k] = float(fastPow(10.0, b.db[k] / 20) / b.ratio[k]);
@@ -120,7 +120,6 @@ void WoodPercModel::define(int vib, double f0, double detune) {
     }
   }
   set_.setVib(vib, def);
-  tuned_[vib] = detune;
 }
 
 void WoodPercModel::strike(int which, double speed, double where, double across) {

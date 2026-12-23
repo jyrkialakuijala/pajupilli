@@ -355,6 +355,20 @@ A change with no entry here is a mistake.
   `PUHUJA_PARAMS='PHYS_UPGRADE 0'`); and finnic_singing's Finlandia vibrato 13.8 -> 6.2 cents (asks > 12), which
   moves so on any perturbation (one knob by 1e-6 does it), not a specific change. The singers' practised tables and
   the 2026-12-18 `LARYNX_SQ_SHEAR` 0.45 were set with `STRING_SHEAR` 2.0. Not yet heard on a song.
+- The singers' own glottal viscous drag (2026-12-19): `VocalFolds::Input::viscous`, `LarynxControl::viscousX`,
+  `Synth::setGlottalViscosity` (folds.h, larynx.h, larynx.cc, puhuja.h, puhuja.cc), read in string.cc where
+  `STRING_PHYS_FSI`'s Poiseuille drag is scaled (`poisScale * in.viscous`); 1 by default, so speech is as before.
+  pajupilli's singers set 0 (`PJ_SINGER_GLOTTAL_VISCOUS`, src/jazzsinger.cc). Motivation: the author, on old against
+  new physics in three songs: "the old physics sounds better right now, but let's go with the new physics and tune
+  them to work better for us, for singing", "more like a musical instrument than a crow". Found by switching each
+  of `PHYS_UPGRADE`'s 22 flags off singly: `STRING_PHYS_FSI=0` alone clears the failing singer checks and the
+  roughness; within it `STRING_POISEUILLE=0` alone does (the separation ratio 1.4 and the contact toe 0.004 make it
+  worse, `STRING_KV_SHEAR` 0.1 no better; a half and a quarter of the drag are as rough as all of it). Measured on
+  the singer alone (pajupilli's tools/singertone.py; Gute Nacht's baritone and L'Heure exquise's contralto, 55
+  vowels): old physics jitter 0.93 %, 6 vowels under 10 dB of harmonics to noise, 5 with a subharmonic; new physics
+  3.54 %, 14, 4; new with the singers' drag at 0: 0.82 %, 3, 0. singer_chest passes with it; lead_singer's soft G4
+  (+115 c, was -332 c) and finnic_singing's vibrato check still fail: the practised tables are from before the new
+  folds. Not carried upstream.
 - One more, 2026-12-18 evening (the author: "copy ~/puhuja's more recent changes into pajupilli, and the other way
   around if applicable"): upstream's `99c9751` ("Add anatomically missing vocal tract and sinonasal structures", on
   puhuja's local main, after `a965c89`), replayed as a patch on line.cc, line.h, puhuja.cc and puhuja.h: the
@@ -1381,6 +1395,22 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   dynamics) predate 2026-12-16 and miss by up to 260 c on the baritone's soft D4 (PJ_SINGER_INTONE_PROBE): to be
   practised again on this voice.
 - For puhuja: a per-voice variation scale (a singing mode, or the voice preset's cycleShimmer for a trained voice).
+
+### 2026-12-22: the pitch controller's cycle mark on a soft note's shallow flow
+- Motivation: the lead singer's soft held note stayed ~115 cents sharp for its whole length
+  (tools/test.py lead_singer, the line at velocity 30; the same line at 100 settled within
+  cents). The controller times cycles from the flow's dip under half its mean; a soft note's
+  flow is nearly sinusoidal and may never halve, so it got no cycle marks and held whatever
+  correction the scoop into the note had left. With the ear off the same note sat at +17 c
+  (the practised tension alone), with the tension known off at -3 c: the ear, not the table.
+- Change: larynx.cc (the cycle mark in Larynx::step): the arming dip is under half the mean
+  or under the mean by 0.4 of the flow's own swing (physVib_), whichever is higher. On a
+  full, pulsatile flow the two agree (a pulse's mean absolute deviation is ~its mean), so
+  speech and loud singing are unchanged; no new knob.
+- Judged by: the test line rendered before and after: at velocity 30 the held G4 read
+  +112..+117 c from 3.0 to 4.1 s before, -1..-3 c after; at 100 unchanged (-1..-5 c).
+  tools/test.py lead_singer, choir, voice_oohs, choir_pad: all pass. Not yet heard.
+- For puhuja: the same swing-relative arming in the native cycle timing.
 
 ## The form of an entry
 

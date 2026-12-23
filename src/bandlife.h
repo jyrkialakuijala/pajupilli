@@ -25,7 +25,7 @@
 //     part repeats the one before; "take it home!" when it ends soon (before its last four bars, within 10 s); a whoop and a yee-haw after the last note;
 //   Who leads: bar by bar, the loudest part of single notes (its velocity x its volume), three bars of four.
 // Not notes: nothing in the file moves. PJ_BAND_LIFE 1 (0: none; 2: alone, the instruments silent), PJ_BAND_STOMP, PJ_BAND_SHOUT,
-// PJ_BAND_WORDS, PJ_BAND_CLAP and PJ_BAND_TAP dB, PJ_BAND_CALLS x how often, PJ_BAND_REST x how many pauses, PJ_BAND_SPACE (6) s between them, PJ_BAND_DEBUG 1: the plan.
+// PJ_BAND_WORDS, PJ_BAND_CLAP and PJ_BAND_TAP dB, PJ_BAND_CALLS x how often (every voice: 0 none), PJ_BAND_REST x how many pauses, PJ_BAND_SPACE (6) s between them, PJ_BAND_DEBUG 1: the plan.
 #pragma once
 
 #include <memory>
@@ -52,7 +52,7 @@ struct LifeEvent {
   enum Stroke { kFingers, kKnuckles, kPalm, kFist, kRoll };
   Stroke stroke = kFingers;  // kTap: with what (kRoll: one finger of a roll)
 };
-struct LifeNote { double t, beat; int ch, key, program; float loud; };  // by onset; loud: velocity x volume
+struct LifeNote { double t, beat; int ch, key, program; float loud; };  // by onset; ch 0 .. 15; loud: velocity x volume
 struct LifePlan {
   std::vector<LifeEvent> ev;  // by time
   std::string summary;

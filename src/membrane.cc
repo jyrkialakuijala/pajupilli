@@ -74,7 +74,9 @@ Membrane::Membrane(double fs, const HeadSpec& spec) : spec_(spec), fs_(fs), dt_(
   struct Mode { double f; int m, fam, kind; double norm, vol, c0, s0; int n; double split; };
   std::vector<Mode> modes;
   std::vector<BesselZero> zeros;
-  Rng rng(streamSeed(Stream::kMembrane, uint32_t(spec.seed)));
+  // (a registered seed is whole as it is; its low half alone gave the kick's, the timpani's, the hand drums' and the
+  // snare's heads the same few numbers, one stream between them, until 2026-12-20, lens review Tb9f63b05)
+  Rng rng(spec.seed >> 32 ? spec.seed : streamSeed(Stream::kMembrane, uint32_t(spec.seed)));
   int fam = 0;
   for (int m = 0;; ++m) {
     // The zeros of J_m up to jmax (the first lies above m).

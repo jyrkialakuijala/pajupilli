@@ -1,3 +1,4 @@
+#include "learningbare.h"
 #include "popmode.h"
 
 #include <algorithm>
@@ -9,7 +10,7 @@ namespace pajupilli {
 
 bool& popPiece() {
   static bool pop = false;
-  return pop;
+  return bareOr(pop);
 }
 
 PopVerdict popVerdict(const PopInput& in) {

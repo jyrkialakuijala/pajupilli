@@ -89,6 +89,8 @@ def measure(inst, env):
 
 
 def main():
+    if any(a.startswith('-') and a != '-emit' for a in sys.argv[1:]):  # (-h too: not the whole measurement, hours of it)
+        sys.exit(__doc__)
     emit = '-emit' in sys.argv
     env = dict(os.environ)
     if emit:

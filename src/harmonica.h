@@ -39,6 +39,8 @@ bool bluesHarmonicaInstrument(const Instrument& inst);  // -inst blues-harmonica
 
 class HarmonicaModel : public Tube {
  public:
+  // For blues-harmonica, the default 10-hole Richter harp key is chosen in second position (cross harp) from
+  // SongClock::get().tonic when set (folded into -5..+6, G3..F#4), overridden by PJ_HARP_KEY when set.
   explicit HarmonicaModel(const Instrument& inst);
   ~HarmonicaModel() override;
   static constexpr int kHoles = 16;
@@ -54,7 +56,8 @@ class HarmonicaModel : public Tube {
   int holesCount() const { return diatonic_ ? kDiatonicHoles : kHoles; }
   int keyShift() const { return keyShift_; }
   int noteFor(int h, int row, int dir) const { return diatonic_ ? diatonicNoteOf(h, dir, keyShift_) : noteOf(h, row, dir); }
-  // Switch into 10-hole Richter diatonic mode (e.g. second position in a blues file, OrchestraReview Keyboards #11).
+  // Switch into/out of 10-hole Richter diatonic mode (e.g. second position in a blues file, OrchestraReview Keyboards #11).
+  // When on == true, PJ_HARP_KEY overrides keyShift if set; when on == false, keyShift is ignored (chromatic C).
   void setDiatonic(bool on, int keyShift = 0);
 
   // The player's controls.
@@ -84,8 +87,16 @@ class HarmonicaModel : public Tube {
   void setTremolo(double depth, double hz) { tremDepth_ = depth; tremHz_ = hz; }
   // The player's ear on the lead note: the reed (hole, row, dir) whose pitch it follows, and the
   // pitch it hears (Hz; 0: not sounding).
-  void setEar(int h, int row, int dir) { earReed_ = diatonic_ ? (h * 2 + dir) : ((h * 2 + row) * 2 + dir); }
-  double heardHz() const { return earAge_ < 3 * earPeriod_ ? fs2_ / earPeriod_ : 0; }
+  void setEar(int h, int row, int dir) {
+    if (h < 0 || h >= holesCount() || (dir != 0 && dir != 1) || (!diatonic_ && (row != 0 && row != 1))) {
+      earReed_ = -1;
+      return;
+    }
+    const int idx = diatonic_ ? (h * 2 + dir) : ((h * 2 + row) * 2 + dir);
+    earReed_ = idx >= 0 && idx < int(reeds_.size()) ? idx : -1;
+  }
+  double heardHz() const { return earPeriod_ > 0 && earAge_ < 3 * earPeriod_ ? fs2_ / earPeriod_ : 0; }
+  void noteViolation() { ++violations_; }
   int breathDir() const { return dir_; }          // the breath's direction now (0 blow, 1 draw)
   double breath() const { return pL_; }
   double lungFill() const { return lung_; }       // 0 empty .. 1 full
@@ -128,7 +139,7 @@ class HarmonicaModel : public Tube {
   // The breath and the tract.
   double throat_ = 0;
   double breathP_ = 0, breathTau_ = 0.03, pL_ = 0, holdGap_ = 0, revDecay_ = 0.012, revPause_ = 0.03;
-  int dir_ = 0, wantDir_ = 0;
+  int dir_ = 0;
   bool turning_ = false;
   double tractHz_ = 500, tractQ_ = 3, ut_ = 0, pm_ = 0, ct_, ctNow_ = 1;
   double lung_ = 0.5;
@@ -145,7 +156,7 @@ class HarmonicaModel : public Tube {
   double uMean_ = 0, nHp_ = 0, nLp1_ = 0, nLp2_ = 0, prevUn_ = 0;
   Rng noise_{streamSeed(Stream::kHarmonicaNoise, 0)};
   int earReed_ = -1;
-  double earMean_ = 0, earPrev_ = 0, earPeriod_ = 1e9, earAge_ = 1e9;
+  double earMean_ = 0, earPrev_ = 0, earPeriod_ = 0, earAge_ = 1e9;
   Rng rng_{streamSeed(Stream::kHarmonicaReeds)};
   long violations_ = 0;
   int refreshCount_ = 0;

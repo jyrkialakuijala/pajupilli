@@ -391,7 +391,8 @@ the rest still comb a little (the Flûte harmonique's A5 -6.4 dB). Not heard yet
 
 (Found on the way: a registration naming the Sesquialtera hung `-play`: the presets expanded by
 find-and-replace until none was left, and the preset `sesquialtera` holds the stop of its name;
-now token by token, once, as `PJ_ORGAN_STOPS` does.)
+now token by token, once, as `PJ_ORGAN_STOPS` does. Since 2026-12-22 the name in a
+list of stops is the stop; alone, the registration.)
 
 ## The wind, the couplers and the controllers (2026-12-04)
 

@@ -1,7 +1,8 @@
-// A noise source worth its name: xoshiro256** (Blackman & Vigna 2018; period
-// 2^256 - 1, every output bit passing BigCrush and PractRand), its state
-// seeded through splitmix64 so nearby seeds (pipe 36, pipe 37 ...) give
-// unrelated streams. pair() takes two separate 24-bit fields of one 64-bit
+// A noise source worth its name: xoshiro256** (David Blackman & Sebastiano Vigna, 2018;
+// public domain / CC0-1.0; period 2^256 - 1, every output bit passing BigCrush and PractRand),
+// its state seeded through SplitMix64 (Guy L. Steele Jr., Doug Lea & Christine H. Flood, 2014;
+// reference C implementation by Sebastiano Vigna, 2015; public domain / CC0-1.0) so nearby seeds
+// (pipe 36, pipe 37 ...) give unrelated streams. pair() takes two separate 24-bit fields of one 64-bit
 // output (bits 40-63 and 8-31: a float's mantissa each): two noises per sample from one step, neither a successor of
 // the other (an LCG stepped twice gives pairs on its lattice).
 #pragma once
@@ -16,7 +17,9 @@ namespace pajupilli {
 //
 // - streamSeed(purpose, ...): the purpose an entry of its own in Stream (src/streams.h; one for
 //   each line or family of lines that seeds, never two purposes on one entry), then the instance:
-//   a voice, a seat, a key, a stroke. Distinct for every purpose and instance by construction, and
+//   a voice, a seat, a key, a stroke. Distinct for every purpose and instance, as long as each field is
+//   within its range and one entry's streams that live together are seeded in one form (the forms below share
+//   their 48 bits: (0, 5) and 5 are one seed), and
 //   apart from the other kind (bit 63 set). All new seeds are of this kind; the generator's
 //   splitmix64 makes the streams unrelated, so nothing is mixed by hand.
 // - one kept from before, so that approved sounds, picked seeds and the calibrations stay as they
@@ -24,12 +27,21 @@ namespace pajupilli {
 //   tag no other family of the same voice uses (the drums' and players' seed(s): a render's voices are
 //   numbered apart, Ensemble::takeVoices, so two kinds of player on one tag never meet); the winds' first 8
 //   players' (s << 32) | tag and stop * 256 + s, s under 8 (familySeed below; beyond, the registry); the
-//   piano's own composites (src/piano.cc, its seed's). None of these may be copied for a new one.
+//   piano's own composites (src/piano.cc, its seed's). None of these may be copied for a new one. Such
+//   a family moves to the registry when it has met another (the audit), or when its sound is being changed anyway: a re-roll
+//   of the draws, with a knob for the old seed where a calibration or a picked sound hangs on it, and its instrument's
+//   checks run again.
 //
 // streamSeed's fields: a under 2^48; or a under 2^32 and b under 2^16; or three under 2^16 (the
-// seed audit checks the ranges).
+// seed audit checks the ranges, and that an entry keeps to one form is for who adds to it to see; the plain build cuts what is over, without a word: a time in 10 ms units in a third
+// field, as the bow's kBowNoteNoise has, comes round after 655 s).
 class Rng;
 }  // namespace pajupilli
+
+#undef PJ_SEED_RANGE
+#undef PJ_RNG_SITE
+#undef PJ_RNG_FWD
+#undef PJ_RNG_NOTE
 #include "streams.h"
 namespace pajupilli {
 
@@ -56,7 +68,10 @@ inline uint64_t streamSeed(Stream p, uint64_t a, uint64_t b, uint64_t c) {
 // A kept family's seed for player or seat s: as before for the first 8 (the players the calibration
 // and the practice use: their tables stay as they are, and these few values meet nothing else),
 // beyond them the registry's.
-inline uint64_t familySeed(uint64_t kept, Stream p, uint64_t s) { return s < 8 ? kept : streamSeed(p, s); }
+inline uint64_t familySeed(uint64_t kept, Stream p, uint64_t s) {
+  PJ_SEED_RANGE((kept >> 63) == 0, p, kept, s, 0);
+  return s < 8 ? kept : streamSeed(p, s);
+}
 
 #ifdef PJ_SEED_AUDIT
 // The seed audit (make seedaudit): every stream drawn from is known by its seed and the line that
@@ -73,7 +88,17 @@ struct SeedAuditScope {
   SeedAuditScope& operator=(const SeedAuditScope&) = delete;
   uint64_t outer;
 };
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_FILE) && __has_builtin(__builtin_LINE)
 #define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
+#else
+#define PJ_RNG_SITE , const char* file = __FILE__, int line = __LINE__
+#endif
+#elif defined(__GNUC__)
+#define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
+#else
+#define PJ_RNG_SITE , const char* file = __FILE__, int line = __LINE__
+#endif
 #define PJ_RNG_FWD , file, line
 #define PJ_RNG_NOTE (drawn_ ? seedAuditDrop(this) : void()), file_ = file, line_ = line, seed_ = seed, drawn_ = false, alike_ = false
 #else
@@ -90,9 +115,21 @@ class Rng {
   // (a copy goes on with the same stream: known as its own when it draws, at the line seeded)
   Rng(const Rng& o)
       : s_{o.s_[0], o.s_[1], o.s_[2], o.s_[3]}, file_(o.file_), line_(o.line_), seed_(o.seed_), alike_(o.alike_) {}
+  Rng(Rng&& o) noexcept
+      : s_{o.s_[0], o.s_[1], o.s_[2], o.s_[3]}, file_(o.file_), line_(o.line_), seed_(o.seed_), alike_(o.alike_) {
+    if (o.drawn_) seedAuditDrop(&o), o.drawn_ = false;
+  }
   Rng& operator=(const Rng& o) {
     if (this == &o) return *this;
     if (drawn_) seedAuditDrop(this);
+    for (int i = 0; i < 4; ++i) s_[i] = o.s_[i];
+    file_ = o.file_, line_ = o.line_, seed_ = o.seed_, drawn_ = false, alike_ = o.alike_;
+    return *this;
+  }
+  Rng& operator=(Rng&& o) noexcept {
+    if (this == &o) return *this;
+    if (drawn_) seedAuditDrop(this);
+    if (o.drawn_) seedAuditDrop(&o), o.drawn_ = false;
     for (int i = 0; i < 4; ++i) s_[i] = o.s_[i];
     file_ = o.file_, line_ = o.line_, seed_ = o.seed_, drawn_ = false, alike_ = o.alike_;
     return *this;
@@ -112,7 +149,7 @@ class Rng {
   }
   uint64_t next() {
 #ifdef PJ_SEED_AUDIT
-    if (!drawn_) drawn_ = true, alike_ ? void() : seedAuditDraw(this, seed_, file_, line_);
+    if (!drawn_ && !alike_) drawn_ = true, seedAuditDraw(this, seed_, file_, line_);
 #endif
     const uint64_t r = rotl(s_[1] * 5, 7) * 9, t = s_[1] << 17;
     s_[2] ^= s_[0];
@@ -127,6 +164,7 @@ class Rng {
   // struck twice is one cymbal). The seed audit leaves it out; nothing else changes.
   Rng& alike() {
 #ifdef PJ_SEED_AUDIT
+    if (drawn_) seedAuditDrop(this), drawn_ = false;
     alike_ = true;
 #endif
     return *this;
@@ -136,7 +174,8 @@ class Rng {
   // Doubles (53 bits): in [0, 1), and in [-1, 1).
   double unit() { return double(next() >> 11) * (1.0 / 9007199254740992.0); }
   double sym() { return 2 * unit() - 1; }
-  // (a uniform random bit generator for <random>'s distributions: std::normal_distribution<> nd; nd(rng))
+  // (a uniform random bit generator for <random>'s distributions. Their draws are each library's own: not for anything heard
+  // or calibrated, which keep to the draws above, the same everywhere; a Gaussian by Box and Muller from unit())
   using result_type = uint64_t;
   static constexpr result_type min() { return 0; }
   static constexpr result_type max() { return ~result_type(0); }
@@ -159,3 +198,8 @@ class Rng {
 };
 
 }  // namespace pajupilli
+
+#undef PJ_SEED_RANGE
+#undef PJ_RNG_SITE
+#undef PJ_RNG_FWD
+#undef PJ_RNG_NOTE

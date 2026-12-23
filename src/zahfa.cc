@@ -14,11 +14,11 @@ namespace pajupilli {
 SlideMeans slideMeans(const char* nm, bool wind, bool circuit) {
   SlideMeans m;
   auto is = [nm](const char* s) { return std::strcmp(nm, s) == 0; };
-  if (is("violin") || is("viola") || is("cello") || is("strings") || is("slow-strings") || is("fretless-bass")) m.up = m.down = 200;
+  if (is("violin") || is("viola") || is("classical-viola") || is("cello") || is("strings") || is("slow-strings") || is("fretless-bass")) m.up = m.down = 200;
   else if (is("choir") || is("voice-oohs")) m.up = m.down = 200;
-  else if (is("koto")) { m.up = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0 ? 200 : 100; m.down = 100; }
+  else if (is("koto")) { m.up = m.down = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0 ? 200 : 100; }
   else if (is("shamisen") || is("banjo")) m.up = m.down = knob("PJ_MODAL_WHEEL200", 1) > 0 ? 200 : 100;
-  else if (is("fiddle")) m.up = m.down = 100;
+  else if (is("fiddle") || is("kontra")) m.up = m.down = 100;
   else if (is("sitar")) m.up = 500;        // (the meend: only pulled, only up)
   else if (is("steel-guitar")) m.up = 200;
   else if (circuit) m.up = m.down = 200;
@@ -50,7 +50,10 @@ std::vector<Slide> planSlides(const std::vector<SlideNote>& line, int tonic, uns
   for (int k = 0; k < int(line.size()); ++k) {
     const SlideNote& a = line[k];
     const double len = a.off - a.on;
-    const double draw = rng.unit(), draw2 = rng.unit();  // (drawn for every note: one choice does not move the rest)
+    // Unconditional independent variates per note so zahfa vs ta'wir and ta'wir direction/depth/onset/duration are decoupled.
+    const double drawZahfa = rng.unit(), drawZahfaDur = rng.unit();
+    const double drawTawir = rng.unit(), drawTawirDir = rng.unit(), drawTawirDepth = rng.unit();
+    const double drawTawirOn = rng.unit(), drawTawirDur = rng.unit();
     const bool hasNext = k + 1 < int(line.size());
     const SlideNote* b = hasNext ? &line[k + 1] : nullptr;
     bool slid = false;
@@ -77,7 +80,7 @@ std::vector<Slide> planSlides(const std::vector<SlideNote>& line, int tonic, uns
       const double reach = a.means.wind ? 1e9 : up ? a.means.up : a.means.down;
       if (std::fabs(cents) > reach * 1.001) p = 0;
       if ((lastSlid || a.on - last < 1.0) && !cadence) p = 0;
-      if (draw < std::min(0.9, kMuch * p)) {
+      if (drawZahfa < std::min(0.9, kMuch * p)) {
         Slide s;
         s.note = k;
         s.cents = cents;
@@ -88,7 +91,7 @@ std::vector<Slide> planSlides(const std::vector<SlideNote>& line, int tonic, uns
         } else {             // (the end of this one)
           const double dur = up ? std::min(0.45 * len, 0.35) : std::min((cadence ? 0.55 : 0.4) * len, cadence ? 0.55 : 0.35);
           s.t1 = std::min(a.off, b->on);
-          s.t0 = s.t1 - dur * (0.85 + 0.3 * draw2);
+          s.t0 = s.t1 - dur * (0.85 + 0.3 * drawZahfaDur);
           s.t0 = std::max(s.t0, a.on + 0.06);
         }
         out.push_back(s);
@@ -96,15 +99,15 @@ std::vector<Slide> planSlides(const std::vector<SlideNote>& line, int tonic, uns
         slid = true;
       }
     }
-    if (!slid && !a.means.wind && a.means.any() && len >= 0.9 && draw < 0.35 * kMuch) {
+    if (!slid && !a.means.wind && a.means.any() && len >= 0.9 && drawTawir < std::min(1.0, 0.35 * kMuch)) {
       Slide s;
       s.kind = Slide::kTawir;
       s.note = k;
-      const bool down = a.means.down > 0 && draw2 < 0.6;
-      s.cents = (down ? -1 : 1) * (20 + 25 * draw2);
+      const bool down = a.means.down > 0 && drawTawirDir < 0.6;
+      s.cents = (down ? -1 : 1) * (20 + 25 * drawTawirDepth);
       if ((down ? a.means.down : a.means.up) >= std::fabs(s.cents)) {
-        s.t0 = a.on + (0.35 + 0.2 * draw2) * len;
-        s.t1 = std::min(s.t0 + 0.3 + 0.15 * draw2, a.off - 0.05);
+        s.t0 = a.on + (0.35 + 0.2 * drawTawirOn) * len;
+        s.t1 = std::min(s.t0 + 0.3 + 0.15 * drawTawirDur, a.off - 0.05);
         out.push_back(s);
       }
     }

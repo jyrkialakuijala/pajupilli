@@ -63,7 +63,18 @@ Voice unpack(const uint8_t* b) {
 }
 
 const Voice& voice() {
-  static const Voice v = unpack(kEPiano1);
+  // (The rendering is this voice's: algorithm 5, three pairs of a modulator on a carrier, no operator's level moved by the
+  // LFO, no fixed frequency. Another voice's bytes would be unpacked and played as if they were so: refused.)
+  static const Voice v = [] {
+    const Voice u = unpack(kEPiano1);
+    bool same = u.alg == 4;
+    for (const OpParams& p : u.op) same = same && p.ams == 0 && p.mode == 0;
+    if (!same) {
+      std::fprintf(stderr, "fmsynth.cc: the voice is not one of algorithm 5 with ratio frequencies and no amplitude modulation\n");
+      std::abort();
+    }
+    return u;
+  }();
   return v;
 }
 
@@ -269,6 +280,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
   // the middle up (PJ_DX_ONE, PJ_DX_TWO: the lowest key with two, with three); 1/7 Hz apart
   // (PJ_DX_SPREAD x); their output levels (+-half a step: 0.4 dB) and envelope speeds (+-3 %)
   // their own (PJ_DX_VARY x; the bass's one generator is the FM synth's own).
+  // (PJ_DX_ONE: where one generator ends, PJ_DX_TWO: where two do)
   static const int kTwo = int(knob("PJ_DX_ONE", 36)), kThree = int(knob("PJ_DX_TWO", 48));
   static const double kSpread = knob("PJ_DX_SPREAD", 1.0) * detuneAll(), kVary = knob("PJ_DX_VARY", 1.0);
   static const int kMax = int(knob("PJ_DX_POLY", 32));  // notes at once (the FM synth's 16 voices; here more)

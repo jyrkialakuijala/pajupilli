@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
+#include "gmkeys_data.h"
 #include "knob.h"
 #include "maqam.h"
 
@@ -17,17 +19,27 @@ bool barInstrument(const Instrument& inst) {
   return false;
 }
 
-BarDesign BarsModel::designOf(const Instrument& inst) {
-  BarDesign d;
-  if (!barDesignFor(inst.name, &d)) d = celestaDesign();
+std::shared_ptr<const BarDesign> BarsModel::designOf(const Instrument& inst) {
+  auto d = barDesignShared(inst.name);
+  if (!d) {  // (barInstrument knows a name barDesignFor does not)
+    std::fprintf(stderr, "%s: no bar design of that name (src/bars.cc)\n", inst.name);
+    std::abort();
+  }
   return d;
 }
 
 BarsModel::BarsModel(const Instrument& inst) : Tube(inst), bars_(inst.fs, designOf(inst)) {}
 
+void BarsModel::seed(unsigned s) {
+  Tube::seed(s);
+  bars_.seed(s);
+}
+
 void BarsModel::resetAir() {
   Tube::resetAir();
   bars_.reset();
+  side_.clear();
+  last_ = 0;
 }
 
 float BarsModel::sample() {
@@ -37,7 +49,15 @@ float BarsModel::sample() {
   return finish(last_);
 }
 
-BarsPlayer::BarsPlayer(BarsModel& m) : Performer(m), m_(m) {}
+BarsPlayer::BarsPlayer(BarsModel& m) : Performer(m), m_(m) {
+  std::fill(std::begin(playedOn_), std::end(playedOn_), -1);
+  // (the key rows are read by the bar that sounds, kGmFolds, src/gmkeys_data.h: the compass there is the one built here)
+  const Bars& b = m.bars();
+  for (const GmFold& f : kGmFolds)
+    if (std::strcmp(f.name, b.design().name) == 0 && (f.lo != b.lowMidi() || f.hi != b.lowMidi() + b.keys() - 1))
+      std::fprintf(stderr, "%s has bars %d .. %d, and its key row is read as folded into %d .. %d (kGmFolds, src/gmkeys_data.h)\n", f.name, b.lowMidi(),
+                   b.lowMidi() + b.keys() - 1, f.lo, f.hi);
+}
 
 int BarsPlayer::keyOf(int midi) const {
   const int lo = m_.bars().lowMidi(), hi = lo + m_.bars().keys() - 1;
@@ -79,7 +99,9 @@ double BarsPlayer::pull(int key, int midi, double* weight) const {
   double pl[32], pw[32], pk[32];
   int np = 0;
   for (int m = 0; m < b.modes && np < 32; ++m) {
-    if ((b.order[m] > 1 ? b.rad[m] == 0 : b.rad[m] <= 0) || b.ratio[m] * b.f1 > 5000) continue;
+    // (rad and hit are the shapes' values, of either sign: the level is their product's size. Until 2026-12-20 a mode of
+    // negative rad, the fundamental of every bar of the celesta and the marimba among them, was left out)
+    if (b.rad[m] == 0 || b.hit[m] == 0 || b.ratio[m] * b.f1 > 5000) continue;
     bool second = false;
     for (int j = 0; j < m; ++j) second |= b.pair[j] == m;
     if (second) continue;
@@ -88,14 +110,14 @@ double BarsPlayer::pull(int key, int midi, double* weight) const {
     pl[np] = std::log2(r);
     // (a doublet heard by its order round a bell: its two directions' sound, PJ_BELLS_ORDERS, either sign)
     const bool ord = b.order[m] > 1 && b.pair[m] > m;
-    const double rd = ord ? std::hypot(b.rad[m], b.rad[b.pair[m]]) / std::sqrt(2.0) : b.rad[m];
-    pw[np] = rd * (ord ? std::fabs(b.hit[m]) : b.hit[m]) * w * (colour ? 0.3 : 1.0);
+    const double rd = ord ? std::hypot(b.rad[m], b.rad[b.pair[m]]) / std::sqrt(2.0) : std::fabs(b.rad[m]);
+    pw[np] = rd * std::fabs(b.hit[m]) * w * (colour ? 0.3 : 1.0);
     pk[np] = std::max(1.0, r);
     ++np;
   }
   BandListener me;
   me.self = self_;
-  me.f0 = tunedHz(midi);
+  me.f0 = b.f1;
   me.pl = pl;
   me.pw = pw;
   me.pk = pk;
@@ -124,16 +146,30 @@ void BarsPlayer::noteOn(int midi, int velocity) {
       const char* t = std::getenv("PJ_BELLS_TUNING");
       return !t || std::strcmp(t, "tet12") != 0;
     }();
-    static const double lim = knob("PJ_BELLS_TUNE_LIM", 15);
+    const double lim = std::max(0.0, knobFrom("PJ_BELLS_TUNE_LIM", 15, 0, false, "a non-negative tuning limit (cents)"));
     const int pm = m_.bars().lowMidi() + key;
     if (spectral && band_ && !tunedToMaqam() && !m_.bars().ringing(key)) {
       double w = 0;
       const double c = pull(key, pm, &w);
       m_.bars().retune(key, w > 0 ? std::clamp(c, -lim, lim) : 0.0);
-      static const bool log = std::getenv("PJ_BELLS_LOG") != nullptr;
-      if (log) std::fprintf(stderr, "bells: key %d pull %+.1f c (weight %.3g) -> %+.1f c\n", pm, c, w, m_.bars().cents(key));
+      if (knob("PJ_BELLS_LOG", 0) > 0)
+        std::fprintf(stderr, "bells: key %d pull %+.1f c (weight %.3g) -> %+.1f c\n", pm, c, w, m_.bars().cents(key));
     }
     cents_[midi & 127] = m_.bars().cents(key);
+  }
+  // If this MIDI key was already held on a different bar (e.g., tubular-bells shifting between church
+  // bell and tube across a cued_/band_ transition), release the old bar cleanly before re-binding.
+  const int old = playedOn_[midi & 127];
+  if (old >= 0 && old != key) {
+    if (--held_[old] <= 0) {
+      held_[old] = 0;
+      down_[old] = false;
+      int rk = 0;
+      for (int i = 0; i < nRoll_; ++i)
+        if (rollKeys_[i] != old) rollKeys_[rk++] = rollKeys_[i];
+      nRoll_ = rk;
+      if (!hold_) m_.bars().damper(old, true);
+    }
   }
   // (the bells: a note let go dies out on the half pedal; the next stroke clears them all, the
   // dampers fully down on every key let go: the player moving on, not a smear)
@@ -141,11 +177,14 @@ void BarsPlayer::noteOn(int midi, int velocity) {
     for (int k = 0; k < m_.bars().keys(); ++k)
       if (!down_[k] && k != key && m_.bars().damperDepth(k) < 1) m_.bars().damper(k, true);
   articulate(midi, velocity, false);
+  if (old == key && held_[old] > 0) --held_[old];  // (struck again on the same bar without a release)
+  playedOn_[midi & 127] = key;
+  ++held_[key];
   down_[key] = true;
   note_ = midi;
   blowing_ = true;
   m_.bars().damper(key, false);
-  stroke(key, velocity, 1.0);
+  stroke(key, velocity, 1.0, clock_);
   // A roll: on the marimba and the xylophone a note the director says sounds long (its cue's
   // length: 0.8 s on the marimba, a quarter at 75 bpm, 0.45 on the quickly dying xylophone) is rolled while held, the
   // hands in turn (PJ_BAR_ROLL 0: never). A chord's notes struck within 30 ms roll together, the
@@ -161,7 +200,8 @@ void BarsPlayer::noteOn(int midi, int velocity) {
     // single stroke left to ring, as a player ends a phrase; a longer one rolled, the roll slowing out (rollStep).
     static const bool kRollEnd = knob("PJ_BAR_ROLL_END", 1) > 0;
     const bool ends = kRollEnd && cue_.v[kCuePhraseEnd] > 0.5f;
-    if (len >= (xylo ? 0.45 : 0.8) && nRoll_ < 4 && !(ends && nRoll_ == 0 && len < (xylo ? 0.8 : 1.2))) {
+    const bool dup = std::find(rollKeys_, rollKeys_ + nRoll_, key) != rollKeys_ + nRoll_;
+    if (len >= (xylo ? 0.45 : 0.8) && (dup || nRoll_ < 4) && !(ends && nRoll_ == 0 && len < (xylo ? 0.8 : 1.2))) {
       if (nRoll_ == 0) {
         rollEnds_ = ends;
         rollStart_ = clock_;
@@ -173,20 +213,27 @@ void BarsPlayer::noteOn(int midi, int velocity) {
         rollRate_ = xylo ? 12 + 4 * u : 7 + 5 * u;
         rollNext_ = clock_ + 1 / rollRate_;
       }
-      rollKeys_[nRoll_++] = key;
-      std::sort(rollKeys_, rollKeys_ + nRoll_);
-      rollUntil_ = std::max(nRoll_ > 1 ? rollUntil_ : 0.0, clock_ + len);
+      if (!dup) {
+        rollKeys_[nRoll_++] = key;
+        std::sort(rollKeys_, rollKeys_ + nRoll_);
+      }
+      rollUntil_ = std::max(nRoll_ > 1 || dup ? rollUntil_ : 0.0, clock_ + len);
     }
   } else {
     nRoll_ = 0;
   }
 }
 
-// One stroke on key at this velocity, x scale of its speed.
-void BarsPlayer::stroke(int key, int velocity, double scale) {
+void BarsPlayer::seed(unsigned s) {
+  rng_.reseed(s == 0 ? 0xba7501ULL : streamSeed(Stream::kBarsRoll, s));
+}
+
+// One stroke on key at this velocity, x scale of its speed, at time t.
+void BarsPlayer::stroke(int key, int velocity, double scale, double t) {
   const BarDesign& d = m_.bars().design();
   const double v = std::clamp(velocity, 1, 127) / 127.0;
-  const double speed = scale * (d.speedLo + (d.speedHi - d.speedLo) * std::pow(v, d.speedPow)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0));
+  const double dynNow = std::clamp(dyn_ + breathCtl_, 0.0, 1.0);
+  const double speed = scale * (d.speedLo + (d.speedHi - d.speedLo) * std::pow(v, d.speedPow)) * (0.7 + 0.6 * dynNow);
   // (With the hard face the player strikes a little lighter: the change of face is heard as a
   // brighter, harder stroke more than a louder one. With PJ_BELLS_DYN the rawhide curve spans the
   // full dynamic range and 0.85 avoids a level dip at the velocity-100 face switch.)
@@ -195,12 +242,13 @@ void BarsPlayer::stroke(int key, int velocity, double scale) {
   const bool second = face == 1 && d.key[key].mallet2 > 0;
   // (A wound mallet: the yarn takes the soft strokes as it always did, a hard one goes through
   // to the core: x1.04 of the hardness at velocity 64, x1.17 at 100, x1.35 at 127; hardness
-  // factors on K^(1/3.5), as the vibraphone's. Full up to B3, none from C5: above, the yarn's
+  // factors on K^(1/3.5), as the vibraphone's (the contact's own law for a p of 2.5; the marimba's yarn is 1.5, the
+  // numbers as heard and approved). Full up to B3, none from C5: above, the yarn's
   // contact is as long as the bar's period, and a firmer one raises the fundamental itself (C5
   // +11 dB at 127, the key table's dynamics); the players' upper mallets are the harder ones.)
   const double wound = d.velHard * std::clamp((72.0 - (d.lowMidi + key)) / 12.0, 0.0, 1.0);
   const double woundHard = wound > 0 ? std::pow(1 + wound * 0.35 * v * v * v, 3.5) : 1.0;
-  // (The stroke a little lighter for it, hardness^-0.3, so the harder head adds its highs more than
+  // (The stroke a little lighter for it, x the stiffness factor^-0.3, the hardness^-1.05, so the harder head adds its highs more than
   // its level: at 127 C3 -1 dB, C4 +2, F#4 +3.5; PJ_MARIMBA_VELHARD_KEEP.)
   static const double keep = knob("PJ_MARIMBA_VELHARD_KEEP", 0.3);
   const double sp = speed * std::pow(woundHard, -keep);
@@ -209,15 +257,15 @@ void BarsPlayer::stroke(int key, int velocity, double scale) {
                            ? d.velStiffLo * std::pow(d.velStiffHi / d.velStiffLo, std::pow(v, d.velStiffPow))
                            : 1.0;
   m_.bars().strike(key, second ? sp * ease : sp, face, woundHard * stiff);
-  static const bool kLog = std::getenv("PJ_ROLL_LOG") != nullptr;  // (each stroke, for the tests)
-  if (kLog) std::fprintf(stderr, "barstroke %.4f key %d%s\n", clock_, key, scale < 0.95 ? " roll" : "");
-  lastStroke_ = clock_;
+  if (knob("PJ_ROLL_LOG", 0) > 0)
+    std::fprintf(stderr, "barstroke %.4f key %d%s\n", t, key, scale < 0.95 ? " roll" : "");
+  lastStroke_ = t;
 }
 
 // The roll's next strokes, due by time t: one hand's mallets on its share of the notes, the
 // hands in turn; the strokes a little lighter than the note's first (x0.8), the right hand
 // leading (x1.0 against the left's x0.9), each stroke within +-6 % and +-8 % of a stroke's time
-// (two hands, not a machine). The level follows the director's line (dyn_) through the note.
+// (two hands, not a machine). The level follows the director's line (dyn_ + breathCtl_) through the note.
 //   A phrase's last note's roll slows out: from 40 % of the note on, to 0.55 of its rate at the end (an eased
 // curve), and its last stroke comes by 85 % of the note so that the bar rings out alone, as a player lets a
 // phrase end.
@@ -233,14 +281,18 @@ void BarsPlayer::rollStep(double t) {
     const int half = nRoll_ / 2;
     const int from = nRoll_ == 1 ? 0 : hand_ == 0 ? 0 : half, to = nRoll_ == 1 ? 1 : hand_ == 0 ? half : nRoll_;
     for (int i = from; i < to; ++i)
-      if (down_[rollKeys_[i]]) stroke(rollKeys_[i], rollVel_, 0.8 * (hand_ ? 1.0 : 0.9) * (1 + 0.06 * rng_.sym()));
+      if (down_[rollKeys_[i]]) stroke(rollKeys_[i], rollVel_, 0.8 * (hand_ ? 1.0 : 0.9) * (1 + 0.06 * rng_.sym()), rollNext_);
     hand_ ^= 1;
     rollNext_ += (1 + 0.08 * rng_.sym()) / (rollRate_ * slow);
   }
 }
 
 void BarsPlayer::noteOff(int midi) {
-  const int key = keyOf(midi);
+  // (the bar it struck, whatever keyOf says by now; a bar two held keys share by octaves is damped when the last lets go)
+  const int on = playedOn_[midi & 127], key = on >= 0 ? on : keyOf(midi);
+  playedOn_[midi & 127] = -1;
+  if (on >= 0 && held_[key] > 0) --held_[key];
+  if (held_[key] > 0) return;
   down_[key] = false;
   {  // (a rolled note let go: out of the roll)
     int k = 0;
@@ -260,6 +312,7 @@ void BarsPlayer::noteOff(int midi) {
 }
 
 void BarsPlayer::setHold(bool h) {
+  if (h == hold_) return;  // (the pedal where it was: a half-pedalled bell stays so)
   hold_ = h;
   for (int k = 0; k < m_.bars().keys(); ++k)
     if (h) m_.bars().damper(k, false);

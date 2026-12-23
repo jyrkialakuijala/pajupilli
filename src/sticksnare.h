@@ -37,7 +37,9 @@ class StickSnare {
   void stick(int hand, double speed, double r, double theta, double mass = 0.015);
   // The open rim shot: the tip near the rim, the shaft on the hoop.
   void rimShot(int hand, double speed, double theta);
-  void crossStick(double speed) { snare_.crossStick(speed); }
+  // (its wires as a drum's at rest, the speed its level was measured at: not the last stick stroke's)
+  void crossStick(double speed) { lastSpeed_ = 1; lastRim_ = false; snare_.crossStick(speed); }
+  void reseed(unsigned voice) { rng_.reseed(streamSeed(Stream::kStickSnareRim, voice)); }
   float sample();
   float side() const { return side_; }
   void reset();
@@ -72,8 +74,10 @@ class StickSnare {
   std::vector<Ring> stickRing_, hoop_;
   float hpC_ = 0, lastC_ = 0, hpW_ = 0, lastW_ = 0, side_ = 0;
   double lastF_ = 0, K_ = 2e8, lastSpeed_ = 1;
+  double wireSpeed_ = 1;  // (lastSpeed_ as the wires' brightness follows it)
+  double strokeAge_ = 1e9;  // (s since the last stroke)
   bool lastRim_ = false;
-  Rng rng_{streamSeed(Stream::kStickSnareBuild)};
+  Rng rng_{streamSeed(Stream::kStickSnareRim)};  // (the rim shots' phases; reseed())
   int quiet_ = 0;
 };
 
@@ -101,8 +105,8 @@ class StickSnareModel : public Tube {
 //   40  a stroke halfway out (more ring)
 //   42  a stroke near the edge (thin)
 //   43, 44  strokes, as 38
-// Velocity is the stick's speed (ghost notes 0.2 .. 0.5 m/s, accents 3 .. 6);
-// the hands alternate; each stroke lands a little elsewhere.
+// Velocity is the stick's speed (stickSpeed); a stroke alone is the left hand's, strokes under 0.2 s
+// apart the two hands' in turn; each stroke lands a little elsewhere.
 class StickSnarePlayer : public Performer {
  public:
   explicit StickSnarePlayer(StickSnareModel& m);

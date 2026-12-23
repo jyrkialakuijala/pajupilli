@@ -1,7 +1,13 @@
 // Every model idea is a knob: an environment variable with a default.
 #pragma once
 
+#if (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__) || defined(_M_FP_FAST)
+#error "build with -fno-finite-math-only (GCC/Clang) or /fp:precise (MSVC): the whole engine relies on std::isfinite() and NaN guards"
+#endif
+
+#include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -12,23 +18,92 @@
 
 namespace pajupilli {
 
-// A number; also "on", "true", "yes" (1), "off", "false", "no" (0) and "auto" (the default), for the knobs that are
+// Locale-independent C-locale floating-point parser (ignores host LC_NUMERIC so '.' is always the decimal point
+// and ',' is never consumed as part of a number in comma-separated knob lists).
+inline bool parseDoubleC(const char* s, const char** endOut, double* out) {
+  if (!s) return false;
+  const char* p = s;
+  while (*p && std::isspace(static_cast<unsigned char>(*p))) ++p;
+  if (*p == '+' && (std::isdigit(static_cast<unsigned char>(p[1])) || p[1] == '.')) ++p;
+  const char* const last = p + std::strlen(p);
+  double x = 0;
+  const auto res = std::from_chars(p, last, x);
+  if (res.ec != std::errc() || res.ptr == p) return false;
+  if (endOut) *endOut = res.ptr;
+  if (out) *out = x;
+  return true;
+}
+
+// A number; also "on", "true", "yes" (the default where non-zero, else 1; a -1 "unset" sentinel: 1), "off", "false", "no" (0) and "auto" (the default), for the knobs that are
 // read as words elsewhere. Anything else (a typo, "abc", "475Hz") was read as 0 by atof without a word, which turned
 // a feature off or put 0 where a model divides: it is now said once for each knob, and the default used.
 inline double knob(const char* name, double def) {
   const char* v = std::getenv(name);
   if (!v || !*v) return def;
-  char* end = nullptr;
-  const double x = std::strtod(v, &end);
-  while (end != v && *end && std::isspace(static_cast<unsigned char>(*end))) ++end;
-  if (end != v && !*end && std::isfinite(x)) return x;  // ("nan" and "inf" are numbers to strtod, not to a model)
-  if (std::strcmp(v, "on") == 0 || std::strcmp(v, "true") == 0 || std::strcmp(v, "yes") == 0) return 1;
-  if (std::strcmp(v, "off") == 0 || std::strcmp(v, "false") == 0 || std::strcmp(v, "no") == 0) return 0;
-  if (std::strcmp(v, "auto") == 0) return def;
+  const char* end = nullptr;
+  double x = 0;
+  if (parseDoubleC(v, &end, &x)) {
+    while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+    if (!*end && std::isfinite(x)) return x;  // ("nan" and "inf" are numbers to from_chars, not to a model)
+  }
+  const char* a = v;
+  while (*a && std::isspace(static_cast<unsigned char>(*a))) ++a;
+  const char* b = a + std::strlen(a);
+  while (b > a && std::isspace(static_cast<unsigned char>(b[-1]))) --b;
+  std::string word(a, size_t(b - a));
+  for (char& ch : word) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  if (word == "on" || word == "true" || word == "yes")
+    return def == -1 ? 1 : def != 0 ? def : 1;  // (on: preserves non-zero defaults including negative dB thresholds; 0 default -> 1. A -1 default is an "unset" sentinel (PJ_BELLS_FACE and its like): on sets it, as it did before 2026-12-20, not leaves it unset)
+  if (word == "off" || word == "false" || word == "no") return 0;
+  if (word == "auto") return def;
   static std::mutex mu;
   static std::set<std::string> said;
   std::lock_guard<std::mutex> lock(mu);
   if (said.insert(name).second) std::fprintf(stderr, "%s=%s is not a number: the default %g used\n", name, v, def);
+  return def;
+}
+
+// Bounded integer knob: clamps finite double in double before casting to int so out-of-range values never trigger UB.
+inline int knobInt(const char* name, int def, int lo, int hi) {
+  const double v = knob(name, double(def));
+  if (!std::isfinite(v)) return def;
+  return int(std::lround(std::clamp(v, double(lo), double(hi))));
+}
+
+// A word that turns a switch off, for the settings read as words (auto, on, a school's name) and not by knob(): the same
+// ones knob() takes (trimmed, case-insensitive).
+inline bool offWord(const char* s) {
+  if (!s) return false;
+  while (*s && std::isspace(static_cast<unsigned char>(*s))) ++s;
+  const char* e = s + std::strlen(s);
+  while (e > s && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
+  std::string w(s, size_t(e - s));
+  for (char& ch : w) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  return w == "0" || w == "off" || w == "false" || w == "no";
+}
+
+// A setting read as a word: trimmed and in lower case, "" where unset.
+inline std::string knobWord(const char* name) {
+  const char* s = std::getenv(name);
+  if (!s) return "";
+  while (*s && std::isspace(static_cast<unsigned char>(*s))) ++s;
+  const char* e = s + std::strlen(s);
+  while (e > s && std::isspace(static_cast<unsigned char>(e[-1]))) --e;
+  std::string w(s, size_t(e - s));
+  for (char& ch : w) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+  return w;
+}
+
+// A knob that a model divides by or takes as a damping: a value under `least` (or at it, where `over`) turned its
+// solver backwards, NaN for good. Refused, said once for each knob, and the default used.
+inline double knobFrom(const char* name, double def, double least, bool over, const char* what) {
+  const double v = knob(name, def);
+  if (over ? v > least : v >= least) return v;
+  static std::mutex mu;
+  static std::set<std::string> said;
+  std::lock_guard<std::mutex> lock(mu);
+  if (said.insert(name).second)
+    std::fprintf(stderr, "%s=%g: not %s (%s %g): the default %g used\n", name, v, what, over ? "over" : "at least", least, def);
   return def;
 }
 

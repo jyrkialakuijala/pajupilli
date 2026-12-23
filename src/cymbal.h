@@ -181,7 +181,8 @@ class Cymbal {
   std::vector<float> micMono_;  // (the two microphones' mean weight, for the groups)
   float group_[kGroups] = {}, gPrev_[kGroups] = {};
   bool asleep_ = true;
-  int quiet_ = 0;
+  int quiet_ = 0, resets_ = 0;
+  double lastSpeed_ = 0, lastR_ = 0;  // (the last stroke's, m/s and m: said with a reset)
 };
 
 class CymbalModel : public Tube {
@@ -229,8 +230,9 @@ class CymbalModel : public Tube {
 
 // The drummer's hand at a cymbal. Keys (General MIDI's; a brush stroke is
 // the same key 24 higher, as the kit sends the Brush kit's cymbals):
-//   51, 59  the ride's bow with the tip (an accent, velocity >= 112: the
-//           shoulder a little further out); the place drifts over the bow by
+//   51, 59  the ride's bow with the tip (an accent, a velocity 15 or more over the median of
+//           the ride's last 16 strokes on any key, from the fifth on: the shoulder a little
+//           further out. So a stroke alone is the tip's, and what is measured by single strokes too); the place drifts over the bow by
 //           phrases (research/stroke_placement.md 7.2): held for a while,
 //           then moved, two times in three to the other side;
 //   53      the bell with the tip;
@@ -247,6 +249,8 @@ class CymbalModel : public Tube {
 //           the press easing and leaning on the beat. A stroke while it is
 //           held takes the hand for a moment, and it swirls on after.
 //           (-play sends it of its own accord with the brushes: drumkit.h.)
+// The suspended cymbal: 58 or 83 held, a roll of two yarn mallets; the pressure swells it, and after the key is let
+// go chokes only once it has been down and comes up again.
 // The choke: the breath (channel pressure, pad pressure) is the hand
 // grabbing the edge. Note-offs do nothing (GM's drum keys), unless
 // PJ_CYM_NOTEOFF=1 (then a note-off chokes, as an e-kit's cymbal pad does).
@@ -289,7 +293,7 @@ class CymbalPlayer : public Performer {
   double choked_ = 0, noteChoke_ = 0;
   int velHist_[16] = {}, velN_ = 0;
   // Orchestral suspended-cymbal yarn-mallet roll (key 58 / 83) and clash-cymbal glancing hits.
-  bool rolling_ = false;
+  bool rolling_ = false, swelled_ = false;  // (swelled_: the pressure is still the last roll's swell)
   int rollVel_ = 80, rollHand_ = 0;
   double rollNext_ = 0, rollTh_ = 0.6;
   struct PendingHit { double left, speed, r, th, mass, K; };

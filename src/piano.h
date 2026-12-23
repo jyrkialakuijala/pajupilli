@@ -274,7 +274,7 @@ void pianoBoardFile(const char* var, PianoDesign* d);
 // The hammered dulcimer (src/dulcimer.cc): its own scale, hammers and unisons.
 PianoDesign dulcimerDesign();
 // A large harpsichord (src/harpsichord.cc): four choirs, each string a key, plucked.
-PianoDesign harpsichordDesign();
+PianoDesign harpsichordDesign(const char* name = "harpsichord");
 // A tuner's work on a design's keys (their B set): equal temperament on keys
 // [lo, hi] (numbered from 1, A4 = key 49 = 440 Hz), then octave by octave, a
 // partial of the lower note against one of the upper: 2 with 1 going up,

@@ -94,16 +94,16 @@ BassTuning startBassTuning() {
   return forcedBassTuning(&forced);
 }
 
+// The strings as PJ_EBASS_TUNING names them from the start (-inst too; -play's director: setTuning()).
+GuitarSpec bassAtStart(const Instrument& inst, const GuitarSpec& spec, BassTuning* tuning) {
+  const BassTuning t = startBassTuning();
+  if (t.standard() && !bassStretch(t)) return spec;
+  *tuning = t;
+  return bassRetuned(spec, t, bassStretch(t), bassTuneMm(inst));
+}
+
 ElectricBassModel::ElectricBassModel(const Instrument& inst)
-    : Tube(inst), g_(inst.fs, bassFor(inst)) {
-  {
-    // (PJ_EBASS_TUNING named: the strings so from the start, -inst too; -play's director: setTuning().)
-    const BassTuning t = startBassTuning();
-    if (!t.standard() || bassStretch(t)) {
-      tuning_ = t;
-      g_ = Guitar(inst.fs, bassRetuned(bassFor(inst), t, bassStretch(t), bassTuneMm(inst)));
-    }
-  }
+    : Tube(inst), g_(inst.fs, bassAtStart(inst, bassFor(inst), &tuning_)) {
   // The DI: the coils (two in parallel: half the inductance and resistance, twice the
   // capacitance) with the cable's 700 pF and the pots in parallel with the input's 1 MOhm:
   // H(s) = 1 / (L C s^2 + (L / Rl + R C) s + 1 + R / Rl), bilinear, warped at its resonance.
@@ -175,7 +175,9 @@ ElectricBassModel::ElectricBassModel(const Instrument& inst)
   // (PJ_SLAP_RIG=1, OrchestraReview Guitars #1: keep slapDi's 75 % and slapSquash's 80 % DI share
   // instead of overwriting them with bassDiShare()'s non-jazz 20 %; 0: overwrite as before.)
   static const bool kSlapRig = knob("PJ_SLAP_RIG", 1) > 0;
+  // (PJ_BAMP_BLEND set by hand: that share on every bass.)
   if (!slap || !kSlapRig) ap.blend = bassDiShare();
+  else ap.blend = knob("PJ_BAMP_BLEND", ap.blend);
   amp_.reset(new GuitarAmp(inst.fs, ap));
   amp_->connect({L, R, coilC, pots}, cable);
 }
@@ -305,7 +307,9 @@ double BassLinePlayer::ur() {
 }
 
 // The key's row (dB, voiceKey) as how much harder or softer the hand pulls that key: the pull x 10^(dB / (20 slope)),
-// slope the level's growth per dB of pull at this velocity (through the amplifier: slope[] at v40, v80, v112); at most
+// slope the level's growth per dB of pull at this velocity (through the amplifier: slope[] at v40, v80, v112;
+// measured again 2026-12-20 over keys 28 .. 60: 0.90 / 0.40 / 0.36 with the DI's share at 20 %, 0.89 / 0.39 / 0.39 at jazz's
+// 80 %, the DI alone 1.04 / 0.88 / 0.93: one table does for the mixes, and a bare DI is corrected up to twice too much when loud); at most
 // PJ_EBASS_KEYFORCE_DB (3 dB) either way: a hand digging in, not a fader (6: the finger bass at v112 evener, 0.35
 // against 0.54 dB rms from the row, but its spectrum's centre moved 632 c rms from key to key against 448).
 double BassLinePlayer::keyPull(double keyDb, int velocity, const double slope[3]) {
@@ -338,8 +342,14 @@ void BassLinePlayer::setHold(bool h) {
 }
 
 void BassLinePlayer::noteOff(int midi) {
-  for (size_t i = 0; i < asked_.size(); ++i)
-    if (asked_[i].midi == midi) { asked_.erase(asked_.begin() + i); return; }
+  // (the key sounding first: struck again before its release came, the release is the old stroke's. Then one that came in
+  // this very moment and is not struck yet: struck, and stopped at once. Until 2026-12-20 that one was dropped, so a tap
+  // was silent and a key struck again went on in its old stroke)
+  bool sounding = false;
+  for (int s = 0; s < n_; ++s) sounding |= noteOn_[s] == midi && held_[s];
+  if (!sounding)
+    for (Asked& a : asked_)
+      if (a.midi == midi && !a.off) { a.off = true; return; }
   for (int s = 0; s < n_; ++s)
     if (noteOn_[s] == midi && held_[s]) {
       if (joins_[s] && !hold_) { if (ring_[s] <= 0) ring_[s] = 0.35; continue; }  // (it sounds on into the next)
@@ -353,7 +363,7 @@ const BassOrn* BassLinePlayer::ornNow(int key) {
   const SongClock& clk = SongClock::get();
   if (orns_.empty() || !clk.playing) return nullptr;
   const double now = clk.now;
-  if (ornAt_ >= orns_.size() || orns_[ornAt_].t > now + 0.05) ornAt_ = 0;
+  if (ornAt_ >= orns_.size() || (ornAt_ > 0 && orns_[ornAt_ - 1].t >= now - 0.05)) ornAt_ = 0;  // (the clock gone back)
   while (ornAt_ < orns_.size() && orns_[ornAt_].t < now - 0.05) ++ornAt_;
   const BassOrn* best = nullptr;
   for (std::size_t i = ornAt_; i < orns_.size() && orns_[i].t <= now + 0.05; ++i)
@@ -369,8 +379,13 @@ void BassLinePlayer::play() {
   if (asked_.size() > size_t(n_)) asked_.erase(asked_.begin(), asked_.end() - n_);
   begin(int(asked_.size()));
   bool taken[kStrings] = {};
-  int minString = 0;
+  int minString = 0, left = int(asked_.size());
+  int tapped[kStrings];
+  int taps = 0;
+  if (std::fabs(roll_) > 0.02) bentAt_ = clock_;
+  const bool bends = clock_ - bentAt_ < 4;  // (the file bends its notes: a string a finger can push, rather than an open one)
   for (const Asked& a : asked_) {
+    --left;
     int midi = a.midi;
     if (midi < kOpen[0] || midi > top) compassNote(Compass::kFolded, midi, kOpen[0], top);
     while (midi < kOpen[0]) midi += 12;
@@ -378,10 +393,12 @@ void BassLinePlayer::play() {
     // The string: free, near the hand, low on the neck, an open string welcome.
     int best = -1;
     double cost = 1e9;
-    for (int s = minString; s < n_; ++s) {
+    // (of a double stop's, one that leaves a string above for each note still to come; if there is none, any)
+    for (int pass = 0; pass < 2 && best < 0; ++pass)
+    for (int s = minString; s < n_ - (pass ? 0 : left); ++s) {
       const int fret = midi - kOpen[s];
       if (fret < 0 || fret > g.frets() || taken[s]) continue;
-      double c = fret == 0 ? -0.3 : std::fabs(fret - hand_) + 0.12 * fret;
+      double c = fret == 0 ? (bends ? 3.0 : -0.3) : std::fabs(fret - hand_) + 0.12 * fret;
       if (fret > 0 && std::fabs(fret - hand_) > 4) c += 2.5;
       if (held_[s]) c += 6;
       c += this->cost(s, fret, a);
@@ -394,8 +411,12 @@ void BassLinePlayer::play() {
       best = p.string;
       join = (p.how == BassStroke::kSlur || p.how == BassStroke::kSlide) && last_ == best && held_[best] && joins_[best] && midi - kOpen[best] != lastFret_;
     }
-    if (best < 0) continue;
+    if (best < 0) {
+      if (++unplayed_ == 1) say(stderr, "%s: key %d not played: no string free for it beside the notes it came with\n", inst_.name, a.midi);
+      continue;
+    }
     const int fret = midi - kOpen[best];
+    if (a.off) tapped[taps++] = best;
     taken[best] = true;
     minString = best + 1;
     // A bass line is one voice: a new note on another string stops the last one, even if its
@@ -408,14 +429,19 @@ void BassLinePlayer::play() {
       if (ring_[s] > 0 && s != best) { g.damp(s, 40); held_[s] = false; }
       ring_[s] = 0;
     }
+    if (glide_[best].on) g.rub(best, 0, 0);  // (a slide cut short: the finger off the winding)
     glide_[best].on = false;
     // (a planned ornament, a line's note only)
     const BassOrn* orn = asked_.size() == 1 ? ornNow(a.midi) : nullptr;
     moves_.clear();
     if (orn && orn->kind == BassOrn::kSlur && last_ == best && lastFret_ >= 0 && std::abs(fret - lastFret_) <= 2 && sinceNote_ < 0.6) {
       // The left hand alone: the fret changed under the ringing string, a light tug of the finger.
-      g.fret(best, fret);
-      g.pluckPad(best, (0.4e-3 + 4.6e-3 * fastPow(std::clamp(a.velocity, 1, 127) / 127.0, 1.4)) * (fret > lastFret_ ? 0.6 : 0.65), 0.2, 0.4, 0.008, 0.003, 0.0012);
+      // (as the plan's joins, slur(), since 2026-12-20: until then a stroke at 0.2 m from the saddle, 60 % of a finger's,
+      // some four times the slurs the owner had approved. PJ_EBASS_ORNSLUR=0: so)
+      static const bool kOrnSlur = knob("PJ_EBASS_ORNSLUR", 1) > 0;
+      if (kOrnSlur && fret != lastFret_) slur(best, lastFret_, fret, std::clamp(a.velocity, 1, 127) / 127.0);
+      else g.fret(best, fret);
+      if (!kOrnSlur) g.pluckPad(best, (0.4e-3 + 4.6e-3 * fastPow(std::clamp(a.velocity, 1, 127) / 127.0, 1.4)) * (fret > lastFret_ ? 0.6 : 0.65), 0.2, 0.4, 0.008, 0.003, 0.0012);
       noteOn_[best] = a.midi;
       held_[best] = true;
       last_ = best;
@@ -435,7 +461,12 @@ void BassLinePlayer::play() {
       glide_[best] = {true, p.hammer, fret + p.from, double(fret), std::max(0.01, p.secs), p.hammer ? -p.secs : -0.004, -1e9, std::clamp(a.velocity, 1, 127) / 127.0};
     } else {
       strike(best, fret, a);
-      if (orn && orn->kind == BassOrn::kHiccup && fret > 0) {
+      // (a fall at a phrase's end: the finger drawn down the string, let go as the key is. Until 2026-12-20 planned,
+      // counted and not played here. PJ_EBASS_FALL=0: so)
+      static const bool kFalls = knob("PJ_EBASS_FALL", 1) > 0;
+      if (kFalls && orn && orn->kind == BassOrn::kFall && fret > 0 && fret + orn->from >= 1 && orn->at > 0.1)
+        glide_[best] = {true, false, double(fret), double(fret + orn->from), std::max(0.03, double(orn->secs)), -orn->at, -1e9, 0};
+      if (orn && orn->kind == BassOrn::kHiccup && fret > 0 && fret + orn->from <= g.frets()) {
         moves_.push_back({orn->wait, best, fret + orn->from});
         moves_.push_back({orn->wait + 0.055, best, fret});
       }
@@ -449,6 +480,7 @@ void BassLinePlayer::play() {
     if (fret > 0) hand_ += 0.5 * (fret - 1 - hand_);
     hand_ = std::clamp(hand_, 1.0, 14.0);
   }
+  for (int i = 0; i < taps; ++i) ring_[tapped[i]] = 0.03;  // (let go as it was struck: heard, and stopped)
   asked_.clear();
   sinceNote_ = 0;
   wheelNote();
@@ -473,6 +505,7 @@ void BassLinePlayer::render(float* out, int n) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
     sinceNote_ += m / fs_;
+    clock_ += m / fs_;
     if (!moves_.empty()) {
       for (Move& mv : moves_) mv.in -= m / fs_;
       while (!moves_.empty() && moves_.front().in <= 0) {
@@ -505,10 +538,8 @@ void BassLinePlayer::render(float* out, int n) {
         const double posNow = scale * (1.0 - std::exp2(-at / 12.0));
         const double posPrev = scale * (1.0 - std::exp2(-q.last / 12.0));
         const double vSlide = std::fabs(posNow - posPrev) * (fs_ / m);
-        static const double kPitch[5] = {0.42e-3, 0.36e-3, 0.30e-3, 0.26e-3, 0.22e-3};
-        const int pi = std::clamp(s + (n_ == 4 ? 1 : 0), 0, 4);
         if (x < 1 && vSlide > 0.03)
-          g.rub(s, vSlide / kPitch[pi], 1.1 * std::sqrt(std::min(vSlide, 2.0) / 0.5));
+          g.rub(s, vSlide / bassWindingPitch(pos(s)), 1.1 * std::sqrt(std::min(vSlide, 2.0) / 0.5));
         else
           g.rub(s, 0, 0);
       }
@@ -519,9 +550,11 @@ void BassLinePlayer::render(float* out, int n) {
         q.on = false;
       }
     }
-    // Pitch bend: the last note's string pushed (up to two semitones; a fretted note only); the mod wheel's vibrato on it.
+    // Pitch bend: the last note's string pushed (up to two semitones); the mod wheel's vibrato on it, a fretted note only. (An
+    // open string is bent too where the file bends it, though no finger is on it: the file's pitch comes first. Until
+    // 2026-12-20 it stayed at its own.)
     const double wv = wheelVibCents(m / fs_);
-    if (last_ >= 0 && lastFret_ > 0) g.bend(last_, 200 * roll_ + wv);
+    if (last_ >= 0) g.bend(last_, 200 * roll_ + (lastFret_ > 0 ? wv : 0.0));
     m_.process(out + i, m);
   }
   blowing_ = !g.asleep();
@@ -641,15 +674,13 @@ SlapBassPlayer::~SlapBassPlayer() {
                  count_[2], count_[3], count_[4], count_[5], count_[6]);
 }
 
-double SlapBassPlayer::ur2() {
-  return ur();
-}
-
 void SlapBassPlayer::noteOn(int midi, int velocity) {
   midi = std::clamp(midi, 0, 127);
   Pend p{midi, std::clamp(velocity, 1, 127), now_, true};
   p.plan = takeStroke();
   // (Legato: the key before it still down, or let go only just now.)
+  for (const Pend& o : pend_)  // (the same key again in the same moment: one stroke)
+    if (o.on && o.midi == midi && o.t == now_) return;
   p.prevHeld = lastArr_ >= 0 && (keyDown_[lastArr_] || now_ - offAt_[lastArr_] < 0.03);
   lastArr_ = midi;
   keyDown_[midi] = true;
@@ -715,7 +746,7 @@ void SlapBassPlayer::decide(size_t k) {
     const int dn = thumbMidi_ >= 0 ? nextMidi - thumbMidi_ : -99;
     const bool popNext = next >= 0 && next < 0.2 &&
                          (prog_ == 1 ? (dn >= 9 / popBias_ && dn <= 16) || nextMidi >= 64 - 8 * (popBias_ - 1) : nextMidi >= 38);
-    if (popNext || (p.t - popT_ < 1.2 && ur2() < 0.5)) {  // (a groove's ghost: the hand or the thumb muted, half and half)
+    if (popNext || (p.t - popT_ < 1.2 && leftRng_.unit() < 0.5)) {  // (a groove's ghost: the hand or the thumb muted, half and half)
       p.tech = kLeft;
       p.pre = 0.002;
       rise_[p.midi] = 0;
@@ -737,7 +768,7 @@ void SlapBassPlayer::decide(size_t k) {
   } else if (pop) {
     p.tech = kPop;
     // The hook: 12-25 ms, slower on soft pops.
-    p.pre = (0.025 - 0.012 * v / 127) * (0.9 + 0.2 * ur2());
+    p.pre = (0.025 - 0.012 * v / 127) * (0.9 + 0.2 * ur());
     rise_[p.midi] = p.pre;
   } else {
     p.tech = kThumb;
@@ -827,18 +858,25 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
   const double dynK = 0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0);
   const int idx = chordIdx_++;
   const double L = g.spec().scale;
-  if (log_) say(stderr, "strike %.4f key %d v %d string %d fret %d tech %d\n", now_, midi, a.velocity, s, fret, t);
+  // (a place behind the plucking hand, counted from the stopped end, mirrored to the saddle's end, where
+  // the even modes' shapes have the other sign and no frets lie: the slap and the hammer as they were measured, heard and approved. PJ_SLAP_TRUEPLACE=1: where the hand
+  // is. There the slap, its speed as it stands, is 14 dB softer and no longer over in 10 ms: to be fitted again first)
+  static const double kEnd = knob("PJ_SLAP_TRUEPLACE", 0) > 0 ? -1.0 : 1.0;
+  auto struckAs = [&](int as) {  // (tech: what is played; asked: what was decided, where the string does not allow it)
+    if (log_) say(stderr, "strike %.4f key %d v %d string %d fret %d tech %d asked %d\n", now_, midi, a.velocity, s, fret, as, int(tech_[midi]));
+  };
   // Slurs: only on the string still ringing, the fret moved.
   if (t == kHammer || t == kPull) {
     if (s == last_ && held_[s] && fret != lastFret_ && (t == kHammer) == (fret > lastFret_)) {
       const int from = lastFret_;
+      struckAs(t);
       g.fret(s, fret);
       g.mute(s, 0);
       const double len = L * std::exp2(-fret / 12.0);
       if (t == kHammer) {
         // The fingertip comes down on the string just behind its fret: a small knock (5 g at
-        // ~1 m/s); mirrored to the saddle's end (the modes' shapes are the same there).
-        g.thump(s, (0.6 + 0.6 * v) * dynK, 0.010, 1.45, 0.006, 0.005, 2e4, 40, 0.0003);
+        // ~1 m/s), 1 cm from where the string is stopped (kEnd).
+        g.thump(s, (0.6 + 0.6 * v) * dynK, kEnd * 0.010, 1.45, 0.006, 0.005, 2e4, 40, 0.0003);
         ++count_[3];
       } else {
         // The finger leaving its fret pulls the string a little aside as it goes.
@@ -850,22 +888,25 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
     }
     t = pos(s) >= 2 && (prog_ == 2 ? midi >= 38 : false) ? kPop : kThumb;
   }
-  if (t == kPop && pos(s) < 2) t = kThumb;
+  if (t == kPop && pos(s) < 2 && force_ != 2) t = kThumb;  // (PJ_SLAP_FORCE=2, for measuring: popped on any string)
+  struckAs(t);
   g.mute(s, 0);
   if (t == kLeft) {
     // The fretting hand slapped flat across the strings near where it is (its four fingers, a finger a string, each a ~5 g
     // fingertip at 1.5-3 m/s, 12 mm of flesh): it drives them onto the frets under it and stays, muting them where it
     // lies: a "chk" with no pitch, over in ~10 ms (measured at the DI on E2: 10 dB under a thumb at v100, 9 dB over the
     // ghost thumb it replaces). PJ_SLAP_LHSPEED (x), PJ_SLAP_LHMASS (kg), PJ_SLAP_LHWIDTH (m), PJ_SLAP_LHMUTE (1/s).
-    // (The thumb's contact, mirrored to the saddle's end: the modes' shapes are the same there.)
+    // (The thumb's contact, `at` from the nut: kEnd.)
     const double at = L - L * std::exp2(-std::max(hand_, 1.0) / 12.0) + 0.005;
     static const double kSp = knob("PJ_SLAP_LHSPEED", 1.5), kMass = knob("PJ_SLAP_LHMASS", 0.005), kWidth = knob("PJ_SLAP_LHWIDTH", 0.012),
                         kMute = knob("PJ_SLAP_LHMUTE", 200);
-    const double sp = kSp * (0.9 + 1.1 * v) * dynK * (0.9 + 0.2 * ur());
+    const double sp = kSp * (0.9 + 1.1 * v) * dynK * (0.9 + 0.2 * leftRng_.unit());
+    (void)ur();  // (the ghost's own draw, so that the strokes after it are the same with and without this hand)
     for (int k = 0; k < n_; ++k) {  // (a note still sounding is stopped by it too)
       g.fret(k, 0);
       g.mute(k, kMute, std::max(0.05, at));
-      g.thump(k, sp * (0.9 + 0.2 * ur()), at + 0.004 * (ur() - 0.5), 1.5, kWidth, kMass, 2e4, 30, 0.001 + 0.001 * ur(), flesh_);
+      const double speed = sp * (0.9 + 0.2 * leftRng_.unit()), where = at + 0.004 * (leftRng_.unit() - 0.5), gap = 0.001 + 0.001 * leftRng_.unit();
+      g.thump(k, speed, kEnd * where, 1.5, kWidth, kMass, 2e4, 30, gap, flesh_);
     }
     ++count_[2];
     ++count_[6];

@@ -106,7 +106,7 @@ class Sfx {
   double waveT_ = 0, wavePeriod_ = 9, waveSize_ = 1, hissLp_ = 0, hissHp_ = 0;
   double bubDc_ = 0, bubSdDc_ = 0, bubDcA_ = 0;  // (the bubbles' mean, mid and side: taken off; its step)
   // bird
-  double bx_ = 0, by_ = 0, sylT_ = 1e9, sylDur_ = 0.06, gap_ = 0.04, fHi_ = 6000, fLo_ = 3000, tract1_ = 0, tract2_ = 0;
+  double bx_ = 0, by_ = 0, sylT_ = 1e9, sylDur_ = 0.06, gap_ = 0.04, fHi_ = 6000, fLo_ = 3000, birdF_ = 0, tract1_ = 0, tract2_ = 0;
   int syl_ = 0, sylN_ = 0;
   // The bird's songs (PJ_BIRD_SONGS): each key its own bird (its repertoire drawn from the key), three
   // songs of two or three phrases; a phrase is n syllables of one kind (a falling or rising sweep, a
@@ -131,6 +131,7 @@ class Sfx {
     double pitch = -1, target = -1;  // (MIDI: where it is, where it slides to)
     int table = 0;
     float pan = 0;
+    bool still = true;  // (nothing in it rings: not stepped)
   };
   static constexpr int kGongs = 8;
   Gong gong_[kGongs];

@@ -78,6 +78,16 @@ void EchoesModel::resetAir() {
   idleLimit_ = kTape;
   idle_ = idleLimit_ + 1;
   last_ = 0;
+  startMotion();
+}
+
+// The machine's motion from its start: a model set back plays again as it did.
+void EchoesModel::startMotion() {
+  rng_.reseed(seed_ ? streamSeed(Stream::kEchoes, seed_) : 4721);
+  scrape_ = scrape2_ = 0;
+  phCap_ = phPinch_ = phLoop_ = 0;
+  if (seed_)
+    for (double* p : {&phCap_, &phPinch_, &phLoop_}) *p = kTwoPi * urand();
 }
 
 const float* EchoesModel::takeSide(int n) {

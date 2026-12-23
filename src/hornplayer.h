@@ -39,6 +39,7 @@ class HornPlayer : public WindPlayer {
   void inhale(double secs, double litres, bool nose);
   bool inhaling() const { return airIn_.on(); }
   double seatCents() const { return seatCents_; }
+  void setBendCents(double c) { bendCents_ = c; }  // (a section player's: a bend past the lips' roll, src/brasssect.cc)
 
  private:
   AirNoise airIn_;
@@ -97,6 +98,7 @@ class HornPlayer : public WindPlayer {
   int prevPartial_ = -1;
   std::string tabName_;   // (the practised tables' name: lipcontact.h)
   bool section_ = false;   // (vary: a section's player)
+  double bendCents_ = 0;   // (setBendCents)
   double seatCents_ = 0;   // its own offset from the note (c)
   bool quietRestart_ = false;  // (a tongued note soon after a rest: PJ_BRASS_QUIET)
 };

@@ -3,8 +3,9 @@
 // cut: what a gate changes is the drum's own tail.
 //   - The snare: its direct sound is left alone (dry, it is 20 dB down after 0.1 s by itself). Its
 //     room's late field is a gated reverb: up while the gate is open, down by the range after.
-//   - The toms: their close sound (the direct sound and the walls' first reflections) is gated; the room's late field
-//     carries the natural decay, untouched.
+//   - The toms, by default (PJ_TOM_CLOSE): close-miked, their own sound left alone, the room's late field turned down and shut
+//     after the stroke. With PJ_TOM_GATE instead their close sound (the direct sound and the walls' first reflections) is
+//     gated and the room's late field carries the natural decay, untouched.
 // A gate opens on a stroke within `thresh` dB of the drum's recent loudest, on the dry sound in
 // the key's band (which reaches the microphones some ms later: the lookahead); stays open until the
 // key is `drop` dB under the stroke's own peak, or 4 dB under the opening threshold; then the hold; then

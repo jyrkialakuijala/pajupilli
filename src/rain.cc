@@ -133,6 +133,7 @@ void RainModel::drop(Note& n, Bowl& b, double D, bool glass, double height) {
   Bubble u;
   u.re = 0;
   u.im = 1;  // (out: re, from zero)
+  u.w = kTwoPi * f / fs;
   u.c = std::cos(kTwoPi * f / fs);
   u.s = std::sin(kTwoPi * f / fs);
   u.decay = std::exp(-d / fs);
@@ -255,9 +256,15 @@ float RainModel::sample() {
     const double re = b.decay * (b.re * b.c - b.im * b.s), im = b.decay * (b.re * b.s + b.im * b.c);
     b.re = re;
     b.im = im;
-    const double s2 = std::min(b.s * b.chirp, 0.95);  // (the chirp: the rotation's angle grows)
-    b.c = std::sqrt(1 - s2 * s2);
-    b.s = s2;
+    // (the chirp: the rotation's angle grows, turned by its small step and kept a pure rotation, up to 0.45 of the rate. Until
+    // 2026-12-20 its sine grew and its cosine was made anew as a positive root: a bubble over a quarter of the rate, 12 kHz,
+    // every one of the regular entrainment's 13 .. 21 kHz, fell to fs / 2 - f after its first sample: 3 .. 11 kHz.)
+    if (b.w < 0.9 * M_PI) {
+      const double d = b.w * (b.chirp - 1), c = b.c - b.s * d, s = b.s + b.c * d, nrm = 1 / std::sqrt(c * c + s * s);
+      b.c = c * nrm;
+      b.s = s * nrm;
+      b.w *= b.chirp;
+    }
     out += b.amp * re;
     side += b.pan * b.amp * re;
   }

@@ -83,8 +83,9 @@ void AeolianModel::setBend(double semitones) {
   }
 }
 
-// Each mode's decay a sample: its own, and the air's while the wind blows across the string
-// (gamma W / (2 mu) on the uncovered share of its length).
+// Each mode's decay a sample: its own, and the air's while the wind blows across the string: gamma W / (2 mu) over the
+// uncovered cells, W each one's own shedding there and the same for every mode (Facchinetti et al. 2004). PJ_AEOLIAN_AIR=0:
+// as before 2026-12-20, the first mode's shedding x the mode's number, the overtones damped up to four times too much.
 void AeolianModel::damp(Note& n) {
   const double fs = instrument().fs, U = gustF_;
   for (String& s : n.str) {
@@ -92,11 +93,15 @@ void AeolianModel::damp(Note& n) {
     for (int c = 0; c < s.cells; ++c) bare += s.cell[c].span * exposure(s.cell[c], n.open);
     const double W = kTwoPi * s.f * bk_ * U;
     const double air = s.gain * bare * kGamma * W / (2 * kMu);
+    static const bool kAir = knob("PJ_AEOLIAN_AIR", 1) > 0;
+    double blown = 0;
+    for (int c = 0; c < s.cells; ++c) blown += s.cell[c].span * exposure(s.cell[c], n.open) * s.cell[c].speed;
+    const double even = s.gain * blown * kGamma * W / (2 * kMu);
     for (int j = 0; j < s.modes; ++j) {
       Mode& m = s.mode[j];
       // (released, the shutter's felt edge rests on the strings: T60 at most ~2.5 s)
       const double felt = n.down ? 0.0 : 6.908 / std::clamp(2.5 * fastPow(s.f / 261.6, -0.2), 0.5, 3.5);
-      m.r = std::exp(-(std::max(m.zeta * m.w, felt) + (j + 1) * air) / fs);
+      m.r = std::exp(-(std::max(m.zeta * m.w, felt) + (kAir ? even : (j + 1) * air)) / fs);
     }
     for (int c = 0; c < s.cells; ++c) {
       Cell& z = s.cell[c];

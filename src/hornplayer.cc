@@ -140,6 +140,8 @@ void HornPlayer::vary(unsigned seat) {
   Rng r(streamSeed(Stream::kBrassPlayerSeat, seat));
   auto u = [&]() { return r.sym(); };  // (a stream per seat: the seats' draws independent)
   section_ = true;
+  // Ensure every section seat without an FFForm still keeps PJ_LIPCURVE_SECTION enabled.
+  if (!lipCurve_ && knob("PJ_LIPCURVE_SECTION", 1) > 0) lipCurve_ = true;
   // (stratified, not drawn: five players drawn at random can all land within a cent or two)
   static const double kSpread[10] = {0.7, -0.8, 0.2, -0.35, 0.95, -0.55, 0.45, -0.95, 0.05, -0.15};
   seatCents_ = kCents * detuneAll() * kSpread[(seat + 9) % 10];  // (x every unison's PJ_DETUNE: src/detune.h)
@@ -212,7 +214,7 @@ void HornPlayer::noteOn(int midi, int velocity) {
   // by default, as fix 1: breathed in from rest, the trombone's G3 at a key of 16 spoke 44 c flat and
   // the tuba's C2 not at all, both in tune from the tongue.)
   const bool da = kBreathFix == 1 || (kBreathFix == 0 && kSoftLips_ > 0 && std::strcmp(inst_.family, "horn") != 0);
-  const bool breath = art == kArtBreath && velocity < 35 * hardness_ && !da;
+  const bool breath = art == kArtBreath && velocity < breathBelow() && !da;
   const Attack a = art == kArtSlur || art == kArtGlide ? kSlur
                    : art == kArtTongueLegato || art == kArtDu ? kDa
                    : breath ? kBreath
@@ -351,6 +353,7 @@ void HornPlayer::applyNote(Attack a) {
   blowing_ = true;
   if (!gliding()) earCorr_ = 0;
   earClock_ = 0;
+  heardAge_ = 1e9;  // (nothing heard of this note yet)
   heard_ = 0;
   reseatArm_ = false;
   reseatOff_ = 0;
@@ -686,7 +689,7 @@ void HornPlayer::render(float* out, int n) {
       if (ear_) fl *= std::exp(earCorr_);
       // (a section's player: the lips set for its own pitch and the chord's tuning at once, the
       // ear then trimming: ~600 c for the lips' factor's log, as the ear's own slope)
-      if (section_) fl *= std::exp((earCents_ + seatCents_) / 600);
+      if (section_) fl *= std::exp((earCents_ + seatCents_ + bendCents_) / 600);
       // (a soloist asked a tuning by ear, the same: the note is heard before it is played, and
       // the lips are set for it from the start. The ear alone starts 0.2 s into the note and
       // reaches under 5 c: asked 12 c low, a trumpet's A4 sat 18 c off through a half-second

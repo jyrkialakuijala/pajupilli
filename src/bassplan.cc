@@ -155,8 +155,8 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
         static const int kWalkHam = [] {
           const char* s = std::getenv("PJ_BASS_WALK_HAMMER");
           if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
-          if (std::strcmp(s, "0") == 0 || std::strcmp(s, "off") == 0) return 0;
-          return 1;
+          // (the words the other knobs know: off, false, no, 0; on, true, yes, a number over 0)
+          return knob("PJ_BASS_WALK_HAMMER", -1) < 0 ? -1 : knob("PJ_BASS_WALK_HAMMER", -1) > 0 ? 1 : 0;
         }();
         if (kWalkHam == 0) pr = 0.0;
         else if (kWalkHam < 0 && jazzPiece()) pr *= 0.25;
@@ -226,7 +226,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
           if (keyOf(k) == lo && ((want[k] == 2 && k > j) || (k + 1 < e && want[k + 1] == 2) || hand.fretless)) ok = false;
       if (!ok) continue;
       // (Not where the neck takes the G string's sound, the dead spot: research/bass_section.md 2.2.)
-      const double c = (f0 == 0 ? 0.6 : std::fabs(0.5 * (f0 + f1) - at) + 0.3 * f0) + (!hand.upright && s == 3 && f1 >= 5 && f0 <= 7 ? 20.0 : 0.0);
+      const double c = (f0 == 0 ? 0.6 : std::fabs(0.5 * (f0 + f1) - at) + 0.3 * f0) + (!hand.upright && kOpen[s] == 43 && f1 >= 5 && f0 <= 7 ? 20.0 : 0.0);
       if (c < cost) { cost = c; best = s; open = f0 == 0; }
     }
     if (best < 0 || cost > 9) {
@@ -287,6 +287,8 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
 
   // 5. The scoops; an electric's major third from the minor.
   size_t bi = 0;
+  double bandBack = 8;  // (the band's longest note, s: how far back one still sounding can have begun)
+  for (const auto& b : band) bandBack = std::max(bandBack, std::min(b.off - b.t, 60.0));
   for (size_t j = 0; j < n && hand.scoop > 0; ++j) {
     if (!plain(j) || want[j] || st[j].string >= 0 || (j && st[j - 1].joins) || notes[j].slap || !free.at(notes[j].beat)) continue;
     const double sound = notes[j].off - notes[j].t, before = j ? notes[j].t - notes[j - 1].off : 10;
@@ -304,7 +306,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
       // (Over the bar's first bass note: a major third the band has too, without the minor.)
       size_t k = j;
       while (k > 0 && notes[k - 1].beat > std::floor((notes[j].beat + 0.1) / barBeats) * barBeats - 0.1) --k;
-      while (bi < band.size() && band[bi].t < notes[j].t - 8) ++bi;
+      while (bi < band.size() && band[bi].t < notes[j].t - bandBack) ++bi;
       double maj = 0, mnr = 0;
       for (size_t i = bi; i < band.size() && band[i].t < notes[j].t + 0.5 * q; ++i) {
         const double over = std::min(band[i].off, notes[j].t + 0.5 * q) - std::max(band[i].t, notes[j].t - 0.02);
@@ -336,7 +338,7 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
     static const char* const kHow[] = {"pluck", "slur", "slide", "scoop"};
     for (size_t j = 0; j < n; ++j)
       if (st[j].planned())
-        std::fprintf(stderr, "    bass %8.3f beat %7.2f key %d v%d s%d f%d %s%s %.0f ms%s%s\n", notes[j].t, notes[j].beat, keyOf(j), notes[j].vel, 4 - st[j].string,
+        std::fprintf(stderr, "    bass %8.3f beat %7.2f key %d v%d s%d f%d %s%s %.0f ms%s%s\n", notes[j].t, notes[j].beat, keyOf(j), notes[j].vel, stringsNow() - st[j].string,
                      keyOf(j) - kOpen[std::max(0, st[j].string)], kHow[st[j].how], st[j].hammer ? " (hammered)" : "", 1e3 * st[j].secs, st[j].joins ? " joins" : "",
                      st[j].shift ? " shifts" : "");
   }
@@ -353,9 +355,16 @@ BassPlan planBassSlurs(const std::vector<BassSlurNote>& notes, const std::vector
 namespace {
 
 // What sounds of the band in (t, t + d): weights by pitch class.
-void heard(const std::vector<BassOrnBand>& band, double t, double d, double (&w)[12]) {
+// (longest: the band's longest note, longestOf: how far back one still sounding can have begun)
+double longestOf(const std::vector<BassOrnBand>& band) {
+  double m = 4;
+  for (const BassOrnBand& b : band) m = std::max(m, b.off - b.t);
+  return std::min(m, 60.0);
+}
+
+void heard(const std::vector<BassOrnBand>& band, double longest, double t, double d, double (&w)[12]) {
   std::fill(w, w + 12, 0.0);
-  auto it = std::lower_bound(band.begin(), band.end(), t - 4, [](const BassOrnBand& b, double v) { return b.t < v; });
+  auto it = std::lower_bound(band.begin(), band.end(), t - longest, [](const BassOrnBand& b, double v) { return b.t < v; });
   for (; it != band.end() && it->t < t + d; ++it) {
     const double in = std::min(it->off, t + d) - std::max(it->t, t);
     if (in > 0) w[(it->key + 120) % 12] += in;
@@ -374,6 +383,7 @@ int rootOf(const std::vector<BassOrnNote>& notes, std::size_t i, double bar) {
 
 bool readsBlues(const std::vector<BassOrnNote>& bass, const std::vector<BassOrnBand>& band, double bar, std::string* why) {
   static const bool kSolo = knob("PJ_BLUES_SOLO", 1) > 0;
+  const double longest = longestOf(band);
   int chords = 0, bassBars = 0, sevenths = 0;
   int root[12] = {}, bassRoot[12] = {};
   double pcCount[12] = {}, pcAll = 0;
@@ -386,7 +396,7 @@ bool readsBlues(const std::vector<BassOrnNote>& bass, const std::vector<BassOrnB
     ++bassBars;
     ++bassRoot[pc];
     double w[12];
-    heard(band, bass[i].t, std::max(0.8, bass[i].off - bass[i].t), w);
+    heard(band, longest, bass[i].t, std::max(0.8, bass[i].off - bass[i].t), w);
     double all = 0;
     for (double x : w) all += x;
     if (all <= 0) continue;
@@ -401,14 +411,19 @@ bool readsBlues(const std::vector<BassOrnNote>& bass, const std::vector<BassOrnB
   double bestShare = 0;
   for (int t = 0; t < 12; ++t) {
     const double s = useRoot[t] + useRoot[(t + 5) % 12] + useRoot[(t + 7) % 12];
-    if (s > bestShare) { bestShare = s; best = t; }
+    // (as many for two tonics, a piece on one chord: the one the bass stands on most)
+    if (s > bestShare || (s == bestShare && useRoot[t] > useRoot[best])) { bestShare = s; best = t; }
   }
   const double sh = useBars ? bestShare / useBars : 0, sv = chords ? double(sevenths) / chords : 0;
   // Blues colour over the tonic (b3, b5/#4, b7): catches sparse-comping blues (e.g. 100 % I-IV-V with
   // 15 % downbeat b7s) and solo/one-chord Delta boogies where `band` is empty (OrchestraReview Guitars #11).
   const double blueShare = pcAll > 0 ? (pcCount[(best + 3) % 12] + pcCount[(best + 6) % 12] + pcCount[(best + 10) % 12]) / pcAll : 0;
+  // (those three are the natural minor's own notes too, all but the b5: they are blue only against a major third, or with
+  // the b5 among them. Until 2026-12-20 a plain minor i-iv-v was read as a blues. PJ_BLUES_MINOR=1: so)
+  static const bool kMinorToo = knob("PJ_BLUES_MINOR", 0) > 0;
+  const bool blue = kMinorToo || pcCount[(best + 4) % 12] >= 0.3 * pcCount[(best + 3) % 12] || pcCount[(best + 6) % 12] >= 0.03 * pcAll;
   const bool yes = (chords >= 12 && sh >= 0.85 && sv >= 0.45) ||
-                   (kSolo && bassBars >= 8 && sh >= 0.90 && (sv >= 0.12 || blueShare >= 0.10));
+                   (kSolo && bassBars >= 8 && sh >= 0.90 && (sv >= 0.12 || (blueShare >= 0.10 && blue)));
   if (why) {
     char s[160];
     std::snprintf(s, sizeof s, "%s: %d %% of the bars on I, IV and V, the flat seventh in %d %%%s",
@@ -422,13 +437,14 @@ bool readsBlues(const std::vector<BassOrnNote>& bass, const std::vector<BassOrnB
 BassOrnPlan planBassOrn(const std::vector<BassOrnNote>& notes, const std::vector<BassOrnBand>& band, double beatLen, double bar, int style, bool electric, int seed) {
   BassOrnPlan plan;
   plan.shorten.assign(notes.size(), 1.0);
-  const double orn = knob("PJ_BASS_ORN", 1), slurs = knob("PJ_BASS_SLURS", 1) * (orn > 0 ? 1.0 : 0.0);
+  const double orn = knob("PJ_BASS_ORN", 1), slurs = knob("PJ_BASS_SLURS", 1) * std::max(0.0, knob("PJ_BASS_SLUR", 1)) * (orn > 0 ? 1.0 : 0.0);
   if (orn <= 0 || notes.size() < 8 || style == 0) return plan;
   // On the grid, or played?
   int grid = 0;
   for (const BassOrnNote& n : notes) grid += std::fabs(n.beat * 12 - std::round(n.beat * 12)) < 0.14 || std::fabs(n.beat * 16 - std::round(n.beat * 16)) < 0.18;
   if (grid < int(0.85 * double(notes.size()))) return plan;
   const bool blues = style == 2;
+  const double longest = longestOf(band);
   plan.blues = blues;
   Rng rng(streamSeed(Stream::kBassPlan, seed));
   int graces = 0, rubs = 0, joined = 0, falls = 0, hiccups = 0, shorts = 0;
@@ -460,7 +476,7 @@ BassOrnPlan planBassOrn(const std::vector<BassOrnNote>& notes, const std::vector
     if (ioi < 0.16 || len < 0.12) continue;
     // Blues: the minor third, then the major.
     double w[12] = {};
-    if (root >= 0) heard(band, n.t, std::max(0.4, len), w);
+    if (root >= 0) heard(band, longest, n.t, std::max(0.4, len), w);
     double all = 0;
     for (double x : w) all += x;
     if (blues && deg == 4 && all > 0 && w[(root + 10) % 12] > 0.03 * all && n.t - lastOrn > 0.9 * gapMin && rng.unit() < 0.7 * orn) {

@@ -12,7 +12,8 @@
 //
 // The voicer (BrassVoicer) turns the held keys into one note per seat:
 //   - The keys are the harmony; the top key is the lead and trumpet 1 plays it whenever it can.
-//   - Three or more keys: every key is sounded, no key moved by an octave; the spare players
+//   - Three or more keys: every key is sounded, no key moved by an octave (but where no
+//     seats can take them all: the voicing printed says which went, and where); the spare players
 //     double the lead first, then the bottom, never a third low down (under C4); the trumpets
 //     take the top keys, the horns the middle, the trombones and the tuba the bottom.
 //   - One key: a unison of those at ease on it (pop: the trumpets from C4 up, the trombones to
@@ -23,7 +24,8 @@
 //     what the chord is (the other channels' notes, planBrassSection) and the line fits it: its
 //     notes chord tones or the tensions an arranger would keep (9, 11 on minor, 13). Pop: a held
 //     note (0.3 s or more) blooms into three-part close harmony under the lead (on seventh chords
-//     the 3, 5 and 7, the root left to the bass), the lead doubled an octave down; the short notes
+//     the 3, 5 and 7, the root left to the bass; on a major seventh the plain triad unless the lead is the 7, so that
+//     no 7 lies a second under the root), the lead doubled an octave down; the short notes
 //     stay in unison. Big band: four-way close (the lead at D5 and above; a triad sounds as a 6th
 //     chord, a 9 or 13 in the lead replaces the root or the fifth) or drop-2 (lower), the trumpets
 //     on the four parts and the trombones on the same an octave down; a passing note between
@@ -46,7 +48,7 @@
 //   - Each player and instrument its own (HornPlayer::vary, Horn::vary): the attack's push and
 //     its decay, the lips' Q, the cup's volume, the brassiness.
 //   - Vibrato (6.3): none under 0.6 s; then the lead a little (x0.5 of the director's depth), the
-//     other trumpets less (x0.2) and later, the horns, trombones and tuba none; none in a unison.
+//     other trumpets less (x0.2) and later, the horns, trombones and tuba none; in a unison the lead's alone.
 //   - Balance (6.4): the lead 1.5 dB on top, every seat's velocity a little its own (+-4); a key
 //     sounds about as one trumpet does (+2 dB), the harmony's added voices softer, so a voiced
 //     chord adds up as a sampled section's keys do.
@@ -103,21 +105,22 @@ class BrassVoicer {
  public:
   explicit BrassVoicer(int mode);
   // keys: the held keys (any order); prev: each seat's note before (-1: resting).
+  // srcOut (optional): per-seat originating input key (-1 for resting or synthesized voicing/doubling notes).
   std::vector<int> voice(const std::vector<int>& keys, const BrassHint& h, const std::vector<int>& prev,
-                         std::string* how = nullptr) const;
+                         std::string* how = nullptr, std::vector<int>* srcOut = nullptr) const;
   int seats() const { return n_; }
   const BrassSeatDef& seat(int i) const { return s_[i]; }
   int mode() const { return mode_; }
 
  private:
   // A note to deal: its key; not one of the given keys (the voicing's); an octave under the lead
-  // (the low brass's doubling, never the trumpets'); a third low down (not doubled).
-  struct Key { int k; bool added; bool lowThird; bool octave = false; };
+  // (the low brass's doubling, never the trumpets'); a third low down (not doubled); src: originating key (-1: added).
+  struct Key { int k; bool added; bool lowThird; bool octave = false; int src = -1; };
   double deal(const std::vector<Key>& keys, const std::vector<int>& prev, const std::vector<bool>* unison,
-              std::vector<int>* out) const;
-  bool harmonise(int lead, int other, const BrassHint& h, const std::vector<int>& prev, std::vector<int>* out,
-                 std::string* how) const;
-  std::vector<int> compact(std::vector<int> o) const;
+              std::vector<int>* out, std::vector<int>* srcOut = nullptr) const;
+  bool harmonise(int lead, int leadSrc, int other, int otherSrc, const BrassHint& h, const std::vector<int>& prev,
+                 std::vector<int>* out, std::vector<int>* srcOut, std::string* how) const;
+  std::vector<int> compact(std::vector<int> o, std::vector<int>* srcOut = nullptr) const;
   int mode_, n_;
   const BrassSeatDef* s_;
 };

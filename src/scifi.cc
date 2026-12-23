@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "steal.h"
 #include "vmath.h"
 #include "maqam.h"
 
@@ -34,16 +35,13 @@ double pulseAt(int n, int len) {
 }  // namespace
 
 void SciFiModel::keyOn(int midi, int velocity) {
-  static const int kMax = int(knob("PJ_SCIFI_POLY", 24));
+  static const int kMax = int(std::clamp(knob("PJ_SCIFI_POLY", 24), 1.0, 1000.0));
   const double fs = instrument().fs;
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   // A key struck again: its sounding note goes on in its release, a new one starts.
   for (Note& n : notes_)
     if (n.midi == midi && n.down) n.down = false;
-  if (int(notes_.size()) >= kMax) {  // the oldest released note, else the oldest, gives way
-    auto it = std::find_if(notes_.begin(), notes_.end(), [](const Note& n) { return !n.down; });
-    notes_.erase(it != notes_.end() ? it : notes_.begin());
-  }
+  stealVoice(notes_, kMax);  // (src/steal.h: the one giving way fades; until 2026-12-20 cut off between two samples)
   Note n;
   n.midi = midi;
   n.f0 = tunedHz(midi);
@@ -75,7 +73,11 @@ void SciFiModel::keyOn(int midi, int velocity) {
   // (below a ratio of 1 the deviation shrinks as the ratio squared: a low ratio is a pure ping
   // with a slight shimmer, not a siren)
   const double beta = 0.25 + 1.5 * v;
-  n.dev = std::clamp(std::min(0.9, beta * r * std::min(1.0, r)), 0.0, std::max(0.0, 0.45 * fs / n.f0 - 1 - 2 * r));
+  // (the 0.9 neared softly: cut off there, at a ratio of 1 every touch over velocity 55 swung the cutoff alike.
+  // PJ_SCIFI_PING=0: so, and the modulator begun at its crest, as before 2026-12-20)
+  static const bool kPing = knob("PJ_SCIFI_PING", 1) > 0;
+  const double ask = beta * r * std::min(1.0, r);
+  n.dev = std::clamp(kPing ? 0.9 * std::tanh(ask / 0.9) : std::min(0.9, ask), 0.0, std::max(0.0, 0.45 * fs / n.f0 - 1 - 2 * r));
   // Damping from the ring time: T60 = Q ln(1000) / (pi f) held (0.25 .. 64 s at middle C,
   // halving every three octaves up); released at most 0.35 s (quicker high up).
   const double t60 = std::clamp(0.25 * fastPow(256.0, ring_) * std::exp2(-oct / 3), 0.05, 120.0);
@@ -92,7 +94,7 @@ void SciFiModel::keyOn(int midi, int velocity) {
   for (int i = 0; i < n.pulseLen; ++i) X += pulseAt(i, n.pulseLen) * std::polar(1.0, -w * i);
   const double g = std::tan(0.5 * w);
   n.pingAmp = (0.15 + 0.85 * fastPow(v, 1.2)) / (2 * g * std::max(1e-9, std::abs(X)));
-  n.psi = 0.25;  // (the modulator at its crest's zero crossing: the ping starts on the note)
+  n.psi = kPing ? 0 : 0.25;  // (the modulator at its zero crossing: the ping starts on the note, where its impulse is scaled for)
   // The balance: by the key (the bass mostly the discharge, the treble mostly the ping), or K3.
   n.mix = balance_ >= 0 ? balance_ : std::clamp(0.5 + 0.25 * oct / 3.5, 0.2, 0.8);
   notes_.push_back(n);
@@ -107,19 +109,22 @@ float SciFiModel::sample() {
   const double fs = instrument().fs, ifs = 1 / fs;
   const double bk = std::exp2(bend_ / 12);
   double out = 0;
+  // (the folder's drive at a pitch: its sidebands under 20 kHz; never under 1, nearly a sine, or the top keys had no discharge)
+  const auto most = [](double fi) { return fi < 20000 ? std::max(1.0, 20000 / fi - 3) : 0.0; };
   for (Note& n : notes_) {
+    const double out0 = out;  // (a stolen note: its share faded)
     // The discharge: the falling sine into the folder.
     double fold = 0;
     const double amp = n.foldAmp * n.rel;
     if (amp * std::min(1.0, n.z) > 1e-5) {
       const double fi = n.f0 * bk * std::exp2(n.drop * n.pitchEnv);
       // (the folder's spectrum: J_m(z) at m fi, negligible from m ~ z + 3: held under 20 kHz)
-      const double z = std::min(n.z, std::max(0.0, 20000 / fi - 3));
+      const double z = std::min(n.z, most(fi));
       // (its mean, exact every 4 samples and followed in a line between: the drive falls continually,
       // and a mean held for 32 samples left a stepped offset of up to -45 dB re the fold; the line's
       // error is under -90 dB)
       if ((n.age & 3) == 0) {
-        const double zEnd = std::min(n.z * n.zDecay4, std::max(0.0, 20000 / fi - 3));
+        const double zEnd = std::min(n.z * n.zDecay4, most(fi));
         n.dc = std::sin(n.bias) * std::cyl_bessel_j(0.0, z);
         n.dcStep = (std::sin(n.bias) * std::cyl_bessel_j(0.0, zEnd) - n.dc) / 4;
       } else {
@@ -146,8 +151,8 @@ float SciFiModel::sample() {
     const double v2 = n.ic2 + a2 * n.ic1 + a3 * v3;
     n.ic1 = 2 * v1 - n.ic1;
     n.ic2 = 2 * v2 - n.ic2;
-    // (the swung cutoff can pump the ring, as a swing pumped at twice its rate: held at the
-    // self-oscillating filter's limit)
+    // (held at the self-oscillating filter's limit: a clamp for an oversized input only. The swung cutoff cannot pump the
+    // ring: both integrators share g, and trapezoidal, ic1^2 + ic2^2 is kept whatever g does, and falls with k)
     const double e = n.ic1 * n.ic1 + n.ic2 * n.ic2;
     if (e > 4) {
       const double s = 2 / std::sqrt(e);
@@ -157,9 +162,13 @@ float SciFiModel::sample() {
     const double ping = tableTanh(1.2 * v1) * (1 / 1.2);
     out += (1 - n.mix) * fold + n.mix * ping;
     ++n.age;
+    if (n.steal >= 0) {
+      out = out0 + (out - out0) * stealGain(n.steal);
+      n.steal = std::max(0.0, n.steal - stealStep(fs));
+    }
     n.quiet = (n.pulsePos >= n.pulseLen && amp * std::min(1.0, n.z) <= 1e-5 && e < 1e-10) ? n.quiet + 1 : 0;
   }
-  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256; }), notes_.end());
+  notes_.erase(std::remove_if(notes_.begin(), notes_.end(), [](const Note& n) { return n.quiet > 256 || n.steal == 0; }), notes_.end());
   // (a NaN: Tube::process clears the notes, resetAir)
   last_ = float(0.5 * out);
   return finish(last_);

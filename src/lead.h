@@ -176,9 +176,11 @@ double leadDefaultVibrato(const Instrument& inst);
 // ensemble's just intonation moves its top note less the lower this is.
 double leadClarity(const Instrument& inst);
 
+struct LeadBoard;
+
 class Lead : public Tube {
  public:
-  explicit Lead(const Instrument& inst);
+  explicit Lead(const Instrument& inst, bool isolated = false);
   ~Lead() override;
   // Controls, per block: the control voltage as a note (fractional MIDI,
   // sounding), cutoff (as a note, fractional), resonance 0..1, the amplifier's
@@ -200,8 +202,9 @@ class Lead : public Tube {
   const LeadPatch& patch() const { return *patch_; }
   int boardIx() const { return boardIx_; }  // (its synthesizer's board, src/lead.cc)
   void setControls(const Controls& c) { ctl_ = c; }
+  void reserveSide(int n) { sideCap_ = std::max<size_t>(1u << 17, n > 0 ? size_t(n) + 64 : 0); }
   void seed(unsigned s) override;
-  double testResponse() const override { return v_; }
+  double testResponse() const override { return bank_ ? bankLast_ : bowString_ ? bsOut_ : v_; }
   const float* takeSide(int n) override;
   void resetAir() override;
   // The core's frequency at a control voltage (as a note, no trim), measured
@@ -242,8 +245,12 @@ class Lead : public Tube {
   double tempC_ = 25, tempDrift_ = 0;
   double re_ = 1.5, leak_ = 1e-9;  // the expo transistor's emitter resistance (ohm), leakage (A)
   double coreCurrent(double note, double tempC) const;
-  // The board (shared by the patch's voices) and this voice's own imperfections.
-  int boardIx_ = 0, id_ = -1;
+  // The board (shared by the patch's voices, or isolated for probes) and this voice's own imperfections.
+  LeadBoard& board();
+  const LeadBoard& board() const;
+  std::unique_ptr<LeadBoard> ownBoard_;
+  LeadBoard* board_ = nullptr;
+  int boardIx_ = -1, id_ = -1;
   double kAnalog_ = 1;
   double tcErr_ = 0;      // the expo's tempco compensation error (share of VT's drift left)
   double vos_[5] = {};    // the ladder pairs' offsets (V)
@@ -290,14 +297,12 @@ class Lead : public Tube {
   bool simple_ = true;
   double sound(double saw);           // the core's outputs through the patch's circuit, volts around 0
   double post(double y);              // after the ladder (volts): the chiff, the chorus
-  double events(double slope, double vStart, double vPre, double d, bool reset);  // pulse, flip-flops
-  // Core events this sample: the ramp at the start, before any reset, the reset's share after.
-  double vStart_ = 0, vPre_ = 0, resetD_ = -1;
-  // Pulse and flip-flops: naive level (+-1), band-limited output, next sample's correction.
-  double pw_ = 0.5, pwmPh_ = 0, pulseHi_ = -1, pulseOut_ = 0, pulseNext_ = 0;
-  double ff1_ = 1, ff2_ = 1, ff1Out_ = 0, ff1Next_ = 0, ff2Out_ = 0, ff2Next_ = 0;
+  void events(double slope, double vStart, double vPre, double d, bool reset);  // pulse, flip-flops
+  // Pulse and flip-flops: naive level (+-1), band-limited output.
+  double pw_ = 0.5, pwmPh_ = 0, pulseHi_ = -1, pulseOut_ = 0;
+  double ff1_ = 1, ff2_ = 1, ff1Out_ = 0, ff2Out_ = 0;
   // The second core (its own capacitor and trim), soft-synced.
-  double C2_ = 1e-9, v2_ = 0.3, dead2_ = 0, prev2_ = 0, slope2_ = 0, out2_ = 0, tune2_[11] = {};
+  double C2_ = 1e-9, v2_ = 0.3, dead2_ = 0, slope2_ = 0, out2_ = 0, tune2_[11] = {};
   // Noise: breath band, the comb (pitched breath), the chiff's burst and resonator.
   double brLp_ = 0, brHp_ = 0, chiffEnv_ = 0, chiffA_ = 0, chiffB_ = 0, chiffG_ = 0, combLen_ = 100;
   int lastStrike_ = 0, bankStrike_ = 0;
@@ -331,6 +336,9 @@ class Lead : public Tube {
   // Stereo: the left and the right microphones' projections of each mode,
   // the pipes' difference this sample, the side signal kept for the mixer.
   double pL_[kPipeModes] = {}, pRt_[kPipeModes] = {}, pipeSide_ = 0, pipeMid_ = 0;
+  // Precomputed pipe mode invariants (lead.cc: avoids cosh/sinh/exp/fastPow per 16-sample block).
+  double pipeR_[3] = {}, pipeG_[3] = {};
+  double pipeL_[kPipeModes] = {}, pipeRt_[kPipeModes] = {}, pipeHW_[kPipeModes] = {};
   // The felt hammers: at each attack two pipes (chosen at random) are struck,
   // the others bowed. Each struck pipe: where along it (share from the top),
   // the hammer's time on it (s; negative: not yet), its contact time (s),
@@ -347,7 +355,7 @@ class Lead : public Tube {
   double cF_[kCasc] = {500, 1500, 2500, 3500, 4500};  // the formants on this key (Hz, before velocity and pitch)  // each resonator's place on this key (left negative)
   // The compressor: the main oscillator's envelope (the cascade's input),
   // each resonator's contribution's envelope, each one's gain.
-  double cEnvSrc_ = 0, cEnv_[kCasc] = {}, cGain_[kCasc] = {1, 1, 1, 1, 1};
+  double cEnvSrc_ = 0, cEnv_[kCasc] = {}, cGain_[kCasc] = {1, 1, 1, 1, 1}, cGainT_[kCasc] = {1, 1, 1, 1, 1};
   // The cascade's leveller (its gain, its target), and the samples since
   // this attack (the envelopes' memory grows with it, up to 1.5 s).
   double cLev_ = 1, cLevT_ = 1, cAge_ = 0;
@@ -400,14 +408,28 @@ class Lead : public Tube {
     bowDir_[k] = bowNow_[k] = urand() < 0 ? -1 : 1;
     bowTurn_[k] = 5 + 4 * (0.5 + 0.5 * urand());
   }
-  double roomScale(double eOut, double eIn) {
-    roomCredit_ = roomCredit_ * roomLeak_ + 0.9 * eOut;
-    roomOut_ += eOut;
-    if (eIn <= 0) { roomIn_ += eIn; return 1; }  // the room taking energy out: always
-    const double s = eIn > roomCredit_ ? std::max(0.0, roomCredit_ / eIn) : 1.0;
-    roomCredit_ -= s * eIn;
-    roomIn_ += s * eIn;
+  double roomScale(double eOut, double lin, double quad) {
+    const double outPos = std::max(0.0, eOut);
+    roomCredit_ = roomCredit_ * roomLeak_ + 0.9 * outPos;
+    roomOut_ += outPos;
+    const double eIn = lin + quad;
     roomWanted_ += eIn;
+    if (eIn <= 0 || eIn <= roomCredit_) {
+      roomCredit_ -= eIn;
+      roomIn_ += eIn;
+      return 1.0;
+    }
+    double s = 0.0;
+    if (quad > 1e-30) {
+      const double disc = lin * lin + 4.0 * quad * std::max(0.0, roomCredit_);
+      s = (-lin + std::sqrt(std::max(0.0, disc))) / (2.0 * quad);
+    } else if (lin > 1e-30) {
+      s = roomCredit_ / lin;
+    }
+    s = std::clamp(s, 0.0, 1.0);
+    const double actual = lin * s + quad * s * s;
+    roomCredit_ = std::max(0.0, roomCredit_ - actual);
+    roomIn_ += actual;
     return s;
   }
   double roomLeak_ = 1, roomOut_ = 0, roomIn_ = 0, roomWanted_ = 0;  // (and totals: tests)
@@ -419,7 +441,8 @@ class Lead : public Tube {
   double hPos_[4] = {0.5, 0.5, 0.5, 0.5}, hamT_[4] = {1, 1, 1, 1}, hamDur_[4] = {0.005, 0.005, 0.005, 0.005},
          hamAmp_[4] = {}, hW_[kPipeModes] = {};
   std::vector<float> side_, sideOut_;
-  double pipeStrike_ = 0, pipeJoint_ = 0, pipeNoiseLp_ = 0;
+  size_t sideCap_ = 1u << 17;
+  double pipeJoint_ = 0;
   bool core2_ = false;
   double inharm_ = 1;
   double bellEnv_ = 0, flux_ = 0, xfA_ = 0, hpLp_ = 0, hpA_ = 0, ensS_ = 0, ensF_ = 0.21;
@@ -429,7 +452,7 @@ class Lead : public Tube {
   double apZ_[6] = {}, apA_ = 0, phY_ = 0, phPh_ = 0;
   double echoStep(double x);
   // The core's state.
-  double v_ = 0.3, dead_ = 0, blepNext_ = 0, prevOut_ = 0;
+  double v_ = 0.3, dead_ = 0;
   double slope_ = 0;  // dV/dt this block
   // Kept for the per-sample code: the sample's time, 1 / C, whether the patch has any of the
   // shapers after the mix (scat, breath, formants, drive, fold, the high-pass), whether it
@@ -459,6 +482,20 @@ class Lead : public Tube {
   // as the ladder takes it (resEff_: its passband's make-up).
   bool ladderComp_ = true;
   double stepRate_ = 96000;
+  double diodeHpA_ = 0;
+  double bankLast_ = 0;
+  // Per-instance cached knobs read in Lead::Lead() for in-process test isolation and bounded validation.
+  double kProbeFc_ = 0, kProbeR_ = -1, kProbeIn_ = 1;
+  bool kPulseDc_ = false, kPhaserEnv_ = true;
+  double kPhaserFloor_ = 0.15;
+  double kFusionDrive_ = 1.0, kBowedBeta_ = 0.127, kBowedSpeed_ = 0.22, kBowedStrLevel_ = 2.2, kBowedPhK_ = 3.0;
+  double kBowForce_ = 50, kPipeJoint_ = 0.15, kPipeUpper_ = 0.5, kFeltDamp_ = 0.4;
+  double kRoomCouple_ = 3e-5, kRoomDamp_ = 1.0;
+  double kHaloRoom_ = 0.025, kHaloComp_ = 1.0, kHaloWhole_ = 2.0, kHaloLevel_ = 0.75;
+  double kChorusMid_ = 0.0, kChorusSide_ = 0.5;
+  double kGlassPitch_ = 1.0, kGlassPairT60_ = 0.35, kGlassBow_ = 50.0;
+  float kGlassWidth_ = 0.8f, kPipeWidth_ = 0.8f;
+  double kBellLv_ = 0.67;
   // The bell (pad-new-age) past the amplifier, struck (PJ_BELL_POST): its sample, its amplifier's
   // gain gliding to the strike, the main amplifier's level at the key's release.
   bool bellPost_ = true;
@@ -562,9 +599,7 @@ class LeadPlayer : public Performer {
   double settledLater_ = 0.4;
   void settle(int midi);
   bool probing_ = false;  // (a probe: the ride's first point held, no song)
-  int held_[128] = {};
-  int stackTop_ = 0, stack_[16];
-  int keyVel_ = 64;
+  int stackTop_ = 0, stack_[128] = {};
   bool gate_ = false;
   // The control voltage's glide (an RC lag), as a note.
   double cv_ = 69, glideTau_ = 0;
@@ -573,8 +608,12 @@ class LeadPlayer : public Performer {
   double tuneNow_ = 0;  // the just-intonation offset applied (cents), slewed
   int strike_ = 0;
   // The filter envelope's reach (semitones at a full-velocity key; ~ velocity^2,
-  // so soft keys barely open it): PJ_FLTENV.
-  const double kFltEnv_ = knob("PJ_FLTENV", 24);
+  // so soft keys barely open it): PJ_FLTENV (cached once per process).
+  static double defaultFltEnv() {
+    static const double k = knob("PJ_FLTENV", 24);
+    return k;
+  }
+  const double kFltEnv_ = defaultFltEnv();
   double formantNow_ = 0;  // this key's filter offset (semitones), slewed between keys
   // Envelopes: amplifier and filter (RC: attack towards 1.3, decay to sustain, release to 0).
   struct Env {

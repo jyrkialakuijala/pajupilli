@@ -5,8 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 
 #include "knob.h"
 #include "plate.h"
@@ -83,10 +86,13 @@ double speakingHz(FreeReed r, double fs, double area) {
   }
   mean /= per;
   double prev = r.tip() - mean, first = -1, last = 0;
+  double tipMin = prev, tipMax = prev;
   int count = 0;
   for (int n = 1; n < len; ++n) {
     r.sampleDown(800, area, 5e-3, q);
     const double y = r.tip() - mean;
+    if (y < tipMin) tipMin = y;
+    if (y > tipMax) tipMax = y;
     if (prev < 0 && y >= 0) {
       const double t = n - 1 + prev / (prev - y);
       if (first < 0) first = t;
@@ -95,26 +101,41 @@ double speakingHz(FreeReed r, double fs, double area) {
     }
     prev = y;
   }
-  return count > 2 ? (count - 1) * fs / (last - first) : 0;
+  if (tipMax - tipMin < 1e-6 || count <= 2 || last <= first) return 0;
+  return (count - 1) * fs / (last - first);
 }
 
-// The tuner's table by pitch (MIDI 12 .. 120) for one voicing, once per process.
+// The tuner's table by pitch (MIDI 12 .. 120) for one voicing, once per (fs, voicing) per process.
 struct TuneTable {
   double r[121] = {};
-  void build(double fs, Voicing v) {
+  bool build(double fs, Voicing v) {
+    bool allOk = true;
     for (int m = 12; m <= 120; ++m) {
       const double hz = 440 * std::exp2((m - 69) / 12.0);
       const FreeReedBuild b = harmoniumReed(hz, v);
       FreeReed reed;
       reed.setup(fs, b);
       double ratio = 1;
+      bool tuned = false;
       for (int it = 0; it < 2; ++it) {
         const double got = speakingHz(reed, fs, palletArea(b));
-        if (got > 0) ratio *= hz / got;
-        reed.tune(ratio);
+        if (std::isfinite(got) && got > 0.5 * hz && got < 2.0 * hz) {
+          const double next = ratio * hz / got;
+          if (std::isfinite(next) && next >= 0.5 && next <= 2.0) {
+            ratio = next;
+            reed.tune(ratio);
+            tuned = true;
+            continue;
+          }
+        }
+        allOk = false;
+        std::fprintf(stderr, "harmonium: voicing %d MIDI %d (%.1f Hz) failed tuner pass %d (got %.1f Hz), %s\n",
+                     int(v), m, hz, it + 1, got, tuned ? "kept pass-1 ratio" : "left untuned");
+        break;
       }
       r[m] = ratio;
     }
+    return allOk;
   }
   double at(double hz) const {
     const double m = std::clamp(69 + 12 * std::log2(hz / 440), 12.0, 119.999);
@@ -123,25 +144,43 @@ struct TuneTable {
   }
 };
 
+bool validTuneTable(const TuneTable& tt) {
+  for (int m = 12; m <= 120; ++m)
+    if (!std::isfinite(tt.r[m]) || tt.r[m] < 0.5 || tt.r[m] > 2.0) return false;
+  return true;
+}
+
 const TuneTable& tuneTable(double fs, Voicing v) {
-  static TuneTable t[kVoicings];
-  static std::once_flag once[kVoicings];
-  std::call_once(once[v], [&] {
+  static std::mutex mu;
+  static std::map<std::pair<int, int>, std::unique_ptr<TuneTable>> cache;
+  const std::pair<int, int> mk{int(std::lround(fs)), int(v)};
+  std::lock_guard<std::mutex> lock(mu);
+  auto& entry = cache[mk];
+  if (!entry) {
+    entry.reset(new TuneTable());
     // (kept for the next run, src/plate.h's build cache: the table is 109 reeds each blown and timed twice, 0.6-0.9 s
     // of every start; keyed on this binary, the rate and every knob set)
     char head[64];
     std::snprintf(head, sizeof head, "%a %d\n", fs, int(v));
     const std::string key = head + knobsKey();
     std::string blob;
-    TuneTable& tt = t[v];
+    TuneTable& tt = *entry;
+    bool loaded = false;
     if (loadBuildCache("harmoniumtune", key, &blob) && blob.size() == sizeof tt.r) {
       std::memcpy(tt.r, blob.data(), sizeof tt.r);
-    } else {
-      t[v].build(fs, v);
-      storeBuildCache("harmoniumtune", key, std::string(reinterpret_cast<const char*>(tt.r), sizeof tt.r));
+      if (validTuneTable(tt)) {
+        loaded = true;
+      } else {
+        std::fprintf(stderr, "harmonium: ignoring invalid cached tuning table (fs=%.0f, voicing=%d), rebuilding\n", fs, int(v));
+      }
     }
-  });
-  return t[v];
+    if (!loaded) {
+      const bool ok = tt.build(fs, v);
+      if (ok && validTuneTable(tt))
+        storeBuildCache("harmoniumtune", key, std::string(reinterpret_cast<const char*>(tt.r), sizeof tt.r));
+    }
+  }
+  return *entry;
 }
 
 // The stops (research/reed_organ.md §3.1): its pitch (x the key's), front or back, voicing, the

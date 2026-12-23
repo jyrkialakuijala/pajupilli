@@ -1076,8 +1076,9 @@ void Piano::build() {
   {
     const double kTopBridge = d_.topBridge;
     // Treble bridge evenness above D#6 / A6 (PJ_PIANO_TREBLE_EVEN=1, OrchestraReview Keyboards #6):
-    // gently lifts top-octave bridge mobility on grand (from D#6/87 up to +2.5 dB at C8) and upright
-    // (from A6/93 up to +4.0 dB at C8) so the top 2.5 octaves stay within 12 dB A-weighted; 0 restores prior.
+    // gently lifts top-octave bridge mobility on grand (from D#6/87 up to +2.5 dB at C8) and on the
+    // bright piano, whose treble is the grand's. The upright's own (from A6/93 up to +4.0 dB at C8) is written here but
+    // never plays: its design has no treble bridge (topBridge 1), and its top is as approved without it. 0 restores prior.
     static const bool kTrebleEven = knob("PJ_PIANO_TREBLE_EVEN", 1) > 0;
     const bool isUp = d_.name && (std::strcmp(d_.name, "upright-piano") == 0 || std::strcmp(d_.name, "honky-tonk") == 0);
     for (int k = 0; k < kKeys && kTopBridge != 1; ++k) {

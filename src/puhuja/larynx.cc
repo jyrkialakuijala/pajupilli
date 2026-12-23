@@ -228,6 +228,7 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     in.depth = 1.0f + (m2Depth - 1.0f) * th;
     in.restLow = in.restTop = m2Apart * th * std::clamp(1.0f - m2Close * sq, 0.1f, 1.6f) + (sq < 0 ? -sqApart * sq * (1.0f - th) : 0.0f);
   }
+  in.viscous = c.viscousX;  // (pajupilli, singing: LarynxControl::viscousX)
   if (c.shearX != 1.0f) in.shear *= c.shearX;  // (pajupilli, singing: LarynxControl::shearX, the singers' stiffer coupling)
   // (pajupilli, singing: after STRING_SHEAR dropped 6.508 -> 2.0, LARYNX_SQ_SHEAR=0.35 at forte squeeze
   // pulled total shear down to ~0.88..1.02, below string.cc's ~1.0 stall cliff, stalling baritone A3..F4 at f.
@@ -458,7 +459,11 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   bool cycleMark = false;
   const float uPrev = prevU_;
   prevU_ = u;
-  if (u < 0.5f * flowMean_) belowHalf_ = true;
+  // (the dip that arms a mark: under half the mean, or, where the flow barely swings (a soft
+  // note's near-sinusoidal flow, which may never halve), under the mean by 0.4 of its own swing
+  // (physVib_): with the half alone a soft held note got no marks at all and the controller held
+  // whatever correction the scoop into it had left, ~+100 c sharp for good)
+  if (u < std::max(0.5f * flowMean_, flowMean_ - 0.4f * physVib_)) belowHalf_ = true;
   else if (belowHalf_ && u > flowMean_ && flowMean_ > (c.pitchFlowMin >= 0 ? c.pitchFlowMin : 5.0f)) {
     belowHalf_ = false;
     cycleMark = true;

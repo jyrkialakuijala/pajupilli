@@ -1,0 +1,110 @@
+# The deliveries: the director's intent for how a singer delivers a piece ("intimate", "laid-back", "belting" ...),
+# from the owner's list of fifty (2026-12-12), and what each does to the passaggio: where and how the voice
+# crosses from the thick fold to the thin (src/sing_registers.cc, the mix school; SingerDesign.md 3.5).
+# tools/singerstyles.py compiles this file into src/singerdelivery_data.h. One delivery a line:
+#
+#   name: school shift width top sq air hold deep  press cq adduct larynx twang nose grit  onset bite flash tail  lag vib vlate scoop cons   @ source
+#
+# The passaggio (the first eight):
+#
+#   school  mix (the crossfade), yodel (the flips, chosen note by note)
+#   shift   keys the crossfade zone moves: + the chest carried higher (belting), - the head mix taken earlier (intimate)
+#   width   x the zone's span: > 1 a slower, smoother handover (silky), < 1 a quicker one
+#   top     x the thin mechanism's share at the zone's top (a woman's 1, a man's the style's reg_man_top; at most 1):
+#           < 1 chest-mix weight kept at the top (belting), > 1 lighter (falsetto-driven)
+#   sq      x the head mix's medial compression: < 1 lighter, airier (breathy), > 1 pressed (anguished)
+#   air     x the folds' opening in the thin mechanism: > 1 air through the tone
+#   hold    x the time a low note in a dip is held before it leans into the chest: > 1 the head mix kept longer
+#   deep    + keys the head mix carries down in a dip (3 to 5 under the zone at 0)
+#
+# The power, the source and the larynx (the owner's table of the fifty by subglottal pressure, closure, larynx height,
+# jaw and tongue, 2026-12-12; the jaw, the tongue, the false folds and the epilarynx's ring wait for the resonances):
+#   press   x the lung pressure the style sings with (intimate 3-5 cmH2O against speech's 5-8: 0.6; belting 20-40: 2.5,
+#           the most the singer's dynamics were practised at). The voice's gain goes the other way (x press^-1.5, the
+#           level's law): the microphone's distance, so a delivery changes the colour and not the balance
+#   cq      + the thick fold's squeeze, its closed phase (breathy -0.3; belted +0.5; 0.35 a mezzo forte's own)
+#   adduct  x the folds' rest opening (> 1 air through the tone, < 1 pressed)
+#   larynx  cm the larynx lower (+, a longer, darker tract: crooning) or higher (-, belting, snarling, twang)
+#   twang   the epilarynx narrowed to this, cm^2 (0: as the style has it; the soul manner's own 0.3, the narrower
+#           wins): the narrower, the more ring at 2.5-4 kHz. Only in a throat left as the speaker's (not the classical one)
+#   nose    + the nasal port, cm^2 (French classical 0.02, gospel 0.03); the speaker's throat only, as twang
+#   grit    + alternate cycles strong and weak (Synth::setDiplo): the false folds' growl at half the pitch (CVT's growl,
+#           EVT's false folds part constricted); the soprano's own subharmonic is 0.0135, about -45 dB. Belting and every
+#           distortion keep twang under them (both methods: the narrowed epilarynx first). Rattle and the broadband rasp:
+#           not in the model.
+#
+# The words (the owner's notes on word-level delivery, 2026-12-12: a style's levers as syllable-level envelopes, not one
+# setting for a song). By the word's role in its phrase:
+#   onset   the phrase's first syllable: + an aspirate start (the folds x 1 + 0.5 onset apart, closing over 80 ms: the
+#           air before the tone), - a hard glottal one (pressed x 1 + 0.35 onset, a pressure spike x 1 - 0.25 onset over
+#           30 ms)
+#   bite    a stressed word (the director's accent 0.5 or more): the epilarynx narrowed (Expr::ring) this much, in and
+#           out over 100 ms: twang's 2.5-4 kHz on that word
+#   flash   the phrase's peak note (its highest, the longest of them): grit (Expr::grit) this much over its vowel's
+#           middle, 30 to 80 %, and clean again
+#   tail    the phrase's last note: its last 200 ms let to breath (the folds x 1 + 0.6 tail apart, the pressure x
+#           1 - 0.3 tail), over the release to breath the singer has already
+# The time, the vibrato, the scoops, the consonants (on the style's own levers):
+#   lag     ms the heavy syllables sit behind the beat, on the style's lay-back (- ahead: urgent, barking)
+#   vib     x the vibrato's depth;  vlate  x its delay into the note (later: crooning, haunting; sooner: operatic)
+#   scoop   + semitones a weighted syllable begins under its note, x its weight (bluesy, soulful, sultry)
+#   cons    x the consonants' lengths, the sung (m n ng l) and the hissed (s sh f th) alike (declamatory long,
+#           silky short)
+# tender keeps 0 1 1 0 1 here: its render was heard and approved as it is (2026-12-13).
+#
+# Low-energy, close and delicate
+neutral: mix 0 1 1 1 1 1 0  1 0 1 0 0 0 0  0 0 0 0  0 1 1 0 1 @ the school's own: nothing moved (a classical style's, as heard 2026-12-12)
+intimate: mix -1 1.2 1 0.7 1.15 1.3 1  .6 -.1 1.1 0 0 0 0  .6 0 0 .4  0 .8 1.2 0 .9 @ drafted 2026-12-12 (close-mic, low volume, conversational: the head mix taken a key early and light, low dips kept in it)
+breathy: mix -1 1.2 1 0.5 1.4 1.3 1  .7 -.3 1.4 .1 0 0 0  .8 0 0 .5  0 .7 1.3 0 .85 @ drafted 2026-12-12 (unphonated air in the tone: the thin fold let apart)
+whispered: mix -2 1.3 1 0.3 1.6 1.5 2  .4 -.4 2 -.2 0 0 0  1 0 0 .5  0 .3 1.5 0 .8 @ drafted 2026-12-12 (barely voiced: the lightest, airiest mix, as low as it goes)
+hushed: mix -1 1.2 1 0.7 1.15 1.3 1  .45 -.15 1.15 .1 0 0 0  .6 0 0 .4  0 .6 1.3 0 .85 @ drafted 2026-12-12 (subdued, restrained: as intimate)
+velvety: mix 0 1.3 0.9 0.8 1.05 1.2 0  .8 0 1 .5 0 0 0  .3 0 0 .2  10 .9 1.2 0 .8 @ drafted 2026-12-12 (warm and dark: a wide, smooth handover keeping a little weight)
+sultry: mix 1 1.2 0.8 0.7 1.2 1 -1  .75 -.15 1.2 .3 0 0 0  .7 0 0 .4  30 .9 1.3 .3 1.1 @ drafted 2026-12-12 (low-register, languid, a breathy onset: the chest carried a key higher, airy at the top)
+lullaby_like: mix -1 1.3 1 0.7 1.1 1.4 1  .6 -.1 1.05 .3 0 0 0  .5 0 0 .3  0 .6 1.3 0 .8 @ drafted 2026-12-12 (gentle, rounded, soft attacks)
+fragile: mix -2 1 1 0.5 1.3 1.3 1  .4 -.2 1.25 -.2 0 0 0  .6 0 0 .6  0 .7 1.2 0 .9 @ drafted 2026-12-12 (thin closure, deliberate instability: the thin fold early and loosely closed)
+tender: mix -1 1.25 1 0.8 1.1 1.3 1  .65 -.05 1.05 .1 0 0 0  .4 0 0 .4  0 1 1 0 1 @ drafted 2026-12-12 (soft ceiling, lingering legato)
+wistful: mix -1 1.2 1 0.7 1.2 1.2 1  .65 -.1 1.15 0 0 0 0  .5 0 0 .7  15 .8 1.3 .1 .95 @ drafted 2026-12-12 (light, airy, trailing ends)
+# Relaxed, smooth and rhythmic
+laid_back: mix 0 1.2 1 0.8 1.1 1.2 0  .8 -.1 1.1 .1 0 0 0  .3 .2 0 .2  40 .9 1.2 .2 .9 @ drafted 2026-12-12 (low tension, effortless air: a smooth light handover)
+crooning: mix 0 1.3 1.2 0.8 1.05 1.2 1  1 0 1.05 .5 0 0 0  .2 0 0 .2  30 1.2 1.3 .3 .85 @ drafted 2026-12-12 (smooth legato for the close microphone: a man's top lighter)
+languid: mix 0 1.3 1 0.8 1.1 1.3 0  .8 -.1 1.1 .3 0 0 0  .3 0 0 .3  50 1 1.4 .2 .85 @ drafted 2026-12-12 (slow, unhurried, minimal effort)
+nonchalant: mix 1 1 0.9 0.8 1.1 1 0  .85 0 1 0 0 0 0  0 .2 0 .1  30 .6 1.2 0 .9 @ drafted 2026-12-12 (speech-like, casual: the speaking chest carried a little higher)
+groovy: mix 1 0.9 0.9 1 1 0.8 0  1 .1 .95 0 0 0 0  -.4 .3 0 0  10 .7 1 .2 1.1 @ drafted 2026-12-12 (tight pocket, percussive: a quicker handover, the chest sooner in a held low note)
+bouncy: mix 0 0.9 1 1 1 0.8 0  1 .05 1 -.2 0 0 0  -.3 .2 0 0  -10 .5 1 0 1.2 @ drafted 2026-12-12 (light, detached, crisp)
+silky: mix 0 1.4 1 0.9 1 1.3 1  1 0 1 .1 0 0 0  0 0 0 .1  0 .9 1 0 .8 @ drafted 2026-12-12 (seamless register transitions: the widest, smoothest handover)
+mellow: mix 0 1.2 1 0.9 1 1.1 0  .85 -.05 1.05 .3 0 0 0  .2 0 0 .2  20 .9 1.2 .1 .9 @ drafted 2026-12-12 (warm, mid-centred, no bite)
+conversational: mix 1 1 0.9 0.8 1.05 1 0  .9 0 1 0 0 0 0  .1 .3 0 .1  0 .4 1.3 0 1.1 @ drafted 2026-12-12 (spoken cadence over sustained belting: speech's chest)
+drawling: mix 1 1.1 0.9 0.9 1 1.1 0  .85 -.05 1.05 .3 0 0 0  .2 0 0 .2  60 .8 1.4 .3 1 @ drafted 2026-12-12 (elongated diphthongs, relaxed sliding pitch)
+# High-energy, rough and aggressive
+rowdy: mix 3 0.8 0.7 1.2 0.9 0.7 -1  2.2 .3 .9 -.6 0.5 0 0.05  -.5 .4 .04 0  -10 .8 .8 .2 1.2 @ drafted 2026-12-12 (boisterous, high volume: the chest pushed up)
+gritty: mix 2 0.8 0.8 1.2 1 0.8 -1  1.8 .3 .85 -.4 0.4 0 0.08  -.4 .4 .06 0  0 .9 1 .3 1.1 @ drafted 2026-12-12 (rasp from the false folds: the chest carried higher)
+raspy: mix 1 0.9 0.9 1 1.1 0.9 0  1.4 .1 1.15 -.3 0 0 0.04  -.2 .2 .03 0  0 .7 1 .2 1 @ drafted 2026-12-12 (rough, noisy texture)
+guttural: mix 2 0.8 0.6 1.2 1 0.8 -2  1.8 .3 .85 .2 0 0 0.12  -.4 .2 .05 0  0 .6 1 .2 1.2 @ drafted 2026-12-12 (deep and throaty: chest weight kept)
+belting: mix 4 0.7 0.5 1.3 0.9 0.6 -2  2.5 .5 .8 -.6 0.3 0 0  -.4 .5 0 0  0 1.1 1.1 .1 1.1 @ drafted 2026-12-12 (chest-dominant projection carried into the upper range)
+barking: mix 3 0.6 0.6 1.3 0.9 0.5 -2  2 .4 .85 -.6 0 0 0.03  -1 .4 0 0  -20 .3 1 0 1.4 @ drafted 2026-12-12 (short shouted attacks)
+snarling: mix 2 0.8 0.7 1.3 0.9 0.7 -1  1.8 .45 .8 -.8 0.25 0 0  -.6 .6 .03 0  -10 .5 1 .2 1.3 @ drafted 2026-12-12 (raised larynx, bright bite)
+anthemic: mix 3 0.8 0.6 1.2 0.9 0.7 -1  2.4 .35 .85 -.3 0.5 0 0  -.3 .5 0 0  0 1.2 1 0 1.1 @ drafted 2026-12-12 (open vowels for maximum carry)
+ferocious: mix 4 0.7 0.5 1.4 0.9 0.6 -2  2.5 .5 .8 -.6 0.3 0 0.1  -.8 .6 .05 0  -20 .8 .8 .2 1.3 @ drafted 2026-12-12 (maximum pressure, urgent)
+raucous: mix 3 0.8 0.6 1.2 0.9 0.7 -1  2 .3 1 -.6 0.5 0 0.06  -.5 .4 .04 0  -10 .9 .9 .2 1.2 @ drafted 2026-12-12 (loud, harsh, near shouting)
+# Theatrical, dramatic and expressive
+operatic: mix 0 1 1 1 1 1 0  1 0 1 0 0 0 0  0 0 0 0  0 1.2 .8 0 1.1 @ drafted 2026-12-12 (the classical mix as the pedagogy has it: the school's own)
+declamatory: mix 1 0.9 0.9 1.1 1 0.9 0  1.3 .15 .95 0 0 0 0  -.6 .4 0 0  -10 .5 1.2 0 1.4 @ drafted 2026-12-12 (speech-driven emphasis)
+theatrical: mix 1 0.9 0.9 1.1 1 0.9 0  1.2 .1 1 0 0 0 0  -.3 .4 0 .2  0 1.1 1 .1 1.2 @ drafted 2026-12-12 (overt projection, wide swings)
+melodramatic: mix 1 1 0.9 1.1 1 0.9 0  1.3 .1 1 .3 0 0 0  .3 .2 0 .5  20 1.3 1.1 .2 1.1 @ drafted 2026-12-12 (sob onsets, scoops, prominent vibrato)
+plaintive: mix -1 1 1 0.9 1.1 1.1 0  1 .1 1 -.3 0.6 0 0  .2 .3 0 .3  15 1 1.2 .2 1 @ drafted 2026-12-12 (bright and narrow, pleading)
+anguished: mix 2 0.8 0.8 1.3 1 0.8 -1  1.8 .45 .8 -.6 0 0 0.03  -.4 .3 .03 .3  10 1.2 1 .2 1.1 @ drafted 2026-12-12 (tense, strained upper notes: the chest pushed too high, pressed)
+euphoric: mix 1 1 1 1.1 1 1 0  1.4 .15 .95 -.2 0.6 0 0  -.2 .4 0 0  -10 1.1 .9 .1 1.1 @ drafted 2026-12-12 (bright, buoyant)
+haunting: mix -2 1.2 1 0.8 1.1 1.3 1  .8 -.05 1.1 .5 0 0 0  .4 0 0 .4  20 .6 1.5 0 .9 @ drafted 2026-12-12 (hollow, straight-toned: the head mix early)
+urgent: mix 1 0.9 0.9 1.1 1 0.8 0  1.4 .2 .9 -.3 0 0 0  -.6 .4 0 0  -25 .8 .9 0 1.2 @ drafted 2026-12-12 (forward-leaning, insistent)
+hymnal: mix -1 1.2 1 1 1 1.3 1  1 0 1 .2 0 0 0  0 0 0 0  0 .8 1.1 0 1 @ drafted 2026-12-12 (pure vowels, blended: the head mix kept for the blend)
+# Stylized, agile and textural
+soulful: mix 2 0.9 0.8 1.1 1 0.8 -1  1.4 .25 .9 .1 0.5 0 0  -.2 .4 .03 .2  20 1.1 1 .4 1.05 @ drafted 2026-12-12 (rich chest resonance, gospel bends: the chest carried high)
+bluesy: mix 2 0.9 0.8 1 1.05 0.9 -1  1.3 .1 1.05 .2 0 0 0  .3 .3 .03 .4  30 1 1.1 .5 1 @ drafted 2026-12-12 (cry-breaks, swells)
+twangy: mix 1 0.9 0.9 1.1 0.95 1 0  1.3 .35 .85 -.6 0.25 .02 0  -.2 .6 0 0  0 .8 1 .3 1.1 @ drafted 2026-12-12 (the narrowed epilarynx: bright, the chest a little higher)
+nasal: mix 0 1 1 1 1 1 0  1 0 1 -.2 0 .08 0  0 0 0 0  0 .8 1 0 1.1 @ drafted 2026-12-12 (the soft palate's matter, not the folds')
+falsetto_driven: mix -4 1.2 2.5 0.6 1.3 1.4 2  .8 -.2 1.2 -.2 0 0 0  .4 0 0 .4  0 .7 1.2 .1 .9 @ drafted 2026-12-12 (flute-like head register with minimal chest mass: a man's thin share to the full)
+yodeling: yodel 0 1 1 1 1 1 0  1.1 0 1 0 0 0 0  -.3 0 0 0  0 .5 1 0 1.1 @ drafted 2026-12-12 (deliberate flips: the yodel's own school)
+melismatic: mix 0 1.1 1 1 1 1.1 0  1 0 1 0 0 0 0  0 .2 0 0  0 1 1 0 .9 @ drafted 2026-12-12 (agile runs: the head mix kept through quick low notes)
+staccato: mix 0 1 1 1 1 0.8 0  1 .1 1 0 0 0 0  -.5 0 0 0  -10 .2 1 0 1.3 @ drafted 2026-12-12 (short separated notes)
+chanting: mix 1 1 0.9 1 1 1 0  .85 0 1 .2 0 0 0  0 0 0 0  0 .2 1 0 1.1 @ drafted 2026-12-12 (narrow-range recitation, speech's chest)
+deadpan: mix 1 1 0.9 0.9 1 1 0  .85 0 1 0 0 0 0  0 0 0 0  0 .2 1.5 0 1 @ drafted 2026-12-12 (flat affect, speech-like)

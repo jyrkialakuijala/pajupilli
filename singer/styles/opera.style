@@ -1,0 +1,40 @@
+# Opera (dramatic & lyric classical aria, OrchestraReview Voices #6): the classical school with a full,
+# immediate operatic vibrato (vib_least_s 0.25, vib_delay_most_s 0.04, vib_rate_x 1.04) and strong projection.
+
+name: opera
+school: classical
+
+licence.time: 1 0
+licence.inflection: 1 0
+licence.ornament: 0 0
+licence.paraphrase: 0 0
+licence.form: 0 0
+licence.text: 0 0
+
+never.step_most_ms: 80   @ sourced (SingerDesign.md 13: zero glides over a minor third longer than 80 ms)
+never.step_third_ms: 76   @ sourced (matches romantic classical school)
+never.step_less_ms: 4   @ drafted
+never.scoop_most_c: 50   @ sourced (SingerDesign.md 13: zero scoops over 50 cents)
+never.added_pitch: no   @ sourced (SingerDesign.md 13: zero added pitches)
+never.vibrato_c: 0   @ drafted
+
+layback_ms: 0   @ drafted
+stress_scoop_st: 0.3   @ drafted
+turn_chance: 0   @ drafted
+turn_mischief: 0   @ drafted
+word_gap_share: 0.1   @ drafted
+word_gap_most_ms: 30   @ drafted
+phrase_clock: 1   @ drafted
+vib_least_s: 0.25   @ drafted (operatic vibrato engages slightly sooner than Lied)
+vib_delay_most_s: 0.04   @ drafted (operatic vibrato immediate on sustained notes)
+vib_rate_x: 1.04   @ drafted (warm operatic vibrato rate ~5.7 Hz)
+vib_man_halfway: 0   @ drafted
+vib_man_start: 0   @ drafted
+release_s: 0.45   @ drafted
+cons_sung_x: 1.3   @ drafted
+cons_hiss_x: 0.75   @ drafted
+
+registers: mix   @ drafted
+reg_man_top: 0.4   @ drafted
+reg_zone_keys: 0   @ drafted
+reg_head_sq: 1   @ drafted

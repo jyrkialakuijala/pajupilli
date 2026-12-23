@@ -94,6 +94,8 @@ class ClapModel : public Tube {
     double Fprev = 0;
     double pmax = 0, pmin = 0, v0 = 0;  // (how far the pocket was squeezed and stretched; the closing speed)
   };
+  static constexpr int kMaxPeople = 8;
+  void say(const Person& h, bool cut) const;
   double hands(Person& h);  // one sample of one person's clap
   double ur();
   double un();
@@ -103,6 +105,7 @@ class ClapModel : public Tube {
   std::vector<Hit> hits_;
   double gain_ = 1;
   Rng rng_;
+  int asked_ = 0;  // (the people the caller wants, at most kMaxPeople; 0: PJ_CLAP_PEOPLE)
   float last_ = 0, sd_ = 0;
   std::vector<float> side_, sideOut_;
 };

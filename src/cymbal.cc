@@ -1,6 +1,8 @@
 #include "cymbal.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <complex>
 #include <cstring>
@@ -61,10 +63,10 @@ CymbalSpec cymbalSpec(int which) {
   // 12.5 kHz), a little longer in the lows (the user: free cymbals die
   // slowly); a crash on its stand ~3 s at 1 kHz, under 1 s above 10 kHz
   // (research/jazz_drums.md 3.3). The crashes ring longer than that, x PJ_CYM_CRASHRING (1.7: ~5.4 s
-  // at 1 kHz, 2.8 s at 4 kHz, 1.5 s at 12.5 kHz): built to those figures they died away too soon
-  // by ear (the user's, in manteca.mid); the plate's cascade that would keep a crash's shimmer up
-  // is not built.
-  static const double kCrashRing = knob("PJ_CYM_CRASHRING", 1.7);
+  // at 1 kHz, 2.8 s at 4 kHz, 1.5 s at 12.5 kHz; 1: as that research): built to those figures they died away too soon
+  // by ear (the user's, in manteca.mid). Set when the plate was linear; its cascade (PJ_CYM_NL, below) came
+  // on 2026-12-05 and was heard with it.
+  static const double kCrashRing = knobFrom("PJ_CYM_CRASHRING", 1.7, 0.2, false, "the crashes' ring, x");
   switch (which) {
     default:
     case 0:  // 22" thin jazz ride: hammered, a small bell, the bow 3 cm high
@@ -74,7 +76,8 @@ CymbalSpec cymbalSpec(int which) {
       {  // (to FluidR3's ride: 500 Hz 5.6 -> 3.8 s, 2 kHz 2.5 -> 3.9 s, ...; its highs then held
          // ~25 % longer than the recording's, the user's: 4 kHz 0.88, 8 kHz 1.0, 12.5 kHz 1.2 were;
          // PJ_RIDE_RING, 1.35 (OrchestraReview Drums #6): lengthens the 22" ride to >= 4.5 s in 1-4 kHz
-         // so it sustains at least as long as the crashes; 1.0: prior FluidR3 decays.)
+         // so it sustains at least as long as the crashes as they are here, 1.7 x longer than their research: by ear,
+         // away from the recording; 1.0: prior FluidR3 decays.)
         static const double kRideRing = std::max(0.2, knob("PJ_RIDE_RING", 1.35));
         const double f[7] = {250, 500, 1000, 2000, 4000, 8000, 12500};
         const double m[7] = {1.47, 1.47, 1.15, 0.64, 0.70, 0.80, 0.96};
@@ -145,7 +148,7 @@ CymbalSpec cymbalSpec(int which) {
       p.lossA = 0.0020; p.lossB = 0.22; p.split = 0.025; p.seed = 27;
       p.bloomTop = 10000;
       s.ride = false; s.bellR = 0.0; s.bellGain = 0.0; s.wood = 0.0;
-      s.micZ = 0.7; s.gain = 1.2;
+      s.micZ = 0.7;
       break;
     }
     case 7: {  // 18" orchestral suspended cymbal: thin B20 bronze for soft yarn-mallet swells and rolls.
@@ -181,7 +184,8 @@ CymbalSpec cymbalSpec(int which) {
   }
   // The plate's own nonlinearity (PlateSpec::nlCore, research/cymbal_plan.md step 4b, 4c), PJ_CYM_NL
   // (on by default since 2026-12-05, the owner: "made sounds more interesting"; 0: the linear plate and the bloom above; research/cymbals_built.md 7): von
-  // Karman's stretching over the modes under PJ_CYM_NLCORE Hz (1500), on every cymbal, while the core
+  // Karman's stretching over the modes under PJ_CYM_NLCORE Hz (1500), on every cymbal (the tam-tam by its own, PJ_TAMTAM_NLCORE
+  // 650 Hz, _NLGATE 0.03, _NLSINK 2.5e8, _NLPASS 0.35: its core lies lower and moves slower), while the core
   // moves more than PJ_CYM_NLGATE (0.1) of the thickness, run every PJ_CYM_NLEVERY (4) samples; the
   // core's top handing on up at PJ_CYM_NLSINK (3e8) x (its motion / thickness)^4 1/s. It takes the
   // bloom's place.
@@ -229,7 +233,7 @@ CymbalSpec cymbalSpec(int which) {
   s.choke = knob("PJ_CYM_CHOKE", s.choke);
   s.press = knob("PJ_CYM_PRESS", s.press);
   s.taper = knob("PJ_CYM_THICK", s.taper);
-  s.gain = knob("PJ_CYM_GAIN", 1);
+  s.gain = knob("PJ_CYM_GAIN", s.gain);
   return s;
 }
 
@@ -284,7 +288,14 @@ Cymbal::Cymbal(double fs, const CymbalSpec& spec, uint32_t seed)
                  plate_.modes(), plate_.nlAiry(), plate_.nlEntries());
   feel_.reset(new Feel(plate_));
   brush_.reset(new Brush(fs, *feel_, bs, seed));
-  if (const char* tr = std::getenv("PJ_CYM_TRACE")) trace_ = std::fopen(tr, "wb");
+  if (const char* tr = std::getenv("PJ_CYM_TRACE"); tr && *tr) {
+    // (each cymbal a file of its own: the name, then .1, .2 ...)
+    static std::atomic<int> count{0};
+    const int c = count++;
+    const std::string path = c ? std::string(tr) + "." + std::to_string(c) : std::string(tr);
+    trace_ = std::fopen(path.c_str(), "wb");
+    if (!trace_) std::fprintf(stderr, "PJ_CYM_TRACE: %s: %s\n", path.c_str(), std::strerror(errno));
+  }
   sPhi_.assign((plate_.modes() + 15) / 16 * 16, 0.0f);
   // The bell's own modes, and the stick's (40 cm hickory, free-free, the hand
   // damping them in ~40 ms).
@@ -449,6 +460,7 @@ void Cymbal::reset() {
 void Cymbal::stick(double speed, double r, double theta, bool shoulder) {
   wake();
   r = std::clamp(r, 0.0, 0.99 * plate_.radius());
+  lastSpeed_ = speed, lastR_ = r;
   sx_ = r * std::cos(theta);
   sy_ = r * std::sin(theta);
   plate_.shape(r, theta, sPhi_.data());
@@ -549,7 +561,11 @@ float Cymbal::sample() {
   }
   if (trace_) {
     const float bf = brush_->force();
-    std::fwrite(&bf, sizeof bf, 1, trace_);
+    if (std::fwrite(&bf, sizeof bf, 1, trace_) != 1) {
+      std::fprintf(stderr, "PJ_CYM_TRACE: %s: the trace ends here\n", std::strerror(errno));
+      std::fclose(trace_);
+      trace_ = nullptr;
+    }
   }
   if (choke_ > 0) plate_.rub(edge_.data(), float(choke_ * s_.choke));
   vz_ += dt_ * fz / m; z_ += dt_ * vz_;
@@ -624,7 +640,13 @@ float Cymbal::sample() {
   const float l = gn * y[0], r = gn * y[1];
   side_ = 0.5f * (l - r);
   const float mono = 0.5f * (l + r);
-  if (!std::isfinite(mono) || !std::isfinite(z_)) { reset(); return 0; }
+  if (!std::isfinite(mono) || !std::isfinite(z_)) {
+    if (++resets_ == 1 || resets_ == 100)
+      std::fprintf(stderr, "a cymbal (%.2f m wide): %s ran out of numbers after a stroke at %.2f m/s, %.3f m out: begun anew%s\n", 2 * plate_.radius(),
+                   std::isfinite(mono) ? "its height on the stand" : "its sound", lastSpeed_, lastR_, resets_ == 100 ? " (100 times by now)" : "");
+    reset();
+    return 0;
+  }
   if (std::fabs(mono) < 1e-6f && !stickOn_ && brush_->up()) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
@@ -717,6 +739,7 @@ float CymbalModel::sample() {
   shelfM_ += kA * (x - shelfM_);
   shelfS_ += kA * (sd - shelfS_);
   last_ = g * (x + kHi * (x - shelfM_));
+  if (side_.size() >= 1 << 16) side_.clear();  // (nobody takes it)
   side_.push_back(g * float(outScale()) * (sd + kHi * (sd - shelfS_)));
   const float out = finish(last_);
   if (!part_.empty()) {
@@ -741,7 +764,7 @@ float CymbalModel::sample() {
       // (PJ_CYM_ROCK: how deep, 0: not; PJ_CYM_ROCKDEG: the lobes' spacing: narrower than the
       // plate's own at 10 kHz, ~3 degrees, so that the model's small sway, ~0.1 degree under a
       // ride pattern, carries the shine round the room as a real cymbal's wider one does).
-      static const double kRock = knob("PJ_CYM_ROCK", 0.6), kLobe = 2 * M_PI / (knob("PJ_CYM_ROCKDEG", 0.5) * M_PI / 180);
+      static const double kRock = knob("PJ_CYM_ROCK", 0.6), kLobe = 2 * M_PI / (knobFrom("PJ_CYM_ROCKDEG", 0.5, 0, true, "the lobes' spacing, degrees") * M_PI / 180);
       const double tx = cym_.tilt(0), ty = cym_.tilt(1);
       double w[Cymbal::kGroups], p2 = 0;
       for (int j = 0; j < Cymbal::kGroups; ++j) {
@@ -784,9 +807,9 @@ double CymbalPlayer::ur() {
 }
 
 double CymbalPlayer::stickSpeed(int velocity, double dynamics) {
-  // ~ velocity^1.9: General MIDI's ~30 dB from 16 to 127 (the plate is linear
-  // in the stick's speed; a faster stick is also brighter): 0.3 m/s (a
-  // whisper on the bow) .. 5 m/s (a crash).
+  // ~ velocity^1.9: ~30 dB of the stick's speed from 16 to 127, 0.16 m/s (a
+  // whisper on the bow) .. 5 m/s (a crash) at the middle dynamics; a faster stick is also brighter. The sound's range is not the speed's:
+  // the plate is not linear (PJ_CYM_NL), and a drum key's level is by its measured curve (drumkit.cc).
   static const double top = knob("PJ_CYM_VMAX", 5.0), ex = knob("PJ_CYM_VEXP", 1.9);
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   return (0.06 + top * fastPow(v, ex)) * (0.7 + 0.6 * std::clamp(dynamics, 0.0, 1.0));
@@ -957,7 +980,8 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
     }
   } else if (m_.which() == 8) {
     // 18" orchestral clash cymbals (piatti): key 58 chokes to the chest; otherwise a bronze-on-bronze
-    // glancing edge crash with two overlapping micro-clashes over 5-14 ms.
+    // glancing edge crash with two overlapping micro-clashes over 5-14 ms. (The contact's stiffness is not bronze on
+    // bronze's by Hertz, several times the stick's, but softer than the stick's: it stands for two thin edges that give under each other.)
     if (k == 58) {
       noteChoke_ = 1;
     } else {
@@ -1087,7 +1111,7 @@ void CymbalPlayer::rollStep(double dt) {
 
 void CymbalPlayer::noteOff(int midi) {
   if (midi == 84) { swirl_ = false; return; }
-  if (m_.which() == 7 && (midi == 58 || midi == 83)) { rolling_ = false; return; }
+  if (m_.which() == 7 && (midi == 58 || midi == 83)) { swelled_ = rolling_ && breathCtl_ > 0.15; rolling_ = false; return; }
   static const bool chokes = knob("PJ_CYM_NOTEOFF", 0) > 0;
   if (chokes) noteChoke_ = 1;
 }
@@ -1103,7 +1127,9 @@ void CymbalPlayer::render(float* out, int n) {
     // actively rolling a suspended cymbal so breathCtl_ swells the roll cleanly
     // instead of choking it (PJ_SUSP_ROLLNOCHOKE=1; 0: prior).
     static const bool kNoChoke = knob("PJ_SUSP_ROLLNOCHOKE", 1) > 0;
-    const double pressChoke = (kNoChoke && rolling_) ? 0.0 : std::clamp((breathCtl_ - 0.15) / 0.35, 0.0, 1.0);
+    // The roll let go with the pressure still up: the cymbal rings on, until the pressure has been down.
+    if (breathCtl_ < 0.15) swelled_ = false;
+    const double pressChoke = (kNoChoke && (rolling_ || swelled_)) ? 0.0 : std::clamp((breathCtl_ - 0.15) / 0.35, 0.0, 1.0);
     const double want = std::max(pressChoke, noteChoke_ > 0 ? 1.0 : 0.0);
     choked_ += (want - choked_) * (1 - std::exp(-m / fs_ / 0.01));
     c.choke(choked_ > 1e-3 ? choked_ : 0.0);

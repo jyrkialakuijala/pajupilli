@@ -3,7 +3,7 @@
 // 1. Slurs (research/bass_slurs.md): which notes of a part are joined to the one before without a
 // stroke of the right hand, decided from the whole part before it is played (-play), as the guitarists' are (src/jazzplan.h).
 //   - Slurs: hammer-ons and pull-offs of one to four semitones (an upright's hand: two, and mostly high on the neck or off an
-//     open string), from the note off the beat into the beat rather than the other way; hardly into the one of the bar, never into an accent;
+//     open string), from the note off the beat into the beat rather than the other way; hardly into the one of the bar, seldom into an accent (one in eight of those that would be);
 //     in pairs, three in a row only in a chromatic run.
 //   - A half step with time for it: one finger slid (the upright's and the fretless's way, an electric's sometimes).
 //   - Chromatic runs: one stroke, then up to three slurs (an electric, a finger a fret), or one finger gliding (an upright, two).
@@ -24,7 +24,7 @@
 //   blues   the minor third lingered on, then up into the major third, where the chord has the flat seventh; slurs as in jazz; its notes short in
 //           a shuffle (the space is the groove), long in a slow one, and a little behind the beat.
 // Upright: a one-finger slide low on the neck, a hammer higher up. Electric: a hammer. A part on the grid only.
-// PJ_BASS_ORN scales how often (0: none), PJ_BASS_SLURS the slurs, PJ_BLUES_SHORT (x) and PJ_BLUES_BACK (ms) the blues's note lengths and time.
+// PJ_BASS_ORN scales how often (0: none), PJ_BASS_SLURS its slurs alone (PJ_BASS_SLUR, part 1's, scales them too: 0 and every note is plucked), PJ_BLUES_SHORT (x) and PJ_BLUES_BACK (ms) the blues's note lengths and time.
 #pragma once
 
 #include <string>
@@ -121,7 +121,8 @@ struct BassOrnPlan {
 // band: the other players' notes (t, off, key); beatLen: a quarter (s); bar: quarters; style: 1 jazz, 2 blues (else none); electric: frets.
 struct BassOrnBand { double t, off; int key; };
 BassOrnPlan planBassOrn(const std::vector<BassOrnNote>& notes, const std::vector<BassOrnBand>& band, double beatLen, double bar, int style, bool electric, int seed);
-// Blues: the chords' roots on I, IV and V mostly, the flat seventh in most of the bars with chords.
+// Blues: the chords' roots on I, IV and V mostly, the flat seventh in most of the bars with chords; or, the band sparse or none, the bass's
+// bars nearly all on them and the blue notes of the tonic (b3, b5, b7) a tenth of the notes, against a major third or with the b5.
 bool readsBlues(const std::vector<BassOrnNote>& bass, const std::vector<BassOrnBand>& band, double bar, std::string* why);
 
 }  // namespace pajupilli

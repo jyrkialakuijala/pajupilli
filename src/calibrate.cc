@@ -1,4 +1,5 @@
 #include "plate.h"
+#include "learningbare.h"
 #include "calibrate.h"
 #include "saxwall.h"
 #include "lipcontact.h"
@@ -1730,7 +1731,7 @@ static void breathLine(const Instrument& inst, double a4, int lo, int hi, Calibr
     for (int t = 0; t < nThreads; ++t)
       pool.emplace_back([&] {
         Flute::glassSilent = true;
-        SaxWall::calibrating = true;  // (the calibration learns the bare instrument: src/saxwall.h)
+        learningBare() = true;  // (the calibration learns the bare instrument: src/learningbare.h)
         for (size_t i; (i = next.fetch_add(1)) < list.size();) {
           [[maybe_unused]] SeedAuditScope trial;
           const int m = list[i].first;
@@ -1782,7 +1783,7 @@ static Calibration learn(const Instrument& inst, double a4, int lo, int hi) {
   for (int t = 0; t < nThreads; ++t)
     pool.emplace_back([&] {
       Flute::glassSilent = true;
-      SaxWall::calibrating = true;  // (the calibration learns the bare instrument: src/saxwall.h)
+      learningBare() = true;  // (the calibration learns the bare instrument: src/learningbare.h)
       for (int m; (m = next.fetch_add(1)) <= hi;) {
         [[maybe_unused]] SeedAuditScope trial;  // (the seed audit: each note's trials apart from the rest; nothing otherwise)
         tBreathOut = line ? &breath[m] : nullptr;
@@ -1865,7 +1866,7 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
                             "PJ_TONETRY", "PJ_TONES=", "PJ_RETONGUE=", "PJ_SEQ_SEED=", "PJ_CALSCAN=", "PJ_REEDPROBE=", "PJ_SAX_WALL",
                             // (nor a reed's tonguing in a line: its "du", the double tongue's "ku", the director's runs)
                             "PJ_REED_DU", "PJ_REED_KU_", "PJ_REED_GU_", "PJ_BSN_KU_", "PJ_BSN_TURU=", "PJ_REED_DOUBLE", "PJ_REED_LINE_TU=",
-                            "PJ_REED_TONGUE_TRACE="})
+                            "PJ_REED_TONGUE_TRACE=", "PJ_REED_KIN="})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }

@@ -24,6 +24,11 @@ __attribute__((simd("notinbranch"))) float cosf(float) noexcept;
 #endif
 
 namespace pajupilli {
+namespace math {
+inline constexpr double kPi = 3.14159265358979323846;
+inline constexpr double kSqrt2 = 1.41421356237309504880;
+inline constexpr double kLn2 = 0.69314718055994530942;
+}  // namespace math
 // tanh by one exponential (the library's goes by expm1 and takes three times as long): within
 // 2e-16 of it; small arguments by their series (the quotient would lose their last digits).
 inline double fastTanh(double x) {
@@ -60,8 +65,8 @@ inline constexpr uint64_t kExp2Tab[64] = {
 // absolute terms, no branch; a NaN stays a NaN. A third of fastTanh's time (the library's exp is a call).
 inline double tableTanh(double x) {
   x = std::min(std::max(x, -19.0), 19.0);
-  const double kd = std::nearbyint(x * (128 / M_LN2));
-  const double r = 2 * x - kd * (M_LN2 / 64);
+  const double kd = std::nearbyint(x * (128 / math::kLn2));
+  const double r = 2 * x - kd * (math::kLn2 / 64);
   const int64_t ki = int64_t(kd);
   const uint64_t bits = kExp2Tab[ki & 63] + (uint64_t(ki >> 6) << 52);
   double s;

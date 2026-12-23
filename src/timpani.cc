@@ -1,10 +1,13 @@
 #include "timpani.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <complex>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #include "director.h"
 #include "knob.h"
@@ -56,12 +59,13 @@ double mainT60(double ka) {
 // calf in Romantic (pieceEra 3), and mylar in modern/dry -seq (pieceEra 0); 0 restores mylar always.
 int timpHeadKind() {
   static const int kExplicit = [] {
-    const char* e = std::getenv("PJ_TIMP_HEAD");
-    if (!e || !*e || std::strcmp(e, "auto") == 0) return -1;
-    if (std::strcmp(e, "calf") == 0) return 1;
-    if (std::strcmp(e, "goat") == 0) return 2;
-    if (std::strcmp(e, "mylar") == 0) return 0;
-    return std::clamp(std::atoi(e), 0, 2);
+    const std::string w = knobWord("PJ_TIMP_HEAD");
+    if (w.empty() || w == "auto") return -1;
+    if (w == "mylar" || w == "0") return 0;
+    if (w == "calf" || w == "1") return 1;
+    if (w == "goat" || w == "2") return 2;
+    std::fprintf(stderr, "PJ_TIMP_HEAD=%s: not auto, mylar (0), calf (1) or goat (2): auto used\n", w.c_str());
+    return -1;
   }();
   if (kExplicit >= 0) return kExplicit;
   static const bool kEraHead = knob("PJ_TIMP_ERA_HEAD", 1) > 0;
@@ -118,7 +122,7 @@ Kettle::Kettle(double fs, int index) : fs_(fs), dt_(1 / fs) {
   h.stretch = knob("PJ_TIMP_STRETCH", 9e5) * (headKind == 1 ? 0.5 : headKind == 2 ? 0.7 : 1.0);
   // Route kettle head mode-split seed through streamSeed (PJ_TIMP_STREAMSEED=1, OrchestraReview Percussion #12; 0 restores 61 + index).
   static const bool kTimpSeed = knob("PJ_TIMP_STREAMSEED", 1) > 0;
-  h.seed = kTimpSeed ? uint32_t(streamSeed(Stream::kTimpaniHead, uint32_t(index))) : 61 + uint32_t(index);
+  h.seed = kTimpSeed ? streamSeed(Stream::kTimpaniHead, uint32_t(index)) : 61 + uint32_t(index);
   head_.reset(new Membrane(fs, h));
   const int n = head_->modes();
   // Localized 3-fingertip hand-damping pad at the playing spot (0.75 R, pi) so hand muting damps
@@ -280,6 +284,12 @@ void Kettle::retune() {
   if (glideLen_ > 0) {
     hzFrom_ = hzCur_;
     tFrom_ = tCur_;
+    hzLog_.resize(size_t(n));
+    tLog_.resize(size_t(n));
+    for (int k = 0; k < n; ++k) {
+      hzLog_[k] = std::log(hzTo_[k] / hzFrom_[k]);
+      tLog_[k] = std::log(tTo_[k] / tFrom_[k]);
+    }
     for (int e = 0; e < 2; ++e) {
       wReFrom_[e] = wRe_[e];
       wImFrom_[e] = wIm_[e];
@@ -306,8 +316,8 @@ void Kettle::glide() {
   glideAt_ = std::min(glideLen_, glideAt_ + glideEvery_);
   const double u = 0.5 - 0.5 * std::cos(kPi * glideAt_ / glideLen_);
   for (int k = 0; k < n; ++k) {
-    hzCur_[k] = hzFrom_[k] * std::exp(u * std::log(hzTo_[k] / hzFrom_[k]));
-    tCur_[k] = tFrom_[k] * std::exp(u * std::log(tTo_[k] / tFrom_[k]));
+    hzCur_[k] = hzFrom_[k] * std::exp(u * hzLog_[k]);
+    tCur_[k] = tFrom_[k] * std::exp(u * tLog_[k]);
     h.setMode(k, hzCur_[k], tCur_[k], mass_[k]);
   }
   h.update();
@@ -341,6 +351,16 @@ void Kettle::reset() {
   for (Mallet& ml : mallet_) {
     ml.on = false;
     ml.lastX = 0;
+  }
+  if (glideLen_ > 0) {  // (the pedal on its way: it arrives. Left between, the next stroke at that pitch found it "tuned")
+    hzCur_ = hzTo_;
+    tCur_ = tTo_;
+    for (int e = 0; e < 2; ++e) {
+      wRe_[e] = wReTo_[e];
+      wIm_[e] = wImTo_[e];
+    }
+    for (int k = 0; k < head_->modes(); ++k) head_->setMode(k, hzCur_[k], tCur_[k], mass_[k]);
+    head_->update();
   }
   glideLen_ = 0;
   quiet_ = 0;
@@ -427,14 +447,16 @@ float Kettle::sample(float& side) {
     // while keeping default medium identical to the calibrated 28 g felt.
     struct MalletSpec { double kScale, mScale; };
     static const MalletSpec kMal = []() -> MalletSpec {
-      const char* m = std::getenv("PJ_TIMP_MALLET");
-      if (!m || !*m || std::strcmp(m, "auto") == 0 || std::strcmp(m, "medium") == 0) return {1.0, 1.0};
-      if (std::strcmp(m, "soft") == 0 || std::strcmp(m, "flannel") == 0) return {0.35, 1.18};
-      if (std::strcmp(m, "hard") == 0 || std::strcmp(m, "staccato") == 0) return {4.0, 0.85};
-      if (std::strcmp(m, "wood") == 0 || std::strcmp(m, "leather") == 0 || std::strcmp(m, "hip") == 0)
-        return {25.0, 0.68};
-      const double s = std::clamp(std::atof(m), 0.1, 40.0);
-      return {s > 0 ? s : 1.0, 1.0};
+      const std::string m = knobWord("PJ_TIMP_MALLET");
+      if (m.empty() || m == "auto" || m == "medium") return {1.0, 1.0};
+      if (m == "soft" || m == "flannel") return {0.35, 1.18};
+      if (m == "hard" || m == "staccato") return {4.0, 0.85};
+      if (m == "wood" || m == "leather" || m == "hip") return {25.0, 0.68};
+      const char* end = nullptr;
+      double s = 0;
+      if (parseDoubleC(m.c_str(), &end, &s) && !*end && std::isfinite(s)) return {std::clamp(s, 0.1, 40.0), 1.0};
+      std::fprintf(stderr, "PJ_TIMP_MALLET=%s: not auto, medium, soft, hard, wood or a stiffness 0.1 .. 40: medium used\n", m.c_str());
+      return {1.0, 1.0};
     }();
     static const double kK = knob("PJ_TIMP_K", 1.6e8) * kMal.kScale;
     static const double kA = knob("PJ_TIMP_ALPHA", 2.54);
@@ -480,6 +502,10 @@ float Kettle::sample(float& side) {
   const float mono = 0.5f * (y[0] + y[1]);
   side = 0.5f * (y[0] - y[1]) + float(pan_) * mono;
   if (!std::isfinite(mono)) {
+    static std::atomic<long> lost{0};  // (silenced here, so the voice never sees it: said here, the first and the hundredth)
+    const long l = ++lost;
+    if (l == 1 || l == 100)
+      std::fprintf(stderr, "a kettledrum's model ran out of numbers (at %.1f Hz): set still (%ld by now)\n", f11_, l);
     reset();
     asleep_ = true;
     side = 0;
@@ -498,7 +524,7 @@ float Kettle::sample(float& side) {
 }
 
 TimpaniModel::TimpaniModel(const Instrument& inst) : Tube(inst) {
-  for (int i = 0; i < 5; ++i) k_.emplace_back(new Kettle(inst.fs, i));
+  for (int i = 0; i < 5; ++i) k_.push_back(std::make_unique<Kettle>(inst.fs, i));
 }
 
 void TimpaniModel::resetAir() {
@@ -555,6 +581,8 @@ TimpaniPlayer::TimpaniPlayer(TimpaniModel& m) : Performer(m), m_(m) {
   std::fill(dampAt_, dampAt_ + 8, -1.0);
   std::fill(lastStroke_, lastStroke_ + 8, -1.0);
   std::fill(rollKey_, rollKey_ + 8, -1);
+  std::fill(heldKey_, heldKey_ + 8, -1);
+  std::fill(ownerKey_, ownerKey_ + 8, -1);
 }
 
 double TimpaniPlayer::ur() { return rng_.unit(); }
@@ -578,7 +606,7 @@ int TimpaniPlayer::chooseDrum(int midi) {
   const int home = drumFor(midi);
   static const bool kSpread = knob("PJ_TIMP_SPREAD", 1) > 0;
   const double f = midiHz(midi);
-  auto tunedTo = [&](int d) { return std::fabs(std::log2(m_.kettle(d).pitch() / f)) * 1200 < 20; };  // (by ear: within 20 c)
+  auto tunedTo = [&](int d) { return std::fabs(std::log2(unbent(d) / f)) * 1200 < 20; };  // (by ear: within 20 c)
   auto ringing = [&](int d) {
     const Kettle& k = m_.kettle(d);
     return !k.asleep() && !handOn_[d] && lastStroke_[d] >= 0 && now_ - lastStroke_[d] < 0.5 * k.t60Main();
@@ -656,7 +684,11 @@ double TimpaniPlayer::earCents(int midi) const {
   return w > 0 ? std::clamp(c, -kLim, kLim) : 0.0;
 }
 
+// The pitch a drum is tuned to with the wheel at rest: what the wheel has bent it by, taken off.
+double TimpaniPlayer::unbent(int d) const { return bent_[d] != 0 ? m_.kettle(d).pitch() * std::exp2(-bent_[d] / 1200) : m_.kettle(d).pitch(); }
+
 void TimpaniPlayer::noteOn(int midi, int velocity) {
+  if (midi < 0 || midi > 127) return;  // (no such key: the lists below are a key each)
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
@@ -665,14 +697,15 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   const double f0 = midiHz(midi);
   // (the same key again on a drum already tuned to it, by ear or not: the pedal left where it is,
   // a roll's strokes on one head; a new key: the pedal set by ear)
-  const bool same = std::fabs(std::log2(k.pitch() / f0)) * 1200 < 20;
-  const double f = same ? k.pitch() : f0 * std::exp2(earCents(midi) / 1200);
+  const bool same = std::fabs(std::log2(unbent(d) / f0)) * 1200 < 20;
+  const double f = same ? unbent(d) : f0 * std::exp2(earCents(midi) / 1200);
   cents_[midi & 127] = 1200 * std::log2(f / f0);
   static const bool kBend = knob("PJ_TIMP_BEND", 1) > 0;
   if (kBend) {
     bendDrum_ = d;
-    bendBase_ = same ? f * std::exp2(-bendNow_ / 1200) : f;
-    k.tune(bendBase_ * std::exp2(bendNow_ / 1200));
+    bendBase_ = f;
+    if (!same || bent_[d] != bendNow_) k.tune(bendBase_ * std::exp2(bendNow_ / 1200));
+    bent_[d] = bendNow_;
   } else {
     k.tune(f);
   }
@@ -719,6 +752,9 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   lastStroke_[d] = now_;
   onAt_[midi] = now_;
   drumOf_[midi] = d;
+  ownerKey_[d] = midi;
+  for (int o = 0; o < m_.kettles(); ++o)  // (the key moved to another drum: its roll on the old one is over)
+    if (o != d && heldKey_[o] == midi) heldKey_[o] = rollKey_[o] = -1;
   // Clashing-kettle automatic muffling (PJ_TIMP_MUFFLE_CLASH=1, OrchestraReview Percussion #11):
   // when striking kettle d, damp any other unrolled kettle tuned a semitone or tritone away so
   // sympathetic ring never muddies the new harmony (0: leave neighbouring kettles open).
@@ -728,9 +764,14 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
       if (o == d || handOn_[o] || rollKey_[o] >= 0) continue;
       const double op = m_.kettle(o).pitch();
       if (op <= 0) continue;
-      const int om = int(std::lround(69.0 + 12.0 * std::log2(op / 440.0)));
-      const int pc = ((midi - om) % 12 + 12) % 12;
+      // (drum against drum: at another concert pitch than 440 Hz, both are off the keys alike)
+      const int apart = int(std::lround(12.0 * std::log2(k.pitch() / op)));
+      const int pc = (apart % 12 + 12) % 12;
       if (pc == 1 || pc == 6 || pc == 11) {
+        if (pend_[o].due >= 0) {  // (a written roll's stroke still waiting there: it goes before the hand, not after)
+          strike(o, pend_[o].speed, pend_[o].r, pend_[o].th, pend_[o].hard);
+          pend_[o].due = -1;
+        }
         m_.kettle(o).damp(true);
         handOn_[o] = true;
         dampAt_[o] = -1;
@@ -739,14 +780,25 @@ void TimpaniPlayer::noteOn(int midi, int velocity) {
   }
   // A held key's roll: with the mod wheel (CC 1) or flutter up at once; or, with PJ_TIMP_ROLL, after 0.6 s held.
   // (PJ_TIMP_MODROLL=1: answer MIDI CC 1 modWheel_ as well as flutter_; 0: flutter_ only, as before.)
+  // (begun and ended while the key is held: heldRoll)
+  heldKey_[d] = midi;
+  rollKey_[d] = -1;
+  rollVel_[d] = velocity;
+  heldRoll(d);
+}
+
+// Whether the key held on this drum rolls now: begun when the wheel comes up under it (or its time has come), ended when
+// the wheel goes down. (Until 2026-12-22 only the wheel at the key's stroke was read.)
+void TimpaniPlayer::heldRoll(int d) {
   static const bool kHeldRoll = knob("PJ_TIMP_ROLL", 0) > 0, kModRoll = knob("PJ_TIMP_MODROLL", 1) > 0;
-  const double wheelCtl = std::max(flutter_, kModRoll ? modWheel_ : 0.0);
-  if (wheelCtl > 0.05 || kHeldRoll) {
-    rollKey_[d] = midi;
-    rollVel_[d] = velocity;
-    rollNext_[d] = now_ + (wheelCtl > 0.05 ? 1 / rollRate(d) : 0.6);
-  } else {
+  const int key = heldKey_[d];
+  if (key < 0) return;
+  const bool wheel = std::max(flutter_, kModRoll ? modWheel_ : 0.0) > 0.05;
+  if (!wheel && !(kHeldRoll && now_ - onAt_[key] >= 0.6 - 1e-6)) {
     rollKey_[d] = -1;
+  } else if (rollKey_[d] < 0) {
+    rollKey_[d] = key;
+    rollNext_[d] = std::max(now_, wheel ? lastStroke_[d] + 1 / rollRate(d) : now_);
   }
 }
 
@@ -768,21 +820,28 @@ void TimpaniPlayer::noteOff(int midi) {
   if (midi < 0 || midi > 127) return;
   const int d = drumOf_[midi];
   if (d < 0) return;
+  drumOf_[midi] = -1;  // (let go once: a second note-off has nothing to damp)
   if (rollKey_[d] == midi) rollKey_[d] = -1;
+  if (heldKey_[d] == midi) heldKey_[d] = -1;
+  // (the drum is still this key's: no other key struck on it since. Its own later strokes, a roll's, do not keep the hand
+  // off it; PJ_TIMP_ROLLDAMP=0: they do, as before 2026-12-22, so a roll rang on)
+  static const bool kRollDamp = knob("PJ_TIMP_ROLLDAMP", 1) > 0;
+  const bool mine = ownerKey_[d] == midi && (kRollDamp || lastStroke_[d] <= onAt_[midi] + 1e-9);
   static const bool kNoteLen = knob("PJ_TIMP_NOTELEN", 1) > 0;
   const double dur = now_ - onAt_[midi];
   const double minDur = kNoteLen ? 0.14 : 0.22;
   if (hold_) {
-    if (dur >= minDur && lastStroke_[d] <= onAt_[midi] + 1e-9) holdDamp_[d] = true;
+    if (dur >= minDur - 1e-6 && mine) holdDamp_[d] = true;
     return;
   }
   // A note held long enough for the hand to get there is damped, unless the drum is struck
   // again first; a short one rings on (fast passages are not damped stroke by stroke).
   // Under PJ_TIMP_NOTELEN=1 (OrchestraReview Percussion #17), medium notes (0.14..0.22 s) ring
   // briefly before damping (0.24..0.18 s) and long held notes damp promptly (0.15..0.09 s).
-  if (dur >= minDur && lastStroke_[d] <= onAt_[midi] + 1e-9) {
+  // (the times to a microsecond: now_ is a sum of blocks, and a note of just 0.14 s fell on either side of it)
+  if (dur >= minDur - 1e-6 && mine) {
     const double wait = !kNoteLen   ? 0.15
-                        : dur < 0.22 ? 0.24 - 0.75 * (dur - 0.14)
+                        : dur < 0.22 - 1e-6 ? 0.24 - 0.75 * (dur - 0.14)
                                      : std::clamp(0.15 - 0.12 * (dur - 0.22), 0.09, 0.15);
     dampFrom_[d] = now_;
     dampAt_[d] = now_ + wait;
@@ -798,6 +857,7 @@ void TimpaniPlayer::render(float* out, int n) {
         strike(d, pend_[d].speed, pend_[d].r, pend_[d].th, pend_[d].hard);
         pend_[d].due = -1;
       }
+      heldRoll(d);
       if (rollKey_[d] >= 0 && now_ >= rollNext_[d]) {
         // The roll's next stroke: the hands alternating 12 cm apart, a little softer than the
         // first, at the level now (the expression; the mod wheel's depth when it rolls).
@@ -819,7 +879,8 @@ void TimpaniPlayer::render(float* out, int n) {
         }
         strike(d, 0.85 * malletSpeed(rollVel_[d]) * level * wheel * (1 + 0.12 * (ur() - 0.5)) * (1 - 0.04 * hEff * hs),
                r + 0.02 * hEff * hs, th, fastPow(1.3, -hEff * hs));
-        rollNext_[d] = now_ + (1 + 0.1 * (ur() - 0.5)) / rollRate(d);
+        // (from the time it was due, not the block it fell in: the blocks' rounding does not add up along the roll)
+        rollNext_[d] = std::max(now_, rollNext_[d] + (1 + 0.1 * (ur() - 0.5)) / rollRate(d));
       }
       if (dampAt_[d] >= 0 && now_ >= dampAt_[d]) {
         if (lastStroke_[d] <= dampFrom_[d] + 1e-9) {
@@ -839,7 +900,10 @@ void TimpaniPlayer::render(float* out, int n) {
       const double want = std::clamp(bendCents() * roll_, -700.0, 700.0);
       if (std::fabs(want - bendNow_) > 0.5 && now_ >= bendNext_) {
         bendNow_ = want;
-        if (bendDrum_ >= 0) m_.kettle(bendDrum_).tune(bendBase_ * std::exp2(want / 1200), 16, kStep);
+        if (bendDrum_ >= 0) {
+          m_.kettle(bendDrum_).tune(bendBase_ * std::exp2(want / 1200), 16, kStep);
+          bent_[bendDrum_] = want;
+        }
         bendNext_ = now_ + kStep;
       }
     }

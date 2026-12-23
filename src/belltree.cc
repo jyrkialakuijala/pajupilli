@@ -17,7 +17,9 @@ BellTreeModel::BellTreeModel(const Instrument& inst) : Tube(inst), set_(inst.fs)
   // largest: 4 kHz), evenly in log; each its first three cup modes (1, 1.62,
   // 2.43 x), the higher ones a little shorter; brass rings long (T60 2.5 s at
   // the bottom, 1.4 s at the top).
-  static const double lo = knob("PJ_BELLTREE_LO", 4000), hi = knob("PJ_BELLTREE_HI", 11000);
+  static const double lo = knobFrom("PJ_BELLTREE_LO", 4000, 0, true, "a frequency (Hz)"),
+                      hi = std::min(knobFrom("PJ_BELLTREE_HI", 11000, 0, true, "a frequency (Hz)"), 19000.0),  // (over it a bell has no mode to ring)
+                      ring = knobFrom("PJ_BELLTREE_T60", 1.0, 0, true, "a ring's length");
   const double ratio[3] = {1, 1.62, 2.43}, level[3] = {1, 0.6, 0.35};
   Rng h(streamSeed(Stream::kBellTreeBuild));
   for (int b = 0; b < kBells; ++b) {
@@ -31,7 +33,7 @@ BellTreeModel::BellTreeModel(const Instrument& inst) : Tube(inst), set_(inst.fs)
       const double f = f0 * ratio[k] * (1 + 0.01 * (h.unit() - 0.5));
       if (f > 19500) break;
       def.freq[n] = float(f);
-      def.t60[n] = float((1.4 + 1.1 * b / double(kBells - 1)) / (1 + 0.3 * k) * knob("PJ_BELLTREE_T60", 1.0));
+      def.t60[n] = float((1.4 + 1.1 * b / double(kBells - 1)) / (1 + 0.3 * k) * ring);
       def.exc[n] = 1;
       def.rad[n] = float(level[k] / ratio[k]);
       def.side[n] = float(0.6 * def.rad[n] * (h.unit() < 0.5 ? 1 : -1) * (b % 2 ? 1 : -1));
@@ -46,16 +48,16 @@ BellTreeModel::BellTreeModel(const Instrument& inst) : Tube(inst), set_(inst.fs)
 void BellTreeModel::sweep(double speed, double dur) {
   next_ = 0;
   at_ = 0;
-  step_ = std::max(dur, 0.05) * fs_ / kBells;
+  step_ = std::max(dur, 0.05) * fs_ / (kBells - 1);  // (the last bell dur after the first)
   speed_ = speed;
 }
 
 float BellTreeModel::sample() {
-  // The beater reaching the next bell: struck (brass on brass, ~0.05 ms),
+  // The beater reaching the next bell: struck (brass on brass, ~0.02 ms by Hertz: a sample),
   // each a little harder or softer as the hand slides.
   while (next_ < kBells && at_ >= next_ * step_) {
     const double jit = 0.8 + 0.4 * rng_.unit();
-    set_.strike(next_, 0.003, speed_ * jit, 1e10, 1.5);  // (the beater lighter than the bells)
+    set_.strike(next_, 0.003, speed_ * jit, 1e10, 1.5);  // (the beater, 3 g: lighter than the five lowest bells, up to twice the highest)
     ++next_;
   }
   at_ += 1;
@@ -70,6 +72,8 @@ void BellTreeModel::resetAir() {
   set_.reset();
   next_ = kBells;
   at_ = 0;
+  last_ = 0;
+  side_.clear();
 }
 
 const float* BellTreeModel::takeSide(int n) {

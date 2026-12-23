@@ -46,9 +46,13 @@ StickSnare::StickSnare(double fs, const SnareSpec& spec) : snare_(fs, spec), fs_
   for (int i = 0; i < 9; ++i) hoop_.push_back(make(hf[i], ht[i], hg[i], i % 2 ? 0.25 : -0.25));
 }
 
+static double strokeMass() {
+  static const double k = knobFrom("PJ_SSNARE_MASS", 0.6, 0, true, "a mass, x every stroke's");  // (9 g at the tip)
+  return k;
+}
+
 void StickSnare::stick(int hand, double speed, double r, double theta, double mass) {
-  static const double kMass = knob("PJ_SSNARE_MASS", 0.6);  // (x every stroke's mass: 9 g at the tip)
-  mass *= kMass;
+  mass *= strokeMass();
   // Two sticks: a stroke while this hand's stick is still down on the head (or on its way) is the
   // other's when that one is free; with both down it waits until this one is off the head, lifted
   // at 0.5 m/s (PJ_SSNARE_STICKS 0: the stick thrown again at once from over the head, its force
@@ -73,7 +77,12 @@ void StickSnare::stick(int hand, double speed, double r, double theta, double ma
 
 void StickSnare::throwStick(Stick& s, double speed, double r, double theta, double mass) {
   lastSpeed_ = speed;
-  lastRim_ = mass > 0.02;  // (rimShot throws 0.03 kg * kMass; keep its click cap calibrated)
+  lastRim_ = mass > 0.02 * strokeMass();  // (rimShot's 0.03 kg against a stroke's 0.015, both x strokeMass; until 2026-12-20 against 0.02 as it is: never)
+  // (the wires' brightness: a harder stroke's at once; a softer one's blended from what the last left ringing, gone with
+  // the rattle, ~0.12 s)
+  const double left = speed < wireSpeed_ ? std::exp(-strokeAge_ / 0.12) : 1.0;
+  wireSpeed_ = speed + (wireSpeed_ - speed) * left;
+  strokeAge_ = 0;
   Membrane& b = snare_.batter();
   b.shape(std::min(r, 0.95) * R_, theta, s.phi.data());
   double g = 0;
@@ -155,6 +164,8 @@ void StickSnare::reset() {
   for (Ring& r : stickRing_) r.x = r.v = 0;
   for (Ring& r : hoop_) r.x = r.v = 0;
   hpC_ = lastC_ = hpW_ = lastW_ = side_ = 0;
+  lastSpeed_ = wireSpeed_ = 1;
+  strokeAge_ = 1e9;
   lastF_ = 0;
   lastRim_ = false;
   quiet_ = 0;
@@ -234,7 +245,8 @@ float StickSnare::sample() {
   const float aC = float(std::exp(-2 * kPi * top * dt_));
   hpC_ = aC * (hpC_ + float(F) - lastC_);
   lastC_ = float(F);
-  // (the stick's speed brightens the click up to 3.5 m/s, not past it (PJ_SSNARE_SPMAX, 1; 2 as on 2026-12-12: the open rim shot
+  // (with PJ_SSNARE_VELBRIGHT 1, the default, the click brightens up to 3.5 x 1.8 = 6.3 m/s, the rim shot's up to 3.4; with 0
+  // as before it: up to 3.5 m/s, not past it (PJ_SSNARE_SPMAX, 1; 2 as on 2026-12-12: the open rim shot
   // at v127 6.7 dB over its 2026-12-11 level, the snare itself unchanged))
   static const double kSpMax = knob("PJ_SSNARE_SPMAX", 1.0);
   // Hertz contact stiffening & wire crispness rising with stick speed (PJ_SSNARE_VELBRIGHT=1,
@@ -252,7 +264,12 @@ float StickSnare::sample() {
     hpW_ = aW * (hpW_ + wf - lastW_);
     lastW_ = wf;
     static const float kWireBright = float(knob("PJ_SSNARE_WIREBRIGHT", 2.2));
-    const float wSp = float(std::pow(std::clamp(lastSpeed_ / 2.2, 0.05, 2.8), 1.25));
+    // (up with a harder stroke within a millisecond, down over 60 ms: a ghost note does not cut what an accent left
+    // ringing; until 2026-12-20 the gain jumped with every stroke)
+    static const double kUp = 1 - std::exp(-1 / (0.0005 * fs_)), kDown = 1 - std::exp(-1 / (0.06 * fs_));
+    strokeAge_ += dt_;
+    wireSpeed_ += (lastSpeed_ - wireSpeed_) * (lastSpeed_ > wireSpeed_ ? kUp : kDown);
+    const float wSp = float(std::pow(std::clamp(wireSpeed_ / 2.2, 0.05, 2.8), 1.25));
     wireSnap = kWireBright * wSp * float(kRho / (2 * kPi * 0.10 * 0.75)) * hpW_;
   }
   y += rn + click + wireSnap;
@@ -284,6 +301,7 @@ float StickSnareModel::sample() {
   // (As the brushed snare's: the microphones' pressure, scaled.)
   static const float g = float(knob("PJ_SSNARE_OUT", 1.0 / 8));
   last_ = g * d_.sample();
+  if (side_.size() > 1 << 15) side_.clear();  // (nobody takes it: no room)
   side_.push_back(g * float(outScale()) * d_.side());
   return finish(last_);
 }
@@ -294,14 +312,15 @@ double StickSnarePlayer::ur() { return rng_.unit(); }
 
 void StickSnarePlayer::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kStickSnarePlayer, s));
+  m_.drum().reseed(s);
   m_.drum().snare().hand(0).reseed(s, 0);
   m_.drum().snare().hand(1).reseed(s, 1);
 }
 
 double StickSnarePlayer::stickSpeed(int velocity, double dynamics) {
   // ~ velocity^1.75 (General MIDI's ~30 dB from 16 to 127; the drum gives a
-  // little less than linear): ghost notes (velocity 20 .. 40) 0.1 .. 0.6
-  // m/s, accents 3 .. 6.
+  // little less than linear): ghost notes (velocity 20 .. 40) 0.24 .. 0.8
+  // m/s, accents (90 .. 127) 3.3 .. 6, at the middle dynamics.
   static const double top = knob("PJ_SSNARE_VMAX", 6.0), ex = knob("PJ_SSNARE_VEXP", 1.75);
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   return top * fastPow(v, ex) * (0.75 + 0.5 * std::clamp(dynamics, 0.0, 1.0));
@@ -380,6 +399,7 @@ void StickSnarePlayer::rollStep(double dt) {
       const double w = std::clamp(rollVel_ / 127.0, 0.0, 1.0);
       const double rate = 2 * (6 + 3 * w);  // both hands
       const int h = (hand_ ^= 1);
+      since_ = 0;
       // Expression/pressure swells concert & kit buzz rolls (PJ_SSNARE_ROLLEXPR=1; 0: dyn_ only).
       static const bool kRollExpr = knob("PJ_SSNARE_ROLLEXPR", 1) > 0;
       const double rollDyn = std::clamp(dyn_ + (kRollExpr ? breathCtl_ : 0.0), 0.0, 1.0);

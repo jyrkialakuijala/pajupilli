@@ -67,7 +67,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = knob("PJ_CONGA_KNEE", 1500);
     s.head.split = 0.012;
     s.head.stretch = knob("PJ_CONGA_STRETCH", 4.5e6);
-    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, uint32_t(high ? 1 : 0))) : uint32_t(high ? 21 : 22);
+    s.head.seed = kHdSeed ? streamSeed(Stream::kHandDrumHead, uint32_t(high ? 1 : 0)) : uint32_t(high ? 21 : 22);
     s.pipeL = knob("PJ_CONGA_PIPE", 0.76);
     s.footA = 0.115;
     s.head.tension = tensionFor(s.head, f, s.pipeL, s.footA, true);
@@ -90,7 +90,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = knob("PJ_BONGO_KNEE", 2000);
     s.head.split = 0.012;
     s.head.stretch = knob("PJ_BONGO_STRETCH", 2.8e6);
-    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, uint32_t(high ? 3 : 2))) : uint32_t(high ? 23 : 24);
+    s.head.seed = kHdSeed ? streamSeed(Stream::kHandDrumHead, uint32_t(high ? 3 : 2)) : uint32_t(high ? 23 : 24);
     s.pipeL = knob("PJ_BONGO_PIPE", 0);  // (15 cm deep, as wide: no pipe, as the timbale)
     s.footA = 0.045;
     s.pipeQ = 8;
@@ -112,7 +112,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = knob("PJ_DARB_KNEE", 7000);
     s.head.split = 0.008;
     s.head.stretch = knob("PJ_DARB_STRETCH", 0.15e6)  /* (0.15e6: with the lighter damping of 2026-12-12, 0.3e6 took a v127 dum 8 dB over its 2026-12-11 level and up to 622 Hz, a crack and not a dum; at 0.15e6 its old 3.07 peak, 385 Hz; the teks unchanged) */  /* (stepped outright: a light head this tight blows up at 0.9e6) */;
-    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, 6u)) : 27u;
+    s.head.seed = kHdSeed ? streamSeed(Stream::kHandDrumHead, 6u) : 27u;
     s.bowlV = knob("PJ_DARB_BOWL", 0.0050);
     s.neckA = knob("PJ_DARB_NECK", 0.055);
     s.neckL = 0.20;
@@ -133,7 +133,7 @@ HandDrumSpec handSpec(int kind, bool high) {
     s.head.lossKnee = 3000;
     s.head.split = 0.004;
     s.head.stretch = knob("PJ_TIMBAL_STRETCH", 0.9e6);
-    s.head.seed = kHdSeed ? uint32_t(streamSeed(Stream::kHandDrumHead, uint32_t(high ? 5 : 4))) : uint32_t(high ? 25 : 26);
+    s.head.seed = kHdSeed ? streamSeed(Stream::kHandDrumHead, uint32_t(high ? 5 : 4)) : uint32_t(high ? 25 : 26);
     // (A 16 cm shell 36 cm across is no pipe: its air is mostly a mass on the
     // head, which the head's own air loading stands for. With the pipe model
     // its "first mode" at 315 Hz pulled the 330 Hz note to 224 Hz.)
@@ -301,6 +301,7 @@ void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, co
   lastSpeed_ = std::fabs(speed);
   static const bool kVelBright = knob("PJ_HD_VELBRIGHT", 1) > 0;
   const double vShare = lastSpeed_ / std::max(0.5, s_.vmax);
+  // (the same knob: every drum's and stroke's contact crack grows with the speed beside it)
   velClick_ = kVelBright ? std::pow(std::clamp(vShare / 0.45, 0.12, 2.5), 1.45) : 1.0;
   shapeAt(r, theta, s_.band * gs.band, k.phi, k.gPhi);
   k.r = r;
@@ -314,7 +315,7 @@ void HandDrum::throwStriker(Striker& k, double speed, double r, double theta, co
   k.muteForce = s_.muteForce * gs.muteForce;
   k.muteLeft = s_.muteTime * gs.muteTime;
   k.muteDamp = s_.muteDamp * gs.muteDamp;
-  head_.setDamping(std::max(gs.muteForce > 1.5 ? 14.0 : 1.0, muteDampMul_));
+  head_.setDamping(std::max(gs.headDamp, muteDampMul_));
   k.muteFade = 0.03;
   k.pend = false;
   if (gs.muteR >= 0) shapeAt(gs.muteR, theta, s_.band * 0.6, k.phiMute, k.gMute);
@@ -555,7 +556,12 @@ float HandDrum::sample() {
   hpC_ = aC_ * (hpC_ + Fall - lastC_);
   lastC_ = Fall;
   const float out = float(s_.gain * (yHead + footOut + shellOut + clickK_ * clickG_ * velClick_ * hpC_));
-  if (!std::isfinite(out)) { reset(); return 0; }
+  if (!std::isfinite(out)) {  // (said at the first and the hundredth, as Voice's)
+    if (++notFinite_ == 1 || notFinite_ == 100)
+      std::fprintf(stderr, "a hand drum's model ran out of numbers: set still (%ld by now)\n", notFinite_);
+    reset();
+    return 0;
+  }
   if (std::fabs(out) < 1e-6f && !st_[0].active && !st_[1].active && !st_[0].pend && !st_[1].pend && !ss_.active) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
@@ -659,8 +665,8 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   // The player's ear (PJ_HD_AIM): where the hand lands moves the stroke's level, further in louder (the head's
   // modes larger there; measured, 120 strokes at velocity 100, the level against the place: bongo 29 dB, conga
   // 21-26 dB per radius), the bongo's +-0.1 alone +-3 dB. A player hears that and plays for the sound: the
-  // stroke's speed takes back PJ_HD_AIM of the place's level (its scatter; a rebound stroke's deeper place half
-  // of that: still the bigger one). aimDr: what is taken back (a share of the radius), aimW its weight.
+  // stroke's speed takes back PJ_HD_AIM of the place's level (its scatter; a conga's rebound stroke's deeper
+  // place PJ_HD_REBOUNDW of that, all of it). aimDr: what is taken back (a share of the radius), aimW its weight.
   double aimDr = r - rHand, aimW = 1;
   const double th = -kPi / 2 + (hand ? -0.35 : 0.35) + 0.4 * (ur() - 0.5);
   HandDrum::Gesture g;
@@ -710,7 +716,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
         // strokes (the velocity here is the kit's, scaled: a file's 105 may arrive as 60), not against the
         // drum's mean, which the open tones on 63 pull up so that a slap never stood out (the panel, 2026-12-11:
         // latin100's 62 at 105 on 2 played a closed tone, its centroid ~420 Hz): 8 over its mean, or on 2 or 4 at
-        // its mean or over.
+        // 2 over it (a part all at one velocity stays closed tones).
         const double m62 = mute62Mean_ < 0 ? velocity : mute62Mean_;
         mute62Mean_ = m62 + 0.2 * (velocity - m62);
         if (velocity >= m62 + 8 || (onBeat && (on == 1 || on == 3) && velocity >= m62 + 2)) {
@@ -755,21 +761,18 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       partnerSpeed = ka ? 2.0 + 0.15 * ur() : 3.2;
     }
   }
-  // (PJ_DARB_TEK_CRACK=1, OrchestraReview Drums #10: brighten Egyptian darbuka tek/ka rim contact
-  // and give darbuka sakka slaps a crisp metallic rim crack; 0 restores prior generic hand-drum contact.)
-  static const bool kDarbCrack = knob("PJ_DARB_TEK_CRACK", 1) > 0;
+  // (the darbuka plays its own strokes, darbukaStroke: it does not come here)
   if (tek || ka) {
-    g.band = kDarbCrack && m_.kind() == 3 ? 0.38 : 0.6;
-    g.K = kDarbCrack && m_.kind() == 3 ? 3.2 : 1.7;
+    g.band = 0.6;
+    g.K = 1.7;
     g.mass = (ka ? 0.7 : 1.0) * (0.9 + 0.2 * ur());
     g.lift = 1.8;
-    if (kDarbCrack && m_.kind() == 3) g.click = 2.8 * (0.4 + 1.8 * v * v);
   } else if (m_.kind() != 2 && stroke != kTone) {
     if (stroke == kSlap) {
       r = 0.93 + 0.03 * ur();
       g.mass = 0.12 * (0.9 + 0.2 * ur());
       g.K = 14.0;
-      g.band = kDarbCrack && m_.kind() == 3 ? 0.25 : 0.35;
+      g.band = 0.35;
       g.lift = 2.0;  // (the fingertips snap off: a short, hard contact)
       // (4.5: a slap stands a little over the open tone, as measured on 2026-12-11 (v127 peak 2.4 against the tone's
       // 1.5), its first 30 ms centred at 812 Hz; 180, from 2026-12-12, put it 40 dB over the tone on a conga and
@@ -777,7 +780,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       static const double kSlapClick = knob("PJ_HD_SLAPCLICK", 4.5);
       // (a bongo's x1.5 (PJ_BONGO_SLAP): its slap 6 dB under its 2026-12-11 level without it, at it with this)
       static const double kBongoSlap = knob("PJ_BONGO_SLAP", 1.5);
-      g.click = kSlapClick * (m_.kind() == 1 ? kBongoSlap : kDarbCrack && m_.kind() == 3 ? 1.55 : 1.0) * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
+      g.click = kSlapClick * (m_.kind() == 1 ? kBongoSlap : 1.0) * (0.8 + 0.4 * ur());  // (the crack: the cupped fingers' air squeezed out)
       partnerSpeed *= 1.1;
     } else {
       r = 0.08 + 0.12 * ur();
@@ -802,6 +805,10 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       const double fMul = (kDeadMute && m_.kind() == 0) ? 1.35 : 1.0;
       const double tMul = (kDeadMute && m_.kind() == 0) ? 1.25 : 1.0;
       const double dMul = (kDeadMute && m_.kind() == 0) ? 1.50 : 1.0;
+      // (every closed tone's fingers lie across the whole head: asked by the force, over 1.5, it fell to a third of them
+      // at random until 2026-12-20, lens review T9a28dffe)
+      static const double kClosed = knob("PJ_CONGA_CLOSEDDAMP", 4);
+      if (kDeadMute && m_.kind() == 0) g.headDamp = kClosed;
       g.muteForce = (0.6 + 0.8 * ur()) * fMul;
       g.muteTime = (0.6 + 0.7 * ur()) * tMul;
       g.muteDamp = (0.7 + 0.6 * ur()) * dMul;
@@ -819,8 +826,10 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.muteTime = 0.2 + 0.2 * ur();
       g.muteDamp = 0.6 + 0.4 * ur();
       g.muteR = std::max(0.2, r);
+      aimDr = r - rHand, aimW = 0.5;  // (half: its own press on the head takes the rest)
     } else if (partner) {  // a lighter tone, further in: drier
       r -= 0.08 + 0.08 * ur();
+      aimDr = r - rHand;  // (both places' louder head taken back, as a rebound's: the partner's speed was made up for by it, as loud as the accent, until 2026-12-20)
     } else if (m_.kind() == 0 && ur() < (0.12 + 0.25 * v) * kRebound) {  // a rebound stroke into the head (conga)
       r = d.spec().where - 0.15 - 0.15 * ur();
       aimDr = r - rHand;
@@ -840,7 +849,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
       g.muteR = 0.92 + 0.04 * ur();
     }
   } else if (mute) {
-    g.muteForce = 3.0; g.muteTime = 2.0; g.muteDamp = 6.0; g.muteR = 0.65;
+    g.muteForce = 3.0; g.muteTime = 2.0; g.muteDamp = 6.0; g.muteR = 0.65; g.headDamp = 14;
   }
   // The timbalero's own strokes (PJ_TIMBAL_STROKES): the rimshot, the stick on the head by the rim and on
   // the rim at once (its share of the stick's mass on the steel, PJ_TIMBAL_RIMM kg); the cascara, the stick
@@ -895,8 +904,6 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
     const double perR = m_.kind() == 1 ? 29.0 : 23.5;
     partnerSpeed *= std::pow(10.0, kAim * aimW * perR * aimDr / 1.33 / 20);
   }
-  static const bool kLogHd = knob("PJ_HD_LOG", 0) > 0;
-  if (kLogHd) std::fprintf(stderr, "handdrum %.3f key %d v%d r %.3f mass %.3f K %.3f band %.3f speed %.3f mute %.2f\n", now_, midi, velocity, r, g.mass, g.K, g.band, speed * partnerSpeed, g.muteForce);
   if ((m_.kind() == 1 || m_.kind() == 2) && stroke != kSlap) g.click *= (0.2 + 2.5 * v * v);  // (the tone's crack; a slap's own click is its own)
   // (PJ_HD_VELBRIGHT=1, OrchestraReview Drums #2: monotonic >2 kHz velocity brightness on bongos &
   // timbales via velocity-dependent contact stiffness K (0.55x at v24 -> 1.85x at v127) and footprint
@@ -907,6 +914,8 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
     g.K *= 0.55 + 1.30 * uv * uv;
     g.band *= 1.15 - 0.37 * uv;
   }
+  static const bool kLogHd = knob("PJ_HD_LOG", 0) > 0;
+  if (kLogHd) std::fprintf(stderr, "handdrum %.3f key %d v%d r %.3f mass %.3f K %.3f band %.3f speed %.3f mute %.2f\n", now_, midi, velocity, r, g.mass, g.K, g.band, speed * partnerSpeed, g.muteForce);
   d.strike(speed * partnerSpeed, r, th, g, hand);
 }
 

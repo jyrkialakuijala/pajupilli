@@ -97,6 +97,10 @@ class AtmosphereModel : public Tube {
     int quiet = 0;
   };
 
+ public:
+  // (the player's or voice's number, its own draws; 0: as it was built)
+  void seed(unsigned s) { rng_.reseed(streamSeed(Stream::kAtmosphere, s)); }
+
  private:
   void controlStep() override {}
   float sample() override;
@@ -123,7 +127,7 @@ class AtmospherePlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { m_.seed(s); }
   bool setKnob(int k, double x) override;
 
  private:

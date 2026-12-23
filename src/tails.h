@@ -1,7 +1,7 @@
-// The tail and the start (Phrasing.md 2.2): on an instrument whose note dies away (the pianos, the
-// harp, the celesta, the vibraphone, the guitars, the kalimba, the dulcimer), a pianist makes a line
-// sing by striking each note against what is left of the last one, not as hard as written whatever
-// is left. src/decay_data.h has what is left (by key, at 0.25 .. 4 s) and what a velocity is worth.
+// The tail and the start (Phrasing.md 2.2): on a melodic decaying instrument (see tailInstrument()
+// in src/tails.cc for the authoritative roster), a player makes a line sing by striking each note
+// against what is left of the last one, not as hard as written whatever is left. src/decay_data.h
+// has what is left (by key, at 0.25 .. 4 s) and what a velocity is worth.
 //
 // Per part, its line: each onset's top note (a chord's top, not one a higher note sounds over, held by
 // its key or by the pedal while within 15 dB of its start: src/voicing.h soundsOver;
@@ -20,8 +20,8 @@
 //     falling or more). Not nearer: a new attack at another pitch is heard a few dB under a tail (a
 //     played jazz line's soft notes after its accents, 0.1-0.2 s apart, 2-7 dB under: meant, kept);
 //   - line notes under 0.1 s apart are a chord spread or a grace, not a line's step: left alone;
-//   - where the tail is gone (under -20 dB: the banjo's, the marimba's, the xylophone's after a
-//     moment, a grand's top octave's after 0.2 s), nothing: the new note is a new start (at -30 a
+//   - where the tail is gone (under -20 dB: a grand's top octave's after 0.2 s; the instruments whose notes go so
+//     everywhere, the banjo's, the marimba's, the xylophone's, are left out whole: tailInstrument), nothing: the new note is a new start (at -30 a
 //     played treble run rising 0.2 s a note had each note eased), the line phrased by its accents;
 //   - the change goes to the line note's whole chord (the hand moves as one).
 // Always at the reference: the written velocities (no drift of a line down through its eases). A
@@ -53,9 +53,15 @@ struct TailStats { int eased = 0, lifted = 0, line = 0; double easedDb = 0, lift
 std::vector<int> planTails(const std::vector<TailNote>& notes, const TailPart part[16],
                            const std::vector<std::pair<long, long>>& phrases, bool played, TailStats* st = nullptr);
 
-// What is left of a note of the instrument after t s (dB against its loudest; 0 before the table's
-// first point is reached, -90 at most). Rows smoothed (a vibraphone's motor, an FM piano's beating).
+// What is left of a note of the instrument after t s (dB against its loudest; 0 for t <= 0.05 s,
+// ramping linearly in dB from 0 dB at 0.05 s to the first measured column at 0.25 s, and clamped
+// to [-90, 0] dB). Rows smoothed (a vibraphone's motor, an FM piano's beating).
+// PJ_TAILS_RATES (1): default for both rate-space smoothing (PJ_TAILS_SMOOTH_RATES) and linear-in-t
+// interpolation (PJ_TAILS_LINEAR_TIME), which can also be overridden independently.
 double tailDb(const char* name, int key, double t);
+// Uncensored decay rate (dB/s, clamped to [1, 60]; 0 if no table exists for name) computed directly
+// from src/decay_data.h without PJ_TAILS_RATES smoothing or -90 dB floor inversion.
+double decayRateDbPerSec(const char* name, int key);
 bool tailInstrument(const char* name);
 
 }  // namespace pajupilli

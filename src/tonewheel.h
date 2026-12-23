@@ -67,6 +67,9 @@ std::array<double, 9> tonewheelLowerShaped(const std::array<double, 9>& low, int
 std::array<double, 2> tonewheelPedalFor(const std::array<double, 9>& upper, double clarity = 0);
 // The General MIDI program's registration (by the instrument's name).
 TonewheelRegistration tonewheelPreset(const std::string& name);
+// Whether one of the settings by hand (PJ_TONEWHEEL_UPPER, _LOWER, _PEDAL, _PERC, _VIB, _ROTARY) is there and readable:
+// empty is unset, anything else is said once and left out, so that the plan is not switched off for nothing.
+bool tonewheelByHand(const char* knobName);
 // The PJ_TONEWHEEL_* overrides (tests, by hand), over a preset or a plan's choice.
 void tonewheelOverrides(TonewheelRegistration& r);
 
@@ -217,9 +220,12 @@ class TonewheelPlayer : public Performer {
   // A plan's note (src/tonewheelplan.h): on its division (TonewheelModel::Division).
   void noteOnManual(int div, int midi, int velocity);
   void noteOffManual(int div, int midi);
-  void setRegistration(const TonewheelRegistration& r) { m_.setRegistration(r); rotaryFast_ = r.rotaryFast; m_.setRotaryFast(r.rotaryFast); }
+  void setRegistration(const TonewheelRegistration& r) { m_.setRegistration(r); rotaryFast_ = homeFast_ = r.rotaryFast; m_.setRotaryFast(r.rotaryFast); }
   void render(float* out, int n) override;
-  void setHold(bool h) override;  // the sustain pedal: the Rotary fast while it is down
+  // The sustain pedal: live, the Rotary fast while it is down (the footswitch); in a General MIDI file's organ part
+  // (setPedalHolds) it holds the notes, as the file's author heard it.
+  void setHold(bool h) override;
+  void setPedalHolds(bool on) { pedalHolds_ = on; }
   void setMute(double x) override { mute_ = std::clamp(x, 0.0, 1.0); }
   // The Rotary set from outside (a MIDI file's CC82: 0 stop, 1 slow, 2 fast; or a plan): the
   // player's own riding of it stops.
@@ -244,7 +250,8 @@ class TonewheelPlayer : public Performer {
   // K2-K4 leave K1's registration as it is.
   bool setKnob(int k, double x) override;
   // The drawbars of a point of the knobs (k 0..1 each); K1's station's name when exactly on it.
-  static std::array<double, 9> drawbarsAt(const double k[4], const char** classic);
+  // (base: the drawbars K2-K4 work on where K1 has not been moved and they are none of its stations; null: K1's)
+  static std::array<double, 9> drawbarsAt(const double k[4], const char** classic, const std::array<double, 9>* base = nullptr);
   // A plan's re-registration: the upper's drawbars (the sliders glide there); the lower manual and
   // pedals follow (lowerExtra: the lower's extra softness, steps).
   // instant: by a preset key (the B), not the drawbars' glide: the upper manual's sound changes at
@@ -258,9 +265,9 @@ class TonewheelPlayer : public Performer {
     if (lowerShape) low = tonewheelLowerShaped(low, lowerShape);
     std::array<double, 2> ped = tonewheelPedalFor(up, clarity);
     // (set by hand, PJ_TONEWHEEL_LOWER / _PEDAL: kept through the re-registrations)
-    if (std::getenv("PJ_TONEWHEEL_LOWER"))
+    if (tonewheelByHand("PJ_TONEWHEEL_LOWER"))
       for (int d = 0; d < 9; ++d) low[d] = r.lower[d];
-    if (std::getenv("PJ_TONEWHEEL_PEDAL")) ped = {double(r.pedal[0]), double(r.pedal[1])};
+    if (tonewheelByHand("PJ_TONEWHEEL_PEDAL")) ped = {double(r.pedal[0]), double(r.pedal[1])};
     r.rotaryFast = rotaryFast_;
     m_.setRegistration(r);
     m_.setUpperGoal(up);
@@ -283,10 +290,16 @@ class TonewheelPlayer : public Performer {
 
  private:
   void ride(double dt);
+  void knobsStart();  // (the drawbar knobs first touched: where they stand for the registration in force)
+  bool pedalHolds_ = false, pedalDown_ = false;
+  std::vector<std::pair<int, int>> pedalled_;  // (division, key: let go under the pedal that holds them)
+  bool homeFast_ = false;  // (the registration's own Rotary speed, not the one it turns at now)
+  bool offPath_ = false;   // (the drawbars none of K1's stations, K1 not moved yet: K2-K4 work on base_)
+  std::array<double, 9> base_{};
   TonewheelModel& m_;
   int heldDiv_[128];
-  unsigned char heldMask_[128] = {};
-  double sinceUpper_ = 1e9;  // (s since the last upper-manual note: the velocity rider's tune)  // (the divisions holding each key: one key on two manuals counted twice)
+  unsigned char heldMask_[128] = {};  // (the divisions holding each key: one key on two manuals counted twice)
+  double sinceUpper_ = 1e9;  // (s since the last upper-manual note: the velocity rider's tune)
   int held_ = 0;
   // The riders: the expression from the velocities, the Rotary from the music's intensity, until
   // the file (or the player) sends its own.

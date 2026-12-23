@@ -1,7 +1,9 @@
 #include "flute.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -39,22 +41,23 @@ double fluteBore(double e) {
 
 // Tone holes, Pearl PF-661 [Dickens]: x from the embouchure centre (mm),
 // diameter, key opening, key cup diameter (mm), French perforation.
-struct HoleSpec { double x, d, padH, cup; bool perf; };
+// and whether a spring holds the key closed (the trill keys, G# and Eb).
+struct HoleSpec { double x, d, padH, cup; bool perf; bool sprung = false; };
 constexpr HoleSpec kSpec[kHoles] = {
-    {200.7, 7.4, 1.6, 13, false},   // 1  D#6 trill
-    {218.0, 7.8, 1.6, 13, false},   // 2  D6 trill
+    {200.7, 7.4, 1.6, 13, false, true},  // 1  D#6 trill
+    {218.0, 7.8, 1.6, 13, false, true},  // 2  D6 trill
     {234.4, 7.0, 1.9, 13, false},   // 3  C#5 / register vent
     {266.9, 13.2, 2.6, 19, false},  // 4  C5 (thumb)
     {286.1, 13.2, 2.2, 19, false},  // 5  B4
     {307.1, 13.2, 2.5, 19, true},   // 6  Bb4 (LH2)
     {330.3, 13.2, 2.4, 19, true},   // 7  A4 (LH3)
-    {352.0, 13.4, 2.4, 19, false},  // 8  G#4 (G# key, normally closed)
+    {352.0, 13.4, 2.4, 19, false, true},  // 8  G#4 (G# key, normally closed)
     {352.5, 13.4, 2.5, 19, false},  // 9  G#4 duplicate
     {376.9, 14.2, 2.1, 19, false},  // 10 G4
     {402.6, 14.2, 2.3, 19, true},   // 11 F#4 (RH1)
     {429.9, 14.2, 2.5, 19, true},   // 12 F4 (RH2)
     {458.7, 14.2, 2.4, 19, true},   // 13 E4 (RH3)
-    {490.3, 15.4, 2.8, 20.6, false},// 14 D#4 (Eb key, normally closed)
+    {490.3, 15.4, 2.8, 20.6, false, true},// 14 D#4 (Eb key, normally closed)
     {524.3, 15.4, 2.8, 20.6, false},// 15 D4
     {557.3, 15.4, 2.8, 20.6, false},// 16 C#4
     {592.3, 15.4, 2.8, 20.6, false},// 17 C4 (B foot only; the B key closes it)
@@ -88,14 +91,23 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   kEtaSign_ = knob("PJ_ETA_SIGN", 1);
   kEmbLen_ = knob("PJ_EMB_LEN", 2) * 1e-3 * inst.emb;
   kAlpha_ = knob("PJ_ALPHA", 0.3);
-  kConv_ = knob("PJ_CONV", 0.175);
+  // (the jet's waves run at a share of its speed: 0 or less would divide by zero in the delays below, and the jet's
+  // state stayed not a number from then on)
+  const auto share = [](const char* name, double def) {
+    const double v = knob(name, def);
+    if (v >= 0.01 && v <= 2) return v;
+    static std::atomic<int> said{0};
+    if (said.fetch_add(1) < 2) std::fprintf(stderr, "%s=%g: a share of the jet's speed, 0.01 .. 2: the default %g used\n", name, v, def);
+    return def;
+  };
+  kConv_ = share("PJ_CONV", 0.175);
   kNoiseGain_ = knob("PJ_NOISE", 0.3);
   kJetModel_ = int(knob("PJ_JETMODEL", 1));
   kRel_ = knob("PJ_REL", 0);
   kXiHp_ = knob("PJ_XIHP", 100);
   kVortex_ = knob("PJ_VORTEX", 1);
   kJetDisp_ = int(knob("PJ_JETDISP", 1));
-  kCpHi_ = knob("PJ_CPHI", 0.45);
+  kCpHi_ = share("PJ_CPHI", 0.45);
   {  // the all-pass's share of the delay at the reference (see sample())
     const double phi = M_PI * (1 - std::min(0.95, kConv_ / kCpHi_));
     const double x = std::tan(0.5 * phi);   // w T at the reference: 2 atan(w T) = phi
@@ -130,8 +142,8 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
   kPanAim_ = knob("PJ_PAN_AIM", 0.25);
   kGlass_ = glassSilent ? 0 : knob("PJ_GLASS", 1);
   kGlassHeard_ = std::pow(10, knob("PJ_GLASS_DB", 38) / 20);
-  kGlassH_ = knob("PJ_GLASS_H", 1);
-  kGlassQ_ = knob("PJ_GLASS_Q", 1);
+  kGlassH_ = knobFrom("PJ_GLASS_H", 1, 0, true, "a thickness");  // (no glass: PJ_GLASS=0)
+  kGlassQ_ = knobFrom("PJ_GLASS_Q", 1, 0, true, "a resonance's Q");
   kGlassHand_ = knob("PJ_GLASS_HAND", 1);
   kGlassTune_ = knob("PJ_GLASS_TUNE", 0);
   kGlassKey_ = knob("PJ_GLASS_KEY", 1);
@@ -161,7 +173,7 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
     embLong_ = kEmbLong * inst.emb;
     embRin_ = kEmbRin * inst.emb;
     embChimney_ = kEmbChimney * inst.emb;
-    // Flute headjoint riser/undercut voicing (PJ_FLUTE_HEAD: modern/default, wood, soldered;
+    // Flute headjoint riser/undercut voicing (PJ_FLUTE_HEAD: modern or default, wood or grenadilla, soldered or french;
     // OrchestraReview Flute/Clarinet p.608): wood deepens the chimney, softens undercut/turbulence
     // and warms >2.2 kHz; soldered uses a crisp shallower riser with brighter projection.
     if (std::strcmp(inst.family, "flute") == 0) {
@@ -176,6 +188,10 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
         embChimney_ *= 0.90;
         embRin_ *= 0.97;
         headColDb_ = 2.2;
+      } else if (hd && *hd && std::strcmp(hd, "modern") != 0 && std::strcmp(hd, "default") != 0) {
+        static std::atomic<bool> said{false};  // (once, not for every voice)
+        if (!said.exchange(true))
+          std::fprintf(stderr, "PJ_FLUTE_HEAD=%s: not modern (default), wood (grenadilla) or soldered (french): the modern head used\n", hd);
       }
     }
     holeT_ = kHoleT * inst.bore;
@@ -184,8 +200,7 @@ Flute::Flute(const Instrument& inst) : Tube(inst) {
     setGeometry([this](double x) { return boreDiameter(x); }, cork_, cork_ + foot_, false);
     for (int i = 0; i < kHoles; ++i) {
       const HoleSpec& sp = kSpec[i];
-      // Normally closed keys: the trill keys, G# and Eb.
-      const int flags = (sp.perf ? kPerforated : 0) | (i == 0 || i == 1 || i == 7 || i == 13 ? kNormallyClosed : 0);
+      const int flags = (sp.perf ? kPerforated : 0) | (sp.sprung ? kNormallyClosed : 0);
       addHole(cork_ + sp.x * 1e-3 * inst.scale - head_, 0.5e-3 * sp.d * inst.bore, holeT_,
               sp.padH * 1e-3 * inst.bore, 0.5e-3 * sp.cup * inst.bore, flags,
               !(inst.dFoot && i >= 14) && (i < 16 || inst.bFoot));
@@ -230,6 +245,8 @@ void Flute::buildDesign() {
   if (std::strcmp(inst_.name, "baroque-flute") == 0) {
     const double a4 = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
     if (a4 > 350.0 && a4 < 500.0) bfS = 440.0 / a4;
+    else if (static std::atomic<bool> said{false}; a4 != 0 && !said.exchange(true))
+      std::fprintf(stderr, "PJ_BAROQUE_FLUTE_A4=%g: not between 350 and 500 Hz: built A440\n", a4);
   }
   cork_ = d.excite * 1e-3 * bfS;
   embChimney_ = j.chimney * bfS;
@@ -274,7 +291,10 @@ void Flute::buildPipe(int k) {
   nHoles_ = 0;
   finishHoles();
   addRadiators(true, cork_);
-  for (int b = kGlassBanks - 1; b > 0; --b) glass_[b] = glass_[b - 1];  // (the last bottles ring on, undriven)
+  for (int b = kGlassBanks - 1; b > 0; --b) {
+    glass_[b] = glass_[b - 1];  // (the last bottles ring on, undriven)
+    glass_[b].x1 = glass_[b].x2 = 0;  // (the breath it had: kept, its end struck the ringing glass with a step)
+  }
   glass_[0].n = 0;
   roomLpG_ = 0;
   std::memset(roomLpZ_, 0, sizeof(roomLpZ_));
@@ -318,11 +338,17 @@ void Flute::buildGlass(const PipeDef& p, int midi) {
   }
   if (target > 0) {
     double lo = 0.25 * h, hi = 4 * h;
-    for (int i = 0; i < 40; ++i) {
-      const double mid = std::sqrt(lo * hi);
-      (lowest(mid) < target ? lo : hi) = mid;
+    if (lowest(lo) > target || lowest(hi) < target) {  // (no glass a bottle has rings there: left as it was)
+      static std::atomic<bool> said{false};
+      if (!said.exchange(true))
+        std::fprintf(stderr, "PJ_GLASS_TUNE: no thickness from a quarter to four times the bottle's rings at %.0f Hz: left untuned\n", target);
+    } else {
+      for (int i = 0; i < 40; ++i) {
+        const double mid = std::sqrt(lo * hi);
+        (lowest(mid) < target ? lo : hi) = mid;
+      }
+      h = std::sqrt(lo * hi);
     }
-    h = std::sqrt(lo * hi);
   }
   const double hb = 2 * h;
   struct M { double f, beta, area, mass, hand; };
@@ -408,9 +434,7 @@ void Flute::buildGlass(const PipeDef& p, int midi) {
 void Flute::selectPipe(int midi) {
   const Design* d = inst_.design;
   if (!d || !d->pipes) return;
-  int k = 0;
-  for (int i = 0; i < d->nPipes; ++i)
-    if (d->pipes[i].midi == midi - inst_.transpose) k = i;
+  int k = std::clamp(midi - inst_.transpose - d->pipes[0].midi, 0, d->nPipes - 1);  // (a pipe a key: checkDesignRanges)
   if (k == pipe_) return;
   // Another pipe under the lips: it starts from rest; the old one rings on, undriven (its first three
   // harmonics, as the output carried them: the band-passes' state handed to free resonators at its own decay).
@@ -498,7 +522,8 @@ void Flute::startPulse(double amp, double wait) {
 
 void Flute::controlStep() {
   const double blockDt = 16 / fs_;
-  if (pulseAmp_ > 0) {  // (lines between the control steps, 0.3 .. 0.4 ms apart)
+  if (pulseAmp_ > 0) {  // (lines between the control steps, 16 samples of the model's own rate: 0.33 ms at 48 kHz,
+                        // 0.17 at 96, 0.67 at 24)
     pulseT_ += blockDt;
     const double to = pulseAmp_ * pulseAt(1e3 * pulseT_);
     pulseStep_ = (to - pulseNow_) / 16;
@@ -612,6 +637,22 @@ void Flute::settle() {
 
 void Flute::resetAir() {
   Tube::resetAir();
+  // (the player's settings glide to their targets: one not finite once would never come back)
+  auto back = [](auto& x, auto to, auto none) { if (!std::isfinite(x)) x = std::isfinite(to) ? to : none; };
+  const Embouchure none;
+  back(tongue_, target_.tongue, none.tongue);
+  back(cur_.lung, target_.lung, none.lung);
+  back(cur_.glottis, target_.glottis, none.glottis);
+  back(cur_.lipH, target_.lipH, none.lipH);
+  back(cur_.lipWidth, target_.lipWidth, none.lipWidth);
+  back(cur_.jetLen, target_.jetLen, none.jetLen);
+  back(cur_.uncovered, target_.uncovered, none.uncovered);
+  back(cur_.y0, target_.y0, none.y0);
+  back(cur_.agcSwing, target_.agcSwing, none.agcSwing);
+  back(cur_.breathColour, target_.breathColour, none.breathColour);
+  back(cur_.face, target_.face, none.face);
+  back(cur_.noise, target_.noise, none.noise);
+  back(cur_.air, target_.air, none.air);
   eq_ = el_ = ef_ = 0;
   std::memset(roomLpZ_, 0, sizeof(roomLpZ_));
   for (GlassBank& g : glass_) {

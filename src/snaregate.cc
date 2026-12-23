@@ -65,8 +65,9 @@ Reading read(const DrumGateInput& in) {
   std::vector<std::vector<size_t>> win(nw);
   for (size_t i = 0; i < s.size(); ++i) win[std::max(0, int(s[i].beat / 16))].push_back(i);
   for (int w = 0; w < nw; ++w) {
+    if (win[w].empty()) continue;
+    ++r.active;  // (every window with a stroke: one of one or two is no backbeat, and counts against it)
     if (win[w].size() < 3) continue;
-    ++r.active;
     int bestCover = 0, bestClass = 0, bestMod = 2;
     for (int mod : {2, 4}) {
       for (int c = 0; c < mod; ++c) {
@@ -76,10 +77,18 @@ Reading read(const DrumGateInput& in) {
           const int q = int(std::lround(b));
           if (q >= 0 && q < 16 && std::fabs(b - q) < 0.13 && q % mod == c && s[i].velocity >= strong) hit[q] = true;
         }
-        int cover = 0;
+        // (... less the share of the window's other quarters struck as hard: a snare on every quarter is no backbeat)
+        bool other[16] = {};
+        for (size_t i : win[w]) {
+          const double b = s[i].beat - 16.0 * w;
+          const int q = int(std::lround(b));
+          if (q >= 0 && q < 16 && std::fabs(b - q) < 0.13 && q % mod != c && s[i].velocity >= strong) other[q] = true;
+        }
+        int cover = 0, off = 0;
         for (bool h : hit) cover += h;
+        for (bool h : other) off += h;
         const int slots = 16 / mod;
-        const int pc = 100 * cover / slots;
+        const int pc = 100 * cover / slots - (2 * off > 16 - slots ? 100 * off / (16 - slots) : 0);  // (half of them or fewer: fills)
         if (pc > bestCover + (mod == 4 ? 20 : 0)) { bestCover = pc; bestClass = c; bestMod = mod; }
       }
     }
@@ -258,8 +267,8 @@ std::string planDrumGates(const DrumGateInput& in) {
     }
   }
   std::snprintf(b, sizeof b, "  (the toms: %s%s%s (%d strokes, median velocity %.0f, %.0f %% quiet, busy in %d of %d windows with them)",
-                tno.empty() ? "gated" : "open: ", tno.c_str(),
-                kTomMode <= 0 ? ", PJ_TOM_GATE=0: left open" : tOn && !tno.empty() ? ", PJ_TOM_GATE=2: gated" : "", nt, tMed,
+                tno.empty() ? (tOn ? "gated" : gGates.close ? "close-miked" : "open") : "open: ", tno.c_str(),
+                tOn && !tno.empty() ? ", PJ_TOM_GATE=2: gated" : "", nt, tMed,
                 100.0 * tQuiet / nt, busy, with);
   say += b;
   if (tOn) {
@@ -268,7 +277,7 @@ std::string planDrumGates(const DrumGateInput& in) {
                   1000 * gGates.tom[5].release);
     say += b;
   }
-  if (gGates.close) say += tOn ? "; close-miked" : "; close-miked, little of the room";
+  if (gGates.close) say += tOn ? "; close-miked" : "; little of the room, shut after each";
   say += ")\n";
   return say;
 }

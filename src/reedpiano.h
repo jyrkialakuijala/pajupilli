@@ -6,10 +6,13 @@
 //   - The hammer: miniature grand-like maple hammer with felt tip, Hunt-Crossley contact.
 //   - The damper: felt damper engaging on key return (half-pedal supported).
 //   - The electrostatic pickup: high-voltage plate with a slot per reed,
-//     C(x) = Cr / (1 + u^2 + a*u), u = (x - x0) / w; asymmetric slot geometry gives a sweet
+//     C(x) = Cr / (1 + u^2 + a*u), u = (x + x0) / w; asymmetric slot geometry gives a sweet
 //     vibraphone-like tone at soft touch and an asymmetric bark when played hard.
 //   - The reed bar node: all reeds' currents sum into C_b = 240 pF with R = 680 kOhm (f_c ~ 975 Hz).
+//     PJ_REEDPIANO_PICKUP=0: the pickup as before this reading of it.
 //   - 200A tremolo: LED/LDR at 5.7 Hz (5.5-6 Hz).
+//   - The preamplifier's asymmetric soft clipping, and the 200A's own two oval speakers: 120 Hz high-pass, presence at
+//     2.8 kHz, a roll-off at 5.8 kHz. PJ_REEDPIANO_SPEAKER=0: the line out, neither of them.
 #pragma once
 
 #include <memory>
@@ -58,6 +61,9 @@ class ReedPianoModel : public Tube {
     int quiet = 0;
   };
   void rotate(Mode& m, bool sub);
+  // One substep of the hammer against the reed (the calibration's blows and the play's are the same one): true while they
+  // touch. What the hammer does once they part is the caller's.
+  bool contactStep(Key& K, double dts);
   void retune(Key& K, double bend);
   std::vector<Key> keys_;
   int awake_ = 0;

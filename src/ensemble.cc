@@ -490,6 +490,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     // (one wind for every key: the key's level is its reeds' voicing, not a change of the wind that every
     // sounding key would hear; the velocity remapped by the instrument's curve alone)
     s.v->player().voiceKey(pitch, gmKeyDb(s.v->instrument(), pitch));
+    s.v->player().rawVelocity(velocity);
     velocity = velocityRemap(s.v->instrument(), velocity);
   } else if (velGain_) {
     velocity = velocityRemap(s.v->instrument(), velocity, pitch, ivDb);
@@ -759,7 +760,7 @@ void Ensemble::keyOff(int key) {
   if (choir_) { choirOff(key); return; }
   if (brass_) { brassOff(key); return; }
   if (strings_) { sectOff(key); return; }
-  if (!kids_.empty()) { hitOff(hitKey(key), true, false); return; }
+  if (!kids_.empty()) { hitOff(key, true, false); return; }
   if (!f_.empty() && bagDrone(f_[0].v->instrument(), key)) { f_[0].v->player().noteOff(key); return; }
   key = reach(key);
   if (key < 0 || key > 127 || owner_[key] < 0) return;
@@ -1299,34 +1300,7 @@ void Ensemble::block(float* left, float* right, int n) {
   // render them interleaved, 4 samples at a time.
   const int step = circuits ? 4 : n;
   static const bool kVoicePar = knob("PJ_VOICE_THREADS", 1) > 0;
-  for (int i : go) f_[i].v->player().blockStart();  // (one at a time: what each shows its section for this block)
-  if (!circuits && kVoicePar && go.size() > 1) {
-    // Each voice on its own until the room couples them (next block): side by side on the shared
-    // pool (src/parallel.h), each into its own buffer, mixed below in their order as before.
-    TaskPool::shared().run(int(go.size()), [&](int k) {
-      Slot& s = f_[go[k]];
-      s.v->render(buf_[go[k]].data(), n, room_ ? s.room.data() : nullptr);
-    });
-  } else {
-    for (int j = 0; j < n; j += step) {
-      const int m = std::min(step, n - j);
-      for (int i : go) {
-        Slot& s = f_[i];
-        s.v->render(buf_[i].data() + j, m, room_ ? s.room.data() + j : nullptr);
-      }
-    }
-  }
-  if (feedSlot_ >= 0 && feedSlot_ < nf && feed_) feed_(buf_[feedSlot_].data(), n);  // (instead of the player there)
-  if (feedSlot_ >= 0 && feedSlot_ < nf && feed_ && feedSlot2_ >= 0 && feedSlot2_ < nf) {
-    for (int j = 0; j < n; ++j) buf_[feedSlot_][j] *= 0.5f;
-    std::copy(buf_[feedSlot_].begin(), buf_[feedSlot_].begin() + n, buf_[feedSlot2_].begin());
-  }
-  static const bool kPreKey = knob("PJ_SYNTH_PREKEY", 0) > 0;
-  const bool hush = !keyed_ && !kPreKey;  // (a circuit or a tonewheel organ before its part's first key: nothing out, src/ensemble.h)
-  if (hush)
-    for (int i : go)
-      if (silentBeforeKey(f_[i].v->instrument())) std::fill(buf_[i].begin(), buf_[i].begin() + n, 0.0f);
-  for (int i : go) playing += f_[i].v->player().busy();
+  // (the gains of the block to come, before it is played: a player may give back what a sound not its note's loses)
   if (velGain_)
     for (Slot& s : f_) {
       if (s.vgBody > 0) {  // (bodyNext: the attack's accent held a moment, then let go to the body)
@@ -1358,6 +1332,35 @@ void Ensemble::block(float* left, float* right, int n) {
       }
       s.vg += (1 - std::exp(-n / 48000.0 / s.vgTau)) * (s.vgTo * s.sg - s.vg);
     }
+  for (int i : go) f_[i].v->player().outputGain(f_[i].vg);
+  for (int i : go) f_[i].v->player().blockStart();  // (one at a time: what each shows its section for this block)
+  if (!circuits && kVoicePar && go.size() > 1) {
+    // Each voice on its own until the room couples them (next block): side by side on the shared
+    // pool (src/parallel.h), each into its own buffer, mixed below in their order as before.
+    TaskPool::shared().run(int(go.size()), [&](int k) {
+      Slot& s = f_[go[k]];
+      s.v->render(buf_[go[k]].data(), n, room_ ? s.room.data() : nullptr);
+    });
+  } else {
+    for (int j = 0; j < n; j += step) {
+      const int m = std::min(step, n - j);
+      for (int i : go) {
+        Slot& s = f_[i];
+        s.v->render(buf_[i].data() + j, m, room_ ? s.room.data() + j : nullptr);
+      }
+    }
+  }
+  if (feedSlot_ >= 0 && feedSlot_ < nf && feed_) feed_(buf_[feedSlot_].data(), n);  // (instead of the player there)
+  if (feedSlot_ >= 0 && feedSlot_ < nf && feed_ && feedSlot2_ >= 0 && feedSlot2_ < nf) {
+    for (int j = 0; j < n; ++j) buf_[feedSlot_][j] *= 0.5f;
+    std::copy(buf_[feedSlot_].begin(), buf_[feedSlot_].begin() + n, buf_[feedSlot2_].begin());
+  }
+  static const bool kPreKey = knob("PJ_SYNTH_PREKEY", 0) > 0;
+  const bool hush = !keyed_ && !kPreKey;  // (a circuit or a tonewheel organ before its part's first key: nothing out, src/ensemble.h)
+  if (hush)
+    for (int i : go)
+      if (silentBeforeKey(f_[i].v->instrument())) std::fill(buf_[i].begin(), buf_[i].begin() + n, 0.0f);
+  for (int i : go) playing += f_[i].v->player().busy();
   if (room_) {
     // To pressure at 1 m (Pa) for the room; the listener's microphones keep
     // each instrument's balance (its gain).
@@ -1387,7 +1390,7 @@ void Ensemble::block(float* left, float* right, int n) {
       const float send = std::strcmp(nm, "grand-piano") == 0 ? kGrand : std::strcmp(nm, "baroque-flute") == 0 ? kTraverso : cymbalSend(f_[i].v->instrument());
       float make = 1;
       const int rc = reverbChannel(f_[i].v->instrument());
-      const float gTrim = float(f_[i].v->instrument().gain * levelTrim(f_[i].v->instrument()));
+      const float gTrim = float(f_[i].v->outputGain());
       const float lead = rooms_[rc] ? leadBassSend(f_[i].v->instrument(), *rooms_[rc], gTrim, &make) : 1.0f;
       f_[i].roomMake = make;
       const float g = gTrim / (send * lead);
@@ -1502,7 +1505,7 @@ void Ensemble::block(float* left, float* right, int n) {
         const int c = reverbChannel(f_[i].v->instrument());
         const float mg = rooms_[c] ? rooms_[c]->micGain() : 1.0f;
         const float quiet = hush && silentBeforeKey(f_[i].v->instrument()) ? 0.0f : 1.0f;  // (the organ's cabinets heard from its first key)
-        f_[i].v->early(n, left, right, quiet * mg * float(f_[i].vg * f_[i].v->instrument().gain * levelTrim(f_[i].v->instrument())));
+        f_[i].v->early(n, left, right, quiet * mg * float(f_[i].vg * f_[i].v->outputGain()));
       }
   } else if (panned_) {
     for (int i = 0; i < nf; ++i) {

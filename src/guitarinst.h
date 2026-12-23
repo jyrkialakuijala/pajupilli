@@ -8,9 +8,10 @@
 
 #include <algorithm>
 #include <array>
-#include <vector>
-
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "guitar.h"
 #include "guitaramp.h"
@@ -21,6 +22,7 @@
 #include "riffplan.h"
 #include "rng.h"
 #include "tube.h"
+#include "vibwheel.h"
 
 namespace pajupilli {
 
@@ -46,12 +48,14 @@ void harmonicGesture(Guitar& g, int string, int fret, int n, double depth, doubl
 struct FitPlace {
   double t = 0;
   int key = 0, midi = 0;         // (asked; played)
-  int string = -1, fret = 0;     // (-1: left out)
+  int string = -1, fret = 0;     // (string -1: left out. The frets for the planner and its log: the player takes pitch less string)
   int n = 0;                     // a harmonic's number (0: none)
   int string2 = -1, fret2 = 0;   // a pinch's twelfth
   double glideTo = -1, glideSecs = 0;  // a glissando: the finger pressed on, to that fret
-  double cut = 0;                // let go at (s; 0: as written)
+  double cut = 0;                // let go at (s; 0: as written; src/midifile.cc moves the file's own note-off there)
 };
+// (PJ_GUITAR_STRUMDEBUG, PJ_GHARM_DEBUG: a key asked for that no string sounds, and why.)
+void guitarNotPlayed(const char* who, int key, const char* why);
 bool harmonicSpot(const Guitar& g, int midi, const bool* avoid, double hand, HarmonicSpot* spot);
 constexpr int kGuitarReachLo = 28, kGuitarReachHi = 108;
 // The place for a key now (within 70 ms; null: none); *at moves on.
@@ -110,8 +114,11 @@ class GuitarModel : public Tube {
 //     frets) may go there; the one chosen is free, near where the left hand
 //     already is (a hand spans four or five frets), low on the neck and open
 //     where it can be. A chord's notes go to different strings, the low
-//     notes to the low strings. A note outside the guitar's range is moved
-//     in by octaves. A new note on a sounding string ends the old one.
+//     notes to the low strings. A note under the lowest string
+//     is moved up by octaves (-reinstrument: its octave and twelfth, pinched); one over the top
+//     fret is a harmonic at its pitch where one lies free (PJ_GUITAR_HIGHHARM=0: none), else moved
+//     down. Six notes at once at most, and one to a string: the rest is left out
+//     (PJ_GUITAR_STRUMDEBUG tells which). A new note on a sounding string ends the old one.
 //   - How plucked: notes that come together are one gesture: the thumb
 //     takes the lowest (on the bass strings: more flesh, into the top), the
 //     fingers the rest, a few milliseconds one after another from the bass
@@ -214,8 +221,10 @@ class GuitarModel : public Tube {
 //     into its octave or twelfth, a middle one swells or goes to its octave, a high one swells;
 //     as long as the key is down (PJ_EGTR_FEEDBACK: 0 none, x the bloom; PJ_EGTR_BLOOM: 2,
 //     how far it swells).
-//   - Pitch bend is the left hand pushing a string: the last note picked bends, the rest of a
-//     chord stays where it is. The fretting hand lifts off a released note and lies on the
+//   - Pitch bend is the left hand pushing: every fretted string of the last gesture bends
+//     (PJ_GUITAR_CHORDBEND=0: its highest alone), open strings and harmonics stay; on steel and
+//     nylon upwards only. A chord bent down on the undriven electrics (GM 28, 29) is a dive of the
+//     bar: all six strings, each by its own stiffness (PJ_GUITAR_BAR, PJ_GUITAR_BARSPREAD). The fretting hand lifts off a released note and lies on the
 //     string at once (an electric player mutes what is not playing).
 //   - The riff guitarist (src/riffplan.h; by the part's verdict, with -play): bare fingers. The thumb's
 //     side takes the three low strings (wide and soft), the index and middle snap the upper ones
@@ -263,7 +272,7 @@ class GuitarPlayer : public Performer {
   // (-play: a key's level from the SoundFonts' table (gmKeyDb) as the stroke's depth on that key, its touch, nail and colour
   // the written velocity's: PJ_GUITAR_KEYFORCE, the nylon, steel and clean guitars)
   bool voicesKeys() const override;
-  void voiceKey(int midi, double db) override { keyDb_[size_t(midi & 127)] = float(db); }
+  void voiceKey(int midi, double db) override { keyDb_[std::size_t(midi & 127)] = float(db); }
   void seed(unsigned s) override {
     rng_.reseed(streamSeed(Stream::kGuitarPlayer, s));
     m_.seedVoice(s);
@@ -287,11 +296,13 @@ class GuitarPlayer : public Performer {
   double heard(int q, double onset);
   std::array<float, 128> keyDb_{};  // (voiceKey's: each key's level, dB)
   double keyDepth(int key, int velocity) const;  // (that level as a factor on the stroke's depth)
-  struct Asked { int midi, velocity; int key = -1; int pinch = 0; };  // (key: the one asked for, where it is another; pinch: 1 the thumb's, 2 the finger's)
+  struct Asked { int midi, velocity; int key = -1; int pinch = 0; bool gone = false; };  // (key: the one asked for, where it is another; pinch: 1 the thumb's, 2 the finger's; gone: let go already)
+  void notPlayed(int key, const char* why) const { guitarNotPlayed(inst_.name, key, why); }
+  void tellStrum(int way, int strings) const;
   std::vector<Asked> asked_;
   bool beyond_ = false;
   std::vector<FitPlace> places_;
-  size_t placeAt_ = 0;
+  std::size_t placeAt_ = 0;
   struct Gliss { bool on = false; double from = 0, to = 0, secs = 0.1, t = 0, last = 0; } gliss_[Guitar::kStrings];
   double pure_[Guitar::kStrings] = {};  // (a pinched fifth's cents over the tempered one)
   struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; double slip = 0.00015, width = 0.0008, hold = 40; bool bare = false, touched = false; Guitar::Touch touch = {}; double stroke = 0; };
@@ -421,7 +432,7 @@ class HarmonicsPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
-  void seed(unsigned s) override { rng_.reseed((uint64_t(919) << 32) | s); m_.seedVoice(s); }  // (kept: src/rng.h)
+  void seed(unsigned s) override { rng_.reseed((std::uint64_t(919) << 32) | s); m_.seedVoice(s); }  // (kept: src/rng.h)
   // Where pitch `midi` is played: string, fret, harmonic (false: nowhere; `taken`: strings in use).
   bool place(int midi, const bool* taken, int* string, int* fret, int* n) const;
 
@@ -429,8 +440,9 @@ class HarmonicsPlayer : public Performer {
   double ur();
   void play();
   GuitarModel& m_;
-  Rng rng_{uint64_t(919) << 32};  // (as seed(0); 919 alone is a wind player's kept seed)
-  struct Asked { int midi, velocity; };
+  Rng rng_{std::uint64_t(919) << 32};  // (as seed(0); 919 alone is a wind player's kept seed)
+  struct Asked { int midi, velocity; bool gone = false; };  // (gone: let go already)
+  void notPlayed(int key, const char* why) const { guitarNotPlayed(inst_.name, key, why); }
   std::vector<Asked> asked_;
   struct Due { double in; int string, fret, n; double depth, where, angle, rise, touch, off; };
   std::vector<Due> due_;

@@ -17,14 +17,14 @@ constexpr double kPi = 3.14159265358979323846;
 
 bool handClap(const Instrument& inst) { return std::strcmp(inst.name, "hand-clap") == 0; }
 
-ClapModel::ClapModel(const Instrument& inst, uint64_t seed, int people) : Tube(inst), rng_(seed) {
+ClapModel::ClapModel(const Instrument& inst, uint64_t seed, int people) : Tube(inst), rng_(seed), asked_(people) {
   gain_ = knob("PJ_CLAP_GAIN", 10.0);  // (by its peak: ~0.6 at velocity 100; a clap is short, its loudness over a second low)
   hits_.reserve(32);
   hgain_ = knob("PJ_CLAP_HGAIN", 0.04);
   if (knob("PJ_CLAP_HANDS", 1) != 0) {
     // Three people: flat and angled, palm on palm, cupped (their pockets' pitches about 1.5, 1.0
     // and 0.7 kHz, then x PJ_CLAP_PITCH: the measured hand shapes' 0.5 .. 1.6 kHz, research/pop_drums.md C.3).
-    const int n = people > 0 ? people : std::clamp(int(knob("PJ_CLAP_PEOPLE", 3)), 1, 8);
+    const int n = std::clamp(people > 0 ? people : int(knob("PJ_CLAP_PEOPLE", 3)), 1, kMaxPeople);
     for (int i = 0; i < n; ++i) {
       Person h;
       const double cup = n == 1 ? 0.5 : (i + 0.3 * un()) / (n - 1.0);  // 0 flat .. 1 cupped
@@ -70,13 +70,14 @@ void ClapModel::clap(double speed, double angle, double tight) {
     sinceClap_ = 0;
     // When each lands: their habit and the moment's chance, by how together they are; the first on the note.
     const double sigma = kLoose + (kTight - kLoose) * std::clamp(tight, 0.0, 1.0);
-    double at[8], first = 1e9;
+    double at[kMaxPeople], first = 1e9;
     const int n = int(people_.size());
     for (int i = 0; i < n; ++i) first = std::min(first, at[i] = sigma * (0.7 * people_[i].habit + 0.7 * un()));
     for (int i = 0; i < n; ++i) {
       Person& h = people_[i];
       const double a = std::clamp(angle + 0.12 * un(), 0.0, 1.0);
       const bool ringing = h.on;
+      if (ringing) say(h, true);
       h.wait = int((at[i] - first) * fs_);
       h.t = 0;
       h.v = -speed * (i == 0 ? 1.0 : 0.8 + 0.2 * ur());
@@ -107,7 +108,8 @@ void ClapModel::clap(double speed, double angle, double tight) {
     }
     return;
   }
-  static const int people = int(knob("PJ_CLAP_PEOPLE", 4));
+  static const int kPeople = int(knob("PJ_CLAP_PEOPLE", 4));
+  const int people = asked_ > 0 ? asked_ : kPeople;  // (a band's one clapper stays one)
   static const double spread = knob("PJ_CLAP_SPREAD", 0.020);
   const double fs = fs_;
   // (Hits long done make room.)
@@ -151,6 +153,16 @@ void ClapModel::clap(double speed, double angle, double tight) {
       hits_.push_back(h);
     }
   }
+}
+
+// (PJ_CLAP_SAY, a diagnostic: how far each pocket was squeezed, as its clap ends or the next one cuts it short)
+void ClapModel::say(const Person& h, bool cut) const {
+  static const bool kSay = knob("PJ_CLAP_SAY", 0) != 0;
+  if (!kSay) return;
+  constexpr double kP0 = 101325.0;
+  std::fprintf(stderr, "  clap: person %d of %d, closing %.2f m/s, the pocket %.1f cm3, +%.2f / %.2f kPa, the air +%.1f K%s\n", int(&h - people_.data()) + 1,
+               int(people_.size()), h.v0, h.V0 * 1e6, h.pmax * 1e-3, h.pmin * 1e-3, 293 * (std::pow((kP0 + h.pmax) / kP0, 0.4 / 1.4) - 1),
+               cut ? " (cut short by the next)" : "");
 }
 
 // One person's hands and the air between them, one sample (two steps of the air and the hands).
@@ -227,10 +239,7 @@ double ClapModel::hands(Person& h) {
   }
   if (++h.t > int(0.16 * fs_)) {
     h.on = false;
-    static const bool kSay = knob("PJ_CLAP_SAY", 0) != 0;  // (a diagnostic: how far each pocket was squeezed)
-    if (kSay)
-      std::fprintf(stderr, "  clap: closing %.2f m/s, the pocket %.1f cm3, +%.2f / %.2f kPa, the air +%.1f K\n", h.v0, h.V0 * 1e6,
-                   h.pmax * 1e-3, h.pmin * 1e-3, 293 * (std::pow((kP0 + h.pmax) / kP0, 0.4 / 1.4) - 1));
+    say(h, false);
   }
   // (the last 10 ms faded: the hands part again without a sound)
   const int left = int(0.16 * fs_) - h.t, fade = int(0.01 * fs_);

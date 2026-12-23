@@ -12,30 +12,33 @@
 
 #include "heard.h"
 
-#include <cstdio>
-
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
-#include <thread>
 #include <cmath>
-#include <cstring>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include "knob.h"
 #include "detune.h"
 #include "brightgrand.h"
+#include "upright.h"
 #include "vmath.h"
 #include "maqam.h"
 
 namespace pajupilli {
 
 namespace {
+constexpr double kPi = math::kPi, kSqrt2 = math::kSqrt2;
 constexpr int kLowest = 21;  // A0
 }
-
-// The upright (src/upright.cc, when it is built in).
-PianoDesign uprightDesign() __attribute__((weak));
 
 static bool honkyTonk(const Instrument& inst) { return std::strcmp(inst.name, "honky-tonk") == 0; }
 static bool upright(const Instrument& inst) { return std::strcmp(inst.name, "upright-piano") == 0 || honkyTonk(inst); }
@@ -52,10 +55,10 @@ bool grandPiano(const Instrument& inst) {
 // The honky-tonk (General MIDI 4; research/piano_variants.md section 3.3-3.4): the upright, every
 // string of a key its own ~1 Hz off (the outer ones of three either side, the middle one a
 // little; both of a bichord; x 0.6-1.4 each, capped at 20 c; PJ_HONKY_HZ; the cents recipe
-// PJ_HONKY_CENTS instead), some strings ~3 Hz flat (15 %, x 0.7-1.3, capped at 40 c: a neglected
-// piano's; PJ_HONKY_FLAT, _FLATHZ), its hammers worn (the strings' grooves flatten and harden the felt: K x 8, the felt
-// law's exponent 0.3 lower (no more: under ~1 the contact is unstable) (F = K x^p with x far under a metre: a lower p is a harder felt), the
-// nap pressed flat, each key's hardness 30 % its own): every blow bright with overtones.
+// PJ_HONKY_CENTS instead), some strings ~3 Hz flat (15 %, x 0.7-1.3, capped at 25 c: a neglected
+// piano's; PJ_HONKY_FLAT, _FLATHZ, _FLATMAX), its hammers worn (the strings' grooves harden the felt: K x 8,
+// with PJ_HONKY_VELBRIGHT=1 keeping felt exponent kHard=0 and a thin surface nap kNap=0.18 so soft strokes stay
+// warmer, each key's hardness varied by PJ_HONKY_WEAR = 0.3): every blow bright with overtones.
 static PianoDesign honkyTonkDesign(PianoDesign d) {
   d.name = "honky-tonk";
   d.honkyCents = knob("PJ_HONKY_CENTS", 0.0) * detuneAll();  // (the cents recipe: off)
@@ -64,33 +67,57 @@ static PianoDesign honkyTonkDesign(PianoDesign d) {
   d.flatMax = knob("PJ_HONKY_FLATMAX", 25.0) * detuneAll();
   d.flatHz = knob("PJ_HONKY_FLATHZ", 3.0) * detuneAll();     // (those strings ~3 Hz flat)
   d.tackHard = knob("PJ_HONKY_TACK", 5.0);    // (one or two strings of a key met first by metal: N per m/s)
-  d.tackTime = knob("PJ_HONKY_TACKTIME", 3e-4);
+  d.tackTime = knobFrom("PJ_HONKY_TACKTIME", 3e-4, 0, true, "a positive tack contact time (s)");
   d.tackGap = knob("PJ_HONKY_TACKGAP", 0.3e-3);  // (the face uneven by up to 0.3 mm)
   d.seed = 1923;
   Rng rng(streamSeed(Stream::kPianoDesign));
+  rng.alike();
   auto normal = [&rng] {
     const double a = std::max(rng.unit(), 1e-12);
-    return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * rng.unit());
+    return std::sqrt(-2 * std::log(a)) * std::cos(2 * kPi * rng.unit());
   };
-  static const double kWorn = knob("PJ_HONKY_WORN", 8.0);
+  const double kWorn = knobFrom("PJ_HONKY_WORN", 8.0, 0, true, "a positive felt stiffness scale");
   // (a bar-room upright's bright, metallic voice: the hammers hard and narrow, the strings' highs
   // ringing longer; PJ_HONKY_VELBRIGHT=1, OrchestraReview Keyboards #6: keep a thin compressed
   // surface nap and non-flattening felt exponent so soft strokes stay warmer and brightness rises to ff)
-  static const bool kHonkyVb = knob("PJ_HONKY_VELBRIGHT", 1) > 0;
-  static const double kHard = knob("PJ_HONKY_HARD", kHonkyVb ? 0.0 : -0.3), kNarrow = knob("PJ_HONKY_NARROW", 1.0), kRing = knob("PJ_HONKY_RING", 1.0);
-  static const double kNap = knob("PJ_HONKY_NAP", kHonkyVb ? 0.18 : 0.0);
+  const bool kHonkyVb = knob("PJ_HONKY_VELBRIGHT", 1) > 0;
+  const double kHard = knob("PJ_HONKY_HARD", kHonkyVb ? 0.0 : -0.3);
+  const double kNarrow = knobFrom("PJ_HONKY_NARROW", 1.0, 0, true, "a positive hammer width scale");
+  const double kRing = knobFrom("PJ_HONKY_RING", 1.0, 0, false, "a non-negative damping scale");
+  const double kNap = knobFrom("PJ_HONKY_NAP", kHonkyVb ? 0.18 : 0.0, 0, false, "a non-negative nap scale");
+  const double kWear = knobFrom("PJ_HONKY_WEAR", 0.3, 0, false, "a non-negative wear spread");
   d.hammerWidth *= kNarrow;
   // (no hiss over the top: the strings' modes kept to ~9 kHz, the hard hammers exciting nothing
-  // above; PJ_HONKY_TOP)
-  static const double kTop = knob("PJ_HONKY_TOP", 9000);
-  d.top = std::min(d.top, kTop);
-  d.topTreble = std::min(d.topTreble, kTop);
-  for (int k = 0; k < d.keys; ++k) d.key[k].top = d.key[k].top > 0 ? std::min(d.key[k].top, kTop) : kTop;
+  // above; PJ_HONKY_TOP; 0/off leaves upright ceiling untouched, < 0 warns and uses 9000)
+  double kTop = knob("PJ_HONKY_TOP", 9000);
+  if (kTop < 0) {
+    static bool saidTop = false;
+    if (!saidTop) {
+      saidTop = true;
+      std::fprintf(stderr, "PJ_HONKY_TOP=%g: negative mode ceiling: the default 9000 used\n", kTop);
+    }
+    kTop = 9000;
+  }
+  if (kTop > 0) {
+    d.top = std::min(d.top, kTop);
+    d.topTreble = std::min(d.topTreble, kTop);
+    for (int k = 0; k < d.keys; ++k) d.key[k].top = d.key[k].top > 0 ? std::min(d.key[k].top, kTop) : kTop;
+  }
+  bool warnedP = false;
   for (int k = 0; k < d.keys; ++k) {
     PianoKey& s = d.key[k];
     if (s.K <= 0) continue;
-    s.K *= kWorn * std::exp(0.3 * normal());
-    s.p += kHard;
+    const double wear = kWear > 0 ? std::exp(kWear * normal()) : 1.0;
+    s.K *= kWorn * wear;
+    if (s.p + kHard <= 1.05) {
+      if (!warnedP) {
+        warnedP = true;
+        std::fprintf(stderr, "PJ_HONKY_HARD=%g: felt exponent would drop below 1.05 (unstable): clamped\n", kHard);
+      }
+      s.p = 1.05;
+    } else {
+      s.p += kHard;
+    }
     s.b2 *= kRing;
     s.b3 *= kRing;
     s.nap *= kNap;  // (the felt's loose outer layer pressed flat by years of playing)
@@ -127,10 +154,19 @@ const double kRailsback42[88] = {
     -4, -4, -3, -3, -3, -2, -2, -2, -2, -1, -1, -1, -1, -1, -2, -1, -1, 0, 0, 0, 1, 1, 2, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17, 19,
     21, 23, 25, 27, 29, 32, 34, 37, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70};
 
+// The tunings that are tables, and those that are worked out (tuneTheGrand).
+const struct { const char* name; const double* cents; } kTunings[] = {
+    {"grand-piano-stretch", kConcertStretch}, {"grand-piano-stretch-1123", kConcertStretch1123}, {"stretch-variable", kVariable}, {"railsback-4-2", kRailsback42},
+    {"octaves-by-register", nullptr}, {"partials", nullptr}, {"tet12", nullptr},
+    {"meantone", nullptr}, {"kirnberger3", nullptr}, {"neidhardt", nullptr}, {"lehman", nullptr}};
+const double* stretchTable() {
+  for (const auto& t : kTunings)
+    if (gPianoTuning == t.name) return t.cents;
+  return nullptr;
+}
+
 void tuneTheGrand(PianoDesign* d) {
-  const double* table = gPianoTuning == "grand-piano-stretch" ? kConcertStretch : gPianoTuning == "grand-piano-stretch-1123" ? kConcertStretch1123
-                        : gPianoTuning == "stretch-variable" ? kVariable
-                        : gPianoTuning == "railsback-4-2" ? kRailsback42 : nullptr;
+  const double* table = stretchTable();
   if (table || gPianoTuning == "tet12") {
     const double a4 = table ? table[48] : 0;  // (A4 stays 440 Hz: the orchestra's)
     for (int key = 1; key <= 88; ++key)
@@ -184,23 +220,50 @@ void printStrikeLine(const StrikeLine& l) {
 }
 }  // namespace
 
-void startPianoStrikeLog() {
-  if (knob("PJ_PIANO_STRIKELOG", 1) == 0 || gStrikeLive.exchange(true)) return;
-  std::thread([] {
-    for (;;) {
-      unsigned t = gStrikeTail.load(std::memory_order_relaxed);
-      while (gStrikeTicket[t % kStrikeLogN].load(std::memory_order_acquire) == t + 1) {
-        printStrikeLine(gStrikeLine[t % kStrikeLogN]);
-        gStrikeTail.store(++t, std::memory_order_release);
+namespace {
+void drainStrikeLog() {
+  unsigned t = gStrikeTail.load(std::memory_order_relaxed);
+  while (gStrikeTicket[t % kStrikeLogN].load(std::memory_order_acquire) == t + 1) {
+    printStrikeLine(gStrikeLine[t % kStrikeLogN]);
+    gStrikeTail.store(++t, std::memory_order_release);
+  }
+}
+
+struct StrikeLogOwner {
+  std::mutex mu;
+  std::atomic<bool> stop{false};
+  std::thread worker;
+  void start() {
+    std::lock_guard<std::mutex> lock(mu);
+    if (worker.joinable()) return;
+    stop.store(false, std::memory_order_relaxed);
+    std::thread th([this] {
+      while (!stop.load(std::memory_order_acquire)) {
+        drainStrikeLog();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-  }).detach();
+      drainStrikeLog();
+    });
+    worker = std::move(th);
+    gStrikeLive.store(true, std::memory_order_release);
+  }
+  ~StrikeLogOwner() {
+    stop.store(true, std::memory_order_release);
+    if (worker.joinable()) worker.join();
+    gStrikeLive.store(false, std::memory_order_release);
+  }
+};
+}  // namespace
+
+void startPianoStrikeLog() {
+  if (knob("PJ_PIANO_STRIKELOG", 1) == 0 || gStrikeLive.load(std::memory_order_acquire)) return;
+  static StrikeLogOwner owner;
+  owner.start();
 }
 
 static void logStrike(const StrikeLine& l) {
   static const double kLog = knob("PJ_PIANO_STRIKELOG", -1);
-  const bool live = gStrikeLive.load(std::memory_order_relaxed);
+  const bool live = gStrikeLive.load(std::memory_order_acquire);
   if (kLog == 0 || (kLog < 0 && !live)) return;
   if (!live) { printStrikeLine(l); return; }  // (a render: printed at once, nothing real-time waits on it)
   unsigned t = gStrikeHead.load(std::memory_order_relaxed);
@@ -212,22 +275,37 @@ static void logStrike(const StrikeLine& l) {
   gStrikeTicket[t % kStrikeLogN].store(t + 1, std::memory_order_release);
 }
 
-static double pianoCommonStrike() { return gHammerPos > 0 ? gHammerPos : knob("PJ_PIANO_STRIKE", 0.125); }
+static bool explicitCommonStrike() {
+  if (gHammerPos > 0) return true;
+  const char* e = std::getenv("PJ_PIANO_STRIKE");
+  return e && *e;
+}
+
+static double pianoCommonStrike() {
+  if (gHammerPos > 0) return std::clamp(gHammerPos, 0.01, 0.99);
+  double s = knob("PJ_PIANO_STRIKE", 0.125);
+  if (!(s > 0 && s < 1)) {
+    static bool saidStrike = false;
+    if (!saidStrike) {
+      saidStrike = true;
+      std::fprintf(stderr, "PJ_PIANO_STRIKE=%g: must lie strictly in (0, 1): the default 0.125 used\n", s);
+    }
+    s = 0.125;
+  }
+  return s;
+}
 
 bool setPianoTuning(const std::string& name) {
-  for (const char* n : {"grand-piano-stretch", "grand-piano-stretch-1123", "stretch-variable", "railsback-4-2", "octaves-by-register", "partials", "tet12",
-                        "meantone", "kirnberger3", "neidhardt", "lehman"})
-    if (name == n) {
-      gPianoTuning = n;
+  for (const auto& t : kTunings)
+    if (name == t.name) {
+      gPianoTuning = t.name;
       return true;
     }
   return false;
 }
 const char* pianoTuningName() { return gPianoTuning.c_str(); }
 double pianoTuningCents(int midi) {
-  const double* table = gPianoTuning == "grand-piano-stretch" ? kConcertStretch : gPianoTuning == "grand-piano-stretch-1123" ? kConcertStretch1123
-                        : gPianoTuning == "stretch-variable" ? kVariable
-                        : gPianoTuning == "railsback-4-2" ? kRailsback42 : nullptr;
+  const double* table = stretchTable();
   if (!table) return 0;
   return table[std::clamp(midi - 21, 0, 87)] - table[48];  // (as tuneTheGrand: A4 at 440 Hz)
 }
@@ -284,17 +362,21 @@ static void midHardOf(PianoDesign* d, double s) {
 // G3); from there up to C8 by the curve alone.)
 static double midCoreAt(int midi) {
   // (by default since 2026-12-08, the owner: "let's make this default for now": 1.8 at C4, 0.55 at G5 and above, one
-  // straight line between (C5 1.0105 on it). PJ_PIANO_MIDCORE=0 alone: TOP and HIGH follow it, none.)
-  static const double kLo = knob("PJ_PIANO_MIDCORE", kPianoMidCoreDefault);
-  static const double kTop = knob("PJ_PIANO_MIDCORETOP", kLo == kPianoMidCoreDefault ? kPianoMidCoreTopDefault : kLo);
-  static const double kHigh = knob("PJ_PIANO_MIDCOREHIGH", kLo == kPianoMidCoreDefault && kTop == kPianoMidCoreTopDefault ? kPianoMidCoreHighDefault : kTop);
+  // straight line between (C5 1.0105 on it). When PJ_PIANO_MIDCORE is explicitly set, unset TOP/HIGH follow it.)
+  const char* const loEnv = std::getenv("PJ_PIANO_MIDCORE");
+  const char* const topEnv = std::getenv("PJ_PIANO_MIDCORETOP");
+  const bool loSet = loEnv && *loEnv;
+  const bool topSet = topEnv && *topEnv;
+  const double kLo = knobFrom("PJ_PIANO_MIDCORE", kPianoMidCoreDefault, 0.0, false, "a non-negative core factor");
+  const double kTop = knobFrom("PJ_PIANO_MIDCORETOP", !loSet ? kPianoMidCoreTopDefault : kLo, 0.0, false, "a non-negative core factor");
+  const double kHigh = knobFrom("PJ_PIANO_MIDCOREHIGH", !loSet && !topSet ? kPianoMidCoreHighDefault : kTop, 0.0, false, "a non-negative core factor");
   const double s = midi <= 72 ? kLo + (kTop - kLo) * std::clamp((midi - 60) / 12.0, 0.0, 1.0)
                               : kTop + (kHigh - kTop) * std::clamp((midi - 72) / 7.0, 0.0, 1.0);
   return s * (midi <= 69 ? pianoMidHardShare(midi) : 1.0);
 }
 
 static void midCoreOf(PianoDesign* d) {
-  static const double kCoreK = knob("PJ_PIANO_MIDCOREK", 1.5), kCoreNap = knob("PJ_PIANO_MIDCORENAP", M_SQRT2);
+  static const double kCoreK = knob("PJ_PIANO_MIDCOREK", 1.5), kCoreNap = knob("PJ_PIANO_MIDCORENAP", kSqrt2);
   for (int midi = 47; midi <= 108; ++midi) {
     const double e = midCoreAt(midi);
     d->key[midi - 21].K *= fastPow(kCoreK, e);
@@ -376,11 +458,11 @@ static PianoDesign uprightGrandWork(PianoDesign d, bool honky) {
   return d;
 }
 
-static PianoDesign designFor(const Instrument& inst) {
+static PianoDesign designOf(const Instrument& inst) {
   if (dulcimer(inst)) return dulcimerDesign();
-  if (std::strncmp(inst.name, "harpsichord", 11) == 0) return harpsichordDesign();
-  if (honkyTonk(inst) && uprightDesign) return uprightGrandWork(honkyTonkDesign(uprightDesign()), true);
-  if (upright(inst) && uprightDesign) return uprightGrandWork(uprightDesign(), false);
+  if (std::strncmp(inst.name, "harpsichord", 11) == 0) return harpsichordDesign(inst.name);
+  if (honkyTonk(inst)) return uprightGrandWork(honkyTonkDesign(uprightDesign()), true);
+  if (upright(inst)) return uprightGrandWork(uprightDesign(), false);
   // The grands: the concert grand, and the bright piano's semi-concert grand, which keeps its own
   // scale (lengths, wire, stiffness), felt, board and microphones (src/brightgrand.cc) and takes
   // the rest of the grand's voicing.
@@ -426,7 +508,7 @@ static PianoDesign designFor(const Instrument& inst) {
      // the Steinway D's places key by key, PJ_PIANO_STRIKETABLE (pianostriketable.h), its dampers moved with them)
     const double strike = pianoCommonStrike();
     for (int key = 0; key < 88; ++key) d.key[key].strike = strike;
-    if (!bright && gHammerPos <= 0 && strikeTableOn())
+    if (!bright && !explicitCommonStrike() && strikeTableOn())
       for (int key = 0; key < 88; ++key) {
         d.key[key].damper += kSteinwayDStrike[key] - strike;
         d.key[key].strike = kSteinwayDStrike[key];
@@ -439,12 +521,6 @@ static PianoDesign designFor(const Instrument& inst) {
       if (to > 0) d.key[key - 1].damper += (to - strike) * w, d.key[key - 1].strike = strike + (to - strike) * w;
     }
   }
-  if (knob("PJ_PIANO_DUMPKEYS", 0) != 0)  // (a diagnostic: the keys' strings and hammers around the break)
-    for (int key = 15; key <= 27; ++key) {
-      const PianoKey& s = d.key[key - 1];
-      std::fprintf(stderr, "key %d n %d len %.3f T %.0f mu %.5f B %.2e strike %.3f mh %.4f K %.3g p %.2f nap %.2e napK %.0f loss %.3f b2 %.2e lev %.1f pivot %.1f col %.2f\n",
-                   key, s.strings, s.len, s.tension, s.mu, s.B, s.strike, s.mh, s.K, s.p, s.nap, s.napK, s.loss, s.b2, s.levelDb, s.pivot, s.colour);
-    }
   // (the concert grand's hammers on the plain strings, F2 up, x PJ_PIANO_PLAINMH: 2 % lighter, the owner 2026-12-02;
   // the copper-wound strings' (A0 .. E2) as they were)
   static const double kPlainMh = knob("PJ_PIANO_PLAINMH", 0.98);
@@ -483,8 +559,8 @@ static PianoDesign designFor(const Instrument& inst) {
   // felt x 1 +- u x PJ_PIANO_UNEVENHARD: the whole keyboard.)
   if (!bright) {
     static const double kMidStrike = strikeMidOwn(), kGrade = knob("PJ_PIANO_NAPGRADE", 0);  // (held to PJ_PIANO_STRIKEMIN/MAX)
-    static const double kMidMh = knob("PJ_PIANO_MIDMH", kPianoMidMhDefault);
-    static const double kMidMhK = fastPow(kMidMh, knob("PJ_PIANO_MIDMHFELT", kPianoMidMhFeltDefault));
+    const double kMidMh = knobFrom("PJ_PIANO_MIDMH", kPianoMidMhDefault, 0, true, "a positive hammer mass scale");
+    const double kMidMhK = fastPow(kMidMh, knob("PJ_PIANO_MIDMHFELT", kPianoMidMhFeltDefault));
     static const double kUneven = knob("PJ_PIANO_UNEVEN", 1);
     for (int midi = kPianoStrikeLo; midi <= kPianoStrikeHi; ++midi) {
       PianoKey& s = d.key[midi - 21];
@@ -500,12 +576,21 @@ static PianoDesign designFor(const Instrument& inst) {
     // hammer's, _SPEED x 1, _MS 0 later; Piano::subHammers)
     if (const char* sv = std::getenv("PJ_PIANO_SUBHAMMERS"); sv && *sv) {
       d.subN = 0;
-      for (const char* c = sv; *c && d.subN < PianoDesign::kMaxSub;) {
-        char* end = nullptr;
-        const double n = std::strtod(c, &end);
-        if (end == c) { ++c; continue; }
-        if (n >= 2) d.subDen[d.subN++] = n;
-        c = end;
+      const char* p = sv;
+      while (*p) {
+        while (*p && (*p == ',' || std::isspace(static_cast<unsigned char>(*p)))) ++p;
+        if (!*p) break;
+        const char* start = p;
+        while (*p && *p != ',' && !std::isspace(static_cast<unsigned char>(*p))) ++p;
+        const std::string tok(start, p);
+        const char* end = nullptr;
+        double n = 0;
+        if (parseDoubleC(tok.c_str(), &end, &n) && end == tok.c_str() + tok.size() && std::isfinite(n) && n >= 2.0 && n <= 100.0) {
+          if (d.subN < PianoDesign::kMaxSub) d.subDen[d.subN++] = n;
+          else std::fprintf(stderr, "PJ_PIANO_SUBHAMMERS: ignoring excess entry %s (at most %d)\n", tok.c_str(), PianoDesign::kMaxSub);
+        } else {
+          std::fprintf(stderr, "PJ_PIANO_SUBHAMMERS: ignoring invalid entry '%s' (expected finite numbers in 2..100)\n", tok.c_str());
+        }
       }
       d.subMass = knob("PJ_PIANO_SUBHAMMER_MASS", 0.25);
       d.subSpeed = knob("PJ_PIANO_SUBHAMMER_SPEED", 1);
@@ -518,7 +603,13 @@ static PianoDesign designFor(const Instrument& inst) {
       d.unevenGap = kUneven * knob("PJ_PIANO_UNEVENGAP", 1e-4);
       d.unevenHard = kUneven * knob("PJ_PIANO_UNEVENHARD", 0.08);
     }
-    d.napLayers = int(knob("PJ_PIANO_NAPLAYERS", 6));
+    const double napLayersD = knobFrom("PJ_PIANO_NAPLAYERS", 6, 1, false, "a layer count in 1..32");
+    if (napLayersD > 32) {
+      std::fprintf(stderr, "PJ_PIANO_NAPLAYERS=%g: clamped to 32\n", napLayersD);
+      d.napLayers = 32;
+    } else {
+      d.napLayers = int(std::lround(napLayersD));
+    }
     reviewPhysics(&d, false);
     d.napCentre = knob("PJ_PIANO_NAPCENTRE", 0.5);
   }
@@ -557,6 +648,47 @@ static PianoDesign designFor(const Instrument& inst) {
   return d;
 }
 
+namespace {
+struct KeyCentsTable {
+  int low = kLowest;
+  std::vector<float> cents;
+};
+std::mutex gKeyCentsMu;
+std::map<std::string, KeyCentsTable> gKeyCents;  // (pianoKeyCents: by the instrument's name, from its lowest key)
+}
+
+double pianoKeyCents(const Instrument& inst, int midi) {
+  std::lock_guard<std::mutex> lock(gKeyCentsMu);
+  const auto it = gKeyCents.find(inst.name);
+  if (it == gKeyCents.end()) return 0.0;
+  const int k = midi - it->second.low;
+  return k < 0 || k >= int(it->second.cents.size()) ? 0.0 : it->second.cents[size_t(k)];
+}
+
+static PianoDesign designFor(const Instrument& inst) {
+  const PianoDesign d = designOf(inst);
+  {
+    const bool hpsi = std::strncmp(inst.name, "harpsichord", 11) == 0;
+    const int low = hpsi ? 29 : kLowest;        // HarpsichordPlayer::kLow = 29 (F1), choir 0 is 61 keys
+    const int nKeys = hpsi ? std::min(61, d.keys) : d.keys;
+    KeyCentsTable tab{low, {}};
+    tab.cents.reserve(size_t(nKeys));
+    for (int k = 0; k < nKeys; ++k)
+      tab.cents.push_back(d.key[k].f1 > 0 ? float(1200 * std::log2(d.key[k].f1 / 440) - 100 * (k + low - 69)) : 0.0f);
+    std::lock_guard<std::mutex> lock(gKeyCentsMu);
+    gKeyCents[inst.name] = std::move(tab);
+  }
+  // (a diagnostic, any piano's, the dulcimer's and the harpsichord's: 1 the keys' strings and hammers around the grand's
+  // break, 2 every key's)
+  if (const int dump = int(knob("PJ_PIANO_DUMPKEYS", 0)); dump != 0)
+    for (int key = dump == 1 ? 15 : 1; key <= (dump == 1 ? std::min(27, d.keys) : d.keys); ++key) {
+      const PianoKey& s = d.key[key - 1];
+      std::fprintf(stderr, "%s key %d n %d len %.3f T %.0f mu %.5f B %.2e strike %.3f mh %.4f K %.3g p %.2f nap %.2e napK %.0f loss %.3f b2 %.2e lev %.1f pivot %.1f col %.2f\n",
+                   inst.name, key, s.strings, s.len, s.tension, s.mu, s.B, s.strike, s.mh, s.K, s.p, s.nap, s.napK, s.loss, s.b2, s.levelDb, s.pivot, s.colour);
+    }
+  return d;
+}
+
 PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, designFor(inst)) {
   // (The concert grand's level through the physics review (2026-12-18): its board's lowest resonances as computed, the
   // reciprocal sympathy, the unisons and no vowels left it 1.3 .. 2.6 LU louder (+1.9 in the mean of three passages,
@@ -565,23 +697,29 @@ PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, des
   if (std::strcmp(inst.name, "grand-piano") == 0) trim_ = float(std::pow(10.0, knob("PJ_PIANO_REVIEW_DB", -1.9) / 20));
   // (the upright the same way, +3.9 LU on the review's bass passage: x PJ_UP_REVIEW_DB (-3.9) when PJ_UP_REVIEW is on; the
   // bright piano came out as loud as before, its bass up as much as its treble down)
-  if (std::strcmp(inst.name, "upright-piano") == 0 && knob("PJ_UP_REVIEW", 1) != 0)
+  if (std::strcmp(inst.name, "upright-piano") == 0 && knob("PJ_UP_REVIEW", 1) != 0 && knob("PJ_UP_GRANDWORK", 1) != 0)
     trim_ = float(std::pow(10.0, knob("PJ_UP_REVIEW_DB", -3.9) / 20));
   // (the harpsichord likewise, its board's lowest resonances as computed (+3.4 LU on a test passage): x PJ_HPSI_REVIEW_DB)
   // (the bright piano as the Yamaha C7 (its 23-key bass bridge, PJ_BRIGHT_C7) came out +4.5 LU on a bass passage, its middle as before (the doubled-piano test): its bass the heavier; x PJ_BRIGHT_C7_DB, 0)
   if (std::strcmp(inst.name, "bright-piano") == 0 && knob("PJ_BRIGHT_C7", 1) != 0)
     trim_ = float(std::pow(10.0, knob("PJ_BRIGHT_C7_DB", 0.0) / 20));
-  if (std::strcmp(inst.name, "harpsichord") == 0) trim_ = float(std::pow(10.0, knob("PJ_HPSI_REVIEW_DB", -3.4) / 20));
+  if (std::strcmp(inst.name, "harpsichord") == 0 && knob("PJ_HPSI_GRANDBOARD", 0) == 0)
+    trim_ = float(std::pow(10.0, knob("PJ_HPSI_REVIEW_DB", -3.4) / 20));
+  airLpGain_ = float(knob("PJ_PIANO_AIR", 1.0));
+  const double airHz = knobFrom("PJ_PIANO_AIR_HZ", 120, 0.0, true, "a positive frequency (Hz)");
+  airLpA_ = inst.fs > 0 ? float(1 - std::exp(-2 * kPi * airHz / inst.fs)) : 0.0f;
   // (the dulcimer's courses: only those of its compass ring; the piano's other keys are never computed and
   // do not ring along: PJ_DULCIMER_ALLKEYS=1, all 88 as before)
   if (dulcimer(inst) && !knob("PJ_DULCIMER_ALLKEYS", 0))
     for (int k = 0; k < piano_.keys(); ++k)
       if (k + 21 < inst.lo || k + 21 > inst.hi) piano_.sympathetic(k, false);
   if (std::strncmp(inst.name, "harpsichord", 11) != 0) {
-    double db[2] = {knob("PJ_PIANO_EQ1_DB", 1.0), knob("PJ_PIANO_EQ2_DB", 1.0)}, hz[2] = {knob("PJ_PIANO_EQ1_HZ", 1000), knob("PJ_PIANO_EQ2_HZ", 3000)};
+    double db[2] = {knob("PJ_PIANO_EQ1_DB", 1.0), knob("PJ_PIANO_EQ2_DB", 1.0)};
+    double hz[2] = {knobFrom("PJ_PIANO_EQ1_HZ", 1000, 0.0, false, "a non-negative frequency (Hz)"),
+                    knobFrom("PJ_PIANO_EQ2_HZ", 3000, 0.0, false, "a non-negative frequency (Hz)")};
     // (The bright piano kept a shade brighter than the grand (the owner, research/bright_grand.md 11) through the physics
-    // review of 2026-12-18, which darkened it against the new grand by 2.5-4 dB: PJ_BRIGHT_LIFT_DB (4.5), half on each shelf, so
-    // the full lift above 3 kHz; only with PJ_BRIGHT_REVIEW on.)
+    // review of 2026-12-18, which darkened it against the new grand by 2.5-4 dB: PJ_BRIGHT_LIFT_DB (1.125, by ear: 4.5 the
+    // whole of it and 2.25 were heard, and less of it liked), half on each shelf, so the full lift above 3 kHz; only with PJ_BRIGHT_REVIEW on.)
     if (std::strcmp(inst.name, "bright-piano") == 0 && knob("PJ_BRIGHT_REVIEW", 1) != 0) {
       const double lift = knob("PJ_BRIGHT_LIFT_DB", 1.125);  // (2026-12-19: "b2 [2.25] is great, or perhaps an even mixture of B and B2")
       db[0] += lift / 2;
@@ -589,7 +727,7 @@ PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, des
     }
     for (int k = 0; k < 2; ++k) {
       eqG_[k] = float(std::pow(10.0, db[k] / 20) - 1);
-      eqA_[k] = float(1 - std::exp(-2 * M_PI * hz[k] / inst.fs));
+      eqA_[k] = inst.fs > 0 ? float(1 - std::exp(-2 * kPi * hz[k] / inst.fs)) : 0.0f;
     }
   }
   // (the action's knock: the hammered pianos)
@@ -599,14 +737,15 @@ PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, des
     actGain_ = float(knob("PJ_PIANO_ACTION", 3.0));  // (by ear: ~-26 dB under a middle C at its start, ~-15 dB in the top octave)
     actOn_ = actGain_ > 0;
     pearlGain_ = float(knob("PJ_PIANO_PEARL", 0.6));
-    tickD_ = float(std::exp(-6.9078 / (knob("PJ_PIANO_TICKT60", 0.006) * inst.fs)));  // (-60 dB in ~6 ms)
-    tickA_ = float(std::exp(-2 * M_PI * 4000 / inst.fs));                               // (its high-pass, ~4 kHz)
+    const double tickT60 = knobFrom("PJ_PIANO_TICKT60", 0.006, 0.0, true, "a positive decay time (s)");
+    tickD_ = float(std::exp(-6.9078 / (tickT60 * inst.fs)));  // (-60 dB in ~6 ms)
+    tickA_ = float(std::exp(-2 * kPi * 4000 / inst.fs));      // (its high-pass, ~4 kHz)
     static const double kF[kActModes] = {260, 640, 1150, 2300}, kT60[kActModes] = {0.03, 0.025, 0.02, 0.015};
     for (int b = 0; b < kActBands; ++b)
       for (int m = 0; m < kActModes; ++m) {
         const double f = kF[m] * (0.92 + 0.05 * b), g = std::exp(-6.9078 / (kT60[m] * inst.fs));
-        actC_[b][m] = float(g * std::cos(2 * M_PI * f / inst.fs));
-        actS_[b][m] = float(g * std::sin(2 * M_PI * f / inst.fs));
+        actC_[b][m] = float(g * std::cos(2 * kPi * f / inst.fs));
+        actS_[b][m] = float(g * std::sin(2 * kPi * f / inst.fs));
       }
   }
   // (the grands: the board's regions at their places in the room)
@@ -638,17 +777,29 @@ PianoModel::PianoModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, des
   }
   if (honkyTonk(inst)) {
     treble_ = float(fastPow(10.0, knob("PJ_HONKY_TREBLE", 6.0) / 20) - 1);
-    trebleA_ = float(1 - std::exp(-2 * M_PI * knob("PJ_HONKY_TREBLEHZ", 2000) / inst.fs));
+    const double trHz = knobFrom("PJ_HONKY_TREBLEHZ", 2000, 0.0, false, "a non-negative frequency (Hz)");
+    trebleA_ = float(1 - std::exp(-2 * kPi * trHz / inst.fs));
     air_ = float(fastPow(10.0, knob("PJ_HONKY_AIR", -6.0) / 20) - 1);  // (the top shelved down: no hiss)
-    airA_ = float(1 - std::exp(-2 * M_PI * knob("PJ_HONKY_AIRHZ", 6000) / inst.fs));
+    const double hAirHz = knobFrom("PJ_HONKY_AIRHZ", 6000, 0.0, false, "a non-negative frequency (Hz)");
+    airA_ = float(1 - std::exp(-2 * kPi * hAirHz / inst.fs));
     box_ = float(knob("PJ_HONKY_BOX", 1.0));
-    boxFb_ = float(knob("PJ_HONKY_BOXFB", 0.65));
-    boxLp_ = float(1 - std::exp(-2 * M_PI * knob("PJ_HONKY_BOXLP", 1500) / inst.fs));
+    double fb = knob("PJ_HONKY_BOXFB", 0.65);
+    if (!(fb > -1.0 && fb < 1.0)) {
+      static bool saidFb = false;
+      if (!saidFb) {
+        saidFb = true;
+        std::fprintf(stderr, "PJ_HONKY_BOXFB=%g: must lie strictly inside (-1, 1): the default 0.65 used\n", fb);
+      }
+      fb = 0.65;
+    }
+    boxFb_ = float(fb);
+    const double boxHz = knobFrom("PJ_HONKY_BOXLP", 1500, 0.0, false, "a non-negative frequency (Hz)");
+    boxLp_ = float(1 - std::exp(-2 * kPi * boxHz / inst.fs));
     const double dims[3] = {1.4, 1.2, 0.3};
     for (int i = 0; i < 3; ++i) boxLen_[i] = std::clamp(int(2 * dims[i] / 343 * inst.fs + 0.5), 2, Box::kMax);
     const double fc = knob("PJ_HONKY_LP", 7000);
     if (fc > 0 && fc < 0.45 * inst.fs) {
-      const double w = 2 * M_PI * fc / inst.fs, al = std::sin(w) / (2 * 0.707), a0 = 1 + al;
+      const double w = 2 * kPi * fc / inst.fs, al = std::sin(w) / (2 * 0.707), a0 = 1 + al;
       lpB_[0] = lpB_[2] = float((1 - std::cos(w)) / 2 / a0);
       lpB_[1] = float((1 - std::cos(w)) / a0);
       lpA_[0] = float(-2 * std::cos(w) / a0);
@@ -663,7 +814,9 @@ void PianoModel::resetAir() {
   piano_.reset();
   // (the honky-tonk's filters and case: a NaN held there would come back every block)
   trebleM_ = trebleS_ = airM_ = airS_ = 0;
+  airLp_ = 0;  // (the room's pressure on the board, smoothed)
   lpZm_[0] = lpZm_[1] = lpZs_[0] = lpZs_[1] = 0;
+  for (auto& r : eqR_) r[0] = r[1] = 0;
   eqM_[0] = eqM_[1] = eqS_[0] = eqS_[1] = 0;  // (the mild high lift's shelves, the same)
   for (Box* b : {&boxM_, &boxS_}) *b = Box();
   // (and every other resonance and follower the model carries: the action's knock, the floor under
@@ -673,14 +826,18 @@ void PianoModel::resetAir() {
     for (int m = 0; m < kActModes; ++m) actRe_[b][m] = actIm_[b][m] = 0;
   for (int m = 0; m < kFloorModes; ++m) flRe_[m] = flIm_[m] = 0;
   for (Contact& c : sole_) c = Contact();
+  footOn_ = false;
   clickEnv_ = clickLo_ = clickHi_ = 0;
   soRe_ = soIm_ = 0;
   loud_ = 0;
   brT_ = 1e9;
   brLo_[0] = brLo_[1] = brHi_ = 0;
   for (int b = 0; b < kActBands; ++b) tick_[b] = tickHp_[b][0] = tickHp_[b][1] = 0;
-  for (Pearl& p : pearl_)
+  for (Pearl& p : pearl_) {
+    p.on = false;
     for (int m = 0; m < kPearlModes; ++m) p.re[m] = p.im[m] = 0;
+  }
+  for (auto& p : part_) p.clear();
   last_ = 0;
   side_.clear();
 }
@@ -699,12 +856,10 @@ float PianoModel::sample() {
   // src/midifile.cc, PJ_PIANO_AIR_R) on the board, x PJ_PIANO_AIR (1: as physics has it roughly; 0: none). The board
   // feels the difference across it: a long wave reaches its underside round the rim, so a first-order high-pass at
   // PJ_PIANO_AIR_HZ (120 Hz, a wave twice the path round a grand's rim) stands for that.)
-  static const float kAir = float(knob("PJ_PIANO_AIR", 1.0));
-  static const float kAirA = float(1 - std::exp(-2 * M_PI * knob("PJ_PIANO_AIR_HZ", 120) / fs()));
-  if (kAir != 0 && room_ && roomPos_ < roomN_) {
+  if (airLpGain_ != 0 && room_ && roomPos_ < roomN_) {
     const float p = room_[roomPos_++];
-    airLp_ += kAirA * (p - airLp_);
-    piano_.air(kAir * (p - airLp_));
+    airLp_ += airLpA_ * (p - airLp_);
+    piano_.air(airLpGain_ * (p - airLp_));
   }
   float y = g * trim_ * piano_.sample(float(testDp_));  // (tests: a force on the bridge at middle C)
   testDp_ = 0;
@@ -815,7 +970,13 @@ float PianoModel::sample() {
     float sum = 0;
     for (int j = 0; j < Piano::kRegions; ++j) {
       // (a band's knock from its front region: the board's regions are 2 x band + 0 at the front)
-      const float b = gp * piano_.region(j) + (j % 2 == 0 ? float(outScale()) * act[j / 2] : 0.0f);
+      float w = gp * piano_.region(j);
+      for (int k = 0; k < 2; ++k)  // (the mild high lift as the whole's: until 2026-12-20 all of it came from the part over the middle)
+        if (eqG_[k] != 0 && board) {
+          eqR_[j][k] += eqA_[k] * (w - eqR_[j][k]);
+          w += eqG_[k] * (w - eqR_[j][k]);
+        }
+      const float b = w + (j % 2 == 0 ? float(outScale()) * act[j / 2] : 0.0f);
       part_[j].push_back(b);
       sum += b;
     }
@@ -861,8 +1022,8 @@ void PianoModel::actionKnock(int key, double hammerSpeed) {
     for (int m = 0; m < kPearlModes; ++m) {
       const double f = f0 / kDiv[m];
       const double g = f < 110 ? 0.0 : std::exp(-6.9078 / (kT60[m] * fs_));
-      p.c[m] = float(g * std::cos(2 * M_PI * f / fs_));
-      p.s[m] = float(g * std::sin(2 * M_PI * f / fs_));
+      p.c[m] = float(g * std::cos(2 * kPi * f / fs_));
+      p.s[m] = float(g * std::sin(2 * kPi * f / fs_));
       p.im[m] = 0;  // (into the sine phase, as the knock)
       p.re[m] = g > 0 ? float(pearlGain_ * top2 * kA[m]) * a : 0.0f;
     }
@@ -893,8 +1054,8 @@ void PianoModel::foot(int kind, double strength) {
   static const double kF[kFloorModes] = {62, 88, 128, 212, 365, 640, 1180}, kT60[kFloorModes] = {0.30, 0.26, 0.20, 0.13, 0.09, 0.06, 0.04};
   for (int k = 0; k < kFloorModes; ++k) {
     const double g = std::exp(-6.9078 / (kT60[k] * fs_));
-    flC_[k] = float(g * std::cos(2 * M_PI * kF[k] / fs_));
-    flS_[k] = float(g * std::sin(2 * M_PI * kF[k] / fs_));
+    flC_[k] = float(g * std::cos(2 * kPi * kF[k] / fs_));
+    flS_[k] = float(g * std::sin(2 * kPi * kF[k] / fs_));
   }
   const bool heel = kind == 4;
   // The roll: a slow drift to its own side, a new posture one stroke in six, flatter when pressed harder.
@@ -908,12 +1069,12 @@ void PianoModel::foot(int kind, double strength) {
   }
   const double flat = 1 - side;
   clickD_ = float(std::exp(-1 / ((stamp ? 0.0025 : 0.0012 + 0.0038 * flat) * fs_)));
-  clickHiA_ = float(1 - std::exp(-2 * M_PI * (stamp ? 1200 : 500 + 1500 * side) / fs_));  // (what is taken off below)
-  clickLoA_ = float(1 - std::exp(-2 * M_PI * (stamp ? 3800 : 5000 - 1800 * side) / fs_));
+  clickHiA_ = float(1 - std::exp(-2 * kPi * (stamp ? 1200 : 500 + 1500 * side) / fs_));  // (what is taken off below)
+  clickLoA_ = float(1 - std::exp(-2 * kPi * (stamp ? 3800 : 5000 - 1800 * side) / fs_));
   if (side > 0.2) {
     const double f = 1100 + 1500 * footRng_.unit(), g = std::exp(-6.9078 / ((0.010 + 0.012 * side) * fs_));
-    soC_ = float(g * std::cos(2 * M_PI * f / fs_));
-    soS_ = float(g * std::sin(2 * M_PI * f / fs_));
+    soC_ = float(g * std::cos(2 * kPi * f / fs_));
+    soS_ = float(g * std::sin(2 * kPi * f / fs_));
   }
   // (each kind's own loudness for a = 1: its loudest 30 ms, or a third of its peak)
   const double own = heel ? 0.26 : stamp ? 0.27 : lightOwn(kind, side);
@@ -949,11 +1110,11 @@ float PianoModel::breathSample() {
   const double u = brT_ / brLen_;
   brT_ += 1.0 / fs_;
   // (in: swelling to three quarters and cut off as the glottis closes; out: a quick start, sighing away)
-  const double env = brIn_ ? (u < 0.75 ? std::sin(0.5 * M_PI * u / 0.75) : std::cos(0.5 * M_PI * (u - 0.75) / 0.25))
+  const double env = brIn_ ? (u < 0.75 ? std::sin(0.5 * kPi * u / 0.75) : std::cos(0.5 * kPi * (u - 0.75) / 0.25))
                            : std::min(1.0, u / 0.08) * (1 - u) * (1 - u);
   // (in: 700 Hz .. 4 kHz, opening as the flow rises; out: 250 Hz .. 1.6 kHz)
-  const float hi = float(1 - std::exp(-2 * M_PI * (brIn_ ? 1800 + 2200 * env : 900 + 700 * env) / fs_));
-  const float lo = float(1 - std::exp(-2 * M_PI * (brIn_ ? 700 : 250) / fs_));
+  const float hi = float(1 - std::exp(-2 * kPi * (brIn_ ? 1800 + 2200 * env : 900 + 700 * env) / fs_));
+  const float lo = float(1 - std::exp(-2 * kPi * (brIn_ ? 700 : 250) / fs_));
   const float w = breathRng_.uniform();
   brHi_ += hi * (w - brHi_);
   brLo_[0] += lo * (brHi_ - brLo_[0]);
@@ -968,7 +1129,7 @@ float PianoModel::footSample() {
     if (q.t > 1) continue;
     busy = true;
     const double u = (q.t - q.at) / q.len;
-    if (u >= 0 && u < 1) (q.tap ? light : force) += float(q.force * 0.5 * (1 - std::cos(2 * M_PI * u)) * dt / q.len);  // (a push of one impulse)
+    if (u >= 0 && u < 1) (q.tap ? light : force) += float(q.force * 0.5 * (1 - std::cos(2 * kPi * u)) * dt / q.len);  // (a push of one impulse)
     // (the taps' highs 8 dB further down than the heel's: the owner, "still less"; PJ_FOOT_TAPHIGHS dB)
     static const float kTapHi = float(std::pow(10.0, knob("PJ_FOOT_TAPHIGHS", -8) / 20));
     if (q.t <= q.at && q.t + dt > q.at) { clickEnv_ += float(q.click) * (q.tap ? kTapHi : 1.0f); soRe_ += float(q.edge) * kTapHi; }
@@ -1052,6 +1213,7 @@ double PianoPlayer::hammerSpeed(double velocity, double dynamics, double top) {
 }
 
 void PianoPlayer::noteOn(int midi, int velocity) {
+  if (midi >= 0 && midi < 128) held2_[midi] = true;
   midi = fold(midi);
   const int key = midi - kLowest;
   if (key < 0 || key >= m_.piano().keys()) return;
@@ -1078,7 +1240,9 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   // (the bright piano with the grand's felt and treble hammers, PJ_BRIGHT_GRANDWORK: its keys by their own trim rows,
   // PJ_BRIGHT_GRANDTRIM, brighttrim_data.h, tools/pianotrim.py --bright)
   static const bool kBrightWork = knob("PJ_BRIGHT_GRANDWORK", 1) != 0, kBrightTrim = knob("PJ_BRIGHT_GRANDTRIM", 1) != 0;
-  const bool brightTrim = kBrightWork && kBrightTrim && std::strcmp(m_.instrument().name, "bright-piano") == 0;
+  // (PJ_BRIGHTGRAND_GRANDVOICE=0 builds it without them, designOf: then without the rows)
+  static const bool kBrightVoice = knob("PJ_BRIGHTGRAND_GRANDVOICE", 1) != 0;
+  const bool brightTrim = kBrightVoice && kBrightWork && kBrightTrim && std::strcmp(m_.instrument().name, "bright-piano") == 0;
   // (PJ_PIANO_MIDTRIM 1: with the middle's harder hammers (PJ_PIANO_MIDHARD) the grand's keys B2 .. E5 played by the
   // stroke that keeps each its level; then, from F#4 up, by the treble's row as before)
   static const double kMidHard = knob("PJ_PIANO_MIDHARD", 1);
@@ -1101,6 +1265,10 @@ void PianoPlayer::noteOn(int midi, int velocity) {
         m_.piano().setStrike(key, pianoMidStrikeAt(midi, gHammerPos > 0 ? gHammerPos : strikeOwnX(midi), want));
         strikeN_[key] = want;
       }
+    } else if (strikeN_[key] > 0) {  // (a place planned for another note of this key is not this one's: the key's as built)
+      const double own = gHammerPos > 0 ? gHammerPos : strikeOwnX(midi);
+      m_.piano().setStrike(key, kMidStrike > 0 ? pianoMidStrikeAt(midi, own, kMidStrike) : own);
+      strikeN_[key] = 0;
     }
     strikeNext_ = 0;
     // (the middle's harder core reached sooner, PJ_PIANO_MIDREACH: its row first, fitted against the grand with all its
@@ -1114,7 +1282,7 @@ void PianoPlayer::noteOn(int midi, int velocity) {
     strikeWant = strikeSrc == 'o' ? 0 : n;
     // (the Steinway D's place, the key's own: its row against the flat 1/8, PJ_PIANO_TABLETRIM; a place the director
     // chose instead, by its rows against 1/8)
-    static const bool kTableTrim = knob("PJ_PIANO_TABLETRIM", 1) != 0 && gHammerPos <= 0 && strikeTableOn();
+    static const bool kTableTrim = knob("PJ_PIANO_TABLETRIM", 1) != 0 && !explicitCommonStrike() && strikeTableOn();
     if (kTableTrim && strikeN_[key] <= 0 && (kMidStrike <= 0 || pianoMidStrikeShare(midi) <= 0))
       vWant = pianoTrimVelocityD(kPianoTableVel[key], vWant);
     if (kAttackTrim) {
@@ -1145,15 +1313,15 @@ void PianoPlayer::noteOn(int midi, int velocity) {
   const double vMid = kMidTrim && (grand || brightTrim) ? pianoMidTrimVelocity(key + kLowest, vWant, kMidHard)
                       : kUpMidTrim && up && !honky ? pianoMidTrimVelocityRows(kUprightMidVel1, kUprightMidVel2, key + kLowest, vWant, kUpMidHard)
                                                    : vWant;
-  const double played = kTrebleTrim && grand && vMid != velocity ? pianoTrimVelocityD(kPianoTrebleVel[key], vMid)
-                        : brightTrim && vMid != velocity     ? pianoTrimVelocityD(kBrightTrebleVel[key], vMid)
-                        : grand && vMid != velocity          ? vMid
-                        : kUpTrim && up && vMid != velocity  ? pianoTrimVelocityD(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], vMid)
-                        : up && vMid != velocity             ? vMid
-                        : kTrebleTrim && grand ? pianoTrimVelocity(kPianoTrebleVel[key], velocity)
-                        : brightTrim         ? pianoTrimVelocity(kBrightTrebleVel[key], velocity)
-                        : kUpTrim && up      ? pianoTrimVelocity(honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key], velocity)
-                                             : double(velocity);
+  // Gate treble velocity-compensation tables on the treble physics knobs they compensate so ablating
+  // *_TREBLEMH=1 *_TREBLECOL=0 does not leave unmatched treble velocity warps active.
+  const bool grandTreblePhys = knob("PJ_PIANO_TREBLEMH", 0.5) != 1.0 || knob("PJ_PIANO_TREBLECOL", 3.0) != 0.0;
+  const bool upTreblePhys = knob("PJ_UP_TREBLEMH", 0.5) != 1.0 || (honky ? knob("PJ_HONKY_TREBLECOL", 0.0) : knob("PJ_UP_TREBLECOL", 3.0)) != 0.0;
+  const float* const row = kTrebleTrim && grand && grandTreblePhys ? kPianoTrebleVel[key]
+                           : brightTrim && grandTreblePhys         ? kBrightTrebleVel[key]
+                           : kUpTrim && up && upTreblePhys         ? (honky ? kHonkyTrebleVel[key] : kUprightTrebleVel[key])
+                                                                   : nullptr;
+  const double played = row ? pianoTrimVelocityD(row, vMid) : vMid;
   // (the bright piano's semi-concert grand action thrown by the same hand: the grand's top speed, PJ_BRIGHT_TOPSPEED, 7 m/s
   // since 2026-12-06; 5.35: as before. Its rows (brighttrim_data.h) choose the stroke below it, as the grand's do.)
   static const double kBrightTop = knob("PJ_BRIGHT_TOPSPEED", 7);
@@ -1207,9 +1375,12 @@ void PianoPlayer::setMute(double x) {
 }
 
 void PianoPlayer::noteOff(int midi) {
+  if (midi >= 0 && midi < 128) held2_[midi] = false;
   midi = fold(midi);
   const int key = midi - kLowest;
   if (key < 0 || key >= m_.piano().keys()) return;
+  for (int n = midi % 12; n < 128; n += 12)  // (another note on the same key still held: the key stays down)
+    if (held2_[n] && fold(n) == midi) return;
   down_[key] = false;
   roll2_.release(key);
   if (!hold_ && !sost_[key]) m_.piano().damper(key, true);
@@ -1225,7 +1396,9 @@ void PianoPlayer::sostenuto(int cc) {
   if (d == sostDown_) return;
   sostDown_ = d;
   for (int k = 0; k < m_.piano().keys(); ++k) {
-    if (d) { sost_[k] = down_[k]; continue; }  // (caught: the keys held as it goes down; their dampers are up already)
+    // (caught: every damper that is up as it goes down, the held keys' and, with the sustain pedal down, all of them, as a
+    // grand's rail does under the dampers' tabs)
+    if (d) { sost_[k] = down_[k] || hold_; continue; }
     if (sost_[k] && !down_[k] && !hold_) m_.piano().damper(k, true);
     sost_[k] = false;
   }
@@ -1252,7 +1425,12 @@ void PianoPlayer::setHold(bool h) {
 }
 
 const PianoPlayer::HalfPedal& PianoPlayer::halfPedal() {
-  static const HalfPedal kLaw{knob("PJ_PIANO_HALFLO", 38), knob("PJ_PIANO_HALFHI", 76)};
+  static const HalfPedal kLaw = [] {
+    const HalfPedal l{knob("PJ_PIANO_HALFLO", 38), knob("PJ_PIANO_HALFHI", 76)};
+    if (l.lo >= 0 && l.lo < l.hi && l.hi <= 127) return l;
+    std::fprintf(stderr, "PJ_PIANO_HALFLO=%g, PJ_PIANO_HALFHI=%g: not 0 <= LO < HI <= 127: 38 and 76 used\n", l.lo, l.hi);
+    return HalfPedal{38, 76};
+  }();
   return kLaw;
 }
 
@@ -1335,7 +1513,6 @@ void PianoPlayer::render(float* out, int n) {
     m_.piano().setVoicing(fastPow(4.0, brightness_ - 1) * hardness_);
     m_.process(out + i, m);
   }
-  now_ += n / fs_;
   blowing_ = !m_.piano().asleep();
 }
 

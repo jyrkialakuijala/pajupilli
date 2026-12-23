@@ -92,7 +92,12 @@ class EchoesModel : public Tube {
     int quiet = 0;
   };
 
+ public:
+  // (the player's or voice's number: its own scrape, its capstan, roller and loop each somewhere in their turn. 0: as it was built)
+  void seed(unsigned s) { seed_ = s; startMotion(); }
+
  private:
+  void startMotion();
   void controlStep() override {}
   float sample() override;
   void tune(Note& n);
@@ -113,6 +118,7 @@ class EchoesModel : public Tube {
   double bend_ = 0, bk_ = 1;
   double rate_ = 0.5, intensity_ = 0.5, volume_ = 0.5, wear_ = 0.5;
   int64_t idle_ = 0, idleLimit_ = 0;
+  unsigned seed_ = 0;
   Rng rng_{4721};
   double urand() { return rng_.unit(); }
   float last_ = 0;
@@ -129,7 +135,7 @@ class EchoesPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { m_.seed(s); }
   bool setKnob(int k, double x) override;
 
  private:

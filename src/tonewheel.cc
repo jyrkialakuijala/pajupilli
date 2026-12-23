@@ -7,6 +7,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <set>
+#include <string>
+#include <utility>
 
 #include "knob.h"
 #include "maqam.h"
@@ -152,19 +156,44 @@ TonewheelRegistration tonewheelPreset(const std::string& name) {
   return r;
 }
 
+bool tonewheelByHand(const char* knobName) {
+  const char* e = std::getenv(knobName);
+  if (!e || !*e) return false;
+  const std::string v = e, k = std::string(knobName).substr(std::strlen("PJ_TONEWHEEL_"));
+  auto digits = [&](size_t n) { return v.size() == n && v.find_first_not_of("012345678") == std::string::npos; };
+  bool ok = true;
+  const char* want = "";
+  if (k == "UPPER" || k == "LOWER") { ok = digits(9); want = "nine digits 0..8"; }
+  else if (k == "PEDAL") { ok = digits(2); want = "two digits 0..8"; }
+  else if (k == "ROTARY") { ok = v == "slow" || v == "fast" || v == "off"; want = "slow, fast or off"; }
+  else if (k == "VIB") { ok = v == "off" || (v.size() == 2 && (v[0] == 'V' || v[0] == 'C') && v[1] >= '1' && v[1] <= '3'); want = "off, V1..V3 or C1..C3"; }
+  else if (k == "PERC") {
+    ok = v == "off" || (v.size() >= 1 && v.size() <= 3 && (v[0] == '2' || v[0] == '3') && (v.size() < 2 || v[1] == 'f' || v[1] == 's') && (v.size() < 3 || v[2] == 's'));
+    want = "off, or 2 or 3 with f or s and then s for soft (3f, 2s, 3fs)";
+  }
+  if (!ok) {
+    static std::mutex m;
+    static std::set<std::string> said;
+    std::lock_guard<std::mutex> lock(m);
+    if (said.insert(k).second) std::fprintf(stderr, "  %s=%s: %s is wanted: ignored\n", knobName, e, want);
+  }
+  return ok;
+}
+
 void tonewheelOverrides(TonewheelRegistration& r) {
   // Overrides: PJ_TONEWHEEL_UPPER / _LOWER (nine digits), _PEDAL (two), _PERC ("off", "3f", "2s",
   // "3fs": the harmonic, fast or slow, soft), _VIB ("off", "V1".."C3"), _ROTARY ("slow", "fast",
   // "off": dry).
-  auto bars = [](const char* e, int* b, int n) {
-    if (!e) return;
-    for (int i = 0; i < n && e[i]; ++i) b[i] = std::clamp(e[i] - '0', 0, 8);
+  auto bars = [](const char* name, int* b, int n) {
+    if (!tonewheelByHand(name)) return;
+    const char* e = std::getenv(name);
+    for (int i = 0; i < n; ++i) b[i] = e[i] - '0';
   };
-  bars(std::getenv("PJ_TONEWHEEL_UPPER"), r.upper.data(), 9);
-  bars(std::getenv("PJ_TONEWHEEL_LOWER"), r.lower.data(), 9);
-  bars(std::getenv("PJ_TONEWHEEL_PEDAL"), r.pedal.data(), 2);
-  if (const char* e = std::getenv("PJ_TONEWHEEL_PERC")) {
-    const std::string p = e;
+  bars("PJ_TONEWHEEL_UPPER", r.upper.data(), 9);
+  bars("PJ_TONEWHEEL_LOWER", r.lower.data(), 9);
+  bars("PJ_TONEWHEEL_PEDAL", r.pedal.data(), 2);
+  if (tonewheelByHand("PJ_TONEWHEEL_PERC")) {
+    const std::string p = std::getenv("PJ_TONEWHEEL_PERC");
     r.perc = p != "off";
     if (r.perc) {
       r.percThird = p[0] == '3';
@@ -172,12 +201,12 @@ void tonewheelOverrides(TonewheelRegistration& r) {
       r.percSoft = p.find('s', 2) != std::string::npos;
     }
   }
-  if (const char* e = std::getenv("PJ_TONEWHEEL_VIB")) {
-    const std::string v = e;
+  if (tonewheelByHand("PJ_TONEWHEEL_VIB")) {
+    const std::string v = std::getenv("PJ_TONEWHEEL_VIB");
     r.vibrato = v == "off" ? 0 : (v[0] == 'C' ? 3 : 0) + std::clamp(v.size() > 1 ? v[1] - '0' : 3, 1, 3);
   }
-  if (const char* e = std::getenv("PJ_TONEWHEEL_ROTARY")) {
-    const std::string l = e;
+  if (tonewheelByHand("PJ_TONEWHEEL_ROTARY")) {
+    const std::string l = std::getenv("PJ_TONEWHEEL_ROTARY");
     r.rotary = l != "off";
     r.rotaryFast = l == "fast";
   }
@@ -189,7 +218,8 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
   const uint32_t serial = uint32_t(knob("PJ_TONEWHEEL_SERIAL", 1957));
   serial_ = serial;
   const double age = knob("PJ_TONEWHEEL_AGE", 1.0);
-  rng_.reseed(seedOf(serial, 8, 0));
+  rng_.reseed(streamSeed(Stream::kTonewheelOrgan, serial, 0));  // (seed(): the voice's own)
+  dirtRng_.reseed(streamSeed(Stream::kTonewheelDirt, serial, 0));
   for (int g = 0; g < 12; ++g) {
     turnsPerSec_[g] = 20 * kRatio[g] * std::exp2(keyCents(g) / 1200);  // (shaft 0 is C; the piece's maqam, src/maqam.h: the gears cut for it)
     inc_[g] = uint32_t(std::llround(turnsPerSec_[g] / fs * 4294967296.0));
@@ -212,7 +242,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     // (PJ_TONEWHEEL_OWNWOBBLE: the wheel's own share of the once-a-turn swell, 0.33 since 2026-12-03 (was 1: as large
     // as the shaft's, and the two wheels of a shaft swelled apart, 0.19 alike); the shaft's grows by as much in power,
     // the swell's size kept)
-    static const double kOwn = knob("PJ_TONEWHEEL_OWNWOBBLE", 0.33);
+    static const double kOwn = std::clamp(knob("PJ_TONEWHEEL_OWNWOBBLE", 0.33), 0.0, 1.0);  // (a share)
     const double kShaftUp = std::sqrt(1 + (1 - kOwn * kOwn) * (0.035 * 0.035) / (0.03 * 0.03));
     const double ma = kOwn * age * 0.035 * (0.3 + std::fabs(r.n())), pa = 2 * M_PI * r.u();
     // The shaft's own (both its wheels alike, no other shaft): bent, its wheels' gap to their
@@ -255,7 +285,8 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     double detune = 1;
     const double q = 4;
     if (n >= 49) {
-      detune = 1 / std::sqrt(knob("PJ_TONEWHEEL_CAPS", 1.0) * (1 + 0.1 * age * std::fabs(r.n())));
+      static const double kCaps = std::clamp(knob("PJ_TONEWHEEL_CAPS", 1.0), 0.05, 20.0);  // (x the capacitors as built)
+      detune = 1 / std::sqrt(kCaps * (1 + 0.1 * age * std::fabs(r.n())));
       for (int k = 1; k < 8; ++k) {
         const double x = k / detune;
         h[k] /= std::sqrt(1 + q * q * (x - 1 / x) * (x - 1 / x));
@@ -353,7 +384,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
       }
       flG_[n] = sigma / std::max(std::sqrt(sum / steps), 1e-12);
     }
-    flRng_.reseed(seedOf(serial, 7, 0));
+    flRng_.reseed(streamSeed(Stream::kTonewheelFlutter, serial, 0));
   }
   microRing_.assign(size_t(0.02 * fs) + 8, 0.0f);
   // The scanner's line (~0.8 ms; power of two sized for sample rate: 256 at 48 kHz, larger at 96/192 kHz).
@@ -379,7 +410,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     microA2_ = (1 - al) / a0;
   }
   {
-    // The cabinets (PJ_ROTARY_COUNT, 1-4; 4): each its parts off nominal (+-7 %, PJ_ROTARY_SPREAD),
+    // The cabinets (PJ_ROTARY_COUNT, 1-4): each its parts off nominal (+-7 %, PJ_ROTARY_SPREAD),
     // its own speed and horn-to-drum ratio, its own place and facing in the room. Their speeds
     // (tools/rotary_ratios.py --four --q 11: four factors whose every cross ratio stays furthest
     // from the fractions up to N/11, the simple ones the most: none within 1.2 % of one over 1 .. 5,
@@ -396,7 +427,14 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     static const int kCount = std::clamp(int(knob("PJ_ROTARY_COUNT", 1)), 1, 4);
     static const double kSpread = knob("PJ_ROTARY_SPREAD", 0.07);
     double speed[4] = {1.1724, 1.0811, 0.9534, 0.8271};
-    if (const char* e = std::getenv("PJ_ROTARY_SPEEDS")) std::sscanf(e, "%lf,%lf,%lf,%lf", &speed[0], &speed[1], &speed[2], &speed[3]);
+    if (const char* e = std::getenv("PJ_ROTARY_SPEEDS")) {
+      double v[4];
+      const int n = std::sscanf(e, "%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3]);
+      for (int i = 0; i < n; ++i) {
+        if (std::isfinite(v[i]) && v[i] > 0.05 && v[i] < 10) speed[i] = v[i];
+        else if (*e) std::fprintf(stderr, "  PJ_ROTARY_SPEEDS=%s: number %d is not a speed (0.05 .. 10 x): left as it was\n", e, i + 1);
+      }
+    }
     if (kCount == 1) speed[0] = 1;
     // (x toward the listener, y to the left, m; the facing, degrees)
     const double place[4][3] = {{0, 0, 0}, {0.3, 2.0, 25}, {0.3, -2.0, -25}, {-5.0, 0.3, 10}};
@@ -408,6 +446,12 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     if (const char* e = std::getenv("PJ_ROTARY_MIX"))
       std::sscanf(e, "%lf,%lf,%lf;%lf,%lf,%lf;%lf,%lf,%lf;%lf,%lf,%lf", &mix[0][0], &mix[0][1], &mix[0][2], &mix[1][0], &mix[1][1],
                   &mix[1][2], &mix[2][0], &mix[2][1], &mix[2][2], &mix[3][0], &mix[3][1], &mix[3][2]);
+    for (auto& cabinet : mix)
+      for (double& x : cabinet)
+        if (!std::isfinite(x) || x < 0) {
+          std::fprintf(stderr, "  PJ_ROTARY_MIX: a share that is no number, or under 0: 0 used\n");
+          x = 0;
+        }
     cab_.resize(kCount);
     for (int c = 0; c < kCount; ++c) {
       // (each cabinet its own draws: the organ's serial, the voice (seed: 0 until then), the cabinet)
@@ -922,7 +966,7 @@ float TonewheelModel::sample() {
   const double perc = 1.4 * percGain * percBus;
   if (kPercVib) upper += perc;
   pedal = gainP_[0] * bus[kPedal][0] + gainP_[1] * bus[kPedal][1];
-  // Hammond B-3 pedal division passive low-pass filter (L20 / R80-86, ~350 Hz; PJ_TONEWHEEL_PEDAL_LP=0: off):
+  // The pedal division's passive low-pass filter (L20 / R80-86, ~350 Hz; PJ_TONEWHEEL_PEDAL_LP=0: off):
   // rolls off harsh upper partials on the 2-contact pedal busbars while leaving fundamentals untouched (-0.04..-0.15 dB).
   static const bool kPedalLp = knob("PJ_TONEWHEEL_PEDAL_LP", 1) > 0;
   if (kPedalLp) {
@@ -1121,13 +1165,18 @@ float TonewheelModel::sample() {
 
 void TonewheelModel::seed(unsigned s) {
   Tube::seed(s);
+  // (its contacts, its crackle and the wandering of its wheels run on their own draws in every organ of a render: until
+  // 2026-12-20 all on the same numbers. Its build stays the serial's.)
+  rng_.reseed(streamSeed(Stream::kTonewheelOrgan, serial_, s));
+  flRng_.reseed(streamSeed(Stream::kTonewheelFlutter, serial_, s));
+  dirtRng_.reseed(streamSeed(Stream::kTonewheelDirt, serial_, s));
   // (the cabinets drawn again for this voice: two organs in one render are two sets of cabinets)
   for (int c = 0; c < int(cab_.size()); ++c)
     cab_[c].les.reseed(streamSeed(Stream::kRotaryOrganFlaws, serial_, s, uint32_t(c)), streamSeed(Stream::kRotaryOrganParts, serial_, s, uint32_t(c)));
 }
 
 // (called by the room each block: from then on the Rotary radiates into it)
-// The piece's room (PJ_ROTARY_PIECEROOM=1, a trial, off): the cabinets' early sound from that room's shape, not
+// The piece's room (PJ_ROTARY_PIECEROOM; 0: the organ's own): the cabinets' early sound from that room's shape, not
 // the organ's own small room (the pair 4 m off, side walls 4 m either side): the pair at the room's listening
 // distance, the side walls half its width (src/room.cc's shoebox, 2.604 : 2.134 : 1: the studio's 3.2 m, the
 // small hall's 5.2, the hall's 8.3). The back wall stays 1.5 m behind the cabinets, the floor 1 m down.
@@ -1166,7 +1215,7 @@ const float* TonewheelModel::takeSide(int n) {
 
 TonewheelPlayer::TonewheelPlayer(TonewheelModel& m) : Performer(m), m_(m) {
   std::fill(heldDiv_, heldDiv_ + 128, -1);
-  rotaryFast_ = m.registration().rotaryFast;
+  rotaryFast_ = homeFast_ = m.registration().rotaryFast;
   // PJ_TONEWHEEL_KNOBS="k1,k2,k3,k4" (0..1): the drawbar knobs set at the start (tests; offline).
   if (const char* e = std::getenv("PJ_TONEWHEEL_KNOBS")) {
     double k[4];
@@ -1197,6 +1246,14 @@ void TonewheelPlayer::noteOff(int midi) {
 }
 
 void TonewheelPlayer::noteOnManual(int div, int midi, int velocity) {
+  // (a key still held by the pedal: let go, to be struck again)
+  const auto under = std::find(pedalled_.begin(), pedalled_.end(), std::make_pair(div, midi));
+  if (under != pedalled_.end()) {
+    pedalled_.erase(under);
+    const bool down = std::exchange(pedalDown_, false);
+    noteOffManual(div, midi);
+    pedalDown_ = down;
+  }
   articulate(midi, velocity, held_ > 0);
   note_ = midi;
   blowing_ = true;
@@ -1220,6 +1277,10 @@ void TonewheelPlayer::noteOnManual(int div, int midi, int velocity) {
 }
 
 void TonewheelPlayer::noteOffManual(int div, int midi) {
+  if (pedalHolds_ && pedalDown_) {
+    if (std::find(pedalled_.begin(), pedalled_.end(), std::make_pair(div, midi)) == pedalled_.end()) pedalled_.push_back({div, midi});
+    return;
+  }
   static const bool kHeldDiv = knob("PJ_TONEWHEEL_HELDDIV", 1) > 0;
   const unsigned char bit = kHeldDiv ? (unsigned char)(1u << (div & 7)) : 1;
   unsigned char& mask = heldMask_[midi & 127];
@@ -1240,6 +1301,14 @@ void TonewheelPlayer::setRotary(int state) {
 }
 
 void TonewheelPlayer::setHold(bool h) {
+  if (pedalHolds_) {
+    pedalDown_ = h;
+    if (h) return;
+    std::vector<std::pair<int, int>> up;
+    up.swap(pedalled_);
+    for (auto& [div, midi] : up) noteOffManual(div, midi);
+    return;
+  }
   rotarySeen_ = true;
   rotaryFast_ = h;
   m_.setRotaryFast(h);
@@ -1280,7 +1349,7 @@ void TonewheelPlayer::ride(double dt) {
   if (rotarySeen_) return;
   // (A registration that sets the Rotary fast, the rock organ's, is at home there: it slows only
   // in a real rest.)
-  const bool home = m_.registration().rotaryFast;
+  const bool home = homeFast_;
   if (!rotaryFast_ && sinceSwitch_ > 4 && held_ > 0 &&
       (home ? sinceNote_ < 0.1 : intensity_ > std::max(3.0, 1.5 * usual_))) {
     rotaryFast_ = true;
@@ -1353,7 +1422,7 @@ double smooth01(double x) {
 // The drawbars at the knobs (each 0..1; the middle of K2-K4 changes nothing). K1 walks the
 // stations (detents); K4 then sets the depth (16', 5 1/3'), K2 hollow or full, K3 dark or bright;
 // whole steps.
-std::array<double, 9> TonewheelPlayer::drawbarsAt(const double k[4], const char** classic) {
+std::array<double, 9> TonewheelPlayer::drawbarsAt(const double k[4], const char** classic, const std::array<double, 9>* base) {
   // K1: between two stations, the drawbars that differ move one step at a time.
   const double pos = std::clamp(k[0], 0.0, 1.0) * (kStations - 1);
   const int s0 = std::min(int(pos), kStations - 2);
@@ -1362,6 +1431,7 @@ std::array<double, 9> TonewheelPlayer::drawbarsAt(const double k[4], const char*
   if (kDetent > 0) f = f < kDetent ? 0 : f > 1 - kDetent ? 1 : (f - kDetent) / (1 - 2 * kDetent);
   double b[9];
   for (int d = 0; d < 9; ++d) b[d] = (kPath[s0].bars[d] - '0') * (1 - f) + (kPath[s0 + 1].bars[d] - '0') * f;
+  if (base) std::copy(base->begin(), base->end(), b);
   const double top = std::max({b[0], b[2], 1.0});
   // The other knobs' detented middles.
   auto bend = [](double x) { const double v = 2 * std::clamp(x, 0.0, 1.0) - 1; return std::fabs(v) < 0.1 ? 0.0 : (v - std::copysign(0.1, v)) / 0.9; };
@@ -1403,7 +1473,28 @@ std::array<double, 9> TonewheelPlayer::drawbarsAt(const double k[4], const char*
   return out;
 }
 
+// The knobs not yet moved: K1 at the station the registration is (the jazz organ's, the rock organ's: until
+// 2026-12-20 the jazz organ's whatever was drawn), the others at their middles, which change nothing.
+void TonewheelPlayer::knobsStart() {
+  if (knobs_[0] >= 0) return;
+  knobs_[1] = knobs_[2] = knobs_[3] = 0.5;
+  knobs_[0] = 6.0 / (kStations - 1);  // (the jazz organ)
+  const auto& upper = m_.registration().upper;
+  for (int d = 0; d < 9; ++d) base_[d] = upper[d];
+  offPath_ = true;
+  for (int s = 0; s < kStations && offPath_; ++s) {
+    bool same = true;
+    for (int d = 0; d < 9; ++d) same &= kPath[s].bars[d] - '0' == upper[d];
+    if (same) { knobs_[0] = double(s) / (kStations - 1); offPath_ = false; }
+  }
+  baseDrive_ = m_.registration().drive;
+}
+
 bool TonewheelPlayer::setKnob(int k, double x) {
+  if (!std::isfinite(x)) {
+    say(stderr, "organ knob K%d: not a number: ignored\n", k + 1);
+    return false;
+  }
   if (k == 4) {  // K5: the overdrive: the 122's amp driven harder, 1 x (clean, as registered) to 8 x (grit)
     overdrive_ = std::exp(std::log(8.0) * std::clamp(x, 0.0, 1.0));
     const int tenths = int(std::lround(10 * overdrive_));
@@ -1411,11 +1502,7 @@ bool TonewheelPlayer::setKnob(int k, double x) {
       say(stderr, "overdrive x %.1f\n", overdrive_);
       lastOverdrive_ = tenths;
     }
-    if (knobs_[0] < 0) {
-      knobs_[0] = 6.0 / (kStations - 1);
-      knobs_[1] = knobs_[2] = knobs_[3] = 0.5;
-      baseDrive_ = m_.registration().drive;
-    }
+    knobsStart();
     TonewheelRegistration r = m_.registration();
     r.drive = baseDrive_ * (1 + 1.5 * smooth01((knobs_[0] - 0.7) / 0.3)) * overdrive_;
     r.rotaryFast = rotaryFast_;
@@ -1433,15 +1520,12 @@ bool TonewheelPlayer::setKnob(int k, double x) {
     return true;
   }
   if (k < 0 || k > 3) return false;
-  if (knobs_[0] < 0) {  // (the knobs not yet moved: K1 at the jazz organ, the others at their middles)
-    knobs_[0] = 6.0 / (kStations - 1);  // (the jazz organ)
-    knobs_[1] = knobs_[2] = knobs_[3] = 0.5;
-    baseDrive_ = m_.registration().drive;
-  }
+  knobsStart();
+  if (k == 0) offPath_ = false;
   knobs_[k] = std::clamp(x, 0.0, 1.0);
   const char* name = nullptr;
   TonewheelRegistration r = m_.registration();
-  const std::array<double, 9> goal = drawbarsAt(knobs_, &name);
+  const std::array<double, 9> goal = drawbarsAt(knobs_, &name, offPath_ ? &base_ : nullptr);
   for (int d = 0; d < 9; ++d) r.upper[d] = int(std::lround(goal[d]));  // (the registration's text)
   // (K1's hard end: the 122 pushed harder too, the grit of a shout)
   r.drive = baseDrive_ * (1 + 1.5 * smooth01((knobs_[0] - 0.7) / 0.3)) * overdrive_;

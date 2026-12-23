@@ -6,7 +6,7 @@
 //
 // The director's choice from the part (planOneString), or the score's (CC 82 on the part's channel: the string to
 // play on, from a MusicXML "sul G", "IV", "sul una corda" ... until "ord."; src/musicxml.cc):
-//   0         the player's own choice again (ord., naturale)
+//   0         the player's own choice again (ord., naturale): nor the director's string until the next mark
 //   1 .. 4    the string by its number, I the highest (IV: a violin's G)
 //   99        one string, the director's (sul una corda)
 //   100 + pc  the string by its open note's name, the pitch class (107: sul G, 102: sul D, 109: sul A, 100: sul C)
@@ -14,7 +14,8 @@
 // note under 2 s at the median), by the era (the piece's, as the director reads it):
 //   - Baroque: none (the first positions and the open strings of the time's playing);
 //   - Classical: only the most singing phrases (legato through 70 % or more, slow: a median of 0.45 s a note or
-//     more), within the 12th semitone of the string (the fifth position on the violin), not on the lowest string;
+//     more, and the share of legato x (median - 0.18 s) / 0.4 s, at most 1, 0.6 or more: at 0.45 s 89 % legato, at
+//     70 % 0.52 s), within the 12th semitone of the string (the fifth position on the violin), not on the lowest string;
 //   - Romantic: a singing phrase (legato and not fast, in the measure below), up to the 19th semitone (a violin's
 //     G string to D5);
 //   - jazz, a band, a fiddle: none.
@@ -46,7 +47,7 @@ struct OneStringPlan {
   std::string summary;        // what the director chose, for the log
 };
 // notes: in time order (BowedNote); inst: violin, viola, cello, contrabass, fiddle; era: 0 Baroque, 1 Classical,
-// 2 Romantic, 3 jazz or a band; marks: per note, the CC 82 value in force at its place in the score (0: none).
+// 2 Romantic, 3 jazz or a band; marks: per note, the CC 82 value in force at its place in the score (-1: none yet).
 OneStringPlan planOneString(const std::vector<BowedNote>& notes, const char* inst, int era, const std::vector<int>& marks);
 
 }  // namespace pajupilli

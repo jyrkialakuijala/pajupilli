@@ -127,6 +127,13 @@ GuitarSpec splitCoilBass() {
 //   - stretch: each string's steel core's E A (cores ~40 % of the gauge [E]: B .052 in., E .040, A .032, D .026, G .018; E
 //     200 GPa) for its tension's modulation (GuitarSpec::stretch), each string tuned by the player's mezzo-forte stroke
 //     (GuitarSpec::stretchTuned); false: none, as the four-string has been heard.
+// (roundwounds' wrap wire: 0.5-0.7 mm, research/bass_section.md 6.5; the low B .130's ~0.80 [E]. One table for the fretted and the
+// fretless basses: until 2026-12-20 the fretted ones' was about half of it, their squeak an octave higher.)
+double bassWindingPitch(int string) {
+  static const double kPitch[5] = {0.80e-3, 0.70e-3, 0.62e-3, 0.55e-3, 0.45e-3};
+  return kPitch[std::clamp(string + 1, 0, 4)];
+}
+
 GuitarSpec bassRetuned(const GuitarSpec& spec, const BassTuning& t, bool stretch, double tuneMm) {
   GuitarSpec g = spec;
   const double lossT = knob("PJ_EBASS_LOSS", 1.0);

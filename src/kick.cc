@@ -93,11 +93,13 @@ double kickPairNote(const KickSpec& s, double target) {
     for (int k = 0; k < r.modes(); ++k) sum += double(vr[k]) * qr[k];
     y[i] = float(sum);
   }
+  std::vector<double> hann(static_cast<size_t>(n));  // (once for every frequency asked)
+  for (int i = 0; i < n; ++i) hann[size_t(i)] = y[i] * (0.5 - 0.5 * std::cos(2 * kPi * i / (n - 1)));
   auto power = [&](double f) {  // Goertzel, Hann-windowed
     const double w = 2 * kPi * f / fs, c = 2 * std::cos(w);
     double s1 = 0, s2 = 0;
     for (int i = 0; i < n; ++i) {
-      const double s0 = y[i] * (0.5 - 0.5 * std::cos(2 * kPi * i / (n - 1))) + c * s1 - s2;
+      const double s0 = hann[size_t(i)] + c * s1 - s2;
       s2 = s1;
       s1 = s0;
     }
@@ -110,7 +112,8 @@ double kickPairNote(const KickSpec& s, double target) {
   }
   return best;
 }
-// The factor on both heads' tension that puts the pair's note at f (two passes; remembered).
+// The factor on both heads' tension that puts the pair's note at f (three passes, to the scan's step, 0.25 Hz; remembered. Two
+// threads asking for a new one at once each work it out, to the same answer).
 double tensionForNote(const KickSpec& s, double f) {
   static std::mutex mu;
   static std::map<std::string, double> memo;
@@ -139,11 +142,13 @@ KickSpec kickSpec(const char* name) {
   const KickKind& k = kickKind(name);
   KickSpec s;
   // A coated single-ply batter, a single-ply resonant head (research/kick.md 2); the size, tuning
-  // and damping the kind's. The PJ_KICK_* knobs move every kind alike, as factors on its own.
+  // and damping the kind's. The PJ_KICK_* knobs move every kind alike, as factors on its own; but a drum tuned by its
+  // note (the gran cassa, PJ_GRANCASSA_HZ; the kit's drum by KitTuning) has both heads' tension scaled to that note after
+  // them: there PJ_KICK_TENSION cancels and only the heads' ratio (PJ_KICK_TENSION2, PJ_KICK_RESO) is left.
   const double R = k.inch * 0.0254 / 2;
   s.batter.radius = s.reso.radius = R;
-  s.batter.sigma = knob("PJ_KICK_SIGMA", 0.26);
-  s.reso.sigma = knob("PJ_KICK_SIGMA2", 0.20);
+  s.batter.sigma = knobFrom("PJ_KICK_SIGMA", 0.26, 0, true, "a head's mass");
+  s.reso.sigma = knobFrom("PJ_KICK_SIGMA2", 0.20, 0, true, "a head's mass");
   s.batter.tension = k.tension * knob("PJ_KICK_TENSION", 1.0);
   s.reso.tension = k.tension * knob("PJ_KICK_TENSION2", 1.0) * k.reso * knob("PJ_KICK_RESO", 1.0);
   s.batter.top = knob("PJ_KICK_TOP", 1400);
@@ -158,16 +163,16 @@ KickSpec kickSpec(const char* name) {
   s.reso.stretch = knob("PJ_KICK_STRETCH2", 0.8e6);
   // (PJ_KICK_STREAMSEED=1, OrchestraReview Round 2 #8: route kick/gran-cassa head seeds through streamSeed; 0: bare 11/12, 131/132)
   static const bool kKickSeed = knob("PJ_KICK_STREAMSEED", 1) > 0;
-  s.batter.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 0u)) : 11u;
-  s.reso.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 1u)) : 12u;
+  s.batter.seed = kKickSeed ? streamSeed(Stream::kKickHead, 0u) : 11u;
+  s.reso.seed = kKickSeed ? streamSeed(Stream::kKickHead, 1u) : 12u;
   if (k.hz > 0) {  // (the gran cassa: heads of its own, apart from a kit's kick sounding with it)
-    s.batter.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 2u)) : 131u;
-    s.reso.seed = kKickSeed ? uint32_t(streamSeed(Stream::kKickHead, 3u)) : 132u;
+    s.batter.seed = kKickSeed ? streamSeed(Stream::kKickHead, 2u) : 131u;
+    s.reso.seed = kKickSeed ? streamSeed(Stream::kKickHead, 3u) : 132u;
   }
   s.depth = k.deepInch * 0.0254 * knob("PJ_KICK_DEPTH", 1.0);
   s.air.volume = kPi * R * R * s.depth;
   s.air.vent = k.vent * knob("PJ_KICK_VENT", 1.0);  // the shell's air hole; the studio kick's port
-  s.beaterMass = k.mass * knob("PJ_KICK_MASS", 0.07) / 0.07;
+  s.beaterMass = k.mass * knobFrom("PJ_KICK_MASS", 0.07, 0, true, "a beater's mass") / 0.07;
   s.feltRadius = k.feltR;
   s.feltK = k.feltK * knob("PJ_KICK_FELTK", 1.0);
   s.feltAlpha = knob("PJ_KICK_FELTALPHA", 2.3);
@@ -454,8 +459,10 @@ float Kick::sample() {
   const float l = g * (y[0] + click), r = g * (y[1] + click);
   side_ = 0.5f * (r - l);
   const float mono = 0.5f * (l + r);
-  if (!std::isfinite(mono)) { reset(); return 0; }
-  if (std::fabs(mono) < 1e-6f && !active_ && !pend_ && gN_ == 0) {
+  if (!std::isfinite(mono)) { reset(); ++resets_; return 0; }
+  // (a buried beater stays on the head until the foot lifts it: the drum sleeps under it once both are still)
+  const bool still = !active_ || (bury_ && hit_ && std::fabs(vb_) < 1e-3);
+  if (std::fabs(mono) < 1e-6f && still && !pend_ && gN_ == 0) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
     quiet_ = 0;
@@ -502,59 +509,65 @@ float KickModel::sample() {
     kick_.setOutside(kRoom * far, kRoom * pRoom_);
   }
   last_ = g * kick_.sample();
+  if (kick_.resets() != kickResets_) {  // (said as Tube says it: the sound given on is finite, so nobody after this sees it)
+    kickResets_ = kick_.resets();
+    if (++resets_ == 1 || resets_ == 100)
+      std::fprintf(stderr, "%s: its model ran out of numbers and was begun anew%s\n", instrument().name, resets_ == 100 ? " (100 times by now)" : "");
+  }
+  if (side_.size() >= 1 << 16) side_.erase(side_.begin(), side_.begin() + (1 << 15));  // (nobody takes it: not kept for ever)
   side_.push_back(g * float(outScale()) * kick_.side());
   return finish(last_);
 }
 
-KickPlayer::KickPlayer(KickModel& m) : Performer(m), m_(m) {
-  if (knob("PJ_KICK_BURY", 0) > 0) m_.kick().setBury(true);
+KickPlayer::KickPlayer(KickModel& m) : Performer(m), m_(m), cassa_(std::strcmp(m_.instrument().name, "concert-bass-drum") == 0) {
+  m_.kick().setBury(buries());
 }
 
 double KickPlayer::ur() { return 0.5 * (rng_.uniform() + 1); }
 
 double KickPlayer::beaterSpeed(int velocity, double dynamics) {
-  // ~ velocity^1.25 (General MIDI's 30 dB from 16 to 127; the drum is linear
-  // in the beater's speed, but for its stretch and the felt): feathered keys
-  // (20 .. 70) 0.2 .. 1.1 m/s, a bomb 4.5 m/s.
+  // ~ velocity^1.25 (22.5 dB of speed from 16 to 127; the drum is linear
+  // in the beater's speed, but for its stretch and the felt), at the default dynamics 0.5: feathered keys
+  // (20 .. 70) 0.45 .. 2.1 m/s, a bomb (127) 4.5 m/s.
   static const double top = knob("PJ_KICK_VMAX", 4.5), ex = knob("PJ_KICK_VEXP", 1.25);
   const double v = std::clamp(velocity, 1, 127) / 127.0;
   return top * fastPow(v, ex) * (0.75 + 0.5 * std::clamp(dynamics, 0.0, 1.0));
 }
 
-void KickPlayer::setHold(bool h) {
-  hold_ = h;
+// The beater left in the head: the foot's, by the hold, a mute or PJ_KICK_BURY. The gran cassa has no pedal: its mallet
+// always comes back, and a hold lets it ring (noteOff damps no stroke under it; buried by the hold until 2026-12-20).
+bool KickPlayer::buries() const {
   static const bool always = knob("PJ_KICK_BURY", 0) > 0;
   static const bool kMute = knob("PJ_KICK_MUTE", 1) > 0;
-  m_.kick().setBury(h || always || (kMute && mute_ > 0.5 && std::strcmp(m_.instrument().name, "concert-bass-drum") != 0));
+  return !cassa_ && (hold_ || always || (kMute && mute_ > 0.5));
+}
+
+void KickPlayer::setHold(bool h) {
+  hold_ = h;
+  m_.kick().setBury(buries());
 }
 
 void KickPlayer::setMute(double x) {
   static const bool kMute = knob("PJ_KICK_MUTE", 1) > 0;
   if (!kMute) return;
   mute_ = std::clamp(x, 0.0, 1.0);
-  if (std::strcmp(m_.instrument().name, "concert-bass-drum") == 0) {
-    m_.kick().damp(1.0 + 4.0 * mute_);
-  } else {
-    static const bool always = knob("PJ_KICK_BURY", 0) > 0;
-    m_.kick().setBury(hold_ || always || mute_ > 0.5);
-  }
+  if (cassa_) m_.kick().damp(1.0 + 4.0 * mute_);
+  else m_.kick().setBury(buries());
 }
 
 void KickPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
   blowing_ = true;
-  static const bool always = knob("PJ_KICK_BURY", 0) > 0;
   static const bool kMute = knob("PJ_KICK_MUTE", 1) > 0;
-  const bool cassa = std::strcmp(m_.instrument().name, "concert-bass-drum") == 0;
   // 35 a little lower on the head (more ring), 36 nearer the middle; each
   // stroke a little elsewhere (the foot is not a machine).
   // (from the kind's own place: the jazz kicks 0.12 R, the studio kick 0.06, at the middle; was
   // 0.12 for every kind, the table's place unread)
   const double r = m_.kick().home() + (midi == 35 ? 0.10 : 0.0) + 0.03 * (ur() - 0.5);
-  m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, hold_ || always || (kMute && !cassa && mute_ > 0.5));
+  m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, buries());
   m_.kick().hand(kickLengthNow(m_.instrument().name));
-  if (kMute && cassa && mute_ > 0) m_.kick().damp(1.0 + 4.0 * mute_);
+  if (kMute && cassa_ && mute_ > 0) m_.kick().damp(1.0 + 4.0 * mute_);
   onAt_ = now_;
 }
 
@@ -563,8 +576,7 @@ void KickPlayer::noteOff(int midi) {
   // the player's hand/knee at note-off (within ~0.2 s), while long/open strokes ring out freely;
   // OrchestraReview Percussion #1. 0: never damped at note-off.)
   static const bool kCassaDamp = knob("PJ_CASSA_DAMP", 1) > 0;
-  if (kCassaDamp && midi == note_ && !hold_ && onAt_ >= 0 && now_ - onAt_ < 0.8 &&
-      std::strcmp(m_.instrument().name, "concert-bass-drum") == 0)
+  if (kCassaDamp && midi == note_ && !hold_ && onAt_ >= 0 && now_ - onAt_ < 0.8 && cassa_)
     m_.kick().damp(12.0);
 }
 

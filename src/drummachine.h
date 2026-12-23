@@ -1,4 +1,4 @@
-// The drum machines (research/drums.md 4.4; weaknesses.md 13.2): two instruments that each play
+// The drum machines (research/drums.md 4.4; weaknesses.md 13.2): three instruments that each play
 // many General MIDI drum keys themselves, as perc-extras does, for the GS / GM2 drum sets the
 // acoustic kits cannot stand in for.
 //
@@ -22,6 +22,13 @@
 // envelope, plus noise through a VCF); a snare of a VCO and swept, filtered noise; the same snare
 // through a small room's reverb shut by a gate; the reversed cymbal.
 //   36 kick   38 snare   40 gated snare   41 43 45 47 48 50 toms, low to high   52 reverse cymbal
+//
+// -inst tr-909: the analog machine's keys, voiced toward a TR-909's: not a model of one. The circuits are the 808's with
+// other numbers (the kicks, the snares, the toms, the rim shot and the hats: higher, shorter, brighter; the clap, the
+// cymbal, the cowbell, the congas, the maracas and the claves the 808's as they are). A 909's own kick is a swept oscillator
+// and its hats and cymbals are recordings read from memory. Its keys have the 808's gains (analogGain), not fitted again.
+// Played for program 26 (what GS calls Dance, its nearest to the 909's set here); GS's own TR-909 set is 30, its Techno 11.
+//
 // The keys not listed are the Standard kit's (the GS sets' fall-back): drumMachineKey().
 //
 // Velocity is the machine's accent: the trigger's height into the circuits (a hard kick bends
@@ -39,7 +46,7 @@
 namespace pajupilli {
 
 bool analogKit(const Instrument& inst);      // -inst analog-kit (GS TR-808, program 25)
-bool tr909Kit(const Instrument& inst);       // -inst tr-909 (GS TR-909 / Techno, program 26)
+bool tr909Kit(const Instrument& inst);       // -inst tr-909 (its 808 voicing, program 26 and GS's TR-909, 30)
 bool electronicKit(const Instrument& inst);  // -inst electronic-kit (GS Electronic, program 24)
 bool drumMachine(const Instrument& inst);    // any drum machine
 // Whether the kit (analog: true; electronic: false) has a sound of its own on this GM key.
@@ -82,6 +89,8 @@ class DrumMachinePlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool) override {}
   void seed(unsigned) override {}
+  // CC 72, 75 the decay, 74 the tone; live K1 .. K3 the decay, the tone, the pitch: of the circuits that take them,
+  // the 808's and the 909's two kicks. No kit of other circuits claims them.
   void soundController(int cc, int value) override;
   bool setKnob(int k, double x) override;
 

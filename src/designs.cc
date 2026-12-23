@@ -3,12 +3,27 @@
 // (PJ_DESIGN_OUT) to be merged, and will not overwrite this file without PJ_DESIGN_FORCE=1.
 // The instruments described by their geometry, fingerings and excitation
 // (the flute family is in src/flute.cc).
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "instrument.h"
 #include "knob.h"
 
+// Fingerings (NoteInfo::holes), a letter a hole: letter k is row k of the instrument's HoleDef table, mostly from the top down, but
+// not in the saxophones, the recorders and the shakuhachi, whose register or thumb holes are listed out of their place along
+// the bore. o open, x closed, h a quarter open, 1 .. 9 tenths open.
+// The cents in the rows' comments, against equal temperament at A4 = 440 Hz:
+//   passive: the bore's own resonance with nobody blowing, as tools/design.py reckoned it when the row was made. A reed sounds
+//     well under it (its softness adds to the bore: some tens of cents), a flute near it; what counts is that neighbours lie alike.
+//     The bore as built gives its own by -imp KEY: up to some 20 c from these (2026-12-20: the saxophones' low notes 12 c over, the
+//     clarinet's 18, the recorders' within 12 but the top), the baritone saxophone's, whose lower joint is moved, more.
+//   calibrated, played, "in the waveguide": as it sounds with the player's lips and breath set for it (-note KEY).
+// Some keys are played by another fingering than their row's: noteInfo (src/instruments.cc) has the reason with each, and its
+// knob: the oboes' B5 and C6, the English horn's C6 and C#6, the bassoons' A3 and Bb3 (not the contrabassoon's), the duduk's F4,
+// G4 and Bb4, the tenor saxophone's D#6, and the Boehm flutes' (src/flute.cc).
 namespace pajupilli {
 namespace {
 
@@ -78,7 +93,8 @@ const NoteInfo kClarinetNotes[] = {
     // voiced (ReedParams::voiceFrom, src/reedplayer.cc), the mouth tuned to the note. Found by -note among the
     // fingerings within one or two holes of the charts' and of each other's, ranked by their passive peaks (-imp),
     // then each played 28 ways (v20..v127 from silence, after rests and other notes, slurred into from -1, -2, -7 at
-    // v40/80/110 and out of): 0 of 28 off by 20 c each, within 4 c (A#6 +10 c after a note a fifth under it).)
+    // v40/80/110 and out of): 0 of 28 off by 20 c each, within 4 c (A#6 +10 c after a note a fifth under it). Those 28
+    // chose them: the figure, here and in the saxes' tables, is the choice's, not a trial of their own on other notes.)
     {"oxxxoxxxxoooxxxoooo", 3},  // 85 C#6 (found)
     {"oxxxoxxoxoxoxxxoooo", 3},  // 86 D6 (found)
     {"oxxxoooooxxooxxxooo", 3},  // 87 D#6 (found)
@@ -92,10 +108,11 @@ const NoteInfo kClarinetNotes[] = {
     {"ooxxoxoooooxoxxxooo", 3},  // 95 B6 (found)
     {"ooxxoxxxxooxxxooooo", 3},  // 96 C7 (found)
 };
-const Design kClarinetDesign = {kClarinetBore, 9, kClarinetHoles, 19, kClarinetNotes, 3.73, 595.8, false, nullptr, 0, {0.012, 0.00042, 8e+06, 3000, 0.35, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kClarinetDesign = {kClarinetBore, int(std::size(kClarinetBore)), kClarinetHoles, int(std::size(kClarinetHoles)), kClarinetNotes, 3.73, 595.8, false, nullptr, 0, {0.012, 0.00042, 8e+06, 3000, 0.35, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Clarinet in A (OrchestraReview Flute/Clarinet #10, Across #8): cylindrical bore scaled by 2^(1/12)
-// (exact acoustic similarity, -1 semitone relative to Bb: sounding C#3..A6, written E3..C7).
+// (the bore and holes to scale, -1 semitone relative to Bb: sounding C#3..A6, written E3..C7; the mouthpiece with them and the reed's resonance
+// too, though players use one mouthpiece and reed on both: a scaled B flat, not a measured A).
 const BorePoint kClarinetABore[] = {
     {0.00, 11.63}, {12.71, 16.16}, {31.78, 18.10}, {63.57, 15.47}, {551.77, 15.68}, {578.25, 18.54}, {599.44, 24.37}, {618.51, 38.14}, {631.23, 63.57}};
 const HoleDef kClarinetAHoles[] = {
@@ -119,37 +136,45 @@ const HoleDef kClarinetAHoles[] = {
     {512.67, 12.78, 4.45, 3.81, 18.12, 0},               // 18 F#3
     {546.26, 13.24, 4.24, 4.03, 18.54, 0},               // 19 F3
 };
-const Design kClarinetADesign = {kClarinetABore, 9, kClarinetAHoles, 19, kClarinetNotes, 3.95, 631.23, false, nullptr, 0, {0.012, 0.00042, 8e+06, 2832, 0.36, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kClarinetADesign = {kClarinetABore, int(std::size(kClarinetABore)), kClarinetAHoles, int(std::size(kClarinetAHoles)), kClarinetNotes, 3.95, 631.23, false, nullptr, 0, {0.012, 0.00042, 8e+06, 2832, 0.36, 0.00012, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// Clarinet in Eb (OrchestraReview Flute/Clarinet #10): cylindrical bore scaled by 2^(-3/12)
-// (exact acoustic similarity, +3 semitones relative to Bb: sounding G3..Eb7, written E3..C7).
+// Clarinet in Eb (OrchestraReview Flute/Clarinet #10): the B flat clarinet's bore, holes and reed
+// scaled by 2^(-5/12) (exact acoustic similarity, the reed's too: 5 semitones over it, sounding G3..Eb7, written E3..C7). By 2^(-3/12)
+// until 2026-12-20, its transposition over concert pitch taken for that over the B flat: 200 c flat of every key, and
+// the calibration found 2 notes of 45 (lens review Tf4183b78).
 const BorePoint kEbClarinetBore[] = {
-    {0.00, 9.23}, {10.09, 12.82}, {25.23, 14.36}, {50.45, 12.28}, {437.94, 12.45}, {458.96, 14.72}, {475.78, 19.34}, {490.92, 30.27}, {501.01, 50.45}};
+    {0.00, 8.23}, {8.99, 11.42}, {22.47, 12.80}, {44.95, 10.94}, {390.16, 11.09}, {408.89, 13.11}, {423.87, 17.23}, {437.36, 26.97}, {446.35, 44.95}};
 const HoleDef kEbClarinetHoles[] = {
-    {91.91, 2.52, 10.93, 1.01, 5.05, kNormallyClosed},  // 1 register
-    {119.32, 4.20, 5.89, 1.26, 8.41, kNormallyClosed},  // 2 A#4
-    {138.66, 4.57, 5.72, 1.35, 8.75, kNormallyClosed},  // 3 A4
-    {158.59, 4.94, 5.55, 1.51, 9.17, kNormallyClosed},  // 4 G#4
-    {170.45, 6.06, 5.47, 6.73, 12.61, kFingerHole},     // 5 G4
-    {183.82, 5.68, 5.30, 1.68, 9.92, kNormallyClosed},  // 6 F#4
-    {202.49, 6.46, 5.13, 6.73, 12.61, kFingerHole},     // 7 F4
-    {211.57, 6.65, 4.96, 6.73, 12.61, kFingerHole},     // 8 E4
-    {228.47, 6.80, 4.88, 2.02, 11.02, kNormallyClosed}, // 9 D#4
-    {241.51, 7.05, 4.71, 6.73, 12.61, kFingerHole},     // 10 D4
-    {260.34, 7.54, 4.54, 2.27, 11.77, kNormallyClosed}, // 11 C#4
-    {274.89, 7.44, 4.37, 6.73, 12.61, kFingerHole},     // 12 C4
-    {296.08, 8.28, 4.29, 2.52, 12.53, kNormallyClosed}, // 13 B3
-    {315.25, 7.84, 4.12, 6.73, 12.61, kFingerHole},     // 14 A#3
-    {333.25, 8.04, 3.95, 6.73, 12.61, kFingerHole},     // 15 A3
-    {358.31, 9.40, 3.78, 2.86, 13.62, kNormallyClosed}, // 16 G#3
-    {381.85, 9.77, 3.70, 2.94, 13.96, 0},               // 17 G3
-    {406.91, 10.14, 3.53, 3.03, 14.38, 0},              // 18 F#3
-    {433.57, 10.51, 3.36, 3.20, 14.72, 0},              // 19 F3
+    {81.88, 2.25, 9.74, 0.90, 4.49, kNormallyClosed},  // 1 register
+    {106.30, 3.75, 5.24, 1.12, 7.49, kNormallyClosed},  // 2 A#4
+    {123.54, 4.08, 5.09, 1.20, 7.79, kNormallyClosed},  // 3 A4
+    {141.29, 4.41, 4.94, 1.35, 8.17, kNormallyClosed},  // 4 G#4
+    {151.85, 5.40, 4.87, 5.99, 11.24, kFingerHole},  // 5 G4
+    {163.76, 5.06, 4.72, 1.50, 8.84, kNormallyClosed},  // 6 F#4
+    {180.40, 5.75, 4.57, 5.99, 11.24, kFingerHole},  // 7 F4
+    {188.49, 5.93, 4.42, 5.99, 11.24, kFingerHole},  // 8 E4
+    {203.55, 6.06, 4.35, 1.80, 9.81, kNormallyClosed},  // 9 D#4
+    {215.16, 6.28, 4.20, 5.99, 11.24, kFingerHole},  // 10 D4
+    {231.94, 6.72, 4.05, 2.02, 10.49, kNormallyClosed},  // 11 C#4
+    {244.90, 6.63, 3.90, 5.99, 11.24, kFingerHole},  // 12 C4
+    {263.78, 7.38, 3.82, 2.25, 11.16, kNormallyClosed},  // 13 B3
+    {280.86, 6.98, 3.67, 5.99, 11.24, kFingerHole},  // 14 A#3
+    {296.89, 7.16, 3.52, 5.99, 11.24, kFingerHole},  // 15 A3
+    {319.21, 8.38, 3.37, 2.55, 12.14, kNormallyClosed},  // 16 G#3
+    {340.19, 8.71, 3.30, 2.62, 12.44, 0},  // 17 G3
+    {362.52, 9.03, 3.15, 2.70, 12.81, 0},  // 18 F#3
+    {386.26, 9.36, 3.00, 2.85, 13.11, 0},  // 19 F3
 };
-const Design kEbClarinetDesign = {kEbClarinetBore, 9, kEbClarinetHoles, 19, kClarinetNotes, 3.14, 501.01, false, nullptr, 0, {0.0105, 0.00038, 9e+06, 3568, 0.34, 9e-05, 0, 0, 1700, 2250, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+// (Its altissimo played 76 ways a key, 2026-12-20: from silence and tongued or slurred from nine keys around, v30 .. v115,
+// written C#6 .. C7. With the B flat's voicing 116 of 912 fell to a third of the note, E6 and F#6 from silence at v90 and
+// under; the mouth's resonance sharper (voiceQ 90) and its softest breath firmer (voiceFloor 0.85) 17 do, all slurs up
+// into D#6 and F6, most from a fifth or more. The clarinet in A and the bass clarinet, 9 ways a key: none.)
+const Design kEbClarinetDesign = {kEbClarinetBore, int(std::size(kEbClarinetBore)), kEbClarinetHoles, int(std::size(kEbClarinetHoles)), kClarinetNotes, 2.79, 446.35, false, nullptr, 0, {0.00899, 0.000315, 1.068e+07, 4004, 0.35, 6.73e-05, 0, 0, 1600, 2100, -1, 1, 0, 1, 0, 0, 1, 84, 85, 90, -1, 0.56, 0.85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Bass clarinet in Bb (OrchestraReview Flute/Clarinet #10): cylindrical bore scaled 2.0x
-// (exact acoustic similarity, -1 octave relative to Bb clarinet: sounding D2..Bb5, written E3..C7).
+// (the bore and holes to scale, -1 octave relative to Bb clarinet: sounding D2..Bb5, written E3..C7; the reed its own, a
+// bass clarinet's, x1.25 .. 1.31 the B flat's width and opening, not x2. A doubling, 29 mm of bore, and no measured
+// instrument: a bass clarinet's is 23 .. 25 mm.)
 const BorePoint kBassClarinetBore[] = {
     {0.00, 21.96}, {24.00, 30.50}, {60.00, 34.16}, {120.00, 29.20}, {1041.60, 29.60}, {1091.60, 35.00}, {1131.60, 46.00}, {1167.60, 72.00}, {1191.60, 120.00}};
 const HoleDef kBassClarinetHoles[] = {
@@ -173,7 +198,7 @@ const HoleDef kBassClarinetHoles[] = {
     {967.80, 24.12, 8.40, 7.20, 34.20, 0},                // 18 F#3
     {1031.20, 25.00, 8.00, 7.60, 35.00, 0},               // 19 F3
 };
-const Design kBassClarinetDesign = {kBassClarinetBore, 9, kBassClarinetHoles, 19, kClarinetNotes, 7.46, 1191.60, false, nullptr, 0, {0.015, 0.00055, 6.5e+06, 1500, 0.36, 0.00024, 0, 0, 1500, 2000, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kBassClarinetDesign = {kBassClarinetBore, int(std::size(kBassClarinetBore)), kBassClarinetHoles, int(std::size(kBassClarinetHoles)), kClarinetNotes, 7.46, 1191.60, false, nullptr, 0, {0.015, 0.00055, 6.5e+06, 1500, 0.36, 0.00024, 0, 0, 1500, 2000, -1, 1, 0, 1, 0, 0, 1, 84, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Oboe, Bb3..F6 (D6..F6 voiced, 2026-12-13; C#6 too since 2026-12-18)
 // A narrow cone and a double reed; octave vents for the second register,
@@ -236,15 +261,15 @@ const NoteInfo kOboeNotes[] = {
     // (C#6: both octave vents open and the C5 hole closed, passive in tune. The C#5 fingering with the upper
     // vent, oxoooxoxooxoxoxoo, +13 c passive, had its first resonance at 636 Hz as strong: the reed
     // fell to it, D#5 20 c flat, from every key and velocity.)
-    // (Voiced since 2026-12-18, ReedParams::voiceFrom 85: unvoiced it spoke 1100 c low at every velocity, tongued and
-    // slurred, tools/reedcheck.py oboe 83 87 6 of 44 starts off; voiced 0 of 44. The English horn's written C#6 has
+    // (Voiced since 2026-12-18, ReedParams::voiceFrom 85: unvoiced it could speak 1100 c low, at any
+    // velocity, tongued or slurred: 6 of the 44 starts of tools/reedcheck.py oboe 83 87 off; voiced 0 of 44, again 2026-12-20. The English horn's written C#6 has
     // its own fingering and stays unvoiced, voiceFrom 86.)
     {"oooxoxoxooxoxoxoo", 2},  // 85 C#6 (+0 c passive)
     // (D6..F6, 2026-12-13, on the third resonance, voiced (ReedParams::voiceFrom, src/reedplayer.cc), the mouth tuned
     // to the note; unvoiced they held too (the English horn's E6 then 19 c flat, and in a played line of 249 notes 23
     // off against 20, most of them a tongued F6 after a rest falling an octave, as the old A#5 and B5 do, 12 of 300). Found by -note among 4096 fingerings ranked by their passive peaks (-imp) near the note, then each played
     // 28 ways (v20..v127 from silence, after 50 and 200 ms of rest and after other notes, slurred into from -1, -2, -7
-    // at v40/80/110 and out of): 0 of 28 off by 20 c each; D#6 soft -4 c (v20 -18), the rest within 1 c. E6 the find
+    // at v40/80/110 and out of): 0 of 28 off by 20 c each (the trials that chose them, not a fresh test); D#6 soft -4 c (v20 -18), the rest within 1 c. E6 the find
     // that held in played lines: on oxxoxxxxoooxxoxoo a tongued F6 after it fell an octave.)
     {"ooxoooxoxoxxxoxoo", 3},  // 86 D6 (found)
     {"ooxooxxxxoooxoxoo", 3},  // 87 D#6 (found)
@@ -258,7 +283,7 @@ const NoteInfo kOboeNotes[] = {
 // contact 0.2): the high partials as dark (H5-10 against H1-2: -1.6 dB, against -0.2 for the
 // old reed), 2 notes of 84 unsteady (C#6 loud, as before) against 14; the gain 0.33 keeps its
 // level.)
-const Design kOboeDesign = {kOboeBore, 7, kOboeHoles, 17, kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5, 85, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
+const Design kOboeDesign = {kOboeBore, int(std::size(kOboeBore)), kOboeHoles, int(std::size(kOboeHoles)), kOboeNotes, 3.73, 623.7, false, nullptr, 0, {0.007, 0.00025, 4.8e+07, 3000, 0.9, 9e-05, 0, 4.5e-06, 5000, 7000, 0, 0.55, 0.2, 0.5, 0, 0.15, 0.5, 85, 85}, {0, 0, 0, 0, 0, 0, 0, 0, 0}, nullptr, nullptr, 1.5};  // (holeNl 1.5: src/tube.cc)
 
 // English horn in F, written Bb3..E6 (D6..E6 voiced, 2026-12-13)
 // A narrow cone and a double reed; octave vents for the second register,
@@ -314,17 +339,17 @@ const NoteInfo kEnglishHornNotes[] = {
     // (C6 and C#6 below are the old fingerings, each played only with its own switch off, C6 with PJ_OBOE_TOP=0, C#6
     // with PJ_EHORN_CS6=0: by default noteInfo,
     // src/instruments.cc, gives oxxoxxoxooxoooxoo and ooxxoxxxxxxxxxxoo (4th resonance). This C#6, in tune passive,
-    // sat in the low register played, ~-390 c, at every velocity: the measurements are there.)
+    // did not speak in its register played (the pitch read ~-390 c, no register's own), at every velocity: the measurements are there.)
     {"oxxooxoxooxoxoxoo", 2},  // 84 C6 (-0 c passive)
     {"oxoooxoxooxoxoxoo", 2},  // 85 C#6 (+13 c passive; superseded, see above)
-    // (Written D6..E6, 2026-12-13: voiced, found as the oboe's D6..F6 (above): 0 of 28 off by 20 c each. Written F6
+    // (Written D6..E6, 2026-12-13: voiced, found as the oboe's D6..F6 (above): 0 of 28 off by 20 c each (the choosing trials). Written F6
     // not found: none of 472 fingerings whose passive peaks lay near it held the note (all went 6-8 semitones low
     // or 4 high), the compass ends at E6.)
     {"oxoxoxxxxxxxxoxoo", 3},  // 86 D6 (found)
     {"ooxoxxxxoxoxxoxoo", 3},  // 87 D#6 (found)
     {"oxxoxxxoxooxxoxoo", 3},  // 88 E6 (found)
 };
-const Design kEnglishHornDesign = {kEnglishHornBore, 7, kEnglishHornHoles, 17, kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5, 85, 86}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kEnglishHornDesign = {kEnglishHornBore, int(std::size(kEnglishHornBore)), kEnglishHornHoles, int(std::size(kEnglishHornHoles)), kEnglishHornNotes, 3.73, 938.0, false, nullptr, 0, {0.008, 0.0004, 2.4e+07, 2000, 0.9, 0.00015, 0, 1e-05, 4000, 5500, 0, 0.75, 0, 0.5, 0.0001, 0.15, 0.5, 85, 86}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Bassoon, Bb1..B4
 // A long narrow cone and a double reed; small holes with long oblique
@@ -355,7 +380,10 @@ const HoleDef kBassoonHoles[] = {
     {2400.2, 16.00, 6.0, 4.8, 21.0, 0},  // 21 B1
 };
 // (The labels are the bassoon's keys. The French bassoon uses the same design; the contrabassoon's design indexes
-// the same rows from its own lowest written key, its bore twice as long: an octave under the labels.)
+// the same rows from its own lowest written key, its bore twice as long: an octave under the labels. The played figures
+// at F#4 .. B4 below, and the trials that chose those rows, are the bassoon's alone: the contrabassoon's reed is not the
+// bassoon's scaled, and its own were tried 9 ways each on 2026-12-20, from silence, after a rest and slurred, v40/80/110: none off by 20 c, G#4 up
+// to 12 sharp.)
 const NoteInfo kBassoonNotes[] = {
     {"xxxxxxxxxxxxxxxxxxxxx", 1},  // 34 A#1 (-0 c passive)
     {"xxxxxxxxxxxxxxxxxxxxo", 1},  // 35 B1 (-0 c passive)
@@ -380,6 +408,8 @@ const NoteInfo kBassoonNotes[] = {
     {"xoxxxxxxxxxxxoooxoxoo", 2},  // 54 F#3 (+21 c passive)
     {"xoxxxxxxxxxxoxooxoxoo", 2},  // 55 G3 (+9 c passive)
     {"xoxxxxxxxxxooxooxoxoo", 2},  // 56 G#3 (+5 c passive)
+    // (A3 and A#3 below: the contrabassoon's. The bassoon and the French bassoon play ooxxxxxxxxoxoxooxoxoo and
+    // oxxxxxxxxooxoxooxoxoo, noteInfo in src/instruments.cc; PJ_BASSOON_BB3=0: these.)
     {"xoxxxxxxxxoxoxooxoxoo", 2},  // 57 A3 (+5 c passive)
     {"xoxxxxxxxooxoxooxoxoo", 2},  // 58 A#3 (+11 c passive)
     {"oxxxxxxxoxoxoxooxoxoo", 2},  // 59 B3 (+15 c passive)
@@ -390,7 +420,7 @@ const NoteInfo kBassoonNotes[] = {
     {"oxxoxoxooxoxoxooxoxoo", 2},  // 64 E4 (+28 c passive; firm lips, 2026-12-04)
     {"oxooxoxooxoxoxooxoxoo", 2},  // 65 F4 (+43 c passive; firm lips, 2026-12-04)
     // (The tenor register, 2026-12-11: the third resonance of B2..C#3's fingerings with the lower flick vent open and
-    // the first hole shaded (4 tenths open, G#4 a half), the half-hole's way. Found by -imp and -note over every vent,
+    // the first hole shaded (4 tenths open, G#4 a quarter, h), the half-hole's way. Found by -imp and -note over every vent,
     // shade and one or two holes changed; -note -1..+1 c, tools/reedcheck.py (six velocities, slurs from -7..+7) every
     // one within 20 c. Before, F#4 and up were folded an octave down. Not found so: A#4, C5..E5 (none held); B4
     // (xxxoxoxooxoxoxooxoxoo, +1 c), D5 (xoxoxoxoxxoxooooxoxoo, -2 c) and A4 (xohxxxoxxxoxoxooxoxoo, -14 c, slurs into it
@@ -403,7 +433,7 @@ const NoteInfo kBassoonNotes[] = {
     // passive impedance, 35 c flat of the note: the lips take it up). A4 found by -note and the attack among the
     // fingerings whose passive peaks fall there (-imp), A#4 and B4 by -note over every vent, shade and one or two holes
     // changed from the note below; then each played apart 32 ways (v20..v127 from silence, after 50 and 200 ms of rest
-    // and after four other notes, slurred into from -1, -2, -3, -7 at v40/80/110 and out of): 0 of 32 off by 20 c each,
+    // and after four other notes, slurred into from -1, -2, -3, -7 at v40/80/110 and out of): 0 of 32 off by 20 c each (the choosing trials),
     // A4's slurs from each of D3..G#4 within 12 c, soft A4 and B4 -11..-14 c. A slur into them other than a semitone up
     // lands on a neighbouring resonance unless the tongue touches the reed (ReedPlayer::leapRing). tools/reedcheck.py
     // D4..B4: the base's 3 of 100 off (F4's slurs from D#4 and G4, F#4 v20), no new one. In quick -play phrases the
@@ -416,10 +446,10 @@ const NoteInfo kBassoonNotes[] = {
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
 // matrix, tools/attacks.py: 15 -> 4 of 288.)
-const Design kBassoonDesign = {kBassoonBore, 5, kBassoonHoles, 21, kBassoonNotes, 7.47, 2625.5, false, nullptr, 0, {0.013, 0.0006, 1e+07, 1100, 0.35, 6e-05, 0, 1.3e-05, 2500, 3800, 0, 1, 0, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kBassoonDesign = {kBassoonBore, int(std::size(kBassoonBore)), kBassoonHoles, int(std::size(kBassoonHoles)), kBassoonNotes, 7.47, 2625.5, false, nullptr, 0, {0.013, 0.0006, 1e+07, 1100, 0.35, 6e-05, 0, 1.3e-05, 2500, 3800, 0, 0.72, 0.35, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Contrabassoon (OrchestraReview Oboe/Bassoon #11): conical bore scaled 2.0x
-// (exact acoustic similarity, -1 octave relative to bassoon: sounding Bb0..B3, written Bb1..B4).
+// (the bore and holes to scale, -1 octave relative to bassoon: sounding Bb0..B3, written Bb1..B4; the reed its own).
 const BorePoint kContrabassoonBore[] = {
     {0.00, 5.64}, {110.00, 7.52}, {710.00, 17.00}, {5051.00, 79.08}, {5251.00, 85.40}};
 const HoleDef kContrabassoonHoles[] = {
@@ -445,7 +475,7 @@ const HoleDef kContrabassoonHoles[] = {
     {4506.20, 32.00, 12.00, 9.60, 42.00, 0},              // 20 C2
     {4800.40, 32.00, 12.00, 9.60, 42.00, 0},              // 21 B1
 };
-const Design kContrabassoonDesign = {kContrabassoonBore, 5, kContrabassoonHoles, 21, kBassoonNotes, 14.94, 5251.0, false, nullptr, 0, {0.018, 0.0008, 7.5e+06, 550, 0.36, 0.00012, 0, 3.5e-05, 2200, 3400, 0, 1, 0, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kContrabassoonDesign = {kContrabassoonBore, int(std::size(kContrabassoonBore)), kContrabassoonHoles, int(std::size(kContrabassoonHoles)), kBassoonNotes, 14.94, 5251.0, false, nullptr, 0, {0.018, 0.0008, 7.5e+06, 550, 0.36, 0.00012, 0, 3.5e-05, 2200, 3400, 0, 0.72, 0.35, 1, 3e-4, 0.1, 1, 65}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Duduk in A, A3..C#5
 // A cylindrical bore and a large soft double reed; diatonic finger holes,
@@ -472,6 +502,8 @@ const NoteInfo kDudukNotes[] = {
     {"xxxxxxooo", 1},  // 62 D4 (+0 c passive)
     {"xxxxxhoxo", 1},  // 63 D#4 (-4 c passive)
     {"xxxxxoooo", 1},  // 64 E4 (+0 c passive)
+    // (F4, G4 and A#4 are played otherwise, noteInfo in src/instruments.cc: xxxx5oooo, xxx3ooooo, x6xoooooo;
+    // PJ_DUDUK_F4, PJ_DUDUK_G4, PJ_DUDUK_BB4 at 0: these rows.)
     {"xxxxhoxoo", 1},  // 65 F4 (+3 c passive)
     {"xxxxooooo", 1},  // 66 F#4 (-0 c passive)
     {"xxxhoxooo", 1},  // 67 G4 (+2 c passive)
@@ -485,11 +517,12 @@ const NoteInfo kDudukNotes[] = {
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn (theirs 0.15 s):
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
-// matrix, tools/attacks.py: 8 -> 6 of 145.)
+// matrix, tools/attacks.py: 8 -> 6 of 145, on the fingerings of that day: two starts are within what another noise draw moves, so the
+// delay is carried over from the other double reeds' rather than shown here.)
 // (the duduk's long notes on its deep, slow lip vibrato: vibScale 2.6. The panel, 2026-12-11: a lament's held
 // notes measured +-7..10 c, where the Armenian player's sobbing voice is some 20-40 c either way at 4-6 Hz (to
 // check against recordings); now +-20..25 c.)
-const Design kDudukDesign = {kDudukBore, 4, kDudukHoles, 9, kDudukNotes, 3.73, 409.9, false, nullptr, 0, {0.018, 0.0005, 5e+06, 900, 0.5, 8e-05, 0, 2e-05, 1100, 1500, 0.6, 1, 0, 1, 0, 0.1, 2.6}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kDudukDesign = {kDudukBore, int(std::size(kDudukBore)), kDudukHoles, int(std::size(kDudukHoles)), kDudukNotes, 3.73, 409.9, false, nullptr, 0, {0.018, 0.0005, 5e+06, 900, 0.5, 8e-05, 0, 2e-05, 1100, 1500, 0.6, 0.65, 0.45, 1, 0, 0.1, 2.6}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Treble shawm in D, D4..D5
 // A wide cone, a flared bell and a large double reed behind a pirouette
@@ -521,7 +554,7 @@ const NoteInfo kShawmNotes[] = {
     {"xoooooo", 1},  // 73 C#5 (-8 c passive)
     {"ooooooo", 1},  // 74 D5 (-7 c passive)
 };
-const Design kShawmDesign = {kShawmBore, 100, kShawmHoles, 7, kShawmNotes, 3.73, 495.9, false, nullptr, 0, {0.012, 0.0006, 1e+07, 2500, 0.12, 5e-05, 0, 1.6e-05, 2800, 3800, 0, 1, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kShawmDesign = {kShawmBore, int(std::size(kShawmBore)), kShawmHoles, int(std::size(kShawmHoles)), kShawmNotes, 3.73, 495.9, false, nullptr, 0, {0.012, 0.0006, 1e+07, 2500, 0.12, 5e-05, 0, 1.6e-05, 2800, 3800, 0, 1, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Shehnai in C, C4..G5
 // A narrow cone with a flared metal bell, a small double reed between the
@@ -563,7 +596,7 @@ const NoteInfo kShehnaiNotes[] = {
     {"xxx3ooo", 2},  // 78 F#5 (+33 c passive)
     {"xxxoooo", 2},  // 79 G5 (+28 c passive)
 };
-const Design kShehnaiDesign = {kShehnaiBore, 6, kShehnaiHoles, 7, kShehnaiNotes, 3.73, 559.9, false, nullptr, 0, {0.008, 0.0004, 2e+07, 2600, 0.3, 4e-05, 0, 8e-06, 3000, 4500, 0.3, 1, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kShehnaiDesign = {kShehnaiBore, int(std::size(kShehnaiBore)), kShehnaiHoles, int(std::size(kShehnaiHoles)), kShehnaiNotes, 3.73, 559.9, false, nullptr, 0, {0.008, 0.0004, 2e+07, 2600, 0.3, 4e-05, 0, 8e-06, 3000, 4500, 0.3, 1, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Bagpipe chanter (Great Highland), G4..A5
 // A conical chanter, its double reed in the bag (no lips, steady
@@ -595,13 +628,13 @@ const NoteInfo kBagpipeNotes[] = {
     {"xxx6oxoo", 1},  // 75 D#5 (2026-12-05: hole 4 six tenths open, was half-holed: from E5 it had landed ~0.44 open (+27 c);
                       // at its own opening -73 c; now within 5 c from silence and every neighbour, its level between D5's and E5's)
     {"xxxooooo", 1},  // 76 E5 (-0 c passive)
-    {"hxxooooo", 1},  // 77 F5 (2026-12-03: F#5 with the thumb half-holed, -4 c played; the passive hxxxxhxo spoke A5)
+    {"hxxooooo", 1},  // 77 F5 (2026-12-03: E5 with the thumb half-holed, -4 c played, and again 2026-12-20 with the thumb hole at 7.0 mm; the passive hxxxxhxo spoke A5)
     {"xxoooooo", 1},  // 78 F#5 (-0 c passive)
     {"xooooooo", 1},  // 79 G5 (-0 c passive)
-    {"hooooooo", 1},  // 80 G#5 (+4 c passive)
-    {"oooooooo", 1},  // 81 A5 (-0 c passive)
+    {"hooooooo", 1},  // 80 G#5 (+4 c passive; +1 c played with the thumb hole at 7.0 mm, 2026-12-20)
+    {"oooooooo", 1},  // 81 A5 (-0 c passive; -18 c played, the same)
 };
-const Design kBagpipeDesign = {kBagpipeBore, 5, kBagpipeHoles, 8, kBagpipeNotes, 3.73, 338.9, false, nullptr, 0, {0.009, 0.00035, 3e+07, 2200, 0.15, 4e-05, 0, 1e-05, 7000, 7500, -1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+const Design kBagpipeDesign = {kBagpipeBore, int(std::size(kBagpipeBore)), kBagpipeHoles, int(std::size(kBagpipeHoles)), kBagpipeNotes, 3.73, 338.9, false, nullptr, 0, {0.009, 0.00035, 3e+07, 2200, 0.15, 4e-05, 0, 1e-05, 7000, 7500, -1}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Soprano (descant) recorder in C, C5..D7
 // A duct forms the jet; a reverse-conical bore; the thumb pinched opens
@@ -649,7 +682,7 @@ const NoteInfo kSopranoRecorderNotes[] = {
     {"hxooxxooxo", 4},  // 97 C#7 (-12 c passive)
     {"hxoxxoxxoo", 4},  // 98 D7 (-18 c passive)
 };
-const Design kSopranoRecorderDesign = {kSopranoRecorderBore, 8, kSopranoRecorderHoles, 10, kSopranoRecorderNotes, 2.49, 299.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0007, 0.0095, 0.0014, 0.0095, 0.0016, 0.042, 0.00022, 100, 2400}};
+const Design kSopranoRecorderDesign = {kSopranoRecorderBore, int(std::size(kSopranoRecorderBore)), kSopranoRecorderHoles, int(std::size(kSopranoRecorderHoles)), kSopranoRecorderNotes, 2.49, 299.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0007, 0.0095, 0.0014, 0.0095, 0.0016, 0.042, 0.00022, 100, 2400}};
 
 // Alto (treble) recorder in F (Baroque fingering), F4..G6
 // A duct forms the jet; a reverse-conical bore; the thumb pinched opens
@@ -697,7 +730,7 @@ const NoteInfo kRecorderNotes[] = {
     {"hxooxxooxo", 4},  // 90 F#6 (-11 c passive)
     {"hxoxxoxxoo", 4},  // 91 G6 (-16 c passive)
 };
-const Design kRecorderDesign = {kRecorderBore, 8, kRecorderHoles, 10, kRecorderNotes, 3.73, 450.8, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.00095, 0.012, 0.00192, 0.012, 0.002, 0.055, 0.0003, 80, 2050}};
+const Design kRecorderDesign = {kRecorderBore, int(std::size(kRecorderBore)), kRecorderHoles, int(std::size(kRecorderHoles)), kRecorderNotes, 3.73, 450.8, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.00095, 0.012, 0.00192, 0.012, 0.002, 0.055, 0.0003, 80, 2050}};
 
 // Tenor recorder in C, C4..D6
 // A duct forms the jet; a reverse-conical bore; the thumb pinched opens
@@ -745,7 +778,7 @@ const NoteInfo kTenorRecorderNotes[] = {
     {"hxooxxooxo", 4},  // 85 C#6 (-11 c passive)
     {"hxoxxoxxoo", 4},  // 86 D6 (-16 c passive)
 };
-const Design kTenorRecorderDesign = {kTenorRecorderBore, 8, kTenorRecorderHoles, 10, kTenorRecorderNotes, 3.73, 601.9, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.001, 0.015, 0.0023, 0.015, 0.0024, 0.07, 0.00024, 72, 1800}};
+const Design kTenorRecorderDesign = {kTenorRecorderBore, int(std::size(kTenorRecorderBore)), kTenorRecorderHoles, int(std::size(kTenorRecorderHoles)), kTenorRecorderNotes, 3.73, 601.9, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.001, 0.015, 0.0023, 0.015, 0.0024, 0.07, 0.00024, 72, 1800}};
 
 // Bass recorder in F, F3..G5
 // A duct forms the jet; a reverse-conical bore; the thumb pinched opens
@@ -793,7 +826,7 @@ const NoteInfo kBassRecorderNotes[] = {
     {"hxooxxooxo", 4},  // 78 F#5 (-12 c passive)
     {"hxoxxoxxoo", 4},  // 79 G5 (-17 c passive)
 };
-const Design kBassRecorderDesign = {kBassRecorderBore, 8, kBassRecorderHoles, 10, kBassRecorderNotes, 4.98, 909.2, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0013, 0.0185, 0.0029, 0.0185, 0.003, 0.09, 0.0002, 52, 1250}};
+const Design kBassRecorderDesign = {kBassRecorderBore, int(std::size(kBassRecorderBore)), kBassRecorderHoles, int(std::size(kBassRecorderHoles)), kBassRecorderNotes, 4.98, 909.2, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0.0013, 0.0185, 0.0029, 0.0185, 0.003, 0.09, 0.0002, 52, 1250}};
 
 // One-keyed Baroque flute (traverso) in D, D4..A6
 // Boxwood: a cylindrical head, a contracting conical body (19 -> 14.0 mm, the foot opening to 14.8),
@@ -858,7 +891,7 @@ const NoteInfo kBaroqueFluteAlt[] = {
     {"xxxoxox", 3}, {"xxooxox", 3}, {"xooooox", 3}, {"xhoxxxx", 3}, {"xooxoxx", 3}, {"oohooox", 3},  // D#6 .. G#6
     {"oxxxxhx", 4},                                                                                     // A6
 };
-const Design kBaroqueFluteDesign = {kBaroqueFluteBore, 5, kBaroqueFluteHoles, 7, kBaroqueFluteNotes, 26.00, 543.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0, 0, 0, 0, 0.0048, 0, 0, 0, 0}, nullptr, kBaroqueFluteAlt};
+const Design kBaroqueFluteDesign = {kBaroqueFluteBore, int(std::size(kBaroqueFluteBore)), kBaroqueFluteHoles, int(std::size(kBaroqueFluteHoles)), kBaroqueFluteNotes, 26.00, 543.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0}, {0, 0, 0, 0, 0.0048, 0, 0, 0, 0}, nullptr, kBaroqueFluteAlt};
 
 // Tin whistle in D, D5..A6
 // A duct on a cylinder, six finger holes; the second octave by overblowing
@@ -897,7 +930,7 @@ const NoteInfo kWhistleNotes[] = {
     {"xxhooo", 2},  // 92 G#6 (-1 c passive)
     {"xxoooo", 2},  // 93 A6 (+1 c passive)
 };
-const Design kWhistleDesign = {kWhistleBore, 2, kWhistleHoles, 6, kWhistleNotes, 1.87, 258.8, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.001, 0.008, 0.002, 0.008, 0.0015, 0.025, 0.0002, 300, 2600}};
+const Design kWhistleDesign = {kWhistleBore, int(std::size(kWhistleBore)), kWhistleHoles, int(std::size(kWhistleHoles)), kWhistleNotes, 1.87, 258.8, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.001, 0.008, 0.002, 0.008, 0.0015, 0.025, 0.0002, 300, 2600}};
 
 // Irish whistle in C, C5..G6 (OrchestraReview Saxophones #10): high D scaled by 2^(2/12).
 const BorePoint kWhistleCBore[] = {{0.0, 14.03}, {290.49, 14.03}};
@@ -909,7 +942,7 @@ const HoleDef kWhistleCHoles[] = {
     {202.83, 4.84, 1.35, 8.98, 16.84, kFingerHole},
     {228.08, 4.01, 1.35, 8.98, 16.84, kFingerHole},
 };
-const Design kWhistleCDesign = {kWhistleCBore, 2, kWhistleCHoles, 6, kWhistleNotes, 2.10, 290.49, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.00112, 0.00898, 0.00224, 0.00898, 0.00168, 0.02806, 0.00022, 270, 2400}};
+const Design kWhistleCDesign = {kWhistleCBore, int(std::size(kWhistleCBore)), kWhistleCHoles, int(std::size(kWhistleCHoles)), kWhistleNotes, 2.10, 290.49, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.00112, 0.00898, 0.00224, 0.00898, 0.00168, 0.02806, 0.00022, 270, 2400}};
 
 // Irish Low D whistle, D4..A5 (OrchestraReview Saxophones #10): high D scaled x2 (an octave down, wider bore, softer breathy low register).
 const BorePoint kLowWhistleBore[] = {{0.0, 25.00}, {517.6, 25.00}};
@@ -921,7 +954,7 @@ const HoleDef kLowWhistleHoles[] = {
     {361.4, 8.62, 2.4, 16.0, 30.0, kFingerHole},
     {406.4, 7.14, 2.4, 16.0, 30.0, kFingerHole},
 };
-const Design kLowWhistleDesign = {kLowWhistleBore, 2, kLowWhistleHoles, 6, kWhistleNotes, 3.74, 517.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.002, 0.016, 0.004, 0.016, 0.0030, 0.050, 0.0004, 180, 1800}};
+const Design kLowWhistleDesign = {kLowWhistleBore, int(std::size(kLowWhistleBore)), kLowWhistleHoles, int(std::size(kLowWhistleHoles)), kWhistleNotes, 3.74, 517.6, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.002, 0.016, 0.004, 0.016, 0.0030, 0.050, 0.0004, 180, 1800}};
 
 // Shakuhachi 1.8 (in D), D4..A6
 // End-blown: the lips cover part of the top's rim, which bends the pitch
@@ -957,7 +990,7 @@ const NoteInfo kShakuhachiNotes[] = {
     {"xoooo", 1, true},  // 72 C5 (+0 c passive; its own pitch)
     {"ooooo", 1},  // 73 C#5 (-85 c passive)
     {"xxxxx", 2, true},  // 74 D5 (+0 c passive; its own pitch)
-    {"xxxxh", 2},  // 75 D#5 (played in the waveguide)
+    {"xxxxh", 2},  // 75 D#5 (played -1 c, 2026-12-20)
     // (E5: the lowest hole shaded to four tenths, 2026-12-03, its first resonance in line (+30 c x2),
     // +17 c passive, the lips a little over: 0 c soft to loud, wobble 0.8 c. F5's fingering with the
     // lips covering 100 c (Tsu meri, as many players do) went to 1.7 mm uncovered, the lips' limit,
@@ -966,22 +999,22 @@ const NoteInfo kShakuhachiNotes[] = {
     {"xxxxo", 2, true},  // 77 F5 (-0 c passive; its own pitch)
     {"xxxho", 2},  // 78 F#5 (+8 c passive)
     {"xxxoo", 2, true},  // 79 G5 (-0 c passive; its own pitch)
-    {"xxoox", 2},  // 80 G#5 (played in the waveguide)
+    {"xxoox", 2},  // 80 G#5 (played -2 c, 2026-12-20)
     {"xxooo", 2, true},  // 81 A5 (-0 c passive; its own pitch)
-    {"oxooo", 2},  // 82 A#5 (played in the waveguide)
-    {"xooxo", 2},  // 83 B5 (played in the waveguide)
+    {"oxooo", 2},  // 82 A#5 (played -2 c, 2026-12-20)
+    {"xooxo", 2},  // 83 B5 (played +0 c, 2026-12-20)
     {"xoooo", 2, true},  // 84 C6 (-0 c passive; its own pitch)
     {"oooxo", 3},  // 85 C#6 (-8 c passive)
-    {"xxxxx", 4, true},  // 86 D6 (played in the waveguide; its own pitch)
-    {"xxxox", 4},  // 87 D#6 (played in the waveguide)
+    {"xxxxx", 4, true},  // 86 D6 (played +28 c, 2026-12-20; its own pitch)
+    {"xxxox", 4},  // 87 D#6 (played -3 c, 2026-12-20)
     {"xxoox", 4},  // 88 E6 (+0 c passive)
-    {"oxoox", 4},  // 89 F6 (played in the waveguide)
-    {"xxxxh", 5},  // 90 F#6 (played in the waveguide)
+    {"oxoox", 4},  // 89 F6 (played +0 c, 2026-12-20)
+    {"xxxxh", 5},  // 90 F#6 (played +10 c, 2026-12-20)
     {"ooooo", 3},  // 91 G6 (-10 c passive)
-    {"xoxox", 5},  // 92 G#6 (played in the waveguide)
-    {"xxxxx", 5},  // 93 A6 (played in the waveguide)
+    {"xoxox", 5},  // 92 G#6 (played -3 c, 2026-12-20)
+    {"xxxxx", 5},  // 93 A6 (played +4 c, 2026-12-20)
 };
-const Design kShakuhachiDesign = {kShakuhachiBore, 7, kShakuhachiHoles, 5, kShakuhachiNotes, 3.73, 558.7, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.001, 0, 0, 0, 0}};
+const Design kShakuhachiDesign = {kShakuhachiBore, int(std::size(kShakuhachiBore)), kShakuhachiHoles, int(std::size(kShakuhachiHoles)), kShakuhachiNotes, 3.73, 558.7, false, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.001, 0, 0, 0, 0}};
 
 // Alto C ocarina (12 holes), A4..F6
 // A vessel flute: the pitch follows the open holes' total area (Helmholtz);
@@ -1036,10 +1069,11 @@ const NoteInfo kOcarinaNotes[] = {
     {"ooooooooooox", 1},  // 88 E6 (-0 c passive)
     {"oooooooooooo", 1},  // 89 F6 (-0 c passive)
 };
-const Design kOcarinaDesign = {kOcarinaBore, 2, kOcarinaHoles, 12, kOcarinaNotes, 3.73, 70.4, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0009, 0.01, 0.0045, 0.01, 0.003, 0.02, 0.00015, 400, 7000}};
+const Design kOcarinaDesign = {kOcarinaBore, int(std::size(kOcarinaBore)), kOcarinaHoles, int(std::size(kOcarinaHoles)), kOcarinaNotes, 3.73, 70.4, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0009, 0.01, 0.0045, 0.01, 0.003, 0.02, 0.00015, 400, 7000}};
 
 // Soprano C ocarina (A5..F7) and Bass C ocarina (A3..F5) (OrchestraReview Saxophones & World Flutes #11):
-// exact Helmholtz acoustic similarity scaling of the 12-hole alto C vessel (x0.5 and x2.0).
+// the vessel and the holes by exact Helmholtz similarity from the 12-hole alto C's (x0.5 and x2.0); the windway, the window
+// and the breath chosen for each by hand, not scaled: the alto's checks do not speak for them.
 const BorePoint kSopranoOcarinaBore[] = {
     {0.0, 18.00}, {500.0, 18.00}};
 const HoleDef kSopranoOcarinaHoles[] = {
@@ -1056,7 +1090,10 @@ const HoleDef kSopranoOcarinaHoles[] = {
     {25.0, 5.285, 2.0, 4.0, 7.5, kFingerHole},
     {27.0, 3.765, 2.0, 4.0, 7.5, kFingerHole},
 };
-const Design kSopranoOcarinaDesign = {kSopranoOcarinaBore, 2, kSopranoOcarinaHoles, 12, kOcarinaNotes, 1.865, 35.2, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.00055, 0.006, 0.0023, 0.006, 0.0016, 0.011, 0.00012, 480, 7500}};
+// (The soprano and the bass ocarina, -note on every key at dynamics 0.3, 0.5 and 0.8, 2026-12-20: one regime each, a clear tone
+// throughout (clarity 0.99 or more), all keys rising alike with the breath as a vessel does: the soprano -20 .. +2, +11 .. +25, +43 .. +61 c,
+// the bass -14 .. -6, +14 .. +27, +47 .. +66 c.)
+const Design kSopranoOcarinaDesign = {kSopranoOcarinaBore, int(std::size(kSopranoOcarinaBore)), kSopranoOcarinaHoles, int(std::size(kSopranoOcarinaHoles)), kOcarinaNotes, 1.865, 35.2, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.00055, 0.006, 0.0023, 0.006, 0.0016, 0.011, 0.00012, 480, 7500}};
 
 const BorePoint kBassOcarinaBore[] = {
     {0.0, 72.00}, {2000.0, 72.00}};
@@ -1074,7 +1111,7 @@ const HoleDef kBassOcarinaHoles[] = {
     {100.0, 21.14, 8.0, 16.0, 30.0, kFingerHole},
     {108.0, 15.06, 8.0, 16.0, 30.0, kFingerHole},
 };
-const Design kBassOcarinaDesign = {kBassOcarinaBore, 2, kBassOcarinaHoles, 12, kOcarinaNotes, 7.46, 140.8, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0014, 0.017, 0.0085, 0.017, 0.0055, 0.036, 0.0002, 260, 5000}};
+const Design kBassOcarinaDesign = {kBassOcarinaBore, int(std::size(kBassOcarinaBore)), kBassOcarinaHoles, int(std::size(kBassOcarinaHoles)), kOcarinaNotes, 7.46, 140.8, true, nullptr, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0.0014, 0.017, 0.0085, 0.017, 0.0055, 0.036, 0.0002, 260, 5000}};
 
 // Pan flute (nai, toyo), chromatic, C3..C7
 // One stopped pipe per note, blown across the rim.
@@ -1181,7 +1218,7 @@ const PipeDef kPanflutePipes[] = {
     {94, 35.16, 6.89},
     {95, 32.64, 6.69},
     {96, 30.27, 6.50}};
-const Design kPanfluteDesign = {kPanfluteBore, 2, nullptr, 0, kPanfluteNotes, 1.87, 200.0, true, kPanflutePipes, 49, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.0005, 0, 0, 0, 0}};
+const Design kPanfluteDesign = {kPanfluteBore, int(std::size(kPanfluteBore)), nullptr, 0, kPanfluteNotes, 1.87, 200.0, true, kPanflutePipes, int(std::size(kPanflutePipes)), {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.0005, 0, 0, 0, 0}};
 
 // Blown bottles (one per note, jugs to vials), C2..C8
 // One bottle per note, blown across the neck (a Helmholtz resonator).
@@ -1336,9 +1373,9 @@ const PipeDef kBottlePipes[] = {
     {106, 14.21, 9.73, 11.21, 7.28},
     {107, 13.80, 9.32, 10.80, 7.17},
     {108, 13.42, 8.93, 10.42, 7.07}};
-const Design kBottleDesign = {kBottleBore, 2, nullptr, 0, kBottleNotes, 1.87, 200.0, true, kBottlePipes, 73, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.0015, 0, 0, 0, 0}};
+const Design kBottleDesign = {kBottleBore, int(std::size(kBottleBore)), nullptr, 0, kBottleNotes, 1.87, 200.0, true, kBottlePipes, int(std::size(kBottlePipes)), {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0.0015, 0, 0, 0, 0}};
 
-// Soprano saxophone in Bb, written Bb3..F6 (D#6..F6 voiced, 2026-12-13)
+// Soprano saxophone in Bb, written Bb3..F6 (D#6..F6 voiced, 2026-12-13, D6 too since 2026-12-20)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
 // for the second register; palm keys open their own holes for D6..F#6.
 const BorePoint kSopranoSaxBore[] = {
@@ -1400,15 +1437,19 @@ const NoteInfo kSopranoSaxNotes[] = {
     // (D#6..F6, 2026-12-13: voiced (ReedParams::voiceFrom), as the alto's F6 and F#6; E6 and F6 found by -note among
     // the fingerings whose passive second peak lies near the note, D#6 the books' palm key. F#6 not found: none of
     // 402 held the note (the reed went to the lower resonance), the compass ends at F6.)
-    {"oxxxooxoxoxoxoxooxoxoo", 2},  // 87 D#6 (palm key)
+    // (with the D6 key's hole closed, 2026-12-20: 0 of 48 readings off over twelve starts as a file plays them, where the
+    // palm key alone had 27, a sixth low, a semitone sharp: two states; 128 fingerings near it tried)
+    {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (palm key)
     {"oxxoxoxxoooxxoxooxoxoo", 2},  // 88 E6 (found)
     {"oxxoooooooooxoxooxoxoo", 2},  // 89 F6 (found)
 };
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn (theirs 0.15 s):
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
-// matrix, tools/attacks.py: 30 -> 18 of 277.)
-const Design kSopranoSaxDesign = {kSopranoSaxBore, 6, kSopranoSaxHoles, 22, kSopranoSaxNotes, 3.73, 707.6, false, nullptr, 0, {0.011, 0.0008, 4.5e+06, 2400, 0.3, 4.3e-05, 0, 0, 1700, 2300, 1, 1, 0, 1, 0, 0.1, 1, 86, 87, 75, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+// matrix, tools/attacks.py: 30 -> 18 of 277; before the rung starts (PJ_SAX_PRIME_SOP) and later fingerings, not counted again.
+// Voiced from the written D6 since 2026-12-20 (from D#6 until then): as a file plays it, from a fifth under to a tone over, slurred
+// and tongued, three velocities, its sounding C6 fell an octave or more in 7 of 36, now in none; the F6's 4 of 24 as before.)
+const Design kSopranoSaxDesign = {kSopranoSaxBore, int(std::size(kSopranoSaxBore)), kSopranoSaxHoles, int(std::size(kSopranoSaxHoles)), kSopranoSaxNotes, 3.73, 707.6, false, nullptr, 0, {0.011, 0.0008, 4.5e+06, 2400, 0.3, 4.3e-05, 0, 0, 1700, 2300, 1, 1, 0, 1, 0, 0.1, 1, 86, 86, 75, 0}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Alto saxophone in Eb, written Bb3..F#6 (F6, F#6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
@@ -1469,7 +1510,7 @@ const NoteInfo kAltoSaxNotes[] = {
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+29 c passive)
     {"oxxxxxxoxxxoxoxooxoxoo", 2},  // 85 C#6 (C5 and B4 closed under it: +7 -> -0 c, -28 dB; was oxxxxxxoxoxoxoxooxoxoo +64 c passive, +34 -> -4 c)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+30 c passive)
-    {"oxxxoxxoxxoxxoxooxoxoo", 2},  // 87 D#6 (2026-12-03: B4 and G#4 closed under it, 0 c played, 9 dB under its neighbours; the passive oxxxoxxoxoxoxoxooxoxoo, +2 c, spoke an octave low)
+    {"oxxxoxxoxxoxxoxooxoxoo", 2},  // 87 D#6 (2026-12-03: B4 and A4 closed under it and A#4 open, 0 c played, 9 dB under its neighbours; the passive oxxxoxxoxoxoxoxooxoxoo, +2 c, spoke an octave low)
     {"oxxxooxoooxoxoxooxoxoo", 2},  // 88 E6 (2026-12-11, the palm keys: D6's and D#6's holes open, and C5's: -14 c; before, folded an octave down. F6 and
     // F#6 not found: oxxoooxoxxxoxoxooxoxoo learned -2 c alone and played an octave low at every velocity and slur; voiced
     // since, below)
@@ -1483,8 +1524,8 @@ const NoteInfo kAltoSaxNotes[] = {
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn (theirs 0.15 s):
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
-// matrix, tools/attacks.py: 16 -> 10 of 288.)
-const Design kAltoSaxDesign = {kAltoSaxBore, 6, kAltoSaxHoles, 22, kAltoSaxNotes, 3.73, 1066.0, false, nullptr, 0, {0.013, 0.0008, 4e+06, 1900, 0.3, 6e-05, 0, 0, 1500, 2100, 1, 1, 0, 1, 0, 0.1, 1, 87, 89}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+// matrix, tools/attacks.py: 16 -> 10 of 288; before the rung starts, PJ_SAX_PRIME, with them 1 of 90 in the second register.)
+const Design kAltoSaxDesign = {kAltoSaxBore, int(std::size(kAltoSaxBore)), kAltoSaxHoles, int(std::size(kAltoSaxHoles)), kAltoSaxNotes, 3.73, 1066.0, false, nullptr, 0, {0.013, 0.0008, 4e+06, 1900, 0.3, 6e-05, 0, 0, 1500, 2100, 1, 1, 0, 1, 0, 0.1, 1, 87, 89}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Tenor saxophone in Bb, written Bb3..F#6 (E6..F#6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
@@ -1546,10 +1587,11 @@ const NoteInfo kTenorSaxNotes[] = {
     {"oxxxxoxxxoxoxoxooxoxoo", 2},  // 85 C#6 (2026-12-03: the 6th key up, the 8th down; was oxxxxxxoxoxoxoxooxoxoo, +67 c passive,
                                      // learned and played +60 c; now -1..+1 c at v40..v110 in -play, level with C5; found among every one or two keys changed)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+32 c passive)
+    // (D#6: played oxxxoxxoxoxxxoxxoxoxoo, noteInfo in src/instruments.cc; PJ_TENOR_DS6=0: this row)
     {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+7 c passive)
     // (E6, F6, F#6, 2026-12-13: the palm keys as the books give them, D6's hole with D#6's, then E6's, F6's and F#6's
-    // open; voiced (ReedParams::voiceFrom), each 0 of 28 off by 20 c (as the alto's, above), within 5 c. Unvoiced
-    // the baritone's F6 fell to its first resonance, -1008 c.)
+    // open; voiced (ReedParams::voiceFrom), each 0 of 28 off by 20 c (as the alto's, above), within 5 c (the tenor's and the
+    // baritone's alike). Unvoiced the baritone's F6 fell to its first resonance, -1008 c; the tenor's not tried unvoiced.)
     {"oxxoooxoxoxoxoxooxoxoo", 2},  // 88 E6 (palm keys)
     {"oxooooxoxoxoxoxooxoxoo", 2},  // 89 F6 (palm keys)
     {"ooooooxoxoxoxoxooxoxoo", 2},  // 90 F#6 (palm keys)
@@ -1557,8 +1599,8 @@ const NoteInfo kTenorSaxNotes[] = {
 // (The ear waits 0.1 s into a note before the lips tune it, as on the oboe and the English horn (theirs 0.15 s):
 // a reed's attack starts flat and settles by itself, and lips chasing it from the first periods
 // carried the note into another state and held it there. Wrong-state starts of the attack
-// matrix, tools/attacks.py: 10 -> 4 of 288.)
-const Design kTenorSaxDesign = {kTenorSaxBore, 6, kTenorSaxHoles, 22, kTenorSaxNotes, 4.98, 1424.4, false, nullptr, 0, {0.015, 0.00085, 3.5e+06, 1500, 0.3, 8e-05, 0, 0, 1400, 2000, 1, 1, 0, 1, 0, 0.1, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+// matrix, tools/attacks.py: 10 -> 4 of 288, when the delay was chosen, before the primed starts, PJ_SAX_PRIME.)
+const Design kTenorSaxDesign = {kTenorSaxBore, int(std::size(kTenorSaxBore)), kTenorSaxHoles, int(std::size(kTenorSaxHoles)), kTenorSaxNotes, 4.98, 1424.4, false, nullptr, 0, {0.015, 0.00085, 3.5e+06, 1500, 0.3, 8e-05, 0, 0, 1400, 2000, 1, 1, 0, 1, 0, 0.1, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
 // Baritone saxophone in Eb, written Bb3..F#6 (E6..F#6 voiced, 2026-12-13)
 // A conical bore: all harmonics, the octave key opens a vent (body or neck)
@@ -1618,90 +1660,32 @@ const NoteInfo kBaritoneSaxNotes[] = {
     {"oxxxxxxxxoxoxoxooxoxoo", 2},  // 83 B5 (+30 c passive)
     {"oxxxxxxxooxoxoxooxoxoo", 2},  // 84 C6 (+40 c passive)
     // (C#6: the fingering the soprano, the alto and the tenor each gave up (it spoke an octave low or stayed sharp
-    // there). The baritone holds it: calibrated +1 c held (-note 64, its sounding E4), and tools/reedcheck.py over
+    // there). The baritone holds it: calibrated +1 c held (-note 64, its sounding E4), and tools/reedcheck.py (each note's second half: it does
+    // not see a start in another register that settles; those are PJ_SAX_PRIME_BARI's, src/reedplayer.cc) over
     // sounding 62 .. 66 has 0 of 44 starts (six velocities, tongued and slurred from the neighbours) off by 20 c,
     // 2026-12-18. Kept.)
     {"oxxxxxxoxoxoxoxooxoxoo", 2},  // 85 C#6 (+78 c passive)
     {"oxxxxoxoxoxoxoxooxoxoo", 2},  // 86 D6 (+43 c passive)
     {"oxxxoxxoxoxoxoxooxoxoo", 2},  // 87 D#6 (+18 c passive)
     // (E6, F6, F#6, 2026-12-13: the palm keys as the books give them, D6's hole with D#6's, then E6's, F6's and F#6's
-    // open; voiced (ReedParams::voiceFrom), each 0 of 28 off by 20 c (as the alto's, above), within 5 c. Unvoiced
-    // the baritone's F6 fell to its first resonance, -1008 c.)
+    // open; voiced (ReedParams::voiceFrom), each 0 of 28 off by 20 c (as the alto's, above), within 5 c (the tenor's and the
+    // baritone's alike). Unvoiced the baritone's F6 fell to its first resonance, -1008 c; the tenor's not tried unvoiced.)
     {"oxxoooxoxoxoxoxooxoxoo", 2},  // 88 E6 (palm keys)
     {"oxooooxoxoxoxoxooxoxoo", 2},  // 89 F6 (palm keys)
     {"ooooooxoxoxoxoxooxoxoo", 2},  // 90 F#6 (palm keys)
 };
 // (The baritone's reed differs from the other three saxophones' on purpose in three values: the blades meet
-// gradually (meetAt 0.3, contact 1; theirs 1, 0) and the ear tunes from the note's start (earStart 0; theirs 0.1 s).
+// gradually (meetAt 0.3, contact 1; theirs 1, 0) and the ear tunes from the note's start (earStart 0; theirs 0.1 s). Its reed sweeps 3.6e-4 m^2, 4.5 times the
+// tenor's, off the three others' line, since the first commit, the reason not written down: left, all its checks were made with it.
 // As it stands tools/reedcheck.py baritone-sax 37 69 has 0 of 376 starts off by 20 c (six velocities, tongued and
-// slurred from the neighbours, 2026-12-18), so the others' ear delay has nothing to mend here.)
-const Design kBaritoneSaxDesign = {kBaritoneSaxBore, 6, kBaritoneSaxHoles, 22, kBaritoneSaxNotes, 7.47, 2132.1, false, nullptr, 0, {0.017, 0.0009, 2.4e+06, 1150, 0.3, 0.00036, 0, 0, 1300, 1900, 1, 0.3, 1, 1, 0, 0, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
+// slurred from the neighbours, 2026-12-18), so nothing held needs the others' ear delay. reedcheck hears each note's second
+// half: starts in another register that settle are not in that count (PJ_SAX_PRIME_BARI, src/reedplayer.cc).
+// The table's passive cents are the bore's as drawn here; the one played has its lower joint moved, PJ_BARI_JOINT, src/reed.cc.)
+const Design kBaritoneSaxDesign = {kBaritoneSaxBore, int(std::size(kBaritoneSaxBore)), kBaritoneSaxHoles, int(std::size(kBaritoneSaxHoles)), kBaritoneSaxNotes, 7.47, 2132.1, false, nullptr, 0, {0.017, 0.0009, 2.4e+06, 1150, 0.3, 0.00036, 0, 0, 1300, 1900, 1, 0.3, 1, 1, 0, 0, 1, 87, 88}, {0, 0, 0, 0, 0, 0, 0, 0, 0}};
 
-// (The counts the designs above give by hand, against their tables: a hole or a bore point added without its count
-// would be left out without a word, a count too large read past the table.)
-static_assert(sizeof(kClarinetBore) / sizeof(kClarinetBore[0]) == 9, "kClarinetDesign: nBore");
-static_assert(sizeof(kClarinetHoles) / sizeof(kClarinetHoles[0]) == 19, "kClarinetDesign: nHoles");
-static_assert(sizeof(kClarinetABore) / sizeof(kClarinetABore[0]) == 9, "kClarinetADesign: nBore");
-static_assert(sizeof(kClarinetAHoles) / sizeof(kClarinetAHoles[0]) == 19, "kClarinetADesign: nHoles");
-static_assert(sizeof(kEbClarinetBore) / sizeof(kEbClarinetBore[0]) == 9, "kEbClarinetDesign: nBore");
-static_assert(sizeof(kEbClarinetHoles) / sizeof(kEbClarinetHoles[0]) == 19, "kEbClarinetDesign: nHoles");
-static_assert(sizeof(kBassClarinetBore) / sizeof(kBassClarinetBore[0]) == 9, "kBassClarinetDesign: nBore");
-static_assert(sizeof(kBassClarinetHoles) / sizeof(kBassClarinetHoles[0]) == 19, "kBassClarinetDesign: nHoles");
-static_assert(sizeof(kOboeBore) / sizeof(kOboeBore[0]) == 7, "kOboeDesign: nBore");
-static_assert(sizeof(kOboeHoles) / sizeof(kOboeHoles[0]) == 17, "kOboeDesign: nHoles");
-static_assert(sizeof(kEnglishHornBore) / sizeof(kEnglishHornBore[0]) == 7, "kEnglishHornDesign: nBore");
-static_assert(sizeof(kEnglishHornHoles) / sizeof(kEnglishHornHoles[0]) == 17, "kEnglishHornDesign: nHoles");
-static_assert(sizeof(kBassoonBore) / sizeof(kBassoonBore[0]) == 5, "kBassoonDesign: nBore");
-static_assert(sizeof(kBassoonHoles) / sizeof(kBassoonHoles[0]) == 21, "kBassoonDesign: nHoles");
-static_assert(sizeof(kContrabassoonBore) / sizeof(kContrabassoonBore[0]) == 5, "kContrabassoonDesign: nBore");
-static_assert(sizeof(kContrabassoonHoles) / sizeof(kContrabassoonHoles[0]) == 21, "kContrabassoonDesign: nHoles");
-static_assert(sizeof(kDudukBore) / sizeof(kDudukBore[0]) == 4, "kDudukDesign: nBore");
-static_assert(sizeof(kDudukHoles) / sizeof(kDudukHoles[0]) == 9, "kDudukDesign: nHoles");
-static_assert(sizeof(kShawmBore) / sizeof(kShawmBore[0]) == 100, "kShawmDesign: nBore");
-static_assert(sizeof(kShawmHoles) / sizeof(kShawmHoles[0]) == 7, "kShawmDesign: nHoles");
-static_assert(sizeof(kShehnaiBore) / sizeof(kShehnaiBore[0]) == 6, "kShehnaiDesign: nBore");
-static_assert(sizeof(kShehnaiHoles) / sizeof(kShehnaiHoles[0]) == 7, "kShehnaiDesign: nHoles");
-static_assert(sizeof(kBagpipeBore) / sizeof(kBagpipeBore[0]) == 5, "kBagpipeDesign: nBore");
-static_assert(sizeof(kBagpipeHoles) / sizeof(kBagpipeHoles[0]) == 8, "kBagpipeDesign: nHoles");
-static_assert(sizeof(kSopranoRecorderBore) / sizeof(kSopranoRecorderBore[0]) == 8, "kSopranoRecorderDesign: nBore");
-static_assert(sizeof(kSopranoRecorderHoles) / sizeof(kSopranoRecorderHoles[0]) == 10, "kSopranoRecorderDesign: nHoles");
-static_assert(sizeof(kRecorderBore) / sizeof(kRecorderBore[0]) == 8, "kRecorderDesign: nBore");
-static_assert(sizeof(kRecorderHoles) / sizeof(kRecorderHoles[0]) == 10, "kRecorderDesign: nHoles");
-static_assert(sizeof(kTenorRecorderBore) / sizeof(kTenorRecorderBore[0]) == 8, "kTenorRecorderDesign: nBore");
-static_assert(sizeof(kTenorRecorderHoles) / sizeof(kTenorRecorderHoles[0]) == 10, "kTenorRecorderDesign: nHoles");
-static_assert(sizeof(kBassRecorderBore) / sizeof(kBassRecorderBore[0]) == 8, "kBassRecorderDesign: nBore");
-static_assert(sizeof(kBassRecorderHoles) / sizeof(kBassRecorderHoles[0]) == 10, "kBassRecorderDesign: nHoles");
-static_assert(sizeof(kBaroqueFluteBore) / sizeof(kBaroqueFluteBore[0]) == 5, "kBaroqueFluteDesign: nBore");
-static_assert(sizeof(kBaroqueFluteHoles) / sizeof(kBaroqueFluteHoles[0]) == 7, "kBaroqueFluteDesign: nHoles");
-static_assert(sizeof(kWhistleBore) / sizeof(kWhistleBore[0]) == 2, "kWhistleDesign: nBore");
-static_assert(sizeof(kWhistleHoles) / sizeof(kWhistleHoles[0]) == 6, "kWhistleDesign: nHoles");
-static_assert(sizeof(kWhistleCBore) / sizeof(kWhistleCBore[0]) == 2, "kWhistleCDesign: nBore");
-static_assert(sizeof(kWhistleCHoles) / sizeof(kWhistleCHoles[0]) == 6, "kWhistleCDesign: nHoles");
-static_assert(sizeof(kLowWhistleBore) / sizeof(kLowWhistleBore[0]) == 2, "kLowWhistleDesign: nBore");
-static_assert(sizeof(kLowWhistleHoles) / sizeof(kLowWhistleHoles[0]) == 6, "kLowWhistleDesign: nHoles");
-static_assert(sizeof(kShakuhachiBore) / sizeof(kShakuhachiBore[0]) == 7, "kShakuhachiDesign: nBore");
-static_assert(sizeof(kShakuhachiHoles) / sizeof(kShakuhachiHoles[0]) == 5, "kShakuhachiDesign: nHoles");
-static_assert(sizeof(kOcarinaBore) / sizeof(kOcarinaBore[0]) == 2, "kOcarinaDesign: nBore");
-static_assert(sizeof(kOcarinaHoles) / sizeof(kOcarinaHoles[0]) == 12, "kOcarinaDesign: nHoles");
-static_assert(sizeof(kSopranoOcarinaBore) / sizeof(kSopranoOcarinaBore[0]) == 2, "kSopranoOcarinaDesign: nBore");
-static_assert(sizeof(kSopranoOcarinaHoles) / sizeof(kSopranoOcarinaHoles[0]) == 12, "kSopranoOcarinaDesign: nHoles");
-static_assert(sizeof(kBassOcarinaBore) / sizeof(kBassOcarinaBore[0]) == 2, "kBassOcarinaDesign: nBore");
-static_assert(sizeof(kBassOcarinaHoles) / sizeof(kBassOcarinaHoles[0]) == 12, "kBassOcarinaDesign: nHoles");
-static_assert(sizeof(kPanfluteBore) / sizeof(kPanfluteBore[0]) == 2, "kPanfluteDesign: nBore");
-static_assert(sizeof(kBottleBore) / sizeof(kBottleBore[0]) == 2, "kBottleDesign: nBore");
-static_assert(sizeof(kPanflutePipes) / sizeof(kPanflutePipes[0]) == 49, "kPanfluteDesign: nPipes");
-static_assert(sizeof(kBottlePipes) / sizeof(kBottlePipes[0]) == 73, "kBottleDesign: nPipes");
-static_assert(sizeof(kSopranoSaxBore) / sizeof(kSopranoSaxBore[0]) == 6, "kSopranoSaxDesign: nBore");
-static_assert(sizeof(kSopranoSaxHoles) / sizeof(kSopranoSaxHoles[0]) == 22, "kSopranoSaxDesign: nHoles");
-static_assert(sizeof(kAltoSaxBore) / sizeof(kAltoSaxBore[0]) == 6, "kAltoSaxDesign: nBore");
-static_assert(sizeof(kAltoSaxHoles) / sizeof(kAltoSaxHoles[0]) == 22, "kAltoSaxDesign: nHoles");
-static_assert(sizeof(kTenorSaxBore) / sizeof(kTenorSaxBore[0]) == 6, "kTenorSaxDesign: nBore");
-static_assert(sizeof(kTenorSaxHoles) / sizeof(kTenorSaxHoles[0]) == 22, "kTenorSaxDesign: nHoles");
-static_assert(sizeof(kBaritoneSaxBore) / sizeof(kBaritoneSaxBore[0]) == 6, "kBaritoneSaxDesign: nBore");
-static_assert(sizeof(kBaritoneSaxHoles) / sizeof(kBaritoneSaxHoles[0]) == 22, "kBaritoneSaxDesign: nHoles");
 // (The fingering tables against the written keys lo .. hi their instruments have in kDesigned below: noteInfo reads
 // notes[key - lo] by that range alone, so a row added or taken away without the range, or the range without the row,
-// would read past the table or lose the top key without a word. A table several instruments share has one row a key
+// would read past the table or lose the top key: checkDesignRanges stops the program on it, these the build. A table several instruments share has one row a key
 // for each of them: a change of its length is a change of every one's range.)
 static_assert(sizeof(kClarinetNotes) / sizeof(kClarinetNotes[0]) == 45, "kClarinetNotes: the clarinets' 52 .. 96 (clarinet, clarinet-a, oehler-, classical-, eb-, bass-clarinet)");
 static_assert(sizeof(kOboeNotes) / sizeof(kOboeNotes[0]) == 32, "kOboeNotes: the oboes' 58 .. 89 (oboe, wiener-oboe, baroque-oboe)");
@@ -1716,7 +1700,7 @@ static_assert(sizeof(kRecorderNotes) / sizeof(kRecorderNotes[0]) == 27, "kRecord
 static_assert(sizeof(kTenorRecorderNotes) / sizeof(kTenorRecorderNotes[0]) == 27, "kTenorRecorderNotes: tenor-recorder 60 .. 86");
 static_assert(sizeof(kBassRecorderNotes) / sizeof(kBassRecorderNotes[0]) == 27, "kBassRecorderNotes: bass-recorder 53 .. 79");
 static_assert(sizeof(kBaroqueFluteNotes) / sizeof(kBaroqueFluteNotes[0]) == 32, "kBaroqueFluteNotes: baroque-flute 62 .. 93");
-static_assert(sizeof(kBaroqueFluteAlt) / sizeof(kBaroqueFluteAlt[0]) == 32, "kBaroqueFluteAlt: baroque-flute 62 .. 93, a row a key as kBaroqueFluteNotes");
+static_assert(sizeof(kBaroqueFluteAlt) == sizeof(kBaroqueFluteNotes), "kBaroqueFluteAlt: baroque-flute 62 .. 93, a row a key as kBaroqueFluteNotes");
 static_assert(sizeof(kWhistleNotes) / sizeof(kWhistleNotes[0]) == 20, "kWhistleNotes: the whistles' 20 keys (whistle 74 .. 93, whistle-c 72 .. 91, low-whistle 62 .. 81)");
 static_assert(sizeof(kShakuhachiNotes) / sizeof(kShakuhachiNotes[0]) == 32, "kShakuhachiNotes: shakuhachi 62 .. 93");
 static_assert(sizeof(kOcarinaNotes) / sizeof(kOcarinaNotes[0]) == 21, "kOcarinaNotes: the ocarinas' 21 keys (ocarina 69 .. 89, soprano-ocarina 81 .. 101, bass-ocarina 57 .. 77)");
@@ -1728,21 +1712,38 @@ static_assert(sizeof(kTenorSaxNotes) / sizeof(kTenorSaxNotes[0]) == 33, "kTenorS
 static_assert(sizeof(kBaritoneSaxNotes) / sizeof(kBaritoneSaxNotes[0]) == 33, "kBaritoneSaxNotes: baritone-sax 58 .. 90");
 
 // Bassoon internal waveguide rate (PJ_BASSOON_FS: 24000 default, the rate its calibration was practised at, or
+}  // namespace
+
 // 36000/48000 for full-band rendering without the 7.5 kHz wall; OrchestraReview Oboe/Bassoon #8). Only these three
-// rates are run: any other value is moved to one of them (44000 and over: 48000; 32000 and over: 36000; under: 24000),
-// and said.
+// exact rates are accepted: any boolean word, non-number, or other value warns once and falls back to 24000 Hz.
+// Applied lazily by findInstrument() so kDesigned[] remains constant-initialized with no pre-main SIOF.
 double bassoonFs() {
   static const double fs = [] {
-    const double f = knob("PJ_BASSOON_FS", 24000.0);
-    const double r = f >= 44000.0 ? 48000.0 : f >= 32000.0 ? 36000.0 : 24000.0;
-    if (r != f) std::fprintf(stderr, "PJ_BASSOON_FS=%g: the bassoons run at 24000, 36000 or 48000 Hz, %g used\n", f, r);
-    return r;
+    const char* const e = std::getenv("PJ_BASSOON_FS");
+    if (!e || !*e) return 24000.0;
+    const char* s = e;
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') ++s;
+    if (!*s || std::strcmp(s, "auto") == 0) return 24000.0;
+    const char* end = nullptr;
+    double v = 0;
+    if (!parseDoubleC(s, &end, &v)) {
+      std::fprintf(stderr, "PJ_BASSOON_FS=%s: not a rate (expected 24000, 36000 or 48000 Hz), 24000 used\n", e);
+      return 24000.0;
+    }
+    while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r') ++end;
+    if (*end != '\0' || !std::isfinite(v) || (v != 24000.0 && v != 36000.0 && v != 48000.0)) {
+      std::fprintf(stderr, "PJ_BASSOON_FS=%s: unsupported rate (expected 24000, 36000 or 48000 Hz), 24000 used\n", e);
+      return 24000.0;
+    }
+    return v;
   }();
   return fs;
 }
 
-}  // namespace
-
+// (The oehler- and classical-clarinet, the wiener- and baroque-oboe and the french-bassoon share their parent's bore, keys and
+// compass on purpose: the parent played another way, with a reed, a voicing or level offsets of its own asked for by name in
+// src/reed.cc, src/reedplayer.cc and src/instruments.cc (calibName), not models of those makes' bores. Constant-initialized:
+// PJ_BASSOON_FS is applied lazily by findInstrument() on lookup.)
 extern const Instrument kDesigned[] = {
     {"clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"clarinet-a", -3, 52, 96, 1.059463, 1, 1, 48000, 0, false, false, 0, 0.5, Kind::kReed, &kClarinetADesign, "clarinet"},
@@ -1750,7 +1751,7 @@ extern const Instrument kDesigned[] = {
     {"classical-clarinet", -2, 52, 96, 1, 1, 1, 48000, 0, false, false, 0, 0.45, Kind::kReed, &kClarinetDesign, "clarinet"},
     {"oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"english-horn", -7, 58, 88, 1.5, 1, 1, 48000, 0, false, false, 0, 0.4, Kind::kDoubleReed, &kEnglishHornDesign, "oboe"},
-    {"bassoon", 0, 34, 71, 1, 1, 1, bassoonFs(), 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     {"duduk", 0, 57, 73, 1, 1, 1, 48000, 0, false, false, 0, 0.3, Kind::kDoubleReed, &kDudukDesign, "duduk"},
     {"shawm", 0, 62, 74, 1, 1, 1, 48000, 0, false, false, 0, 0.2, Kind::kDoubleReed, &kShawmDesign, "shawm"},
     {"shehnai", 0, 60, 79, 1, 1, 1, 48000, 0, false, false, 0, 0.25, Kind::kDoubleReed, &kShehnaiDesign, "shehnai"},
@@ -1777,11 +1778,11 @@ extern const Instrument kDesigned[] = {
     {"tenor-sax", -14, 58, 90, 1.33333, 1, 1, 36000, 0, false, false, 0, 0.4, Kind::kReed, &kTenorSaxDesign, "sax"},
     {"baritone-sax", -21, 58, 90, 2, 1, 1, 24000, 0, false, false, 0, 0.45, Kind::kReed, &kBaritoneSaxDesign, "sax"},
     // Orchestral woodwind variants (OrchestraReview Flute/Clarinet #10, Oboe/Bassoon #11):
-    {"eb-clarinet", 3, 52, 96, 0.840896, 1, 1, 64000, 0, false, false, 0, 0.5, Kind::kReed, &kEbClarinetDesign, "clarinet"},
+    {"eb-clarinet", 3, 52, 96, 0.749154, 1, 1, 64000, 0, false, false, 0, 0.5, Kind::kReed, &kEbClarinetDesign, "clarinet"},
     {"bass-clarinet", -14, 52, 96, 2.0, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kReed, &kBassClarinetDesign, "clarinet"},
     {"wiener-oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
     {"baroque-oboe", 0, 58, 89, 1, 1, 1, 48000, 0, false, false, 0, 0.33, Kind::kDoubleReed, &kOboeDesign, "oboe"},
-    {"french-bassoon", 0, 34, 71, 1, 1, 1, bassoonFs(), 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
+    {"french-bassoon", 0, 34, 71, 1, 1, 1, 24000, 0, false, false, 0, 0.6, Kind::kDoubleReed, &kBassoonDesign, "bassoon"},
     // (the contrabassoon at 24000 Hz whatever PJ_BASSOON_FS says: that knob is the two bassoons' alone)
     {"contrabassoon", -12, 34, 71, 2.0, 1, 1, 24000, 0, false, false, 0, 0.7, Kind::kDoubleReed, &kContrabassoonDesign, "bassoon"},
 };
@@ -1790,7 +1791,86 @@ extern const int kNumDesigned = int(sizeof(kDesigned) / sizeof(kDesigned[0]));
 // Each instrument's written range against the rows its fingering table really has: the asserts above pin the tables'
 // lengths alone, so a range grown in kDesigned without its rows still read past the table (lens review Tb44f794e).
 // Asked once, by findInstrument; a mismatch names the instrument and stops.
+// (It runs inside findInstrument's first call and asks noteInfo for every key: neither may ask findInstrument, which stops
+// then with a message. Another file's table made as the program starts may not read kDesigned: bassoonFs makes its rows then too.)
 void checkDesignRanges() {
+  const auto range = [](const Instrument& in, const char* field, double v, double lo, double hi) {
+    if (v >= lo && v <= hi) return;
+    std::fprintf(stderr, "%s: %s is %g, not %g .. %g (src/designs.cc)\n", in.name, field, v, lo, hi);
+    std::abort();
+  };
+  const auto rangeAt = [](const Instrument& in, const char* kind, int idx, const char* field, double v, double lo, double hi) {
+    if (v >= lo && v <= hi) return;
+    std::fprintf(stderr, "%s: %s %d: %s is %g, not %g .. %g (src/designs.cc)\n", in.name, kind, idx, field, v, lo, hi);
+    std::abort();
+  };
+  // Validate kDesigned non-null names/designs first so kScaled below never dereferences a null pointer (T653551b3).
+  for (int idx = 0; idx < kNumDesigned; ++idx) {
+    const Instrument& in = kDesigned[idx];
+    if (!in.name || !*in.name || !in.design) {
+      std::fprintf(stderr, "kDesigned[%d]: null/empty name or null design (src/designs.cc)\n", idx);
+      std::abort();
+    }
+  }
+  // (The sizes made from another's by one factor, their numbers written out: each still its parent's times that, to its two
+  // decimals. A change to the parent alone stops here, and goes to the child by the same factor.)
+  static const struct { const char *child, *parent; const Design &c, &p; double f; } kScaled[] = {
+      {"clarinet-a", "clarinet", kClarinetADesign, kClarinetDesign, 1.059463},
+      {"eb-clarinet", "clarinet", kEbClarinetDesign, kClarinetDesign, 0.749154},
+      {"bass-clarinet", "clarinet", kBassClarinetDesign, kClarinetDesign, 2},
+      {"contrabassoon", "bassoon", kContrabassoonDesign, kBassoonDesign, 2},
+      {"whistle-c", "whistle", kWhistleCDesign, kWhistleDesign, 1.122462},
+      {"low-whistle", "whistle", kLowWhistleDesign, kWhistleDesign, 2},
+      {"soprano-ocarina", "ocarina", kSopranoOcarinaDesign, kOcarinaDesign, 0.5},
+      {"bass-ocarina", "ocarina", kBassOcarinaDesign, kOcarinaDesign, 2}};
+  for (const auto& s : kScaled) {
+    const auto same = [&](const char* what, int i, double c, double p) {
+      if (std::fabs(c - p * s.f) <= 0.012) return;
+      std::fprintf(stderr, "%s: %s %d is %g, not the %s's %g x %g = %g (src/designs.cc)\n", s.child, what, i, c, s.parent, p, s.f, p * s.f);
+      std::abort();
+    };
+    if (s.c.nBore != s.p.nBore) {
+      std::fprintf(stderr, "%s: nBore is %d, not %s's %d (src/designs.cc)\n", s.child, s.c.nBore, s.parent, s.p.nBore);
+      std::abort();
+    }
+    if (s.c.nHoles != s.p.nHoles) {
+      std::fprintf(stderr, "%s: nHoles is %d, not %s's %d (src/designs.cc)\n", s.child, s.c.nHoles, s.parent, s.p.nHoles);
+      std::abort();
+    }
+    if (s.c.notes != s.p.notes || s.c.closedEnd != s.p.closedEnd || s.c.holeNl != s.p.holeNl) {
+      std::fprintf(stderr, "%s: notes/closedEnd/holeNl differs from scaled parent %s (src/designs.cc)\n", s.child, s.parent);
+      std::abort();
+    }
+    const Instrument *ci = nullptr, *pi = nullptr;
+    for (int j = 0; j < kNumDesigned; ++j) {
+      if (std::strcmp(kDesigned[j].name, s.child) == 0) ci = &kDesigned[j];
+      if (std::strcmp(kDesigned[j].name, s.parent) == 0) pi = &kDesigned[j];
+    }
+    if (!ci || !pi || ci->design != &s.c || pi->design != &s.p) {
+      std::fprintf(stderr, "%s / %s: missing or mismatched design pointer in kDesigned (src/designs.cc)\n", s.child, s.parent);
+      std::abort();
+    }
+    const double expectScale = std::exp2(((pi->lo + pi->transpose) - (ci->lo + ci->transpose)) / 12.0);
+    if (std::fabs(s.f - expectScale) > 1e-4 || std::fabs(ci->scale / pi->scale - expectScale) > 1e-4) {
+      std::fprintf(stderr, "%s: scale %g (kScaled %g) does not match sounding pitch ratio %g against %s (src/designs.cc)\n",
+                   s.child, ci->scale / pi->scale, s.f, expectScale, s.parent);
+      std::abort();
+    }
+    same("excite", 0, s.c.excite, s.p.excite);
+    same("end", 0, s.c.end, s.p.end);
+    for (int i = 0; i < s.c.nBore; ++i) same("bore x", i, s.c.bore[i].x, s.p.bore[i].x), same("bore diameter", i, s.c.bore[i].d, s.p.bore[i].d);
+    for (int i = 0; i < s.c.nHoles; ++i) {
+      same("place of hole", i + 1, s.c.holes[i].x, s.p.holes[i].x);
+      same("diameter of hole", i + 1, s.c.holes[i].d, s.p.holes[i].d);
+      same("depth of hole", i + 1, s.c.holes[i].t, s.p.holes[i].t);
+      same("padH of hole", i + 1, s.c.holes[i].padH, s.p.holes[i].padH);
+      same("cup of hole", i + 1, s.c.holes[i].cup, s.p.holes[i].cup);
+      if (s.c.holes[i].flags != s.p.holes[i].flags) {
+        std::fprintf(stderr, "%s: flags of hole %d is %d, not the %s's %d (src/designs.cc)\n", s.child, i + 1, s.c.holes[i].flags, s.parent, s.p.holes[i].flags);
+        std::abort();
+      }
+    }
+  }
   static const struct { const NoteInfo* notes; int rows; } kTables[] = {
       {kClarinetNotes, int(sizeof(kClarinetNotes) / sizeof(kClarinetNotes[0]))},
       {kOboeNotes, int(sizeof(kOboeNotes) / sizeof(kOboeNotes[0]))},
@@ -1815,18 +1895,140 @@ void checkDesignRanges() {
       {kTenorSaxNotes, int(sizeof(kTenorSaxNotes) / sizeof(kTenorSaxNotes[0]))},
       {kBaritoneSaxNotes, int(sizeof(kBaritoneSaxNotes) / sizeof(kBaritoneSaxNotes[0]))},
   };
-  for (const Instrument& in : kDesigned) {
+  for (int idx = 0; idx < kNumDesigned; ++idx) {
+    const Instrument& in = kDesigned[idx];
+    if (!in.name || !*in.name || !in.design) {
+      std::fprintf(stderr, "kDesigned[%d]: null/empty name or null design (src/designs.cc)\n", idx);
+      std::abort();
+    }
+    for (int prev = 0; prev < idx; ++prev)
+      if (std::strcmp(kDesigned[prev].name, in.name) == 0) {
+        std::fprintf(stderr, "kDesigned: duplicate instrument name %s (src/designs.cc)\n", in.name);
+        std::abort();
+      }
+    range(in, "fs", in.fs, 8000, 192000);
+    range(in, "gain", in.gain, 1e-3, 100);
+    range(in, "scale", in.scale, 0.1, 10);
+    range(in, "bore", in.bore, 0.1, 10);
+    range(in, "emb", in.emb, 0.1, 10);
+    range(in, "noise", in.noise, 0, 10);
+    range(in, "lo + transpose (sounding MIDI)", in.lo + in.transpose, 0, 127);
+    range(in, "hi + transpose (sounding MIDI)", in.hi + in.transpose, in.lo + in.transpose, 127);
+    if (in.kind == Kind::kReed || in.kind == Kind::kDoubleReed) {
+      // (the reed's numbers are a bare list, most of them doubles: one left out or swapped shifts the rest without a word)
+      // (each field by itself, with what it may be: the first that is not is told with its value)
+      const ReedParams& r = in.design->reed;
+      const bool two = in.kind == Kind::kDoubleReed;
+      range(in, "reed.width", r.width, 1e-3, 0.05), range(in, "reed.h0", r.h0, 5e-5, 3e-3), range(in, "reed.k", r.k, 1e5, 1e10);
+      range(in, "reed.fr", r.fr, 200, 20000), range(in, "reed.qr", r.qr, 1e-3, 5), range(in, "reed.sr", r.sr, 1e-6, 1e-3);
+      range(in, "reed.psi", r.psi, 0, 5), range(in, "reed.sd", r.sd, two ? 1e-6 : 0, two ? 1e-4 : 0);
+      range(in, "reed.press", r.press, 300, 20000), range(in, "reed.pressHi", r.pressHi, r.press, 20000);
+      if (r.vib != -1) range(in, "reed.vib (-1 or 0 .. 1)", r.vib, 0, 1);
+      range(in, "reed.meetAt", r.meetAt, 0.01, 1), range(in, "reed.contact", r.contact, 0, 10), range(in, "reed.roll", r.roll, 0.01, 1.5);
+      range(in, "reed.prime", r.prime, 0, 0.01), range(in, "reed.earStart", r.earStart, 0, 1), range(in, "reed.vibScale", r.vibScale, 0, 3);
+      range(in, "reed.voiceQ", r.voiceQ, 0, 500), range(in, "reed.mouth", r.mouth, 0.1, 4);
+      if (r.voiceHiss != -1) range(in, "reed.voiceHiss (-1 or 0 .. 4)", r.voiceHiss, 0, 4);
+      range(in, "reed.voiceFloor", r.voiceFloor, 0, 1);
+      if (r.pressTop != 0)
+        range(in, "reed.pressTop (a written key above lo, or 0)", r.pressTop, in.hi > in.lo ? in.lo + 1 : in.lo, in.hi);
+      if (r.voiceFrom != 0) range(in, "reed.voiceFrom (a written key of its compass, or 0)", r.voiceFrom, in.lo, in.hi);
+    } else {
+      // Non-reed designs still expose reed.vibScale to Performer::direct()/wheelVib() — guard against accidental all-zero lists.
+      const ReedParams& r = in.design->reed;
+      range(in, "reed.width", r.width, 0, 0), range(in, "reed.h0", r.h0, 0, 0), range(in, "reed.k", r.k, 0, 0);
+      range(in, "reed.fr", r.fr, 0, 0), range(in, "reed.qr", r.qr, 0, 0), range(in, "reed.sr", r.sr, 0, 0);
+      range(in, "reed.psi", r.psi, 0, 0), range(in, "reed.sd", r.sd, 0, 0), range(in, "reed.press", r.press, 0, 0);
+      range(in, "reed.pressHi", r.pressHi, 0, 0), range(in, "reed.vib", r.vib, 0, 0);
+      range(in, "reed.vibScale", r.vibScale, 0.01, 3);
+    }
+    {  // (the jet: a duct's nine numbers, a bare list too; the others blow with the lips, which give all but the chimney)
+      const JetParams& j = in.design->jet;
+      const bool duct = in.kind == Kind::kDuct, lips = in.kind == Kind::kFlute || in.kind == Kind::kEndBlown;
+      range(in, "jet.h", j.h, duct ? 2e-4 : 0, duct ? 3e-3 : 0), range(in, "jet.width", j.width, duct ? 3e-3 : 0, duct ? 0.04 : 0);
+      range(in, "jet.w", j.w, duct ? 8e-4 : 0, duct ? 0.015 : 0), range(in, "jet.window", j.window, duct ? 3e-3 : 0, duct ? 0.04 : 0);
+      range(in, "jet.chimney", j.chimney, duct || lips ? 2e-4 : 0, duct || lips ? 0.01 : 0), range(in, "jet.channel", j.channel, duct ? 5e-3 : 0, duct ? 0.2 : 0);
+      range(in, "jet.y0", j.y0, duct ? 0 : 0, duct ? 1e-3 : 0), range(in, "jet.press", j.press, duct ? 20 : 0, duct ? 2000 : 0);
+      range(in, "jet.pressHi", j.pressHi, duct ? j.press : 0, duct ? 12000 : 0);
+    }
+    bool seenDesign = false;
+    for (int prev = 0; prev < idx; ++prev)
+      if (kDesigned[prev].design == in.design) { seenDesign = true; break; }
+    if (!seenDesign) {  // (the bore from 0 on and rising, as long as the instrument where its end is open; the holes on it. A saxophone's, a
+       // recorder's or a shakuhachi's holes are not all in order along it)
+      const Design& g = *in.design;
+      if (!g.bore || g.nBore < 2) {
+        std::fprintf(stderr, "%s: bore is null or has %d < 2 points (src/designs.cc)\n", in.name, g.nBore);
+        std::abort();
+      }
+      if ((g.nHoles > 0 && !g.holes) || (g.nPipes > 0 && !g.pipes)) {
+        std::fprintf(stderr, "%s: positive hole/pipe count with null pointer (src/designs.cc)\n", in.name);
+        std::abort();
+      }
+      for (int i = 0; i < g.nBore; ++i) {
+        rangeAt(in, "bore point", i, "x, mm", g.bore[i].x, i ? std::nextafter(g.bore[i - 1].x, 1e9) : 0, i ? 1e4 : 0);
+        rangeAt(in, "bore point", i, "its diameter, mm", g.bore[i].d, 0.5, 400);
+      }
+      if (g.nBore > 0 && !g.closedEnd) range(in, "end (the bore's last x), mm", g.end, g.bore[g.nBore - 1].x - 0.11, g.bore[g.nBore - 1].x + 0.11);
+      range(in, "end, mm", g.end, 1, 1e4), range(in, "excite, mm", g.excite, 0.1, g.end);
+      for (int i = 0; i < g.nHoles; ++i) {
+        rangeAt(in, "hole", i + 1, "x, mm", g.holes[i].x, 0.1, g.end);
+        rangeAt(in, "hole", i + 1, "its diameter, mm", g.holes[i].d, 0.3, 100);
+        rangeAt(in, "hole", i + 1, "its depth, mm", g.holes[i].t, 0.1, 100);
+        rangeAt(in, "hole", i + 1, "padH, mm", g.holes[i].padH, 0, 100);
+        rangeAt(in, "hole", i + 1, "cup, mm", g.holes[i].cup, 0, 200);
+      }
+      for (int i = 0; i < g.nPipes; ++i) {
+        rangeAt(in, "pipe", i, "len, mm", g.pipes[i].len, 1, 1e4);
+        rangeAt(in, "pipe", i, "d, mm", g.pipes[i].d, 1, 400);
+        rangeAt(in, "pipe", i, "neck, mm", g.pipes[i].neck, 0, 1e3);
+        rangeAt(in, "pipe", i, "neckD, mm", g.pipes[i].neckD, 0, 400);
+        const bool okNeck = (g.pipes[i].neck == 0 && g.pipes[i].neckD == 0) ||
+                            (g.pipes[i].neck > 0 && g.pipes[i].neck < g.pipes[i].len && g.pipes[i].neckD > 0);
+        if (!okNeck) {
+          std::fprintf(stderr, "%s: pipe %d: neck %g mm / neckD %g mm invalid for len %g mm (src/designs.cc)\n",
+                       in.name, i, g.pipes[i].neck, g.pipes[i].neckD, g.pipes[i].len);
+          std::abort();
+        }
+      }
+    }
     int rows = -1;
     for (const auto& t : kTables)
       if (t.notes == in.design->notes) rows = t.rows;
-    if (rows == in.hi - in.lo + 1) {
-      // (and a letter a hole in every row: a short one leaves its last holes open, a long one's last are not read)
-      for (int i = 0; i < rows; ++i)
-        if (const char* h = in.design->notes[i].holes; h && int(std::strlen(h)) != in.design->nHoles) {
-          std::fprintf(stderr, "%s: the fingering of written key %d, %s, has %d letters for %d holes (src/designs.cc)\n", in.name, in.lo + i, h,
-                       int(std::strlen(h)), in.design->nHoles);
+    if (const Design& g = *in.design; g.pipes)  // (a pipe a key, in order: Flute::selectPipe counts them)
+      for (int i = 0; i < std::max(g.nPipes, in.hi - in.lo + 1); ++i)
+        if (i >= g.nPipes || in.lo + i > in.hi || g.pipes[i].midi != in.lo + i) {
+          if (g.nPipes != in.hi - in.lo + 1) std::fprintf(stderr, "%s: %d pipes for the %d written keys %d .. %d (src/designs.cc)\n", in.name, g.nPipes, in.hi - in.lo + 1, in.lo, in.hi);
+          else std::fprintf(stderr, "%s: the pipe of written key %d is labelled %d (src/designs.cc)\n", in.name, in.lo + i, g.pipes[i].midi);
           std::abort();
         }
+    if (in.design->alt) {  // (the alternatives a row a key as well, or the loops below would read past them)
+      const int alts = in.design->alt == kBaroqueFluteAlt ? int(std::size(kBaroqueFluteAlt)) : -1;
+      if (alts < 0 || rows < 0 || alts != rows) {
+        std::fprintf(stderr, "%s: %d rows of alternate fingerings%s for %d of its own (src/designs.cc)\n", in.name, alts, alts < 0 ? " (a table not known to checkDesignRanges)" : "", rows);
+        std::abort();
+      }
+    }
+    if (rows > 0 && rows == in.hi - in.lo + 1) {
+      // (a letter a hole in every row: a short one leaves its last holes open, a long one's last are not read; the letters
+      // themselves; a partial a player can mean; the alternatives by the same rules, where there is one; and what noteInfo
+      // puts in a row's place, which is what is played; skip duplicate checks on shared Design* and when now == own)
+      auto checkRow = [&](int i, const NoteInfo* n, const char* src) {
+        if (!n || !n->holes || int(std::strlen(n->holes)) != in.design->nHoles || n->holes[std::strspn(n->holes, "oxh123456789")] || n->harmonic < 1 || n->harmonic > 9) {
+          std::fprintf(stderr, "%s: written key %d: %s, %s (%d letters) with the partial %d, is not %d of o, x, h, 1 .. 9 and a partial 1 .. 9\n", in.name, in.lo + i,
+                       src, n && n->holes ? n->holes : "none",
+                       n && n->holes ? int(std::strlen(n->holes)) : 0, n ? n->harmonic : 0, in.design->nHoles);
+          std::abort();
+        }
+      };
+      for (int i = 0; i < rows; ++i) {
+        const NoteInfo* const own = &in.design->notes[i];
+        if (!seenDesign) {
+          checkRow(i, own, "its row in src/designs.cc");
+          if (in.design->alt && in.design->alt[i].holes) checkRow(i, &in.design->alt[i], "its alternate row in src/designs.cc");
+        }
+        const NoteInfo* const now = noteInfo(in, in.lo + i + in.transpose);
+        if (now != own) checkRow(i, now, "what noteInfo (src/instruments.cc) gives");
+      }
       continue;
     }
     std::fprintf(stderr, "%s: written range %d .. %d is %d keys, its fingering table has %d rows%s (src/designs.cc)\n", in.name, in.lo, in.hi,

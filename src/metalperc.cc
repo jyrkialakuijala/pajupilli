@@ -71,6 +71,10 @@ MetalPercModel::MetalPercModel(const Instrument& inst)
       if (!s || !*s) return 0.57;
       if (std::strcmp(s, "small") == 0) return 0.45;
       if (std::strcmp(s, "large") == 0) return 0.66;
+      if (std::strcmp(s, "medium") != 0) {
+        static const bool said = (std::fprintf(stderr, "PJ_TRI_SIZE=%s: not small, medium or large: medium (PJ_TRI_L: its rod's length in m)\n", s), true);
+        (void)said;
+      }
       return 0.57;
     }();
     L_ = knob("PJ_TRI_L", defL);
@@ -312,7 +316,7 @@ void MetalPercModel::setHandDegree(double degree) {
   hand_ = deg >= 0.5;
   // The hand clasps the triangle: every mode dies within ~0.4 s (T60) at full clasp,
   // scaling smoothly as deg^2 for partial finger-damping (OrchestraReview Percussion #6).
-  static const double rate = 6.91 / knob("PJ_TRI_MUTE_T60", 0.4);
+  static const double rate = 6.91 / knobFrom("PJ_TRI_MUTE_T60", 0.4, 0, true, "a mute's T60, s");
   for (int i = 0; i < nVib_; ++i) set_.damp(i, deg * deg * rate);
 }
 
@@ -373,6 +377,25 @@ double MetalPercPlayer::speed(int velocity, double dynamics) {
   return top * fastPow(v, ex) * (0.75 + 0.5 * std::clamp(dynamics, 0.0, 1.0));
 }
 
+static bool kModRoll() {
+  static const bool k = knob("PJ_TRI_MODROLL", 1) > 0;
+  return k;
+}
+
+void MetalPercPlayer::hand() {
+  if (m_.kind() == MetalPercModel::kTriangle) m_.setHandDegree(hold_ || clasped_ ? 1.0 : std::max(muteDeg_, mute_));
+}
+
+void MetalPercPlayer::rollStroke() {
+  const double v = std::clamp(rollVel_, 1, 127) / 127.0;
+  const double rate = 16.0 + 4.0 * v;  // 16..20 alternations/s
+  rollSide_ ^= 1;
+  // (adjacent inner faces near the top corner: u = 0.29 and 0.36, slight scatter, evened velocity)
+  const double where = (rollSide_ ? 0.36 : 0.29) + 0.015 * (ur() - 0.5);
+  m_.strike(0.72 * speed(rollVel_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5)), where);
+  rollNext_ = (1.0 / rate) * (1 + 0.06 * (ur() - 0.5));
+}
+
 void MetalPercPlayer::noteOn(int midi, int velocity) {
   articulate(midi, velocity, false);
   note_ = midi;
@@ -385,18 +408,19 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
     // 80: the hand clasps it (and chokes what rings); 82: held corner roll (16-20 alternations/s
     // between the two inner sides near the top corner, evened within +-1.5 dB; PJ_TRI_ROLL 1);
     // 81 (or any other key): open single stroke on the bottom side.
-    static const bool kRoll = knob("PJ_TRI_ROLL", 1) > 0, kModRoll = knob("PJ_TRI_MODROLL", 1) > 0;
-    const bool wheelRoll = kModRoll && midi == 81 && std::max(modWheel_, flutter_) > 0.05;
+    static const bool kRoll = knob("PJ_TRI_ROLL", 1) > 0;
+    const bool wheelRoll = kModRoll() && midi == 81 && std::max(modWheel_, flutter_) > 0.05;
+    clasped_ = midi == 80;
+    if (midi == 81) openKey_ = midi, openVel_ = velocity;
+    hand();
     if ((kRoll && midi == 82) || wheelRoll) {
-      m_.setHandDegree(hold_ ? 1.0 : muteDeg_);
       rolling_ = true;
       rollKey_ = midi;
       rollVel_ = velocity;
-      rollNext_ = 0;
+      rollStroke();  // (its first here: a key let go before the next block is heard too)
       return;
     }
     if (midi == 80) { rolling_ = false; rollKey_ = -1; }
-    m_.setHandDegree((midi == 80 || hold_) ? 1.0 : muteDeg_);
     // The bottom side: the middle third of the rod, a little elsewhere each time.
     m_.strike(speed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), 0.42 + 0.12 * ur());
   } else {
@@ -426,7 +450,8 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
 }
 
 void MetalPercPlayer::noteOff(int midi) {
-  if (m_.kind() == MetalPercModel::kTriangle && (midi == 82 || midi == rollKey_)) {
+  if (midi == openKey_) openKey_ = -1;
+  if (m_.kind() == MetalPercModel::kTriangle && midi == rollKey_) {  // (82 let go under a roll that 81 has taken over: it goes on)
     rolling_ = false;
     rollKey_ = -1;
   }
@@ -435,10 +460,19 @@ void MetalPercPlayer::noteOff(int midi) {
 void MetalPercPlayer::setHold(bool h) {
   hold_ = h;
   static const bool kHoldRel = knob("PJ_TRI_HOLD_REL", 1) > 0;
-  if (m_.kind() == MetalPercModel::kTriangle) {
-    if (h) m_.setHandDegree(1.0);
-    else if (kHoldRel) m_.setHandDegree(muteDeg_);
-  }
+  if (h || kHoldRel) hand();
+}
+
+// (CC 64: until 2026-12-20 it clasped the triangle, which a player who wants it to ring presses it for.
+// PJ_TRI_PEDAL_MUTE=1: as then.)
+void MetalPercPlayer::sustainPedal(int cc) {
+  static const bool kMute = knob("PJ_TRI_PEDAL_MUTE", 0) > 0;
+  if (kMute || m_.kind() != MetalPercModel::kTriangle) setHold(cc >= 64);
+}
+
+void MetalPercPlayer::setMute(double x) {
+  mute_ = std::clamp(x, 0.0, 1.0);
+  hand();
 }
 
 void MetalPercPlayer::render(float* out, int n) {
@@ -447,8 +481,14 @@ void MetalPercPlayer::render(float* out, int n) {
     const double d = std::clamp((1.0 - brightness_) / 0.5, 0.0, 1.0);
     if (std::fabs(d - muteDeg_) > 1e-4) {
       muteDeg_ = d;
-      if (!hold_) m_.setHandDegree(muteDeg_);
+      hand();
     }
+  }
+  if (m_.kind() == MetalPercModel::kTriangle && kModRoll() && openKey_ >= 0) {
+    // (the wheel while key 81 is held: up over 0.05 the roll begins, down under 0.03 it ends)
+    const double w = std::max(modWheel_, flutter_);
+    if (!rolling_ && w > 0.05) rolling_ = true, rollKey_ = openKey_, rollVel_ = openVel_, rollNext_ = 0;
+    else if (rolling_ && rollKey_ == openKey_ && w < 0.03) rolling_ = false, rollKey_ = -1;
   }
   constexpr int kBlock = 16;
   for (int i = 0; i < n; i += kBlock) {
@@ -457,15 +497,7 @@ void MetalPercPlayer::render(float* out, int n) {
     tick(dt);
     if (rolling_ && m_.kind() == MetalPercModel::kTriangle) {
       rollNext_ -= dt;
-      if (rollNext_ <= 0) {
-        const double v = std::clamp(rollVel_, 1, 127) / 127.0;
-        const double rate = 16.0 + 4.0 * v;  // 16..20 alternations/s
-        rollSide_ ^= 1;
-        // (adjacent inner faces near the top corner: u = 0.29 and 0.36, slight scatter, evened velocity)
-        const double where = (rollSide_ ? 0.36 : 0.29) + 0.015 * (ur() - 0.5);
-        m_.strike(0.72 * speed(rollVel_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5)), where);
-        rollNext_ = (1.0 / rate) * (1 + 0.06 * (ur() - 0.5));
-      }
+      if (rollNext_ <= 0) rollStroke();
     }
     m_.process(out + i, m);
   }

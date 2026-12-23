@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <chrono>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
@@ -88,6 +89,8 @@ constexpr double kLn10 = 2.302585092994046;  // (10^x as exp(kLn10 x): a decibel
 // mass 1 hold to about D4, at 0.5 to G#4, at 0.25 to C5 (measured), hence the women's 0.45 to
 // 0.18 here, lighter than their anatomy alone says. (An earlier search of mass, pivot and power,
 // -singer-voices, found every setting tried singing every note, the misses a few cents apart.)
+// Order is a file format: src/singer_data.h keys rows by index 0..8 into kVoices[].
+// Do not reorder or insert into the middle without regenerating src/singer_data.h.
 struct VoiceType { const char* name; int lo, hi; float mass, kneeHz, power, tractCm; float woman = 0; float knee2Hz = 0; };
 const VoiceType kVoices[] = {
     // (a basso profondo: the longest and heaviest folds, the longest tract; down to A1)
@@ -107,9 +110,54 @@ const VoiceType kVoices[] = {
     {"coloratura", 60, 89, 0.18f, 622, 2.0f, 0.2f, 1.15f, 831},
 };
 constexpr int kNVoices = int(sizeof(kVoices) / sizeof(kVoices[0]));
+static_assert(kNVoices == 9, "kVoices count matches src/singer_data.h indices 0..8");
 constexpr int kMapPad = 4;  // (the tension is learnt this many semitones past the range, both ways)
 
 double knobD(const char* name, double def) { return knob(name, def); }
+
+int voiceIndex(const std::string& name) {
+  for (int vi = 0; vi < kNVoices; ++vi)
+    if (name == kVoices[vi].name || (name == "alto" && std::strcmp(kVoices[vi].name, "contralto") == 0) ||
+        (name == "basso-profondo" && std::strcmp(kVoices[vi].name, "profondo") == 0)) return vi;
+  return -1;
+}
+
+bool headOwn() {
+  static const bool on = knobD("PJ_SINGER_HEAD_OWN", 0) > 0 || knobD("PJ_SINGER_HEAD_Q", 5) != 5;
+  return on;
+}
+
+bool plateOn() {
+  static const bool on = knobD("PJ_SINGER_PLATE_DB", -99) > -90;
+  return on;
+}
+
+// Fill unread keys in a per-key table by linear interpolation between measured neighbours
+// (clamping at the ends); leaves placeholders untouched only if no key was measured.
+void fillMissing(std::vector<float>& v, const std::vector<char>& ok) {
+  const int n = int(v.size());
+  int prev = -1;
+  for (int k = 0; k < n; ++k) {
+    if (!ok[size_t(k)]) continue;
+    if (prev < 0) {
+      for (int j = 0; j < k; ++j) v[size_t(j)] = v[size_t(k)];
+    } else if (k - prev > 1) {
+      for (int j = prev + 1; j < k; ++j) {
+        const float u = float(j - prev) / float(k - prev);
+        v[size_t(j)] = v[size_t(prev)] + u * (v[size_t(k)] - v[size_t(prev)]);
+      }
+    }
+    prev = k;
+  }
+  if (prev >= 0)
+    for (int j = prev + 1; j < n; ++j) v[size_t(j)] = v[size_t(prev)];
+}
+
+int holdBreathCount(double len, double holdMost, int parts = 1) {
+  if (holdMost <= 0 || len <= holdMost) return 0;
+  const double factor = parts > 1 ? 1.0 + 0.5 * (parts - 1) / double(parts) : 1.0;
+  return std::max(1, int(std::ceil(len * factor / holdMost)) - 1);
+}
 
 Ph phOf(char c) {
   switch (c) {
@@ -285,6 +333,16 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // tension's per-cycle jitter (1: as puhuja has them).
   static const float kShimmerX = float(knobD("PJ_SINGER_SHIMMER_X", 0.25)), kJitterX = float(knobD("PJ_SINGER_JITTER_X", 1));
   s.setCycleVariation(kJitterX, kShimmerX);
+  // The slit's viscous drag (2026-12-19; the owner on the new fold physics, STRING_PHYS_FSI: "the old physics sounds
+  // better right now, but let's go with the new physics and tune them to work better for us, for singing ... more
+  // like a musical instrument than a crow"). The new folds' Poiseuille drag grows with 1 / a^3 on each strip of the
+  // cord by itself, so near the closure neighbouring strips' flows part and the cycles turn irregular. Measured on
+  // the singer alone (tools/singertone.py, Gute Nacht's baritone and L'Heure exquise's contralto, 55 vowels): with it
+  // jitter 3.5 %, 14 vowels under 10 dB of harmonics to noise; without it 0.8 % and 3 (the old physics: 0.9 % and
+  // 6); a half and a quarter of it are no better than all of it (3.7 %, 3.6 %). PJ_SINGER_GLOTTAL_VISCOUS: x the drag
+  // (1: as speech has it).
+  static const float kViscousX = float(knobD("PJ_SINGER_GLOTTAL_VISCOUS", 0));
+  s.setGlottalViscosity(kViscousX);
   // The closure plain (2026-11-29, the author: the thickening "would allow to adjust heuristics related to the
   // waveform shape that have been built into the vocal cord dynamics ... or remove or simplify some of those"):
   // four of the speech model's helpers at the closure are left out for every singer (Synth::setPlainClosure).
@@ -435,13 +493,17 @@ const Known& knownOf(int vi) {
       bool any = false;
       known[vi].levelDb.assign(n, -34.0f);
       map.assign(n, 1.0f);
+      std::vector<char> seen(size_t(n), 0);
       for (const SingerKnown* r = kSingerKnown; r->voice >= 0; ++r)
         if (r->voice == vi && r->key >= kMapLow && r->key <= kMapHigh) {
           map[r->key - kMapLow] = r->tension;
           known[vi].levelDb[r->key - kMapLow] = r->levelDb;
+          seen[size_t(r->key - kMapLow)] = 1;
           any = true;
         }
       if (any) {
+        fillMissing(map, seen);
+        fillMissing(known[vi].levelDb, seen);
         if (knobD("PJ_SINGER_KNOWN", 1) <= 0) map.clear();
         return;
       }
@@ -509,13 +571,16 @@ const Known& knownOf(int vi) {
       }
     }
     known[vi].levelDb.assign(n, -34.0f);
+    std::vector<char> lok(size_t(n), 0), tok(size_t(n), 0);
     for (int k = 0; k < n; ++k)
-      if (lcnt[k]) known[vi].levelDb[k] = float(lsum[k] / lcnt[k]);
+      if (lcnt[k]) known[vi].levelDb[k] = float(lsum[k] / lcnt[k]), lok[size_t(k)] = 1;
+    fillMissing(known[vi].levelDb, lok);
     map.assign(n, 1.0f);
     for (int k = 0; k < n; ++k)
-      if (cnt[k] > 0) map[k] = float(sum[k] / cnt[k]);
+      if (cnt[k] > 0) map[k] = float(sum[k] / cnt[k]), tok[size_t(k)] = 1;
     // (a pitch never read: its neighbours'; then smoothed over three semitones, the ear's own
     // unrest taken out)
+    fillMissing(map, tok);
     std::vector<float> sm(map);
     for (int k = 0; k < n; ++k) {
       const float l = map[std::max(k - 1, 0)], r = map[std::min(k + 1, n - 1)];
@@ -687,35 +752,94 @@ std::string JazzSinger::words() const {
   return out;
 }
 
+// What the singer hears of the other parts' harmony (harm and diss_): setScore's, and together()'s
+// again once the other singers' notes are known. Uses a sweep-line over heard sorted by onset.
+void JazzSinger::readHarmony(const std::vector<HeardNote>& heard) {
+  diss_.assign(note_.size(), 0.0f);
+  if (note_.empty()) return;
+  std::vector<const HeardNote*> sorted;
+  sorted.reserve(heard.size());
+  for (const HeardNote& h : heard)
+    if (h.off > h.on) sorted.push_back(&h);
+  std::sort(sorted.begin(), sorted.end(), [](const HeardNote* a, const HeardNote* b) { return a->on < b->on; });
+  std::vector<const HeardNote*> active;
+  size_t hNext = 0;
+  for (size_t i = 0; i < note_.size(); ++i) {
+    SungNote& sn = note_[i];
+    const double hi = std::max(sn.off - 0.02, sn.on + 0.05);
+    while (hNext < sorted.size() && sorted[hNext]->on < hi) active.push_back(sorted[hNext++]);
+    active.erase(std::remove_if(active.begin(), active.end(), [&](const HeardNote* h) { return h->off <= sn.on + 0.02; }), active.end());
+    unsigned classes = 0;
+    float diss = 0;
+    for (const HeardNote* h : active) {
+      if (h->on < sn.off - 0.02 && h->off > sn.on + 0.02) classes |= 1u << (((h->pitch % 12) + 12) % 12);
+      if (h->on < sn.on + 0.05 && h->off > sn.on + 0.1) {
+        int ic = (((h->pitch - sn.key) % 12) + 12) % 12;
+        if (ic > 6) ic = 12 - ic;
+        diss = std::max(diss, ic == 1 ? 1.0f : ic == 6 ? 0.7f : ic == 2 ? 0.45f : 0.0f);
+      }
+    }
+    int count = 0;
+    for (unsigned c = classes; c; c &= c - 1) ++count;
+    sn.harm = float(std::clamp((count - 1) / 4.0, 0.0, 1.0));
+    diss_[i] = diss;
+  }
+}
+
 // What the singer hears of the other parts' levels and what its part is among the other voices: setScore's, and
 // together()'s again once the other singers' notes are known.
 void JazzSinger::hearOthers(const std::vector<HeardNote>& heard) {
   if (note_.empty()) return;
+  std::vector<const HeardNote*> sorted;
+  sorted.reserve(heard.size());
+  for (const HeardNote& h : heard)
+    if (h.off > h.on) sorted.push_back(&h);
+  std::sort(sorted.begin(), sorted.end(), [](const HeardNote* a, const HeardNote* b) { return a->on < b->on; });
   {
+    static const bool kSustain = knobD("PJ_SINGER_HEAR_SUSTAIN", 1) > 0;
+    auto sustained = [](const HeardNote& h) {
+      return h.voice || h.fam == kBandOrgan || h.fam == kBandChoir || h.fam == kBandFlute ||
+             h.fam == kBandStrings || h.fam == kBandBrass || h.fam == kBandReed || h.fam == kBandClarinet;
+    };
     heardDb_.assign(note_.size(), -99.0f);  // (-99: nothing to hear, the singer alone)
     std::vector<double> lv(note_.size(), -99.0);
+    std::vector<char> has(note_.size(), 0);
+    std::vector<const HeardNote*> active;
+    size_t hNext = 0;
     for (size_t i = 0; i < note_.size(); ++i) {
       const SungNote& sn = note_[i];
+      const double tEnd = std::min(sn.off, sn.on + 0.6) + 1e-9;
+      while (hNext < sorted.size() && sorted[hNext]->on <= tEnd + 0.03) active.push_back(sorted[hNext++]);
+      active.erase(std::remove_if(active.begin(), active.end(), [&](const HeardNote* h) { return h->off <= sn.on; }), active.end());
       double power = 0;
-      for (double t = sn.on; t < std::min(sn.off, sn.on + 0.6) + 1e-9; t += 0.1)
-        for (const HeardNote& h : heard)
-          if (h.on <= t + 0.03 && h.off > t) power += std::pow(std::clamp(h.vel, 1, 127) / 127.0, 4) * std::exp(-std::max(0.0, t - h.on) / 0.8);
-      if (power > 0) lv[i] = 10 * std::log10(power);
+      for (double t = sn.on; t < tEnd; t += 0.1)
+        for (const HeardNote* hp : active) {
+          const HeardNote& h = *hp;
+          if (h.on <= t + 0.03 && h.off > t) {
+            const double decay = kSustain && sustained(h) ? 1.0 : std::max(kSustain ? 0.01 : 0.0, std::exp(-std::max(0.0, t - h.on) / 0.8));
+            power += std::pow(std::clamp(h.vel, 1, 127) / 127.0, 4) * decay;
+          }
+        }
+      if (power > 0) {
+        const double d = 10 * std::log10(power);
+        if (kSustain) lv[i] = std::clamp(d, -60.0, 20.0), has[i] = 1;
+        else if (d > -90) lv[i] = d, has[i] = 1;
+      }
     }
-    std::vector<double> sorted;
-    for (double x : lv)
-      if (x > -90) sorted.push_back(x);
-    if (!sorted.empty()) {
-      std::sort(sorted.begin(), sorted.end());
-      const double mid = sorted[sorted.size() / 2];
+    std::vector<double> sortedLv;
+    for (size_t i = 0; i < note_.size(); ++i)
+      if (has[i]) sortedLv.push_back(lv[i]);
+    if (!sortedLv.empty()) {
+      std::sort(sortedLv.begin(), sortedLv.end());
+      const double mid = sortedLv[sortedLv.size() / 2];
       // (heard as a line, not note by note: each note's is the mean of those within PJ_SINGER_BALANCE_S, 2, s round
       // it (a bell-shaped weight); the others' single loud chord lifted one sung note out of its phrase)
       static const double kHearS = knobD("PJ_SINGER_BALANCE_S", 2);
       for (size_t i = 0; i < note_.size(); ++i) {
-        if (lv[i] <= -90) continue;
+        if (!has[i]) continue;
         double sum = 0, wsum = 0;
         for (size_t k = 0; k < note_.size(); ++k) {
-          if (lv[k] <= -90) continue;
+          if (!has[k]) continue;
           const double d = (note_[k].on - note_[i].on) / std::max(0.05, kHearS);
           if (std::fabs(d) > 3) continue;
           const double w = std::exp(-0.5 * d * d);
@@ -745,17 +869,21 @@ void JazzSinger::hearOthers(const std::vector<HeardNote>& heard) {
     static const double kForward = knobD("PJ_SINGER_FORWARD", 1), kEntryDb = knobD("PJ_SINGER_FORWARD_ENTRY_DB", 2.5), kDissDb = knobD("PJ_SINGER_FORWARD_DISS_DB", 2);
     forwardDb_.assign(note_.size(), 0.0f);
     std::vector<const HeardNote*> voices;
-    for (const HeardNote& h : heard)
-      if (h.voice && h.off > h.on) voices.push_back(&h);
+    for (const HeardNote* h : sorted)
+      if (h->voice) voices.push_back(h);
     if (kForward > 0 && !voices.empty() && !noLevel_) {
+      std::vector<const HeardNote*> vActive;
+      size_t vNext = 0;
       for (size_t i = 0; i < note_.size(); ++i) {
         const SungNote& sn = note_[i];
+        while (vNext < voices.size() && voices[vNext]->on <= std::max(sn.off, sn.on + 0.12)) vActive.push_back(voices[vNext++]);
+        vActive.erase(std::remove_if(vActive.begin(), vActive.end(), [&](const HeardNote* h) { return h->off <= sn.on && h->on < sn.on - 0.12; }), vActive.end());
         const double len = sn.off - sn.on;
         // (an entry alone)
         const double rest = i > 0 ? sn.on - note_[i - 1].off : 0.0;
         if (i > 0 && rest >= std::max(0.5, double(sn.beatLen))) {
           bool under = false, with = false;
-          for (const HeardNote* h : voices) {
+          for (const HeardNote* h : vActive) {
             if (h->on < sn.on - 0.15 && h->off > sn.on + 0.1) under = true;
             if (std::fabs(h->on - sn.on) <= 0.12) with = true;
           }
@@ -771,7 +899,7 @@ void JazzSinger::hearOthers(const std::vector<HeardNote>& heard) {
         const SungNote& nx = note_[i + 1];
         const int step = std::abs(nx.key - sn.key);
         if (nx.on - sn.off > 0.08 || nx.key >= sn.key || step > 2) continue;  // (it resolves a step down)
-        for (const HeardNote* h : voices) {
+        for (const HeardNote* h : vActive) {
           const int ic = ((std::abs(h->pitch - sn.key) % 12) + 12) % 12;
           if (ic != 1 && ic != 2 && ic != 10 && ic != 11 && ic != 6) continue;
           const double both = std::min(sn.off, h->off) - std::max(sn.on, h->on);
@@ -853,11 +981,21 @@ int JazzSinger::breatheTogether(const std::vector<JazzSinger*>& s) {
           if (std::find(give[b].begin(), give[b].end(), at) == give[b].end()) give[b].push_back(at), ++now;
         }
       }
-    // (every part planned again, in the order they were first, each with the shared clock as it had it then: a part
-    // given a breath leans its phrases anew, and the parts that keep its clock follow it)
+    // (only parts that received breaths, and any parts following their clock or harmony, are planned again, in order)
     if (!now) break;
     given += now;
+    std::vector<char> need(s.size(), 0);
+    for (size_t b = 0; b < s.size(); ++b) need[b] = !give[b].empty();
+    for (bool more = true; more;) {
+      more = false;
+      for (size_t b = 0; b < s.size(); ++b) {
+        if (need[b]) continue;
+        for (size_t a = 0; a < s.size(); ++a)
+          if (need[a] && (s[b]->clockLead_ == s[a] || s[b]->lead_ == s[a])) { need[b] = 1, more = true; break; }
+      }
+    }
     for (size_t b = 0; b < s.size(); ++b) {
+      if (!need[b]) continue;
       JazzSinger* k = s[b];
       ScoreIn in = k->scoreIn_;
       for (double at : give[b]) {
@@ -869,7 +1007,7 @@ int JazzSinger::breatheTogether(const std::vector<JazzSinger*>& s) {
       }
       const JazzSinger* lead = k->clockLead_;
       if (!k->clockHad_) k->clockLead_ = nullptr;
-      k->setScore(in.notes, in.others, in.heard, in.style);
+      k->setScore(std::move(in.notes), std::move(in.others), std::move(in.heard), in.style);
       k->clockLead_ = lead;
     }
   }
@@ -970,7 +1108,7 @@ int JazzSinger::staggerHolds(const std::vector<JazzSinger*>& s) {
     for (size_t r = 0; r < g.size(); ++r) {
       const Held& h = held[g[r]];
       const double len = h.off - h.on;
-      const int nb = int(std::ceil(len / kHoldMost)) - 1;
+      const int nb = holdBreathCount(len, kHoldMost, int(g.size()));
       const double step = len / (nb + 1);
       for (int m = 1; m <= nb; ++m) {
         const double t = h.on + step * m + (double(r) - 0.5 * (k - 1)) * step / k;
@@ -978,14 +1116,27 @@ int JazzSinger::staggerHolds(const std::vector<JazzSinger*>& s) {
       }
     }
   }
+  std::vector<char> need(s.size(), 0);
   for (size_t a = 0; a < s.size(); ++a) {
     if (give[a].empty() && s[a]->holdBreaths_.empty()) continue;
+    s[a]->holdBreaths_ = give[a];
+    need[a] = 1;
+  }
+  for (bool more = true; more;) {
+    more = false;
+    for (size_t b = 0; b < s.size(); ++b) {
+      if (need[b]) continue;
+      for (size_t a = 0; a < s.size(); ++a)
+        if (need[a] && (s[b]->clockLead_ == s[a] || s[b]->lead_ == s[a])) { need[b] = 1, more = true; break; }
+    }
+  }
+  for (size_t a = 0; a < s.size(); ++a) {
+    if (!need[a]) continue;
     JazzSinger* k = s[a];
-    k->holdBreaths_ = give[a];
-    const ScoreIn in = k->scoreIn_;
+    ScoreIn in = k->scoreIn_;
     const JazzSinger* lead = k->clockLead_;
     if (!k->clockHad_) k->clockLead_ = nullptr;
-    k->setScore(in.notes, in.others, in.heard, in.style);
+    k->setScore(std::move(in.notes), std::move(in.others), std::move(in.heard), in.style);
     k->clockLead_ = lead;
   }
   return placed;
@@ -999,6 +1150,43 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
   if (!kOn || s.size() < 2) return 0;
   breatheTogether(s);
   staggerHolds(s);
+  // Refresh harmony-derived state (harm, diss_, leans, goals, clock, line) with the other singers' notes
+  // before cutTogether() so a cappella suspensions lean and linger just like accompanied ones.
+  // PJ_SINGER_TOGETHER_HARM=0: leave setScore()'s instrument-only harmony as before.
+  if (static const bool kTogetherHarm = knobD("PJ_SINGER_TOGETHER_HARM", 1) > 0; kTogetherHarm) {
+    std::vector<std::vector<HeardNote>> allHeard(s.size());
+    for (size_t a = 0; a < s.size(); ++a) {
+      for (const HeardNote& h : s[a]->heardKept_)
+        if (!h.voice) allHeard[a].push_back(h);
+      for (size_t b = 0; b < s.size(); ++b) {
+        if (b == a) continue;
+        const bool hasWr = s[b]->wrOn_.size() == s[b]->note_.size() && s[b]->wrOff_.size() == s[b]->note_.size();
+        for (size_t i = 0; i < s[b]->note_.size(); ++i) {
+          const SungNote& n = s[b]->note_[i];
+          HeardNote h;
+          h.on = hasWr ? s[b]->wrOn_[i] : n.on, h.off = hasWr ? s[b]->wrOff_[i] : n.off;
+          h.ch = 32 + int(b), h.pitch = n.key, h.vel = n.vel, h.fam = kBandChoir, h.voice = true;
+          allHeard[a].push_back(h);
+        }
+      }
+    }
+    for (size_t a = 0; a < s.size(); ++a) {
+      JazzSinger* k = s[a];
+      const bool hasWr = k->wrOn_.size() == k->note_.size() && k->wrOff_.size() == k->note_.size();
+      if (hasWr && !k->latam_.on())
+        for (size_t i = 0; i < k->note_.size(); ++i) k->note_[i].on = k->wrOn_[i], k->note_[i].off = k->wrOff_[i];
+      k->readHarmony(allHeard[a]);
+      if (!k->latam_.on()) {
+        k->findLeans();
+        k->findGoals();
+        const JazzSinger* lead = k->clockLead_;
+        if (!k->clockHad_) k->clockLead_ = nullptr;
+        k->leanClock();
+        k->clockLead_ = lead;
+        k->buildLine();
+      }
+    }
+  }
   cutTogether(s);
   auto mid = [](const JazzSinger* j) {
     std::vector<int> k;
@@ -1007,6 +1195,19 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
     return k[k.size() / 2];
   };
   std::stable_sort(s.begin(), s.end(), [&](const JazzSinger* a, const JazzSinger* b) { return mid(a) < mid(b); });
+  // Roles (backing vs solo) computed once by own-word share so Backing and Follow agree on who the lead is.
+  std::vector<double> ownShare(s.size(), 0.0);
+  std::vector<size_t> ownCount(s.size(), 0);
+  double mostOwn = 0;
+  for (size_t i = 0; i < s.size(); ++i) {
+    size_t w = 0;
+    for (const SungNote& n : s[i]->note_) w += !n.lent && !n.lyric.empty();
+    ownCount[i] = w;
+    ownShare[i] = double(w) / double(std::max<size_t>(1, s[i]->note_.size()));
+    mostOwn = std::max(mostOwn, ownShare[i]);
+  }
+  std::vector<char> isSolo(s.size(), 0);
+  for (size_t i = 0; i < s.size(); ++i) isSolo[i] = mostOwn > 0.2 && ownShare[i] >= 0.5 * mostOwn;
   int moved = 0;
   for (size_t a = 0; a < s.size(); ++a) {
     std::vector<HeardNote> heard, under;
@@ -1039,27 +1240,20 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
     // 0: as before.)
     {
       static const double kBacking = knobD("PJ_SINGER_BACKING_DB", 6), kBackingWords = knobD("PJ_SINGER_BACKING_WORDS_DB", 3);
-      auto own = [](const JazzSinger* j) {
-        int w = 0;
-        for (const SungNote& n : j->note_) w += !n.lent && !n.lyric.empty();
-        return double(w) / double(std::max<size_t>(1, j->note_.size()));
-      };
-      double most = 0;
-      for (const JazzSinger* j : s) most = std::max(most, own(j));
       static const double kMany = knobD("PJ_SINGER_BACKING_MANY", 0.5);
       int lines = 0;
-      for (const JazzSinger* j : s) lines += most > 0.2 && own(j) < 0.5 * most && j->note_.size() > 12;
+      for (size_t j = 0; j < s.size(); ++j) lines += mostOwn > 0.2 && !isSolo[j] && s[j]->note_.size() > 12;
       const double extra = kMany * 10 * std::log10(std::max(1, lines));
       std::vector<float>& f = s[a]->forwardDb_;
       if (f.size() != s[a]->note_.size()) f.assign(s[a]->note_.size(), 0.0f);
       s[a]->backing_.assign(s[a]->note_.size(), 0);
       int backed = 0;
-      const bool back = kBacking > 0 && most > 0.2 && own(s[a]) < 0.5 * most;
+      const bool back = kBacking > 0 && mostOwn > 0.2 && !isSolo[a];
       for (size_t i = 0; back && i < s[a]->note_.size(); ++i) {
         const SungNote& n = s[a]->note_[i];
         bool solo = false, above = false;
         for (size_t b = 0; b < s.size() && !solo; ++b)
-          if (b != a && own(s[b]) >= 0.5 * most)
+          if (b != a && isSolo[b])
             for (const SungNote& m : s[b]->note_)
               if (m.on < n.off - 0.05 && m.off > n.on + 0.05) { solo = true, above = n.key > m.key; break; }
         // (10.1, "high harmony backs off": a backing note above the line with the words, where the ear takes the top
@@ -1069,7 +1263,7 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
       }
       if (std::getenv("PJ_SINGER_ADDS")) {
         std::fprintf(stderr, "adds %u 0 balance backing %d notes -%.1f/-%.1f dB ensemble (a %s, %zu notes, its own words on %.0f %%, the most worded line's %.0f %%)\n", s[a]->salt_, backed,
-                     kBacking, kBackingWords, s[a]->voiceName(), s[a]->note_.size(), 100 * own(s[a]), 100 * most);
+                     kBacking, kBackingWords, s[a]->voiceName(), s[a]->note_.size(), 100 * ownShare[a], 100 * mostOwn);
       }
     }
     // (10.1, "Follow. A harmony or backing singer's ... urge and extent are pulled toward the lead's by a follow
@@ -1081,12 +1275,11 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
       JazzSinger* k = s[a];
       const JazzSinger* lead = nullptr;
       size_t lw = 0;
-      for (const JazzSinger* j : s)
-        if (j != k) {
-          size_t w = 0;
-          for (const SungNote& n : j->note_) w += !n.lent && !n.lyric.empty();
-          if (w > lw) lw = w, lead = j;
-        }
+      for (size_t j = 0; j < s.size(); ++j)
+        if (j != a && isSolo[j] && ownCount[j] > lw) lw = ownCount[j], lead = s[j];
+      if (!lead)
+        for (size_t j = 0; j < s.size(); ++j)
+          if (j != a && ownCount[j] > lw) lw = ownCount[j], lead = s[j];
       const size_t nb = size_t(std::count(k->backing_.begin(), k->backing_.end(), char(1)));
       if (kFollow > 0 && lead && lead->line_.solved() && k->line_.solved() && nb > 0 && lead->line_.active(LineRow::kTension)) {
         const double from = k->note_.front().on - 1, to = k->note_.back().off + 1;
@@ -1175,7 +1368,7 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
         for (double t : holdBreaths_)
           if (t > n.on + 2 && t < n.off - 2) at.push_back(t);
         if (at.empty() && len > kHoldMost) {
-          const int nb = int(std::ceil(len / kHoldMost)) - 1;
+          const int nb = holdBreathCount(len, kHoldMost);
           for (int m = 1; m <= nb; ++m) at.push_back(n.on + len * m / (nb + 1));
         }
         std::sort(at.begin(), at.end());
@@ -1212,6 +1405,11 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   lastEnd_ = -1e9;
   ahead_.clear();
   aheadChest_.clear();
+  meets_.clear();
+  togetherVib_.clear();
+  partnered_ = false;
+  sent_.clear();
+  bank_.reset();
   if (note_.empty()) return;
   // How performed the file is (SingerDesign.md 6.4, "Performed-ness"): a file from a record has its lay-back (its
   // notes off the grid) and its graces (notes under 80 ms) already; the singer does not add its own on top. Off the
@@ -1256,26 +1454,9 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
   latam_ = LatamPlan{};
   if (!lyr_.empty() && !noLevel_ && !iberia_) latam_.m = chooseLatam(lang_, about_, note_, heard, &latam_.why);
   // (the harmony under each note: the other parts' pitch classes sounding with it; and how busy they are)
-  diss_.clear();
-  for (SungNote& sn : note_) {
-    unsigned classes = 0;
-    for (const HeardNote& h : heard)
-      if (h.on < sn.off - 0.02 && h.off > sn.on + 0.02) classes |= 1u << (((h.pitch % 12) + 12) % 12);
-    int count = 0;
-    for (unsigned c = classes; c; c &= c - 1) ++count;
-    sn.harm = float(std::clamp((count - 1) / 4.0, 0.0, 1.0));
-    // (how dissonant the note is against what sounds under its beginning: a minor second or major seventh 1, a
-    // tritone 0.7, a major second or minor seventh 0.45, by interval class; the strongest)
-    float diss = 0;
-    for (const HeardNote& h : heard)
-      if (h.on < sn.on + 0.05 && h.off > sn.on + 0.1) {
-        int ic = (((h.pitch - sn.key) % 12) + 12) % 12;
-        if (ic > 6) ic = 12 - ic;
-        diss = std::max(diss, ic == 1 ? 1.0f : ic == 6 ? 0.7f : ic == 2 ? 0.45f : 0.0f);
-      }
-    diss_.push_back(diss);
+  readHarmony(heard);
+  for (SungNote& sn : note_)
     sn.busy = float((std::upper_bound(others_.begin(), others_.end(), sn.on + 1) - std::lower_bound(others_.begin(), others_.end(), sn.on - 1)) / 2.0);
-  }
   // What the singer hears of the others (the owner, 2026-12-07: "all the musicians need to collaborate for the
   // pppp and ffff feelings ... musicians need themselves constantly listen and balanced themselves, a solist
   // should not be below the accompaniment in a usual case"). At each sung note the others' loudness: every note
@@ -2065,6 +2246,27 @@ constexpr int kDynVowels = 6;
 const char kDynVowelCodes[] = "auoie@";  // (SingerDynRow::vowel's order)
 }  // namespace
 
+// Initialize a minimal scratch JazzSinger for practice routines, sizing all parallel per-note vectors consistently.
+void JazzSinger::initScratch(int vi, Style style, int n, float weight) {
+  voice_ = askedVoice_ = vi;
+  style_ = style;
+  note_.resize(size_t(n));
+  syl_.assign(size_t(n), Syllable());
+  weight_.assign(size_t(n), weight);
+  wordStart_.assign(size_t(n), 0);
+  if (n > 0) wordStart_[0] = 1;
+  play_.assign(size_t(n), 0.0f);
+  bright_.assign(size_t(n), 0.0f);
+  mischief_.assign(size_t(n), 0.0f);
+  playV_.assign(size_t(n), 0.0f);
+  brightV_.assign(size_t(n), 0.0f);
+  flip_.assign(size_t(n), 0);
+  again_.assign(size_t(n), 0);
+  Phrase ph;
+  ph.first = 0, ph.count = n;
+  phrase_.push_back(std::move(ph));
+}
+
 int JazzSinger::practiseDynamics(const char* outPath) {
   const char* only = std::getenv("PJ_SINGER_PRACTICE_VOICE");
   std::vector<std::string> voices = only ? std::vector<std::string>{only} : std::vector<std::string>{"mezzo", "baritone"};
@@ -2116,19 +2318,10 @@ int JazzSinger::practiseDynamics(const char* outPath) {
       Row row{name, key, {}, {}, {}, {}};
       for (int k = 0; k < (probing ? kSingerDynSteps : kPractiseMix ? kAll : kVowelEnd); ++k) {
         JazzSinger js;
-        js.voice_ = probe.voice_;
-        js.style_ = kRomantic;
-        js.note_.resize(1);
+        js.initScratch(probe.voice_, kRomantic, 1, 0.4f);
         js.note_[0].on = 0, js.note_[0].off = 1.6, js.note_[0].key = key, js.note_[0].vel = 80;
-        js.syl_.resize(1);
         js.syl_[0].nucleus = probing && std::getenv("PJ_SINGER_DYN_PROBE_VOWEL") ? std::getenv("PJ_SINGER_DYN_PROBE_VOWEL")[0] : k < kSingerDynSteps || k >= kVowelEnd ? 'a' : kDynVowelCodes[k - kSingerDynSteps + 1];
         js.dynVowelOff_ = !(probing && std::getenv("PJ_SINGER_DYN_PROBE_EVEN"));  // (the practice: the vowels as they come)
-        js.weight_.assign(1, 0.4f);
-        js.wordStart_.assign(1, 1);
-        js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
-        js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
-        js.flip_.assign(1, 0); js.again_.assign(1, 0);
-        js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
         js.diss_.assign(1, 0.0f);
         js.findLeans();
         js.buildLine();
@@ -2252,6 +2445,25 @@ int JazzSinger::practiseDynamics(const char* outPath) {
     }
     std::fprintf(f, "},\n");
   }
+  // (the voices not practised now keep their rows as built in: written until 2026-12-18 only the voices practised, so
+  // a practice of the mezzo and the baritone dropped the other six voices' rows, and they sang by the old mapping)
+  for (const SingerDynRow& r : kSingerDyn) {
+    if (!r.voice[0] || std::find(voices.begin(), voices.end(), std::string(r.voice)) != voices.end()) continue;
+    auto list = [&](const float* x, int n, const char* fmt) {
+      std::fprintf(f, "{");
+      for (int k = 0; k < n; ++k) std::fprintf(f, k ? ", " : ""), std::fprintf(f, fmt, x[k]);
+      std::fprintf(f, "}");
+    };
+    std::fprintf(f, "    {\"%s\", %d, ", r.voice, r.key);
+    list(r.press, kSingerDynSteps, "%.3ff"), std::fprintf(f, ", ");
+    list(r.db, kSingerDynSteps, "%.2ff"), std::fprintf(f, ", ");
+    list(r.bright, kSingerDynSteps, "%.2ff"), std::fprintf(f, ", ");
+    list(r.cents, kSingerDynSteps, "%.1ff"), std::fprintf(f, ", ");
+    list(r.vowel, 6, "%.1ff"), std::fprintf(f, ", ");
+    list(r.flow, kSingerDynSteps, "%.1ff");
+    if (r.mixed > 0) std::fprintf(f, ", %.1ff, %.3ff, ", r.mixed, r.mix), list(r.squeeze, 5, "%.2ff");
+    std::fprintf(f, "},\n");
+  }
   std::fprintf(f, "    {\"\", 0, {}, {}, {}, {}, {}, {}},\n};\n\n#endif  // PAJUPILLI_SINGERDYN_DATA_H_\n");
   if (std::ferror(f) | std::fclose(f) || std::rename(tmp.c_str(), outPath) != 0) {
     std::remove(tmp.c_str());
@@ -2298,11 +2510,8 @@ std::vector<float> JazzSinger::heldNote(const std::string& voice, int key, char 
   if (lo) *lo = kVoices[probe.voice_].lo;
   if (hi) *hi = kVoices[probe.voice_].hi;
   JazzSinger js;
-  js.voice_ = probe.voice_;
-  js.style_ = kRomantic;
-  js.note_.resize(1);
+  js.initScratch(probe.voice_, kRomantic, 1, 0.4f);
   js.note_[0].on = 0, js.note_[0].off = secs, js.note_[0].key = key, js.note_[0].vel = 80;
-  js.syl_.resize(1);
   js.syl_[0].nucleus = nucleus;
   if (word) {  // (a word of a language's reader, as the vowels' practice sings its words)
     js.note_[0].lyric = word;
@@ -2312,12 +2521,6 @@ std::vector<float> JazzSinger::heldNote(const std::string& voice, int key, char 
     if (code) *code = js.syl_[0].nucleus;
   }
   js.dynVowelOff_ = true;
-  js.weight_.assign(1, 0.4f);
-  js.wordStart_.assign(1, 1);
-  js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
-  js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
-  js.flip_.assign(1, 0); js.again_.assign(1, 0);
-  js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
   js.diss_.assign(1, 0.0f);
   js.findLeans();
   js.buildLine();
@@ -2382,11 +2585,8 @@ int JazzSinger::practiseVowels(const char* outPath) {
       double ah = 0;
       for (int k = -1; k < int(sigs.size()); ++k) {  // (-1: the practice's own "ah", the level the others are told against)
         JazzSinger js;
-        js.voice_ = probe.voice_;
-        js.style_ = kRomantic;
-        js.note_.resize(1);
+        js.initScratch(probe.voice_, kRomantic, 1, 0.4f);
         js.note_[0].on = 0, js.note_[0].off = 1.6, js.note_[0].key = key, js.note_[0].vel = 80;
-        js.syl_.resize(1);
         js.syl_[0].nucleus = 'a';
         if (k >= 0) {
           js.note_[0].lyric = sigs[size_t(k)].word.text;
@@ -2394,12 +2594,6 @@ int JazzSinger::practiseVowels(const char* outPath) {
           js.setLyrics();
         }
         js.dynVowelOff_ = true;  // (the vowels as they come)
-        js.weight_.assign(1, 0.4f);
-        js.wordStart_.assign(1, 1);
-        js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
-        js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
-        js.flip_.assign(1, 0); js.again_.assign(1, 0);
-        js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
         js.diss_.assign(1, 0.0f);
         js.findLeans();
         js.buildLine();
@@ -2506,7 +2700,7 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
   const double tol = knobD("PJ_SINGER_INTONE_TOL", 3);
   constexpr int kMaxRounds = 9;
   struct Cell { float c = 0, miss[kMaxRounds] = {}; bool sounds = false; int sung = 0; };  // (miss[r]: the best so far after round r)
-  struct Row { int voice; int key; bool shelved; Cell cell[kT][kV][kP]; };
+  struct Row { int voice; int key; bool shelved; Cell cell[kT][kV][kP]; bool done = false; };
   std::vector<Row> rows;
   for (const std::string& name : voices) {
     JazzSinger probe;
@@ -2522,19 +2716,10 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
   // One held note with the ear off: how far its pitch is from the key's (cents); false: no clear period.
   auto sing = [&](int vi, int key, char vowel, float press, float tilt, bool force, float cents, float* off) {
     JazzSinger js;
-    js.voice_ = vi;
-    js.style_ = kRomantic;
-    js.note_.resize(1);
+    js.initScratch(vi, kRomantic, 1, 0.4f);
     js.note_[0].on = 0, js.note_[0].off = 1.6, js.note_[0].key = key, js.note_[0].vel = 80;
-    js.syl_.resize(1);
     js.syl_[0].nucleus = vowel;
     js.dynVowelOff_ = true;
-    js.weight_.assign(1, 0.4f);
-    js.wordStart_.assign(1, 1);
-    js.play_.assign(1, 0.0f); js.bright_.assign(1, 0.0f); js.mischief_.assign(1, 0.0f);
-    js.playV_.assign(1, 0.0f); js.brightV_.assign(1, 0.0f);
-    js.flip_.assign(1, 0); js.again_.assign(1, 0);
-    js.phrase_.push_back(Phrase{0, 1, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
     js.diss_.assign(1, 0.0f);
     js.findLeans();
     js.buildLine();
@@ -2580,13 +2765,54 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
   };
   static const double kJobs = knobD("PJ_SINGER_INTONE_JOBS", 0);
   const int jobs = std::max(1, kJobs > 0 ? int(kJobs) : int(std::thread::hardware_concurrency()));
+  // The rows practised so far, kept beside the table (2026-12-18, the owner: "with intermediate results stored"): a
+  // practice stopped part way (the machine short of memory, a reboot) is begun again with the rows it finished. Each
+  // row is appended as it ends; the file opens with what the cells were practised by (the ladder, the rounds, the
+  // tolerance, the mix), and one that does not match is set aside, not read. Removed once the table is written.
+  // It does not know the voice model: after a change to the voice, delete it (PJ_SINGER_INTONE_RESUME=0 ignores it).
+  const std::string keptPath = std::string(outPath) + ".rows";
+  static const bool kResume = knobD("PJ_SINGER_INTONE_RESUME", 1) > 0;
+  char keptHead[256];
+  std::snprintf(keptHead, sizeof keptHead, "pajupilli -singer-intonation rows v1 %d %d %d %d %d %.3f %.6f %.6f %d %zu\n", kT, kV, kP,
+                kMaxRounds, rounds, tol, ladder[0], ladder[kP - 1], int(knobD("PJ_SINGER_INTONE_MIX", 1) > 0), sizeof(Cell));
+  std::FILE* kept = nullptr;
+  if (!probing) {
+    size_t resumed = 0;
+    if (std::FILE* in = kResume ? std::fopen(keptPath.c_str(), "rb") : nullptr) {
+      char head[256] = {};
+      const bool same = std::fgets(head, sizeof head, in) && !std::strcmp(head, keptHead);
+      if (same) {
+        char name[32];
+        int key = 0;
+        static Cell cells[kT][kV][kP];
+        while (std::fread(name, sizeof name, 1, in) == 1 && std::fread(&key, sizeof key, 1, in) == 1 && std::fread(cells, sizeof cells, 1, in) == 1)
+          for (Row& row : rows)
+            if (!row.done && row.key == key && !std::strncmp(kVoices[row.voice].name, name, sizeof name)) {
+              std::memcpy(row.cell, cells, sizeof cells), row.done = true, ++resumed;
+              break;
+            }
+      }
+      std::fclose(in);
+      if (!same) {
+        std::rename(keptPath.c_str(), (keptPath + ".old").c_str());
+        std::fprintf(stderr, "-singer-intonation: %s was practised otherwise: set aside as %s.old\n", keptPath.c_str(), keptPath.c_str());
+      }
+    }
+    if (resumed) std::fprintf(stderr, "-singer-intonation: %zu of %zu rows taken from %s\n", resumed, rows.size(), keptPath.c_str());
+    const bool fresh = !resumed;
+    kept = std::fopen(keptPath.c_str(), fresh ? "wb" : "ab");
+    if (!kept) std::fprintf(stderr, "-singer-intonation: cannot write %s: the rows are not kept\n", keptPath.c_str());
+    else if (fresh) std::fputs(keptHead, kept), std::fflush(kept);
+  }
   std::mutex said;
-  std::atomic<size_t> nextRow{0};
+  std::atomic<size_t> nextRow{0}, rowsDone{0};
+  const auto began = std::chrono::steady_clock::now();
   auto work = [&] {
     for (;;) {
       const size_t ri = nextRow.fetch_add(1);
       if (ri >= rows.size()) return;
       Row& row = rows[ri];
+      if (row.done) continue;
       // (the shelves in the order plain, then outwards either way, each from its neighbour's tension)
       static const int kOrder[kT] = {kPlain, kPlain + 1, kPlain + 2, kPlain - 1, kPlain - 2};
       for (int ti = 0; ti < kT; ++ti) {
@@ -2612,6 +2838,20 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
           }
       }
       std::lock_guard<std::mutex> lock(said);
+      if (kept) {
+        char name[32] = {};
+        std::strncpy(name, kVoices[row.voice].name, sizeof name - 1);
+        std::fwrite(name, sizeof name, 1, kept), std::fwrite(&row.key, sizeof row.key, 1, kept), std::fwrite(row.cell, sizeof row.cell, 1, kept);
+        std::fflush(kept);
+      }
+      {
+        size_t todo = 0;
+        for (const Row& r : rows) todo += !r.done;
+        const size_t n = ++rowsDone;
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        std::fprintf(stderr, "-singer-intonation: row %zu of %zu (%s key %d), %.0f s, about %.0f s left\n", n, todo, kVoices[row.voice].name, row.key, s,
+                     s / n * double(todo - n));
+      }
       for (int t = 0; t < kT; ++t) {
         if (t != kPlain && (!row.shelved || probeOneTilt)) continue;
         for (int v = 0; v < kV; ++v) {
@@ -2747,6 +2987,7 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
     std::fprintf(stderr, "-singer-intonation: cannot write %s\n", outPath);
     return 1;
   }
+  if (kept) std::fclose(kept), std::remove(keptPath.c_str());
   std::printf("written: %s (build again to use it)\n", outPath);
   return 0;
 }
@@ -2901,7 +3142,8 @@ void JazzSinger::plan(Style style) {
   // asked for), and then as little as can be; a note still outside, by its own octave. A
   // transposition asked for (setShift) is kept, and its notes sung where they fall.
   {
-    if (voice_ >= 0 && !asked_ && russianOktavist(kVoices[voice_].name, note_)) setVoice("profondo");  // (a Russian choir's bass line under E2: src/sing_russian.h)
+    voice_ = askedVoice_;
+    if (voice_ >= 0 && !asked_ && russianOktavist(kVoices[voice_].name, note_)) voice_ = voiceIndex("profondo");  // (a Russian choir's bass line under E2: src/sing_russian.h)
     double best = 1e30;
     int bestV = voice_ >= 0 ? voice_ : 2, bestK = shift_;
     // (a yodel is a chest voice flipping into falsetto: a countertenor, all in the thin mechanism, never flips; he
@@ -3810,10 +4052,10 @@ void JazzSinger::weigh(Style style) {
 }
 
 bool JazzSinger::setVoice(const std::string& name) {
-  for (int vi = 0; vi < kNVoices; ++vi)
-    if (name == kVoices[vi].name || (name == "alto" && std::strcmp(kVoices[vi].name, "contralto") == 0) ||
-        (name == "basso-profondo" && std::strcmp(kVoices[vi].name, "profondo") == 0)) { voice_ = vi; return true; }
-  return false;
+  const int vi = voiceIndex(name);
+  if (vi < 0) return false;
+  askedVoice_ = voice_ = vi;
+  return true;
 }
 const char* JazzSinger::voiceName() const { return voice_ >= 0 ? kVoices[voice_].name : "?"; }
 std::string JazzSinger::range() const {
@@ -4568,8 +4810,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     // resonances render() laid on after the voice. PJ_SINGER_HEAD x, PJ_SINGER_HEAD_DB. A practice's take is without
     // them, as it was. PJ_SINGER_HEAD_OWN=1, or a width of our own, PJ_SINGER_HEAD_Q: render()'s bank as before.)
     static const double kHead = knobD("PJ_SINGER_HEAD", 1), kHeadDb = knobD("PJ_SINGER_HEAD_DB", -4.5);
-    static const bool kOwn = knobD("PJ_SINGER_HEAD_OWN", 0) > 0 || knobD("PJ_SINGER_HEAD_Q", 5) != 5;
-    if (!kOwn) s.setHeadResonance(inSong_ && kHeadDb > -90 ? float(std::max(0.0, kHead)) : 0.0f, float(kHeadDb));
+    if (!headOwn()) s.setHeadResonance(inSong_ && kHeadDb > -90 ? float(std::max(0.0, kHead)) : 0.0f, float(kHeadDb));
   }
   // (the chest apart, PJ_SINGER_CHEST: see chestGain())
   takeChest_.clear();
@@ -5565,7 +5806,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           static const float kChoirVib = float(knobD("PJ_SINGER_CHOIR_VIB", 0.55)), kDuetVib = float(knobD("PJ_SINGER_DUET_VIB", 0.85));
           // (three or four singers, blend(): the owner's rule instead, the vibrato eased on the notes held together)
           static const double kHarmRamp = std::max(0.05, knobD("PJ_SINGER_HARMONY_RAMP", 0.5));
-          if (!togetherVib_.empty()) {
+          if (size_t(p.first + j) < togetherVib_.size()) {
             const double u = std::clamp(x * len / kHarmRamp, 0.0, 1.0);
             vibDyn *= float(1 - (1 - togetherVib_[p.first + j]) * u * u * (3 - 2 * u));
           } else if (!manner_.on()) vibDyn *= ensemble_ >= 3 ? kChoirVib : ensemble_ == 2 ? kDuetVib : 1.0f;  // (not on top of a choir manner's own share: src/sing_african.h)
@@ -5893,8 +6134,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       std::vector<float> plain;
       {
         static const double kHead = knobD("PJ_SINGER_HEAD", 1), kHeadDb = knobD("PJ_SINGER_HEAD_DB", -4.5);
-        static const bool kOwn = knobD("PJ_SINGER_HEAD_OWN", 0) > 0 || knobD("PJ_SINGER_HEAD_Q", 5) != 5;
-        if (!kOwn && inSong_ && kHead > 0 && kHeadDb > -90) {
+        if (!headOwn() && inSong_ && kHead > 0 && kHeadDb > -90) {
           constexpr int kH = 6;
           static const double f[kH] = {1900, 2700, 3400, 4300, 5600, 7200};  // (puhuja's: Synth::tick, HEAD_RES)
           double a1[kH], a2[kH], b[kH], y1[kH] = {}, y2[kH] = {}, bs = 0, x1 = 0, x2 = 0;
@@ -6398,7 +6638,11 @@ void JazzSinger::render(float* out, int n) {
     // consonant is cut from its beginning. A breath with less than PJ_SINGER_BREATH_QUICK_S (1 s) between the
     // last note and the first consonant is PJ_SINGER_BREATH_QUICK_DB (3) louder.
     static const double kOnBeat = knobD("PJ_SINGER_BREATH_BEAT", 1), kQuickS = knobD("PJ_SINGER_BREATH_QUICK_S", 1), kQuickDb = knobD("PJ_SINGER_BREATH_QUICK_DB", 3);
+    static const bool kBreathSplit = knobD("PJ_SINGER_BREATH_SPLIT", 1) > 0;
+    static const double kBreathClear = std::max(0.0, knobD("PJ_SINGER_BREATH_CLEAR", 0.06));
     const long B = std::clamp(std::lround(p.breath * kFs), 0L, len);
+    long splitB = B;
+    bool movedBreath = false;
     {
       const SungNote& n0 = note_[p.first];
       long dst = s0;
@@ -6406,6 +6650,13 @@ void JazzSinger::render(float* out, int n) {
         dst = std::min(dst, std::lround((n0.on - (n0.inBar + 1.0) * n0.beatLen) * kFs));
       dst = std::max({dst, at_, std::lround(lastEnd_ * kFs)});
       const long cut = std::max(0L, dst - s0), shift = std::min(0L, dst - s0);  // (cut from its beginning; or moved earlier)
+      // When the breath is moved earlier (shift < 0), split before the ~40 ms pre-onset lead-in
+      // (PJ_SINGER_BREATH_CLEAR) so the lead-in stays attached to the first phone and the stationary
+      // phrase fades in cleanly instead of stepping at sample B.
+      if (kBreathSplit && shift < 0 && B > 0) {
+        splitB = std::max(0L, B - std::lround(kBreathClear * kFs));
+        movedBreath = cut < splitB;
+      }
       // (a breath taken inside a held note, setScore's reentry: a seat's sneaked breath under the others, not the quick
       // one's louder catch, PJ_SINGER_HOLD_BREATH_DB, -6, under a breath's usual level)
       static const double kHoldBreathDb = knobD("PJ_SINGER_HOLD_BREATH_DB", -6);
@@ -6414,24 +6665,24 @@ void JazzSinger::render(float* out, int n) {
       if (knobD("PJ_SINGER_TRACE", 0) > 0)
         std::fprintf(stderr, "singer: breath for the phrase at %.2f s: in bar %.2f, beat %.3f s, gap %.2f s, breath %.2f s, begins %.2f s before the note, cut %.2f s%s\n", n0.on, n0.inBar, n0.beatLen,
                      s0 / kFs + p.breath - lastEnd_, p.breath, n0.on - (s0 + shift + cut) / kFs, cut / kFs, gq > 1 ? ", quick" : "");
-      if (cut < B) {
-        if (head_ + size_t(s0 + B - at_) > ahead_.size()) ahead_.resize(head_ + size_t(s0 + B - at_), 0.0f);
+      if (cut < splitB) {
+        if (head_ + size_t(s0 + splitB - at_) > ahead_.size()) ahead_.resize(head_ + size_t(s0 + splitB - at_), 0.0f);
         if (!p.chest.empty()) aheadChest_.resize(ahead_.size(), 0.0f);
-        const long in = cut > 0 ? 960 : 240, outFade = shift < 0 ? 960 : 0;
-        for (long i = cut; i < B; ++i) {
+        const long in = cut > 0 ? 960 : 240, outFade = shift < 0 ? std::min(960L, splitB - cut) : 0;
+        for (long i = cut; i < splitB; ++i) {
           float g = gq * std::min(1.0f, float(i - cut) / in);
-          if (outFade && B - i < outFade) g *= float(B - i) / outFade;
+          if (outFade && splitB - i < outFade) g *= float(splitB - i) / outFade;
           ahead_[head_ + size_t(s0 + shift + i - at_)] += g * p.pcm[size_t(i)];
           if (!p.chest.empty()) aheadChest_[head_ + size_t(s0 + shift + i - at_)] += g * p.chest[size_t(i)];
         }
       }
     }
-    from = std::max(from, B);
+    from = std::max(from, splitB);
     lastEnd_ = note_[p.first + p.count - 1].off;
     if (from >= len) { p.pcm.clear(); p.chest.clear(); continue; }
     if (head_ + size_t(s0 + len - at_) > ahead_.size()) ahead_.resize(head_ + size_t(s0 + len - at_), 0.0f);
     if (!p.chest.empty()) aheadChest_.resize(ahead_.size(), 0.0f);
-    const long fade = from > B ? 1440 : 0;
+    const long fade = from > splitB ? 1440 : movedBreath ? std::min(720L, std::max(0L, len - from)) : 0;
     for (long i = from; i < len; ++i) {
       const float g = fade && i - from < fade ? float(i - from) / fade : 1.0f;
       ahead_[head_ + size_t(s0 + i - at_)] += g * p.pcm[size_t(i)];
@@ -6459,9 +6710,11 @@ void JazzSinger::render(float* out, int n) {
   }
   // Resonators at the pitches of the scale (a trial; the author, 2026-11-26: "let's try extra nasal resonances
   // perhaps each at each 12-tet frequences"): a narrow resonance on every equal-tempered semitone from C4 to C8,
-  // each PJ_SINGER_NASAL12_CENTS (50; the soprano's 75, the coloratura's 100) wide, their sum added to the voice at PJ_SINGER_NASAL12_DB (-6; -99: none).
-  // In a song the soprano's vowels came out 1 dB cleaner at -6 dB and 1.4 dB at 0 dB, her overtones 0.2 to 0.4 dB
-  // stronger: a small effect, left on low for the ear to judge.
+  // each PJ_SINGER_NASAL12_CENTS (50; the soprano's 75, the coloratura's 100) wide, scaled by per-resonator gain
+  // PJ_SINGER_NASAL12_DB (-6; -99: none). Because three rows (0, +1.955, -13.686 c with JUST=1) and neighbouring
+  // semitones overlap without normalising, the added signal at 440 Hz is about +4.7 / +6.7 / +8.5 dB over dry
+  // (at 50 / 75 / 100 c; total +8.6 / +9.9 / +11.2 dB), which the approved singer levels and dynamics tables were
+  // fitted with. Kept as heard; normalising requires re-voicing by ear.
   // Of a note in tune its fundamental and the partials an octave apart (2, 4, 8) fall on one; 3 and 6 lie
   // 2 cents off one, 5 lies 14 off, 7 lies 31 off. After the voice, not inside the tract: it colours the sound
   // and does not act back on the folds.
@@ -6471,13 +6724,16 @@ void JazzSinger::render(float* out, int n) {
     // their resonances twice and one and a half times as wide, 50 and 38 cents for 25; PJ_SINGER_NASAL12_CENTS: all)
     static const double kCentsAll = knobD("PJ_SINGER_NASAL12_CENTS", 0);
     const double kCents = kCentsAll > 0 ? kCentsAll : !std::strcmp(kVoices[voice_].name, "coloratura") ? 100.0 : !std::strcmp(kVoices[voice_].name, "soprano") ? 75.0 : 50.0;  // (twice as wide as at first, as the note-following ones)
+    bool blockSilent = true;
+    for (int i = 0; i < n; ++i)
+      if (out[i] != 0.0f) { blockSilent = false; break; }
     if (kDb > -90) {
       constexpr int kN = 3 * 49;
       // (each singer's own: as one `static` the resonators' memory was shared by every singer of the rendering, each
       // voice ringing in the other's, and the width was the first singer's; found 2026-11-27 on the author's
       // question "could it be that there are 'static' variable sharing state ... for voice-lead voices from
       // different channels")
-      struct Bank { double a1[kN], a2[kN], b[kN], y1[kN] = {}, y2[kN] = {}, x1 = 0, x2 = 0; };
+      struct Bank { double a1[kN], a2[kN], b[kN], y1[kN] = {}, y2[kN] = {}, x1 = 0, x2 = 0; int active = kN; bool quiet = true; };
       if (!bank_) bank_ = [kCents] {
         auto q = std::make_shared<Bank>();
         // (the author: "let's get the 3rd overtone as well as 5th overtone covered with respective resonances". A
@@ -6486,6 +6742,7 @@ void JazzSinger::render(float* out, int n) {
         // So two more rows: every semitone + 1.955 cents and every semitone - 13.686 cents. PJ_SINGER_NASAL12_JUST=0:
         // the scale's own pitches alone.)
         static const bool kJust = knobD("PJ_SINGER_NASAL12_JUST", 1) > 0;
+        q->active = kJust ? kN : 49;
         const double off[3] = {0, 1.955, -13.686};
         for (int k = 0; k < kN; ++k) {
           const double f = 440 * std::exp2((60 + k % 49 - 69 + off[k / 49] / 100) / 12.0), bw = f * (std::exp2(kCents / 1200) - 1);
@@ -6495,16 +6752,30 @@ void JazzSinger::render(float* out, int n) {
         return q;
       }();
       Bank* const bank = static_cast<Bank*>(bank_.get());
-      static const double g = std::exp(kLn10 * (kDb / 20));  // (once: the knob does not change)
-      for (int i = 0; i < n; ++i) {
-        const double x = out[i], d = x - bank->x2;
-        double sum = 0;
-        for (int k = 0; k < kN; ++k) {
-          const double y = bank->b[k] * d + bank->a1[k] * bank->y1[k] + bank->a2[k] * bank->y2[k];
-          bank->y2[k] = bank->y1[k]; bank->y1[k] = y; sum += y;
+      if (!(blockSilent && bank->quiet)) {
+        static const double g = std::exp(kLn10 * (kDb / 20));  // (once: the knob does not change)
+        const int active = bank->active;
+        for (int i = 0; i < n; ++i) {
+          const double x = out[i], d = x - bank->x2;
+          double sum = 0;
+          for (int k = 0; k < active; ++k) {
+            const double y = bank->b[k] * d + bank->a1[k] * bank->y1[k] + bank->a2[k] * bank->y2[k];
+            bank->y2[k] = bank->y1[k]; bank->y1[k] = y; sum += y;
+          }
+          bank->x2 = bank->x1; bank->x1 = x;
+          out[i] = float(x + g * sum);
         }
-        bank->x2 = bank->x1; bank->x1 = x;
-        out[i] = float(x + g * sum);
+        if (blockSilent) {
+          double peak = std::max(std::fabs(bank->x1), std::fabs(bank->x2));
+          for (int k = 0; k < active; ++k) peak = std::max({peak, std::fabs(bank->y1[k]), std::fabs(bank->y2[k])});
+          if (peak < 1e-25) {
+            for (int k = 0; k < active; ++k) bank->y1[k] = bank->y2[k] = 0.0;
+            bank->x1 = bank->x2 = 0.0;
+            bank->quiet = true;
+          }
+        } else {
+          bank->quiet = false;
+        }
       }
     }
     // The head (the author, 2026-11-27: "I'd like more nasal and various head resonances to be heard on higher
@@ -6514,10 +6785,9 @@ void JazzSinger::render(float* out, int n) {
     // each a fifth of its frequency wide, PJ_SINGER_HEAD_Q 5), their sum added at PJ_SINGER_HEAD_DB (-4.5: -6 at first, then "perhaps 1.5 db more head resonances for all singers"); and
     // the mouth a little more open on every vowel (take(): PJ_SINGER_HEAD_OPEN, 0.1 towards "ah").
     static const double kHead = knobD("PJ_SINGER_HEAD", 1), kHeadDb = knobD("PJ_SINGER_HEAD_DB", -4.5), kHeadQ = std::max(0.5, knobD("PJ_SINGER_HEAD_Q", 5));
-    static const bool kHeadOwn = knobD("PJ_SINGER_HEAD_OWN", 0) > 0 || knobD("PJ_SINGER_HEAD_Q", 5) != 5;  // (else in the voice: take(), puhuja's Synth::setHeadResonance)
-    if (kHeadOwn && kHead > 0 && kHeadDb > -90) {
+    if (headOwn() && kHead > 0 && kHeadDb > -90) {
       constexpr int kH = 6;
-      struct Head { double a1[kH], a2[kH], b[kH], y1[kH] = {}, y2[kH] = {}, x1 = 0, x2 = 0; };
+      struct Head { double a1[kH], a2[kH], b[kH], y1[kH] = {}, y2[kH] = {}, x1 = 0, x2 = 0; bool quiet = true; };
       if (!headBank_) headBank_ = [] {
         auto q = std::make_shared<Head>();
         const double f[kH] = {1900, 2700, 3400, 4300, 5600, 7200};
@@ -6528,16 +6798,32 @@ void JazzSinger::render(float* out, int n) {
         return q;
       }();
       Head* const head = static_cast<Head*>(headBank_.get());
-      static const double g = kHead * std::exp(kLn10 * (kHeadDb / 20));
-      for (int i = 0; i < n; ++i) {
-        const double x = out[i], d = x - head->x2;
-        double sum = 0;
-        for (int k = 0; k < kH; ++k) {
-          const double y = head->b[k] * d + head->a1[k] * head->y1[k] + head->a2[k] * head->y2[k];
-          head->y2[k] = head->y1[k]; head->y1[k] = y; sum += y;
+      bool hSilent = true;
+      for (int i = 0; i < n; ++i)
+        if (out[i] != 0.0f) { hSilent = false; break; }
+      if (!(hSilent && head->quiet)) {
+        static const double g = kHead * std::exp(kLn10 * (kHeadDb / 20));
+        for (int i = 0; i < n; ++i) {
+          const double x = out[i], d = x - head->x2;
+          double sum = 0;
+          for (int k = 0; k < kH; ++k) {
+            const double y = head->b[k] * d + head->a1[k] * head->y1[k] + head->a2[k] * head->y2[k];
+            head->y2[k] = head->y1[k]; head->y1[k] = y; sum += y;
+          }
+          head->x2 = head->x1; head->x1 = x;
+          out[i] = float(x + g * sum);
         }
-        head->x2 = head->x1; head->x1 = x;
-        out[i] = float(x + g * sum);
+        if (hSilent) {
+          double peak = std::max(std::fabs(head->x1), std::fabs(head->x2));
+          for (int k = 0; k < kH; ++k) peak = std::max({peak, std::fabs(head->y1[k]), std::fabs(head->y2[k])});
+          if (peak < 1e-25) {
+            for (int k = 0; k < kH; ++k) head->y1[k] = head->y2[k] = 0.0;
+            head->x1 = head->x2 = 0.0;
+            head->quiet = true;
+          }
+        } else {
+          head->quiet = false;
+        }
       }
     }
   }
@@ -6589,7 +6875,7 @@ void JazzSinger::render(float* out, int n) {
   // (the chest's sound in the voice's: the whole voice, as the others and the hall's reverberation hear it; the room's
   // early paths take it apart, from its own place: Ensemble's ring parts)
   for (size_t i = 0; i < chestBlk_.size(); ++i) out[i] += chestBlk_[i];
-  sent_.insert(sent_.end(), out, out + n);
+  if (plateOn()) sent_.insert(sent_.end(), out, out + n);
   // (PJ_SINGER_DUMP=FILE: the singer alone, before the hall, as raw 32-bit floats; for measuring)
   static std::FILE* dump = std::getenv("PJ_SINGER_DUMP") ? std::fopen(std::getenv("PJ_SINGER_DUMP"), "wb") : nullptr;
   // (one singer's: the first that sounds. Two singers in a piece wrote their blocks in turn into the one file, twice the piece's length.)
@@ -6622,10 +6908,11 @@ void JazzSinger::render(float* out, int n) {
 //     half way back to the middle), and rests a little low between phrases;
 //   - it drifts slowly within a phrase (+-2 degrees across, +-1 up and down, ~0.1 Hz): never quite still.
 // The pose follows as a body moves (0.35 s twice over; the turn 0.8 s twice). A classical school's singer (a Lied, an
-// aria: facing the hall, the piano beside) turns 0.6 as far (PJ_SINGER_TURN_CLASSICAL); PJ_SINGER_TURN scales all of it
-// (1; 0: still, facing the microphones as before).
+// aria: facing the hall, the piano beside) turns 0.6 as far (PJ_SINGER_POSE_CLASSICAL); PJ_SINGER_POSE scales all of it
+// (1; 0: still, facing the microphones as before; independent of PJ_SINGER_TURN, which controls the scat turn ornament).
 void JazzSinger::turn(int n) {
-  static const double kScale = knobD("PJ_SINGER_TURN", 1), kClassical = knobD("PJ_SINGER_TURN_CLASSICAL", 0.6);
+  static const double kScale = knobD("PJ_SINGER_POSE", 1);
+  static const double kClassical = std::getenv("PJ_SINGER_POSE_CLASSICAL") ? knobD("PJ_SINGER_POSE_CLASSICAL", 0.6) : knobD("PJ_SINGER_TURN_CLASSICAL", 0.6);
   if (kScale <= 0 || phrase_.empty()) return;
   constexpr double deg = M_PI / 180;
   if (turnDrift_ < 0) {
@@ -6665,17 +6952,16 @@ void JazzSinger::turn(int n) {
       down += 12 * deg * e;
       side *= 1 - 0.5 * e;
     }
-  } else if (turnRest_ < 1.0) {
-    down = turnDown_[0];  // (a short rest: held where it was)
-    side = turnSideS_[0];
   }
+  const bool held = !on && turnRest_ < 1.0;
+  // (not wrapped at 2 pi: sin(1.3 x) below does not repeat there, and wrapping stepped a degree every 10 s)
   turnDrift_ += dt * 2 * M_PI * 0.1;
-  if (turnDrift_ > 2 * M_PI) turnDrift_ -= 2 * M_PI;
   down += 1.0 * deg * std::sin(1.3 * turnDrift_);
   side += 2.0 * deg * std::sin(turnDrift_);
   const double scale = kScale * (speechSchool() ? 1.0 : kClassical);
   down = std::clamp(scale * down, -20 * deg, 25 * deg);
   side = std::clamp(scale * side, -20 * deg, 20 * deg);
+  if (held && turning_) down = turnDown_[0], side = turnSideS_[0];  // (a short rest: held where it was, scaled and drifting already)
   const double a = 1 - std::exp(-dt / 0.35), b = 1 - std::exp(-dt / 0.8);
   if (!turning_) {  // (the first pose taken at once)
     turnDown_[0] = turnDown_[1] = down, turnSideS_[0] = turnSideS_[1] = side;
@@ -6685,7 +6971,7 @@ void JazzSinger::turn(int n) {
   turnDown_[1] += a * (turnDown_[0] - turnDown_[1]);
   turnSideS_[0] += b * (side - turnSideS_[0]);
   turnSideS_[1] += b * (turnSideS_[0] - turnSideS_[1]);
-  static const bool kLog = knobD("PJ_SINGER_TURN_LOG", 0) > 0;
+  static const bool kLog = (std::getenv("PJ_SINGER_POSE_LOG") ? knobD("PJ_SINGER_POSE_LOG", 0) : knobD("PJ_SINGER_TURN_LOG", 0)) > 0;
   if (kLog && (at_ / n) % 25 == 0)
     std::fprintf(stderr, "singer turn %.2f s: down %+.1f, side %+.1f degrees%s\n", t, turnDown_[1] / deg, turnSideS_[1] / deg, on ? "" : ", resting");
 }
@@ -6778,13 +7064,13 @@ struct JazzSinger::Plate {
 };
 
 void JazzSinger::halo(float* l, float* r, int n, float side) {
-  static const bool kOn = knobD("PJ_SINGER_PLATE_DB", -99) > -90;
+  if (!plateOn()) { sent_.clear(); return; }
   const int have = std::min<int>(n, int(sent_.size()));
-  if (kOn && have > 0) {
+  if (have > 0) {
     if (!plate_) plate_ = std::make_shared<Plate>();
     plate_->run(sent_.data(), l, r, have, side);
+    sent_.erase(sent_.begin(), sent_.begin() + have);
   }
-  sent_.erase(sent_.begin(), sent_.begin() + have);
 }
 
 }  // namespace pajupilli
@@ -6815,7 +7101,10 @@ double pitchAt(const std::vector<float>& x, long at, double ft, double* clarity,
   for (int k = 1; k + 1 < int(r.size()); ++k)
     if (r[k] > r[best]) best = k;
   const double y0 = r[best - 1], y1 = r[best], y2 = r[best + 1], den = y0 - 2 * y1 + y2;
-  const double lag = lo - 1 + best + (std::fabs(den) > 1e-12 ? 0.5 * (y0 - y2) / den : 0.0);
+  if (y1 < y0 || y1 < y2) return 0;  // (edge slope, not a local peak in range: *clarity stays 0)
+  const double shift = den < -1e-12 ? std::clamp(0.5 * (y0 - y2) / den, -0.5, 0.5) : 0.0;
+  const double lag = lo - 1 + best + shift;
+  if (lag <= 0) return 0;
   *clarity = y1;
   return 1200 * std::log2(kFs / lag / ft);
 }
@@ -6826,25 +7115,89 @@ int JazzSinger::practise(const char* outPath, int jobs) {
   if (const char* e = std::getenv("PJ_SINGER_PRACTICE_JOBS")) jobs = std::atoi(e);
   if (jobs <= 0) jobs = std::max(1u, std::thread::hardware_concurrency());
   static const char kVowels[] = "auoie@";
+  static const char kWaysNote[] = "// Ways: {voice, kind (0 slurred, 1 with a consonant, 2 begun anew), from key, interval, leaveMs, arriveMs, over, overMs, dipDb, the note's length (ms)}.\n";
+  static const char kWayStruct[] = "struct SingerWay { int voice, kind, from, interval; float leaveMs, arriveMs, over, overMs, dipDb; int ms = 450; };\n";
+  static const char kWaysBegin[] = "static const SingerWay kSingerWay[] = {\n";
   // kind 0, 1, 2: the way into a note ms long (slurred; with a consonant, interval 0: the note sung again; begun anew
   // after a rest, from: its key). kind 3: a note's trim (from: the key, interval: the vowel's index).
   struct Case { int voice, kind, from, interval, ms; };
   std::vector<Case> cases;
+  const bool voicesMode = std::getenv("PJ_SINGER_PRACTICE_VOICES_MODE") != nullptr;
   const char* only = std::getenv("PJ_SINGER_PRACTICE_VOICE");  // (one voice: the others' notes, ways and tension are kept as the file has them)
+  int onlyVi = -1;
+  if (only && *only) {
+    onlyVi = voiceIndex(only);
+    if (onlyVi < 0) {
+      std::fprintf(stderr, "practise: unknown PJ_SINGER_PRACTICE_VOICE=\"%s\" (accepted:", only);
+      for (int vi = 0; vi < kNVoices; ++vi) std::fprintf(stderr, "%s %s", vi ? "," : "", kVoices[vi].name);
+      std::fprintf(stderr, "; aliases: alto, basso-profondo)\n");
+      return 1;
+    }
+  }
   // PJ_SINGER_PRACTICE_ONLY=ways: the intervals and starts alone, with the notes and the folds' tension as
   // they stand in the file, of which only the ways are written anew.
   const char* partOnly = std::getenv("PJ_SINGER_PRACTICE_ONLY");
-  const bool waysOnly = partOnly && !std::strcmp(partOnly, "ways") && !std::getenv("PJ_SINGER_PRACTICE_VOICES_MODE");
-  if (!waysOnly) std::fprintf(stderr, "the singers learn their folds' tension (a scale each)...\n");
+  if (partOnly && *partOnly && std::strcmp(partOnly, "ways") != 0) {
+    std::fprintf(stderr, "practise: unknown PJ_SINGER_PRACTICE_ONLY=\"%s\" (accepted: ways)\n", partOnly);
+    return 1;
+  }
+  const bool waysOnly = partOnly && !std::strcmp(partOnly, "ways") && !voicesMode;
+  const char* envOut = std::getenv("PJ_SINGER_PRACTICE_OUT");
+  const std::string destPath = (envOut && *envOut) ? envOut : outPath;
+  // Read existing table up front before singing anything, and validate waysOnly requirements immediately.
+  std::vector<std::string> old;
+  if (!voicesMode && (waysOnly || onlyVi >= 0)) {
+    std::FILE* in = std::fopen(outPath, "r");
+    if (!in) {
+      if (waysOnly) {
+        std::fprintf(stderr, "practise: PJ_SINGER_PRACTICE_ONLY=ways requires an existing readable %s\n", outPath);
+        return 1;
+      }
+    } else {
+      char line[512];
+      while (std::fgets(line, sizeof line, in)) old.push_back(line);
+      const bool readErr = std::ferror(in) != 0;
+      std::fclose(in);
+      if (readErr) {
+        std::fprintf(stderr, "practise: error reading %s\n", outPath);
+        return 1;
+      }
+    }
+    if (waysOnly && std::find(old.begin(), old.end(), std::string(kWaysBegin)) == old.end()) {
+      std::fprintf(stderr, "practise: %s does not contain the kSingerWay section required for PJ_SINGER_PRACTICE_ONLY=ways\n", outPath);
+      return 1;
+    }
+  }
+  std::vector<int> selectedVoices;
+  for (int vi = 0; vi < kNVoices; ++vi)
+    if (onlyVi < 0 || vi == onlyVi) selectedVoices.push_back(vi);
+  gLearnRounds = voicesMode || waysOnly ? 1 : 3;
+  if (!waysOnly) {
+    std::fprintf(stderr, "the singers learn their folds' tension (a scale each)...\n");
+    const auto t0 = std::chrono::steady_clock::now();
+    std::atomic<size_t> nextV{0};
+    const int nThreads = std::min<int>(jobs, int(selectedVoices.size()));
+    std::vector<std::thread> pool;
+    for (int t = 0; t < nThreads; ++t)
+      pool.emplace_back([&] {
+        for (;;) {
+          const size_t idx = nextV.fetch_add(1);
+          if (idx >= selectedVoices.size()) return;
+          knownOf(selectedVoices[idx]);
+        }
+      });
+    for (std::thread& th : pool) th.join();
+    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::fprintf(stderr, "  (%zu voice(s) learnt in %.1f s on %d thread(s))\n", selectedVoices.size(), secs, nThreads);
+  } else {
+    for (int vi : selectedVoices) knownOf(vi);
+  }
   // The lengths the ways are practised at (the author, 2026-11-27: "the singers for voice-lead could practice
   // intervals and slurs"): a song's notes. The ways first practised, all on half-second notes, put a song's
   // short notes out of tune.
   static const int kWayMs[] = {120, 200, 270, 350, 600};  // (about 0.3 s a note's beginning changes most: two lengths there)
   static const int kWayStep[] = {1, 2, 3, 4, 5, 7, 9, 12};
-  for (int vi = 0; vi < kNVoices; ++vi) {
-    if (only && std::strcmp(only, kVoices[vi].name) != 0) continue;
-    gLearnRounds = std::getenv("PJ_SINGER_PRACTICE_VOICES_MODE") || waysOnly ? 1 : 3;
-    knownOf(vi);
+  for (int vi : selectedVoices) {
     const int kLow = kVoices[vi].lo, kHigh = kVoices[vi].hi;
     if (!waysOnly)
       for (int key = kLow; key <= kHigh; ++key)
@@ -6860,6 +7213,14 @@ int JazzSinger::practise(const char* outPath, int jobs) {
       for (int key = kLow; key <= kHigh; key += 4) cases.push_back({vi, 2, key, 0, ms});
     }
   }
+  // Shuffle cases deterministically before worker sharding so the 6-vowel inner loop does not alias with jobs.
+  {
+    Rng shuf(0x5072616374696365ULL);
+    for (size_t i = cases.size(); i > 1; --i) {
+      const size_t j = size_t(shuf.next() % i);
+      std::swap(cases[i - 1], cases[j]);
+    }
+  }
   // Sings one or two notes (0.45 s each; the second direct, "dah dah", or slurred, "dah-ah") and
   // returns the sound, with where each note's sung part begins in it (s).
   // ms2 > 0: as in a song. "dah", a quarter of a second, then the note practised (key2), ms2 long, slurred
@@ -6870,71 +7231,53 @@ int JazzSinger::practise(const char* outPath, int jobs) {
   // weight2: its weight.
   auto sing2 = [](int vi, int key1, int key2, int kind, char vowel1, char vowel2, const Way* w, bool noteSet, const SingerTrim* note, bool plain,
                   std::vector<double>* at, double ms2 = 0, std::vector<double>* firstAt = nullptr, char cons2 = 'd', float weight2 = 0.5f) {
-    JazzSinger js;
-    js.voice_ = vi;
     const bool song = ms2 > 0;
     const int q = kind == 2 ? 0 : 1;  // (as in a song: the note practised)
     const int n = song ? q + 2 : key2 >= 0 ? 2 : 1;
-    js.note_.resize(n);
-    js.syl_.assign(n, Syllable());
+    JazzSinger js;
+    js.initScratch(vi, kJazz, n, 0.5f);
+    std::vector<double> vowelMs(size_t(n), 450.0), restMs(size_t(n), 0.0);
     if (song) {
-      std::vector<double> vowelMs(n), restMs(n, 0.0);
       double t = 0;
       for (int j = 0; j < n; ++j) {
         const char cons = j != q ? 'd' : cons2;
-        vowelMs[j] = j < q ? 250 : j == q ? ms2 : 100;
+        vowelMs[size_t(j)] = j < q ? 250 : j == q ? ms2 : 100;
         if (j > 0 && cons) t += 0.07;
-        js.note_[j].on = t;
-        t += vowelMs[j] / 1000;
-        js.note_[j].off = t;
-        js.note_[j].key = j < q ? key1 : key2;
-        js.syl_[j].cons[0] = cons;
-        js.syl_[j].nucleus = j < q ? vowel1 : j == q ? vowel2 : '@';
+        js.note_[size_t(j)].on = t;
+        t += vowelMs[size_t(j)] / 1000;
+        js.note_[size_t(j)].off = t;
+        js.note_[size_t(j)].key = j < q ? key1 : key2;
+        js.syl_[size_t(j)].cons[0] = cons;
+        js.syl_[size_t(j)].nucleus = j < q ? vowel1 : j == q ? vowel2 : '@';
       }
-      js.weight_.assign(n, 0.5f);
-      js.weight_[q] = weight2;
-      js.wordStart_.assign(n, 0);
-      js.play_.assign(n, 0.0f); js.bright_.assign(n, 0.0f); js.mischief_.assign(n, 0.0f);
-      js.playV_.assign(n, 0.0f); js.brightV_.assign(n, 0.0f);
-      js.flip_.assign(n, 0); js.again_.assign(n, 0);
-      js.style_ = kJazz;
-      js.wordStart_[0] = 1;
-      js.phrase_.push_back(Phrase{0, n, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
+      js.weight_[size_t(q)] = weight2;
       js.tryWay_ = w;
       js.tryWayAt_ = q;
       js.noLevel_ = true;
       js.plain_ = true;
-      double lead = 0;
-      std::vector<double> first;
-      if (firstAt && !firstAt->empty()) first = *firstAt;
-      else js.take(js.phrase_[0], vowelMs, restMs, {}, &first, &lead);
-      if (firstAt) *firstAt = first;
-      return js.take(js.phrase_[0], vowelMs, restMs, first, at, &lead);
+    } else {
+      js.note_[0].on = 0; js.note_[0].off = n == 2 ? 0.45 : 0.5; js.note_[0].key = key1;
+      js.syl_[0].cons[0] = 'd'; js.syl_[0].nucleus = vowel1;
+      if (n == 2) {
+        js.note_[1].on = 0.45; js.note_[1].off = 0.9; js.note_[1].key = key2;
+        js.syl_[1].cons[0] = kind == 1 ? 'd' : 0; js.syl_[1].nucleus = vowel2;
+        if (kind == 1) vowelMs[0] = 380;
+      } else vowelMs[0] = 500;
+      js.tryWay_ = w;
+      js.tryNote_ = note;
+      js.tryNoteSet_ = noteSet;
+      js.noLevel_ = true;  // (heard as the voice gives it)
+      js.plain_ = plain && !w;  // (an interval is practised with the notes' own ways in)
     }
-    js.note_[0].on = 0; js.note_[0].off = n == 2 ? 0.45 : 0.5; js.note_[0].key = key1;
-    js.syl_[0].cons[0] = 'd'; js.syl_[0].nucleus = vowel1;
-    std::vector<double> vowelMs(n, 450.0), restMs(n, 0.0);
-    if (n == 2) {
-      js.note_[1].on = 0.45; js.note_[1].off = 0.9; js.note_[1].key = key2;
-      js.syl_[1].cons[0] = kind == 1 ? 'd' : 0; js.syl_[1].nucleus = vowel2;
-      if (kind == 1) vowelMs[0] = 380;
-    } else vowelMs[0] = 500;
-    js.weight_.assign(n, 0.5f);
-    js.wordStart_.assign(n, 0);
-    js.play_.assign(n, 0.0f); js.bright_.assign(n, 0.0f); js.mischief_.assign(n, 0.0f);
-    js.playV_.assign(n, 0.0f); js.brightV_.assign(n, 0.0f);
-    js.flip_.assign(n, 0); js.again_.assign(n, 0);
-    js.style_ = kJazz;
-    js.wordStart_[0] = 1;
-    js.phrase_.push_back(Phrase{0, n, 0, 0, 0, 0, 0, 0, 0, 0, {}, {}, false});
-    js.tryWay_ = w;
-    js.tryNote_ = note;
-    js.tryNoteSet_ = noteSet;
-    js.noLevel_ = true;  // (heard as the voice gives it)
-    js.plain_ = plain && !w;  // (an interval is practised with the notes' own ways in)
     double lead = 0;
     std::vector<double> first;
-    js.take(js.phrase_[0], vowelMs, restMs, {}, &first, &lead);
+    if (song && firstAt && !firstAt->empty()) first = *firstAt;
+    else {
+      js.dry_ = true;
+      js.take(js.phrase_[0], vowelMs, restMs, {}, &first, &lead);
+      js.dry_ = false;
+    }
+    if (song && firstAt) *firstAt = first;
     return js.take(js.phrase_[0], vowelMs, restMs, first, at, &lead);
   };
   // A held note as heard: how far off it sits (the median of its middle, cents; 1e9: no pitch),
@@ -7026,7 +7369,8 @@ int JazzSinger::practise(const char* outPath, int jobs) {
           const double f = k * kFs / N;
           if (f < 100 || f > 12000) continue;
           const double hn = std::max(1.0, std::round(f / f0));
-          (std::fabs(f - hn * f0) < std::max(12.0, 0.012 * hn * f0) ? har : rest) += std::norm(a[k]);
+          const double tol = std::min(std::max(12.0, 0.012 * hn * f0), 0.25 * f0);
+          (std::fabs(f - hn * f0) < tol ? har : rest) += std::norm(a[k]);
         }
         h.clean = std::clamp(10 * std::log10((har + 1e-30) / (rest + 1e-30)), -20.0, 40.0);
       }
@@ -7129,19 +7473,20 @@ int JazzSinger::practise(const char* outPath, int jobs) {
   // the swinging part thins above it sing its whole range best: every second note on three vowels
   // (opened where the pitch passes them), by ear alone; the misses, the unsteadiness, the notes
   // with no pitch and the unevenness of the level from note to note counted. Prints the best.
-  if (std::getenv("PJ_SINGER_PRACTICE_VOICES_MODE")) {
+  if (voicesMode) {
     struct Try { int vi; float mass, knee, power; };
     std::vector<Try> tries;
-    for (int vi = 0; vi < kNVoices; ++vi) {
-      if (only && std::strcmp(only, kVoices[vi].name) != 0) continue;
+    for (int vi : selectedVoices) {
       for (float m : {0.35f, 0.5f, 0.7f, 1.0f, 1.4f})
         for (float k : {0.5f, 0.7f, 1.0f, 1.3f})
           for (float pw : {1.0f, 1.5f, 2.0f, 2.5f}) tries.push_back({vi, kVoices[vi].mass * m, kVoices[vi].kneeHz * k, pw});
     }
-    const std::string part = std::string(outPath) + ".voices";
+    const std::string part = destPath + ".voices." + std::to_string(getpid()) + ".";
     std::vector<pid_t> kids;
+    bool ok = true;
     for (int k = 0; k < jobs; ++k) {
       const pid_t pid = fork();
+      if (pid < 0) { std::perror("fork"); ok = false; break; }
       if (pid == 0) {
         std::FILE* f = std::fopen((part + std::to_string(k)).c_str(), "w");
         if (!f) _exit(1);
@@ -7173,7 +7518,13 @@ int JazzSinger::practise(const char* outPath, int jobs) {
       }
       kids.push_back(pid);
     }
-    for (pid_t pid : kids) { int st = 0; waitpid(pid, &st, 0); }
+    for (pid_t pid : kids) {
+      int st = 0;
+      waitpid(pid, &st, 0);
+      ok = ok && WIFEXITED(st) && WEXITSTATUS(st) == 0;
+      if (WIFSIGNALED(st)) std::fprintf(stderr, "a voices worker ended on signal %d\n", WTERMSIG(st));
+      else if (WIFEXITED(st) && WEXITSTATUS(st)) std::fprintf(stderr, "a voices worker ended with status %d\n", WEXITSTATUS(st));
+    }
     struct Row { int vi; float mass, knee, power, score; int mute; float miss, sway; };
     std::vector<Row> rows;
     for (int k = 0; k < jobs; ++k) {
@@ -7184,6 +7535,8 @@ int JazzSinger::practise(const char* outPath, int jobs) {
       std::fclose(f);
       std::remove((part + std::to_string(k)).c_str());
     }
+    if (rows.size() < tries.size())
+      std::fprintf(stderr, "voices search incomplete: %zu of %zu combinations were not heard\n", tries.size() - rows.size(), tries.size());
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.vi != b.vi ? a.vi < b.vi : a.score < b.score; });
     int last = -1, shown = 0;
     for (const Row& r : rows) {
@@ -7198,9 +7551,9 @@ int JazzSinger::practise(const char* outPath, int jobs) {
         std::printf("%-12s   best %d: mass %.2f knee %.0f Hz power %.1f: score %.1f, %d notes without pitch, miss %.1f c, sway %.1f c\n", kVoices[r.vi].name, shown,
                     r.mass, r.knee, r.power, r.score, r.mute, r.miss, r.sway);
     }
-    return 0;
+    return ok && rows.size() == tries.size() ? 0 : 1;
   }
-  const std::string out = outPath;
+  const std::string partPrefix = destPath + ".part." + std::to_string(getpid()) + ".";
   std::vector<std::string> trims, ways;
   struct Sum { double tb = 0, ta = 0, lb = 0, la = 0, rb = 0, ra = 0, eb = 0, ea = 0, hb = 0, ha = 0, press = 0; int nt = 0, ntb = 0, opened = 0, mute = 0; };
   Sum sum[kNVoices];
@@ -7216,7 +7569,7 @@ int JazzSinger::practise(const char* outPath, int jobs) {
     const pid_t pid = fork();
     if (pid < 0) { std::perror("fork"); return 1; }
     if (pid == 0) {
-      std::FILE* f = std::fopen((out + ".part" + std::to_string(k)).c_str(), "w");
+      std::FILE* f = std::fopen((partPrefix + std::to_string(k)).c_str(), "w");
       if (!f) _exit(1);
       size_t turn = 0;
       for (size_t i = 0; i < cases.size(); ++i) {
@@ -7294,7 +7647,7 @@ int JazzSinger::practise(const char* outPath, int jobs) {
   }
   if (!ok) { std::fprintf(stderr, "the singer's practice: a worker failed\n"); return 1; }
   for (int k = 0; k < jobs; ++k) {
-    const std::string part = out + ".part" + std::to_string(k);
+    const std::string part = partPrefix + std::to_string(k);
     std::FILE* f = std::fopen(part.c_str(), "r");
     if (!f) continue;
     char line[256];
@@ -7333,49 +7686,43 @@ int JazzSinger::practise(const char* outPath, int jobs) {
   }  // (phase)
   std::sort(trims.begin(), trims.end());
   std::sort(ways.begin(), ways.end());
-  static const char kWaysNote[] = "// Ways: {voice, kind (0 slurred, 1 with a consonant, 2 begun anew), from key, interval, leaveMs, arriveMs, over, overMs, dipDb, the note's length (ms)}.\n";
-  static const char kWayStruct[] = "struct SingerWay { int voice, kind, from, interval; float leaveMs, arriveMs, over, overMs, dipDb; int ms = 450; };\n";
-  static const char kWaysBegin[] = "static const SingerWay kSingerWay[] = {\n";
-  // (one voice practised: the other voices' ways stay as they are in the file, if practised by length as these)
-  std::vector<std::string> old;
-  {
-    std::FILE* in = std::fopen(outPath, "r");
-    char line[512];
-    while (in && std::fgets(line, sizeof line, in)) old.push_back(line);
-    if (in) std::fclose(in);
-  }
   auto isWayRow = [](const std::string& l, int* voice) {  // (a row with the note's length: ten numbers)
     int kind, from, iv, ms;
     float f5[5];
     return std::sscanf(l.c_str(), " {%d, %d, %d, %d, %ff, %ff, %ff, %ff, %ff, %d}", voice, &kind, &from, &iv, &f5[0], &f5[1], &f5[2], &f5[3], &f5[4], &ms) == 10;
   };
-  if (only) {
+  if (onlyVi >= 0) {
     bool in = false;
     for (const std::string& l : old) {
       int voice = -1;
       if (l == kWaysBegin) in = true;
       else if (in && l.compare(0, 2, "};") == 0) in = false;
-      else if (in && isWayRow(l, &voice) && std::strcmp(kVoices[voice].name, only) != 0) ways.push_back(l.substr(0, l.size() - 1));
+      else if (in && isWayRow(l, &voice)) {
+        if (voice < 0 || voice >= kNVoices)
+          std::fprintf(stderr, "practise: ignoring kSingerWay row with out-of-range voice index %d\n", voice);
+        else if (voice != onlyVi)
+          ways.push_back(l.substr(0, l.size() - 1));
+      }
     }
     std::sort(ways.begin(), ways.end());
   }
   // (... and the other voices' notes and folds' tension too: one voice's folds changed should not cost the others
   // their practice, 2026-11-28)
   std::vector<std::string> keptTrims, keptKnown;
-  if (only && !waysOnly) {
+  if (onlyVi >= 0 && !waysOnly) {
     int sec = 0;  // 1: the notes, 2: the tension
     for (const std::string& l : old) {
       int voice = -1, key = 0;
       if (l.compare(0, 37, "static const SingerTrim kSingerTrim[]") == 0) sec = 1;
       else if (l.compare(0, 39, "static const SingerKnown kSingerKnown[]") == 0) sec = 2;
       else if (l.compare(0, 2, "};") == 0) sec = 0;
-      else if (sec && std::sscanf(l.c_str(), " {%d, %d,", &voice, &key) == 2 && voice >= 0 && voice < kNVoices && key > 0 &&
-               std::strcmp(kVoices[voice].name, only) != 0)
+      else if (sec && std::sscanf(l.c_str(), " {%d, %d,", &voice, &key) == 2 && voice >= 0 && voice < kNVoices && key > 0 && voice != onlyVi)
         (sec == 1 ? keptTrims : keptKnown).push_back(l.substr(0, l.size() - 1));
     }
   }
-  std::FILE* f = std::fopen(outPath, "w");
-  if (!f) { std::perror(outPath); return 1; }
+  const std::string tmp = destPath + ".tmp." + std::to_string(getpid());
+  std::FILE* f = std::fopen(tmp.c_str(), "w");
+  if (!f) { std::perror(tmp.c_str()); return 1; }
   if (waysOnly) {  // (the file as it was, but for the ways)
     bool in = false;
     for (const std::string& l : old) {
@@ -7391,7 +7738,6 @@ int JazzSinger::practise(const char* outPath, int jobs) {
       else if (l.compare(0, 16, "struct SingerWay") == 0) std::fputs(kWayStruct, f);
       else std::fputs(l.c_str(), f);
     }
-    std::fclose(f);
   } else {
   std::fprintf(f, "// What the lead singer has practised (./pajupilli -singer-practice writes this file; src/jazzsinger.h).\n");
   std::fprintf(f, "// voice:");
@@ -7410,14 +7756,17 @@ int JazzSinger::practise(const char* outPath, int jobs) {
   std::fprintf(f, "// What each voice knows of its folds: {voice, key, the tension the pitch takes (x), how loud it comes out (dB, as the ear weighs it)}.\n");
   std::fprintf(f, "struct SingerKnown { int voice, key; float tension, levelDb; };\nstatic const SingerKnown kSingerKnown[] = {\n");
   for (const std::string& r : keptKnown) std::fprintf(f, "%s\n", r.c_str());
-  for (int vi = 0; vi < kNVoices; ++vi) {
-    if (only && std::strcmp(only, kVoices[vi].name) != 0) continue;
+  for (int vi : selectedVoices) {
     const Known& kn = knownOf(vi);
     for (size_t k = 0; k < kn.tension.size(); ++k)
       std::fprintf(f, "    {%d, %d, %.4ff, %.1ff},\n", vi, kVoices[vi].lo - kMapPad + int(k), kn.tension[k], kn.levelDb[k]);
   }
   std::fprintf(f, "    {-1, 0, 1, 0},\n};\n");
-  std::fclose(f);
+  }
+  if (std::ferror(f) | std::fclose(f) || std::rename(tmp.c_str(), destPath.c_str()) != 0) {
+    std::remove(tmp.c_str());
+    std::fprintf(stderr, "practise: failed to write %s\n", destPath.c_str());
+    return 1;
   }
   for (int vi = 0; vi < kNVoices; ++vi) {
     const Sum& q = sum[vi];
@@ -7435,7 +7784,7 @@ int JazzSinger::practise(const char* outPath, int jobs) {
     std::printf("%-12s %-16s notes of %3d ms: %3d ways, %3d of them aimed; off the note by %4.1f -> %4.1f c over the note, %4.1f -> %4.1f c over its first 80 ms\n",
                 kVoices[std::get<0>(it.first)].name, kKindName[std::get<1>(it.first)], std::get<2>(it.first), q.n, q.aimed, q.mb / q.n, q.ma / q.n, q.eb / q.n, q.ea / q.n);
   }
-  std::printf("wrote %s; build again to use it\n", outPath);
+  std::printf("wrote %s; build again to use it\n", destPath.c_str());
   return 0;
 }
 

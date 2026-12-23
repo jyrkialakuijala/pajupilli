@@ -9,11 +9,20 @@
 //     is a shorter touch; slurs keep the reed going; a soft key from silence is
 //     a breath attack (the reed starts on the breath alone).
 //   - Vibrato: from the breath (oboe, bassoon, duduk, shawm) or the jaw
-//     (saxophones: the lip force pulses); clarinets play it straight unless
-//     the knob asks.
+//     (saxophones: the lip force pulses); clarinets play straight, but for a
+//     file's mod wheel, in jazz, and in maqam, iqa', flamenco and tango pieces
+//     (PJ_CLAR_FOLK_VIB=0: not in those four).
+//   - The duduk's companion: in -play a second player holds the piece's tonic
+//     under it, the dam drone (PJ_DUDUK_DAM: auto, the default, in -play alone
+//     and where the tonic is known; on: always, at the tonic, or A3 where none is
+//     known; off; or a MIDI key 36 .. 72, always there. PJ_DUDUK_DAM_TONIC=0:
+//     A3 whatever the tonic). Its slow deep vibrato is -play's too
+//     (PJ_DUDUK_EXPRESS: 1; 2 always, 0 never). The pipes below (Drone,
+//     PJ_DRONE_GAIN) are the bagpipe's alone.
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "drone.h"
 #include "heldaim.h"
@@ -26,12 +35,18 @@ namespace pajupilli {
 class ReedPlayer : public WindPlayer {
  public:
   explicit ReedPlayer(Reed& r);
+  ~ReedPlayer() override;
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
-  double bendCents() const override;  // the wheel's bend the ear aims for (cents)
+  // (bendCents() stays the base's 0: the wheel is the lips' roll, how far it bends is the instrument's, bendRange, and a
+  // file's bend range is not read)
+  double bendNow() const;  // the bend asked now, the wheel's and a scoop's, that the ear aims for (cents)
+  void bendRange(double* down, double* up) const;  // how far the lips (a clarinet's fingers too) bend it, cents a unit of roll
   double scoopNow() const;   // a scoop's roll now (src/reedplayer.cc)
   double scoopAmt_ = 0, scoopRise_ = 0.08;
-  Rng scoopRng_{streamSeed(Stream::kReedScoop, 0)};  // (its own draws: a scoop chosen or not leaves the player's other randomness as it was)
+  double sinceScoop_ = 1e9;  // (s since the scoop or the meend began: a slur starts one too, and leaves sinceOn_ running)
+  Rng kanRng_{streamSeed(Stream::kReedKan, 0)};      // (the shehnai's touched grace notes)
+  Rng scoopRng_{streamSeed(Stream::kReedScoop, 0)};  // (a saxophone's scoops, the shehnai's glides, the bagpipe's grips: no instrument has two of them; its own draws: a scoop chosen or not leaves the player's other randomness as it was)
   double pitchTrim() const override;
   void setHold(bool h) override;
   void render(float* out, int n) override;
@@ -46,7 +61,7 @@ class ReedPlayer : public WindPlayer {
   bool voiceSnap_ = false;  // a rung voiced start: the mouth set at once (PJ_REED_VOICESNAP)
   double kRingT_ = 0.002;
   bool rings(int from, int to) const;  // a slur down onto a note the old one is a harmonic of
-  bool voicedNote(int note) const;  // a voiced top note (ReedParams::voiceFrom), not rung by the register's start
+  bool voicedNote(int note) const;  // a voiced top note (ReedParams::voiceFrom); not rung by the register's start, primeOf
   double voicedLo(int m) const;  // a voiced note's softest dynamics (PJ_REED_VOICEFLOOR)
   double leapRing(int from, int to, double gap) const;  // the clarinet's leap down out of its clarion, the bassoon's slur into its tenor (s of tongue)
   double primeOf(int note) const;  // the skilled start's ring (m^3/s; 0: none)
@@ -85,6 +100,18 @@ class ReedPlayer : public WindPlayer {
   int graceN_ = 0, graceIdx_ = 0;
   bool primePending_ = false;  // the start's ring of the air column, at the tongue's release
   double playedDyn_ = 0.5;
+  // Where the note's pitch is known to lie (cents) at the dynamics and the lips' correction now: the calibration's.
+  double knownCents(bool ear) const;
+  // Diagnosis (PJ_REED_TONGUE_TRACE=1): each line begun the same way, the time, the instrument, the seat, the note's
+  // ordinal and key; why a slur became a touch of the tongue; the time a note has sounded out of the ear's range.
+  static bool tracing();
+  std::string traceHead() const;
+  long long notes_ = 0, strayNotes_ = 0;
+  mutable int holesFit_ = -1;  // (PJ_HOLES: -1 not looked at yet, 1 it fits this instrument, 0 not)
+  const char* slurWhy_ = "";
+  int slurFrom_ = -1;
+  double strayT_ = 0, strayErr_ = 0;
+  void strayEnd();
   double trimHeard_ = 0;  // (pitchTrim: what the ear hears beyond what is known of the note, cents)
   int trimNote_ = -1;
   double kEarStart_ = 0, kEarRange_ = 120, kDynLip_, kRollLip_;
@@ -110,8 +137,12 @@ class ReedPlayer : public WindPlayer {
   int fallStep_ = 0;
   // Armenian duduk expressive phrase-end falling sob (PJ_DUDUK_EXPRESS=1, OrchestraReview World p.2518).
   double sobLeft_ = 0, sobDur_ = 0.085;
-  // (a key outside the written range said once per voice, lens review T7fbffa59)
-  bool droppedSaid_ = false;
+  // (keys outside the written range: the first said, the rest counted and said at the end)
+  int dropped_ = 0, dropLo_ = 127, dropHi_ = 0;
+  double dropAt_ = 0;  // (the last one's time, s)
+  int askedVel_ = 0;  // (the key's velocity as it came, before the note's calibrated range: the trace)
+  const char *ways_ = "", *startWays_ = "";  // (whose practised slurs, and whose starts, it plays: PJ_REED_KIN)
+  const char* holesOf(int key) const;
   // Active fingering during wide clarinet glissando bends (PJ_CLAR_GLISS_BEND).
   int glissFing_ = -1;
 };

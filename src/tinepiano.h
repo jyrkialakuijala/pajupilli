@@ -27,16 +27,21 @@
 //
 // The electronics (one for the instrument): the harp (the coils in groups of three, 24 groups in
 // series: R 1.4 kOhm, L 0.65 H, with the cable's capacitance) into its load; then
-//   - a Suitcase (default): the Peterson preamp's input (27 kOhm: the harp's corner near 5 kHz),
+//   - a Suitcase: the Peterson preamp's input (27 kOhm: the harp's corner near 5 kHz),
 //     its tone at the centre, the stereo vibrato (a square-wave oscillator lighting two lamps in
 //     antiphase, each lamp's filament heating and cooling, each CdS cell following its light fast
 //     and letting go slowly, shunting its channel), the power amplifier on its unregulated supply
 //     (sagging under bass chords, clipping), and the 4 x 12 in cabinet; or
 //   - a Stage (PJ_TINEPIANO_SUITCASE=0): the harp into its 10 kOhm volume pot, straight out (DI).
-// What is recorded is the style's (research/electric_pianos.md 9; the director's reading): in
-// jazz, pop, R&B, soul the Suitcase's preamp direct (the studio's way: its vibrato wide and clean,
-// the low end whole, no hiss); in rock, funk and blues a Stage into a clean valve 2 x 12 combo,
-// miked, 70 %, its DI 30 % under it (the amp's grit and air, the DI's weight and attack).
+// What is recorded, one of five (the numbers are PJ_TINEPIANO_OUT's, the names the command line's), is the style's
+// (research/electric_pianos.md 9; the director's reading), the first of these that fits:
+//   jazz: 0 preamp, the Suitcase's preamp direct (the studio's way: its vibrato wide and clean, the low end whole, no hiss);
+//   a small band or a ballad (rotaryRoom()): 4 leslie, a Stage into two rotary cabinets, heard in the room by its
+//     microphones (PJ_ROTARY_MICS=close: their own close ones), no DI;
+//   rock, funk and blues: 3 combo, a Stage into a clean valve 2 x 12 combo, miked, 70 %, its DI 30 % under it (the amp's
+//     grit and air, the DI's weight and attack);
+//   else (pop, R&B, soul): 0 preamp, the default.
+// Only asked for: 1 suitcase, the whole of it with its power amplifier and 4 x 12 in; 2 di, a Stage straight in.
 // A trace of mains hum through the harp's groups (PJ_TINEPIANO_HUM); in the Suitcase the
 // unregulated supply's ripple at twice the mains, more under a heavy signal, and the vibrato's
 // lamp driver ticking at each edge of its square wave.
@@ -124,12 +129,7 @@ class TinePianoModel : public Tube {
   std::vector<Key> keys_;
   int awake_ = 0;
   double dt_;
-  // electronics: what is recorded (PJ_TINEPIANO_OUT; -1: the director's style chooses):
-  //   0 a Suitcase's preamp taken direct (its stereo vibrato, no power amp, no speakers);
-  //   1 the Suitcase whole, its 4 x 12 in heard; 2 a Stage straight in (a DI); 3 a Stage into a
-  //   clean valve 2 x 12 combo, miked, its DI under it (GuitarAmp's clean combo); 4 a Stage into
-  //   two rotary cabinets (the organ's two-cabinet set: src/rotary.h), their close microphones, no
-  //   DI (the mod wheel from 64: fast, as the organ's).
+  // electronics: what is recorded, 0 .. 4 (the table at the top of this file; PJ_TINEPIANO_OUT, under 0: the style's)
   int out_ = 0;
   LesliePair les_;
   double lesIn_ = 8;

@@ -62,7 +62,7 @@ std::string planKickLength(const KickLengthInput& in) {
   if (kMode <= 0) return no("PJ_KICK_LEN 0");
   if (std::strcmp(in.inst, "concert-bass-drum") == 0) return no("the orchestra's bass drum");
   if (in.classical || in.brushes || in.ballad) return no(in.classical ? "an orchestra" : in.brushes ? "brushes" : "a ballad");
-  if (open && (in.jazz || kMode < 2)) return no(in.jazz ? "a jazz kick, open" : "an open kick, not the studio's");
+  if (open && (in.jazz || kMode < 2)) return no(in.jazz ? "a jazz piece's kick, open whatever PJ_KICK_LEN says" : "an open kick, not the studio's");
   if (in.played && kMode < 2) return no(in.played);
   if (in.keys.size() != in.beats.size()) return no("the strokes' keys and beats differ in number");
   // The strokes, a doubled one (35 with 36, a flam) once.
@@ -105,7 +105,7 @@ std::string planKickLength(const KickLengthInput& in) {
                   in.inst, 1e3 * ring, g, 1e3 * g * beat);
     return b;
   }
-  static const double kForce = knob("PJ_KICK_LEN_BEATS", 0), kMs = knob("PJ_KICK_LEN_MS", 150) * 1e-3;
+  static const double kForce = knob("PJ_KICK_LEN_BEATS", 0), kMs = knobFrom("PJ_KICK_LEN_MS", 150, 0, true, "a length (ms)") * 1e-3;
   double v = 0;
   const char* name = "";
   if (kForce > 0) {
@@ -127,8 +127,8 @@ std::string planKickLength(const KickLengthInput& in) {
     }
   }
   if (v <= 0) {
-    std::snprintf(b, sizeof b, "  (the kick let ring, %s: no note value fits between 60 ms, its ring (%.0f ms) and the next (%.2f beats))\n",
-                  in.inst, 1e3 * ring, g);
+    std::snprintf(b, sizeof b, "  (the kick let ring, %s: no note value of 60 ms or more fits %sbefore the next (%.2f beats, %.0f ms))\n",
+                  in.inst, kHolds ? "" : "within its ring and ", g, 1e3 * g * beat);
     return b;
   }
   p.inst = in.inst;

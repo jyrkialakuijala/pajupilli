@@ -13,8 +13,9 @@
 //     it touches less.
 //   - The fingertip's loss: half the double bass's (2.4, 8.2.3), instead of the fret's x1.15.
 //   - The bridge pickup favoured (the neck one at half its volume; PJ_FRETLESS_PICKUP 1: the bridge
-//     alone, 2: both full, 3: the neck alone), the J network; into "fretless-di" (src/guitaramp.cc:
-//     an active DI 70 % with the Variamp's mid push, +3 dB at 800 Hz, the fliptop 30 %, an optical compressor at 3:1)
+//     alone, 2: both full, 3: the neck alone), the J network; into "fretless-di" (src/guitaramp.cc,
+//     PJ_FRETLESS_RIG: an active DI with the Variamp's mid push, +3 dB at 800 Hz, and the fliptop, an optical compressor at
+//     3:1; the DI's share bassDiShare(), 80 % in jazz and 20 % else, PJ_FRETLESS_BLEND over it; the preset's own 70 % is not used)
 //     and, if asked (PJ_FRETLESS_CHORUS 0..1, off as on a Sound Canvas), a bucket-brigade chorus:
 //     7 +- 2 ms at 0.6 Hz, the lows under 150 Hz dry, the right side's sweep inverted.
 // The player (3, 7.5): every stopped note is one quantity, the stopping finger's place in cents
@@ -28,9 +29,12 @@
 // over it for 40 ms or more: a slide, no new pluck (1-2 semitones 60 % of the time, 3-4 30 %;
 // PJ_FRETLESS_SLIDES 0 never, 2 always; never in a jazz trio's file), 60 ms + 35 ms a semitone,
 // a raised cosine. Notes above the board (D#4 up) as natural harmonics where one fits within
-// 20 c, else an octave down; PJ_FRETLESS_HARMONICS=1: from C4 up, harmonics wherever they fit.
+// 20 c, else, to D#5, as the octave harmonic touched over a stop an octave under (PJ_FRETLESS_ARTHARM=0: not), else an octave
+// down; PJ_FRETLESS_HARMONICS=1: from C4 up, harmonics wherever they fit.
 // The keys are acted on 60 ms after they come (PJ_FRETLESS_LEAD; -play moves them that much
-// earlier): the player sees whether the last key is held on over the next before it decides.
+// earlier): the player sees whether the last key is held on over the next before it decides. Live, and with -seq, the
+// wait is PJ_FRETLESS_WAIT (0): under 35 ms nothing of the last key's release is seen, so any key still down over the
+// next counts as held over it; a PJ_FRETLESS_LEAD under 0.035 does the same to -play.
 // The band (src/band.h, -play): each stopped note is tuned by ear against what the other channels
 // sound, within +-15 c: the choir's spectral rule (Ensemble::choirTune), the bass's own partials
 // (with its strings' stiffness) against each other note's family template, each pair of partials
@@ -72,8 +76,8 @@ class FretlessBassModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
+  BassTuning tuning_;  // (before the strings, which are built by it)
   Guitar g_;
-  BassTuning tuning_;
   unsigned voice_ = 0;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered

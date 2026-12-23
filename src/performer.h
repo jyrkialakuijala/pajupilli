@@ -1,16 +1,20 @@
 // A player of one instrument: turns keys into fingerings, breath, tongue and
 // lips. Written for the flutist (player.h) and the reed player (reedplayer.h), who share these
 // controls, the calibration trims and the ear; by now the common base of every instrument's player
-// (drums, pianos, strings, choirs, effects: Voice::makePlayer in voice.cc has the roster), so a
-// control that every player should answer belongs here, not in the flutist.
+// (drums, pianos, strings, choirs, effects: Voice::makePlayer in voice.cc has the roster). What belongs here:
+// whatever the voice, the ensemble or -play sends a player without knowing which it is, as a virtual that does nothing
+// for those it does not concern (a bow's, a pedal's, a wind's); and what most players share. What only one player's own
+// code calls belongs in that player.
 #pragma once
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include "bodycourse.h"
 #include "calibrate.h"
 #include "director.h"
+#include "instrument.h"
 #include "rng.h"
 #include "tube.h"
 #include "vibwheel.h"
@@ -55,9 +59,14 @@ class Performer {
   // e-drums send it (src/hihatinst.h). The rest do nothing with it.
   virtual void footController(double /*x*/) {}
   // (-play) A one-wind instrument whose keys' levels are their reeds' own voicing (the reed organ): the key's level
-  // (gmKeyDb, dB) is given to it as that, and its velocity, the wind, is left the file's. The rest: false.
+  // (gmKeyDb, dB) is given to it as that, and its velocity, the wind, is left the file's; likewise the players that pull or
+  // strike each key by its level (the double bass, the finger and pick basses, the guitars, the layered reversed cymbal). The
+  // rest: false. Asked only where velocityAsGain (src/instruments.cc) does not already give the level as a gain.
   virtual bool voicesKeys() const { return false; }
   virtual void voiceKey(int /*midi*/, double /*db*/) {}
+  // Unremapped file velocity for the next noteOn (used by multi-layer players like reverse-cymbal
+  // whose timbre blend tracks written velocity while level uses velocityRemap).
+  virtual void rawVelocity(int /*vel*/) {}
   // Its own breath wander, and its own vibrato and flutter: rate, phase and
   // depth differ from player to player, so an ensemble never pulses together.
   virtual void seed(unsigned s) = 0;
@@ -70,16 +79,16 @@ class Performer {
   // (-play) What the other channels sound (src/band.h; `self`: this part's channel, left out),
   // read at the start of each block; and what this player tunes its key to now (cents against
   // equal temperament), written back into it (0: a fixed pitch). The fretless bass listens.
+  // (the set is borrowed: it outlives the player, or is set to nullptr, no band, before it goes)
   virtual void setBand(const SoundingSet* /*band*/, int /*self*/) {}
   virtual double tuning(int /*key*/) const { return 0; }
-  // (-play) The director's cue for the next key (director.h): its vector of intentions. Here
-  // what every player can do with it: a harder or softer attack for the emphasis, the vibrato's
-  // depth and speed. A player that can do more (the bow's own vibrato and its delay) adds that.
-  // The level comes separately, block by block, as the breath (setBreath).
   // (-play) The next key's body velocity (a held part's, director.h Direction::bodyVel): its attack at the
   // key's velocity, the note's body at this one. A player whose velocity drives the whole note (the bow's
   // speed) lets it go to this after the attack; the others leave it to the voice's gain (src/ensemble.h).
   virtual void bodyNext(int velocity) { nextBody_ = velocity; }
+  // Force the next overlapping noteOn to take kArtGlide without overwriting lastVel_/velDynTarget_
+  // (used by brass-section pitch-bend semitone steps instead of encoding glide via magic velocity 30).
+  void forceGlideNext() { nextGlide_ = true; }
   // (-play) The next key's body planned over its length (src/bodycourse.h, before its bodyNext): a player that
   // carries the body's course takes it with the body; the rest keep the body's one level.
   virtual void bodyCourseNext(const BodyCourse& c) { nextCourse_ = c; }
@@ -89,14 +98,23 @@ class Performer {
   virtual void sforzandoNext(double hold, double tau) { nextSfzHold_ = hold, nextSfzTau_ = tau; }
   // (... a bowed sforzando under the file's ride: the next stroke bites, whatever its velocity; BowPlayer)
   virtual void sforzandoBite(double /*hard*/) {}
+  // (-play) The director's cue for the next key (director.h): its vector of intentions. Here
+  // what every player can do with it: a harder or softer attack for the emphasis, the vibrato's
+  // depth and speed. A player that can do more (the bow's own vibrato and its delay) adds that.
+  // The level comes separately, block by block, as the breath (setBreath).
+  // (It sets what setHardness, setVibrato and setVibratoRate set, and what it set stands until the next: -play cues every
+  // note, and no one uses both.)
   virtual void direct(const Cue& c) {
     cue_ = c;
     cued_ = true;
+    ++cueSeq_;
     hardness_ = std::clamp(1.0 + 0.7 * c.v[kCueAccent], 0.6, 1.9);
     vibDepth_ = 0.05 * c.v[kCueVibDepth] * (inst_.design ? inst_.design->reed.vibScale : 1.0);
-    vibRate_ = 5.0 * c.v[kCueVibRate];
+    vibRate_ = vibBase_ * c.v[kCueVibRate];
     vibFrom_ = WheelBloom::heard(c.v[kCueVibDelay]);
   }
+  void clearCue() { cue_ = Cue{}; cued_ = false; }
+  bool cued() const { return cued_; }
   // (live) An instrument's own use of the controller's knobs K1..K8 (k 0..7, x 0..1); true if it took
   // the knob (the Tonewheel's drawbars on K1-K4), false to leave it to the common map.
   virtual bool setKnob(int /*k*/, double /*x*/) { return false; }
@@ -136,25 +154,28 @@ class Performer {
   // singers who change their orientation slightly and project differently into the space they are in with
   // 'phrasing'"; src/performer.cc project): its model beams its highs (Tube::beamOn), and the player turns that beam
   // with the phrases. projectOn: from now on, its draws on `seed`; project: each block, after render, on its sound.
-  void projectOn(uint64_t seed);
+  void projectOn(std::uint64_t seed);
   void project(const float* out, int n);
   // (project's: a note being sung or played now, not its release; a player that keeps its note elsewhere says so)
   virtual bool projectSounding() const { return note_ >= 0 && blowing_; }
-  void setDynamics(double d) { dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)
-  void setBreath(double b) { breathCtl_ = b; }   // added to dynamics (joystick, pad pressure)
+  void setDynamics(double d) { if (std::isfinite(d)) dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)
+  void setBreath(double b) { if (std::isfinite(b)) breathCtl_ = b; }   // added to dynamics (joystick, pad pressure)
   // A file's breath controller (CC 2, 0..1) as the whole of the level, for an instrument that has one
   // (the accordion's bellows); false: not this one's.
   virtual bool breathController(double) { return false; }
-  void setPressureScale(double s) { pressScale_ = s; }  // multiplies the breath pressure (tests: -ramp)
-  void setVibrato(double depth) { vibDepth_ = depth; }  // fraction of lung pressure
-  void setVibratoRate(double hz) { vibRate_ = hz; }
-  void setLipRoll(double r) { roll_ = r; }       // -1 .. 1: pitch bend with the lips
-  void setNoise(double n) { noiseCtl_ = n; }     // breath noise multiplier
-  void setAir(double a) { air_ = a; }            // 0 focused .. 1 airy
-  void setWander(double w) { wander_ = w; }      // 0 machine-steady .. 1 natural .. 3 unsteady
-  void setBrightness(double b) { brightness_ = b; }  // jet offset / reed opening
-  void setFlutter(double depth) { flutter_ = depth; }  // 0 .. 1
-  void setHardness(double h) { hardness_ = h; }  // attack: 0.5 soft .. 2 hard
+  void setPressureScale(double s) { if (std::isfinite(s)) pressScale_ = s; }  // multiplies the breath pressure (tests: -ramp)
+  void setVibrato(double depth) { if (std::isfinite(depth)) vibDepth_ = depth; }  // fraction of lung pressure
+  void setVibratoRate(double hz) { if (std::isfinite(hz)) vibRate_ = hz; }
+  void setLipRoll(double r) { if (std::isfinite(r)) roll_ = r; }       // -1 .. 1: pitch bend with the lips
+  void setNoise(double n) { if (std::isfinite(n)) noiseCtl_ = n; }     // breath noise multiplier
+  void setAir(double a) { if (std::isfinite(a)) air_ = a; }            // 0 focused .. 1 airy
+  void setWander(double w) { if (std::isfinite(w)) { wander_ = w; straight_ = w <= 0; } }  // (0: a measured tone, also without the flutes' natural vibrato; PJ_WANDER=0 leaves that)  // 0 machine-steady .. 1 natural .. 3 unsteady
+  double wander() const { return wander_; }
+  void setStraight(bool s) { straight_ = s; }
+  bool straight() const { return straight_; }
+  void setBrightness(double b) { if (std::isfinite(b)) brightness_ = b; }  // jet offset / reed opening
+  void setFlutter(double depth) { if (std::isfinite(depth)) flutter_ = depth; }  // 0 .. 1
+  void setHardness(double h) { if (std::isfinite(h)) hardness_ = h; }  // attack: 0.5 soft .. 2 hard
   // The syllable a brass or reed player says into the instrument ("da", "ta", "te", "ti", "to",
   // "du"; "-": the player's own). The consonant is the tongue: -1 a soft "d" (a slower release,
   // the breath rising slower) .. 1 a hard "t". The vowel is the mouth, shaped by the tongue into
@@ -166,25 +187,30 @@ class Performer {
     vowelAmt_ = vowelHz > 0 ? amount : 0;
   }
   bool setSyllable(const char* s) {
-    double c = 0, hz = 0;
-    for (; *s; ++s) {
-      switch (*s) {
-        case 'd': c = -1; break;
-        case 't': c = 1; break;
-        case 'u': hz = 350; break;
-        case 'o': hz = 450; break;
-        case 'a': hz = 650; break;
-        case 'e': hz = 1100; break;
-        case 'i': hz = 1800; break;
-        case '-': break;
-        default: return false;
-      }
+    if (!s || !*s) return false;  // (nothing said: "-" is the way back to the player's own)
+    if (s[0] == '-' && s[1] == '\0') {
+      setSyllable(0, 0);
+      return true;
     }
+    double c = 0, hz = 0;
+    const char* p = s;
+    if (*p == 'd') { c = -1; ++p; }
+    else if (*p == 't') { c = 1; ++p; }
+    switch (*p) {
+      case 'u': hz = 350; ++p; break;
+      case 'o': hz = 450; ++p; break;
+      case 'a': hz = 650; ++p; break;
+      case 'e': hz = 1100; ++p; break;
+      case 'i': hz = 1800; ++p; break;
+      case '\0': break;
+      default: return false;
+    }
+    if (*p != '\0') return false;
     setSyllable(c, hz);
     return true;
   }
-  void setRelease(double s) { release_ = s; }    // breath release time (s)
-  void setFormantSpread(double s) { formantSpread_ = s; }  // synths: each key its own filter (0..1)
+  void setRelease(double s) { if (std::isfinite(s) && s > 0) release_ = s; }    // breath release time (s)
+  void setFormantSpread(double s) { if (std::isfinite(s)) formantSpread_ = s; }  // synths: each key its own filter (0..1)
 
   // Per-note corrections from calibration. cover: the pitch control of the
   // lips (a flute: the uncovered width; a duct: the breath; a reed: the lip
@@ -200,43 +226,64 @@ class Performer {
   // the tempered one; the ear tunes it from there (a chord's correction on top), not to the
   // tempered pitch. 0 for every other note.
   double ownCents[128] = {};
+  // earSlope: pitch sensitivity of embouchure control (`dcents / dcorr`, cents per log-control unit);
+  // finite and non-zero for calibrated notes (0 safely disables ear correction in listen()).
   float startOff[128][Calibration::kOffs] = {}, earSlope[128][Calibration::kOffs] = {};
   float coverCurve[128][Calibration::kCurve] = {};  // (Calibration::curve)
   void setCalibration(const Calibration& c) {
+    auto posOr = [](double v, double def) { return std::isfinite(v) && v > 0 ? v : def; };
+    auto finOr = [](double v, double def) { return std::isfinite(v) ? v : def; };
+    auto notNegOr = [](double v, double def) { return std::isfinite(v) && v >= 0 ? v : def; };
     for (int i = 0; i < 128; ++i) {
       // (i is a sounding key, as noteInfo takes it: noteInfo holds it to the written lo .. hi itself. A test of i
       // against lo .. hi here was the written range on a sounding key, off by the transposition.)
       const NoteInfo* ni = inst_.design ? noteInfo(inst_, i) : nullptr;
-      ownCents[i] = ni && ni->natural && c.ok[i] ? c.cents[i] : 0;
-      coverTrim[i] = c.cover[i];
-      coverLoTrim[i] = c.coverLo[i];
-      coverHiTrim[i] = c.coverHi[i];
-      dynLo[i] = c.dynLo[i];
-      dynHi[i] = c.dynHi[i];
-      pressTrim[i] = c.press[i];
-      jetTrim[i] = c.jet[i];
-      jetSoftTrim[i] = c.jetSoft[i];
-      dampTrim[i] = c.damp[i];
-      contactTrim[i] = c.contact[i];
-      lip2Trim[i] = c.lip2[i];
+      ownCents[i] = ni && ni->natural && c.ok[i] && std::isfinite(c.cents[i]) ? c.cents[i] : 0;
+      coverTrim[i] = posOr(c.cover[i], 1.0);
+      coverLoTrim[i] = posOr(c.coverLo[i], 1.0);
+      coverHiTrim[i] = posOr(c.coverHi[i], 1.0);
+      dynLo[i] = std::clamp(finOr(c.dynLo[i], 0.15), 0.0, 1.0);
+      dynHi[i] = std::clamp(finOr(c.dynHi[i], 1.0), 0.0, 1.0);
+      pressTrim[i] = posOr(c.press[i], 1.0);
+      jetTrim[i] = posOr(c.jet[i], 1.0);
+      jetSoftTrim[i] = finOr(c.jetSoft[i], 0.0);
+      dampTrim[i] = posOr(c.damp[i], 1.0);
+      // (0 is a setting here, not a missing value: the walk reached further without it. Taken for 1, 2026-12-22, the trumpet
+      // played 30 .. 45 c sharp on lips it had not learned.)
+      contactTrim[i] = float(notNegOr(c.contact[i], 1.0));
+      lip2Trim[i] = float(notNegOr(c.lip2[i], 1.0));
       fingering[i] = c.fingering[i];
-      for (int k = 0; k < Calibration::kOffs; ++k) { startOff[i][k] = c.off[i][k]; earSlope[i][k] = c.earSlope[i][k]; }
-      for (int k = 0; k < Calibration::kCurve; ++k) coverCurve[i][k] = c.curve[i][k];
+      for (int k = 0; k < Calibration::kOffs; ++k) {
+        startOff[i][k] = float(finOr(c.off[i][k], 0.0));
+        earSlope[i][k] = float(finOr(c.earSlope[i][k], 0.0));
+      }
+      for (int k = 0; k < Calibration::kCurve; ++k)
+        coverCurve[i][k] = std::isfinite(c.curve[i][k]) && c.curve[i][k] > 0 ? c.curve[i][k] : 0.0f;
     }
   }
   int sounding() const { return note_; }
   // What the instrument's length should add (cents) so that the note stands in tune whatever its
   // lips and its ear do now (a reed: Calibration::off; Voice uses it in a maqam).
+  // (only a voice resampled for its notes, Voice::bend_: a maqam, or a concert pitch off 440. At 440 in equal temperament
+  // the model is heard as it is, the lips' and the ear's tuning alone, and this is not asked.)
   virtual double pitchTrim() const { return 0; }
+  // (Voice: the model's sound is played back x r for the note now; 0: not resampled. For what must not move with it, a drone)
+  void resampled(double r) { resampled_ = r; }
+  // The gain the ensemble gives the block to come (its key's velocity and level, src/ensemble.cc): a sound of the
+  // voice's that is not the note's, the duduk's drone, is given back what it takes.
+  void outputGain(double g) { outGain_ = g; }
   double soundingAt() const { return note_ < 0 ? -1 : glideNote(); }  // (through a glide: between two keys)
   bool busy() const { return blowing_; }
   double vibrato() const { return vibDepth_; }
   // The mod wheel's vibrato depth (in vibDepth_'s units), and the deeper of it and the note's own.
   double wheelVib() const { return modWheel_ > 0 ? 0.1 * modWheel_ * (inst_.design ? inst_.design->reed.vibScale : 1.0) : 0.0; }
   double vibOrWheel() const { return modWheel_ > 0 ? std::max(vibDepth_, wheelVib()) : vibDepth_; }  // the vibrato knob's depth (setVibrato)
-  // Play this note `cents` off its tempered pitch, tuned by ear with the lips.
-  void setTuning(double cents) { ear_ = true; earCents_ = cents; }
-  void setEar(bool on) { ear_ = on; }  // listen and tune held notes with the lips
+  // Play `cents` off the tempered pitch, tuned by ear with the lips: from now until it is called again (0: tempered). The
+  // ear goes on with it, a player's that had none too (the bagpipe's: src/reedplayer.cc) and over PJ_REEDEAR=0.
+  void setTuning(double cents) { ear_ = true; if (std::isfinite(cents)) earCents_ = cents; }
+  void setTuningCents(double cents) { if (std::isfinite(cents)) earCents_ = cents; }  // (without altering ear_)
+  void setEar(bool on) { ear_ = on; if (!on) heardAge_ = 1e9; }  // listen and tune held notes with the lips
+  bool ear() const { return ear_; }
   double earCorr() const { return earCorr_; }  // (what the ear has trimmed the lips by now: log)
   const NoteInfo* info(int midi) const { return noteInfo(inst_, midi); }
   // The fingering the player uses: the calibration's choice.
@@ -245,7 +292,8 @@ class Performer {
     return a ? a : info(midi);
   }
   const Instrument& instrument() const { return inst_; }
-  // The last note-on's articulation (Performer::articulate), by name.
+  // The last note-on's articulation (Performer::articulate), by name: the common decision. A player may start the note
+  // otherwise (the shakuhachi's breath, a whistle's cut, a slur it could not practise: src/player.cc, reedplayer.cc).
   const char* articulation() const {
     static const char* const kNames[] = {"slur", "glide", "tongued legato", "du", "tu", "breath", "accent"};
     static_assert(sizeof(kNames) / sizeof(kNames[0]) == kArtAccent + 1, "a name for every Articulation");
@@ -263,13 +311,17 @@ class Performer {
   double vibFrom_ = 0;
   // The pitch of the note from a band-pass around it: each upward zero
   // crossing gives one period; corr (log of the pitch control) follows the
-  // error (dcents / dcorr = `slope`) with time constant tau (s), after `clock`
-  // seconds on the note.
+  // error (`slope` = dcents / dcorr, must be finite and non-zero; `tau` > 0 s)
+  // where `clock` is elapsed seconds on the current note at the end of this block
+  // (crossing times <= 20 ms are blanked; `clock * fs_ <= m` resets filter & crossing state).
   // Errors within +-dead cents are let be.
-  // Errors beyond +-range cents are another regime, not a matter for the lips: ignored.
+  // Errors beyond +-range cents are another regime, not a matter for the lips: ignored (neither corr nor heard_/heardAge_ updated).
   void listen(const float* x, int m, double& corr, double cents, double clock, double slope, double tau,
               double dead = 0, double range = 1e9);
   double heard_ = 0;  // the last error the ear measured (cents), 0 before
+  // ... and how long ago (s). A pitch over a fourth off the note's is not taken (another register), and heard_ stays.
+  double heardAge_ = 1e9;
+  bool heardNow() const { return note_ >= 0 && heardAge_ < 0.002 + 4 / noteFrequency(note_); }
   // The lips' (the cover trim's) setting for the note at dynamics dyn, between
   // the calibrated soft, mezzo-forte and loud settings (log).
   double coverAt(int note, double dyn) const;
@@ -286,20 +338,29 @@ class Performer {
   //     deliberate touch, not legato's ordinary spread): a portamento, the fingers sliding off
   //     and onto the holes (keys, valves half-way) while the lips follow,
   //     over ~60 ms + 25 ms per semitone, longer the softer the key; only
-  //     where the fingering lets the pitch glide (not a pan flute's pipes,
-  //     not a jet's register change on one fingering);
+  //     where the fingering lets the pitch glide (a pan flute runs over its pipes instead;
+  //     not a jet's register change on one fingering); a director's slide (kCueSlide, src/zahfa.h) at any velocity,
+  //     before the tongued legato where the pitch can glide;
   //   - no overlap, inside the release or a gap under 80 ms: "du" (a hard
   //     key: "tu");
   //   - from silence: a breath attack, "tu" or an accent by velocity.
+  // The same key again while it sounds (held by the pedal) is tongued: there is no interval to slur. No glide, a
+  // director's slide included, over more than kGlideSpan semitones, from the key before or from the pitch sounding: an
+  // octave, as far as one register's holes reach. The hard key's, the accent's and the "tu"'s limits are divided by
+  // hardness_ (a cue's accent raises it), the breath's by hardness_ where that is over 1 (breathBelow).
   enum Articulation { kArtSlur, kArtGlide, kArtTongueLegato, kArtDu, kArtTu, kArtBreath, kArtAccent };
   // Call at the note-on before note_ changes; overlap: a key still held (or the pedal).
   Articulation articulate(int midi, int velocity, bool overlap);
   Articulation decide(int midi, int velocity, bool overlap);
+  static constexpr int kGlideSpan = 12;
+  // The velocity under which a note from silence starts on the breath alone (a harder attack lowers it).
+  double breathBelow() const { return 35 / std::max(1.0, hardness_); }
   // Call at the last key's release (no key left, no pedal): a short note
   // (held under ~120 ms) ends with the tongue (staccato), a longer one with the breath.
-  void released();
+  // ago: how long before now the key was let go (a player that waited before it stopped: Player::cutWait_).
+  void released(double ago = 0);
   // Each block.
-  void tick(double dt) { now_ += dt; glideT_ += dt; stopClock_ += dt; }
+  void tick(double dt) { now_ += dt; glideT_ += dt; stopClock_ += dt; heardAge_ += dt; }
   bool gliding() const { return glideFrom_ >= 0 && glideT_ < glideDur_; }
   // Progress of the glide, 0 .. 1 (smooth).
   double glideMix() const;
@@ -315,17 +376,29 @@ class Performer {
   // note fades out along the glide (dropped at once, it jolts the lips).
   void glideEar() {
     earClock_ = 0;
+    heardAge_ = 1e9;
     earCorr_ = glideEar_ * (1 - glideMix());
+  }
+  // The ear begun anew (a new note, or what it heard turned NaN): listen()'s band-pass and
+  // crossing state back to rest, and nothing heard yet on this note. The correction itself
+  // is the caller's (it is not dropped here: that would jolt the lips, as in glideEar()).
+  void resetEar() {
+    bp1_ = bp2_ = prevBp_ = 0;
+    lastCross_ = -1;
+    heardAge_ = 1e9;
   }
   // The tongue's stop at a staccato release: multiplies the tongue's opening.
   double tongueStop() const { return stopping_ ? std::max(0.0, 1 - stopClock_ / 0.004) : 1; }
 
-  // (projectOn: the pose's state; projected: what the room last heard of it)
+  // (projectOn: the pose's state)
   bool project_ = false;
   Rng projRng_{streamSeed(Stream::kLeadProject)};
+  std::uint64_t projSeed_ = 0;  // (projectOn's, for PJ_PROJECT_LOG: the part and the player in it)
+  unsigned cueSeq_ = 0, projCueSeq_ = 0;
   double projSideTo_ = 0, projDown_[2] = {0.09, 0.09}, projSideS_[2] = {0, 0}, projDrift_ = 0;
-  double projPosed_[2] = {-1, -1}, projRest_ = 1e9, projOn_ = 0, projEnding_ = 0;  // (projEnding_: s since the phrase's end was cued)
+  double projPosed_[2] = {-1, -1}, projRest_ = 1e9, projEnding_ = 0;  // (projEnding_: s since the phrase's end was cued)
   int projNote_ = -1;
+  double projOnAt_ = -1e9;  // (the key last posed for: lastOnAt_)
   Tube& tube_;
   const Instrument& inst_;
   double fs_;
@@ -333,22 +406,27 @@ class Performer {
   bool blowing_ = false, hold_ = false;
   double pressScale_ = 1;
   double dyn_ = 0.5, breathCtl_ = 0, vibDepth_ = 0.0, vibRate_ = 5.0, roll_ = 0;
+  double vibBase_ = 5.0;  // (the instrument's own vibrato rate, Hz, that a cue's rate multiplies: the duduk's 4.1)
   double modWheel_ = 0;  // (setModWheel)
   double sylHard_ = 0, vowelHz_ = 0, vowelAmt_ = 0;  // (setSyllable)
   double noiseCtl_ = 1, brightness_ = 1, air_ = 0.35, wander_ = 1;
+  bool straight_ = false;  // (setWander(0): a steady tone to measure)
   double flutter_ = 0, hardness_ = 1, release_ = 0.030, formantSpread_ = 0;
   bool ear_ = false;
+  double resampled_ = 0;  // (resampled())
+  double outGain_ = 1;    // (outputGain())
   double earCents_ = 0, earCorr_ = 0, earClock_ = 0;
   double bp1_ = 0, bp2_ = 0, lastCross_ = -1, prevBp_ = 0;
   // Articulation.
   double now_ = 0, lastOnAt_ = -1e9, lastOffAt_ = -1e9, lastVel_ = 64;
-  int glideFrom_ = -1;
+  double glideFrom_ = -1;  // (a key, or between two: a glide begun in another)
   double glideCurve_ = 1;  // (a zahfa: > 1 lingers by the note it leaves, < 1 lets go early)
   double glideT_ = 1e9, glideDur_ = 0, holeGlide_ = 0, glideEar_ = 0;
+  bool nextGlide_ = false;
   // (a pan flute's glide: a run over the pipes between, src/player.cc; the note it left, -1: none asked)
   int runFrom_ = -1;
   bool stopping_ = false;
-  int lastArt_ = 0;
+  int lastArt_ = -1;  // (none decided yet)
   double stopClock_ = 1e9;
   double kRetongue_, kDvTongue_, kDvGlide_, kGlideVel_, kGlide_, kStaccato_, kDetache_;
 };

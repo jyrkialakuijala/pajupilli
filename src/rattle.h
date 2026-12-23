@@ -66,6 +66,18 @@ struct alignas(64) RattleBank {
     aPrev = 0;
   }
 
+  // Clear dynamic rattle state (on NaN/Inf recovery or air reset) while keeping geometry and constants.
+  void reset() {
+    for (int i = 0; i < n; ++i) {
+      const double m = invM[i] > 0 ? 1.0 / invM[i] : 0.8e-3;
+      yr[i] = k[i] > 0 ? -std::pow(m * g[i] / k[i], 2.0 / 3.0) : -1e-6;
+      yb[i] = vb[i] = vr[i] = s1[i] = s2[i] = fPrev[i] = df1[i] = df2[i] = 0;
+      rough[i] = 1;
+      touching[i] = true;
+    }
+    aPrev = 0;
+  }
+
   // One output sample: the board's acceleration a (m/s^2) now; returns the rattles' sound (N/s: the
   // shells' ring of the contact forces' change, to be scaled by the caller).
   double step(double a) {

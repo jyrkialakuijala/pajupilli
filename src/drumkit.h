@@ -6,6 +6,7 @@
 // toms, the hand drums and small percussion).
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,13 +22,17 @@ namespace pajupilli {
 struct Drum { const char* inst; int key; };
 // Which drummer plays. kBrush: the file's drum channel selects a Brush kit
 // (its program, as sent: 40 .. 47; XG uses the same numbers), or
-// PJ_KIT=brush asks for it: brushes, and key 40 is the held swirl. kJazz: a
-// jazz group (-play: the file has a piano and an upright bass): the brushed
-// snare. kStandard: the usual file: the stick snare.
+// PJ_KIT=brush asks for it: brushes, and key 40 is the held swirl. kJazz: its
+// program 32 .. 39, PJ_KIT=jazz, or (-play) a jazz group, a piano and an upright
+// bass in the file: the brushed snare. kStandard: the usual file: the stick snare.
 enum class Kit { kStandard, kJazz, kBrush };
 inline Kit kitFor(int program) {
   return program >= 40 && program <= 47 ? Kit::kBrush : program >= 32 && program <= 39 ? Kit::kJazz : Kit::kStandard;
 }
+// The drum machine's kit a program chooses, as GS numbers them from 0: 24 (Electronic), 25 (TR-808), 26 (Dance, and since
+// 2026-12-20 GS's TR-909, 30: src/drummachine.h); 0: none, the acoustic kits' (GS's other machines, its CR-78, TR-606 and
+// TR-707, 27 .. 29, and its Techno, 11, are not built: the Standard kit plays them).
+inline int machineKit(int program) { return program >= 24 && program <= 26 ? program : program == 30 ? 26 : 0; }
 bool brushKitWanted();
 // The live kit by PJ_KIT (drumkit.cc): the drummer and the kit program.
 void liveKit(Kit* kit, int* program);
@@ -42,15 +47,20 @@ bool orchestraKit(int program);
 int sfxKitKey(int gsKey);
 // The kit the piece is played with (-play: its drum channel's at the first stroke; live: the DrumKit's): its
 // drums' gains (drumGainDb, drumTrimDb) are that kit's.
-Kit& drumKitNow();
-// The stroke that sounds a key at the SoundFonts' level for this velocity, and the instrument's
-// gain (dB) that goes with it (drumkit.cc; tools/gmcompare.py kits --emit).
+// (This, the chosen kick and its tuning, its length's plan and which shaker plays for the triangle are the process's: one piece, or one
+// live kit, at a time. Written while the piece is planned, before a voice sounds; never reset: a second piece is a second run.)
+Kit getDrumKitNow();
+void setDrumKitNow(Kit k);
+std::uint64_t drumTrimEpoch();
+void bumpDrumTrimEpoch();
 // The charrasca's keys (down, up, down winding down, long) in a piece where it plays for the triangle (src/midifile.cc).
 constexpr int kKeyCharrasca = 120;  // (88 .. 119 are the cowbell's strokes, 124 .. 127 the brushes')
 bool& charrascaPlays();
 // The caxixi's keys (the gourd, the woven side) in a piece where it plays for the triangle (EthnicBeats.md).
 constexpr int kKeyCaxixi = 2;
 bool& caxixiPlays();
+// The stroke that sounds a key at the SoundFonts' level for this velocity, and the instrument's
+// gain (dB) that goes with it (drumkit.cc; tools/gmcompare.py kits --emit).
 // gs: as drumFor's (a key under 35 played on a snare takes the map of the key that plays the same stroke).
 int drumVelocity(int gmKey, Kit kit, int velocity, int program = -1, bool gs = false);
 double drumGainDb(const char* inst);  // the player's share (the room hears it)
@@ -78,7 +88,7 @@ const char* chooseKick(const KickSetup& s, std::string* why);
 void planKit(const char* kick, const double pc[12], const double bass[12], std::string* why);
 const char*& chosenKick();
 double drumTrimDb(const char* inst);  // what is over +6 dB: the direct sound alone
-const char* drumName(int gmKey);  // General MIDI's name of the key ("" outside 35 .. 81)
+const char* drumName(int gmKey);  // General MIDI's name of the key ("" outside 35 .. 87; 82 .. 87 are General MIDI 2's)
 
 // The brush player's own swirls on a cymbal (-play, with the brushed snare:
 // research/jazz_drums.md 5.7). Now and then, for a few bars, the drummer
@@ -98,19 +108,26 @@ struct DrumPlanNote {
   bool drum;     // on the drum channel (key: General MIDI's)
   Kit kit;       // (the drum channel's kit then)
 };
+constexpr double kMaxPlanBeats = 1e5;  // (14 hours at 120: the planners here and in src/sonplan.cc plan nothing for a file that says more)
 struct DrumTempo { double t, beat, len; };  // from t (s), at `beat` quarter notes, a quarter lasts len s
+// Shared tempo lookup and beat/time conversion helpers (guarding len > 0 and consistent before tempo.front()).
+const DrumTempo* drumTempoAtTime(const std::vector<DrumTempo>& tempo, double t);
+const DrumTempo* drumTempoAtBeat(const std::vector<DrumTempo>& tempo, double b);
+double drumBeatAt(const std::vector<DrumTempo>& tempo, double t);
+double drumTimeAt(const std::vector<DrumTempo>& tempo, double b);
+double drumLenAt(const std::vector<DrumTempo>& tempo, double t);
 struct CymbalSwirl {
   double on, off;      // s
   int key, velocity;   // a kKeySwirl* key
   int bar0, bars;      // (where: the bar it begins on, from 0, and how many)
   char in = '-', back = '-';  // (why there, and why back: m the melody again, c after a rare crash, r the melody rests)
 };
-// The swirls for a song: its note-ons in time order and its tempo map. The
-// same notes give the same swirls (the choice is seeded from them).
-// PJ_SWIRL=0: none; PJ_SWIRL_MAX: at most this many.
 // How much happens in the melody, by the beat (0 .. 1): its onsets (what begins from middle C up, a chord once) a beat, over
 // the beat before to the two after: none to 0.4 a beat 0, 2 or more 1.
 std::vector<float> melodyActivity(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo);
+// The swirls for a song: its note-ons in time order and its tempo map. The
+// same notes give the same swirls (the choice is seeded from them).
+// PJ_SWIRL=0: none; PJ_SWIRL_MAX: at most this many.
 // The brush goes from the snare to the cymbal and back where the owner hears it belong (2026-11-29): where the melody comes again, the
 // bar after a rare crash, where the melody rests (PJ_SWIRL_MOMENTS, how much they weigh; 0: not asked);
 // and only where not much happens in the melody (PJ_SWIRL_ROOM, the most of melodyActivity over it, 0.5; 1: anywhere).
@@ -128,7 +145,7 @@ class DrumKit {
   // 48 kHz stereo, added to what is in left and right.
   void renderAdd(float* left, float* right, int n);
   int resets() const;
-  std::string describe() const;  // the instruments, and the keys that are silent
+  std::string describe() const;  // the instruments with their keys, and those of General MIDI's keys (35 .. 87) that are silent
 
  private:
   Kit kit_ = Kit::kBrush;

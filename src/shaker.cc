@@ -305,9 +305,10 @@ void Shaker::reset() {
   pend_.clear();
   roll_.on = false;
   for (Gest& g : gest_) g.on = g.rolling = false;
+  for (auto& w : slaps_) w.clear();
   choke_ = 0;
   twistOn_ = releasing_ = twistHeld_ = false;
-  twistS_ = 0;
+  twistS_ = twistFrom_ = 0;
   side_ = prevY_ = prevS_ = 0;
   scrapeLp_ = scrapeHp_ = scrapeX_ = 0;
   asleep_ = true;
@@ -746,7 +747,7 @@ float Shaker::stepScraper() {
       twistS_ = releaseFrom_ * 0.5 * (1 + std::cos(kPi * a));
       if (a >= 1) { twistOn_ = false; twistS_ = 0; }
     } else if (twistT_ < half) {
-      twistS_ = twistPeak_ * std::sin(0.5 * kPi * twistT_ / half);
+      twistS_ = twistFrom_ + (twistPeak_ - twistFrom_) * std::sin(0.5 * kPi * twistT_ / half);
     } else if (twistHeld_) {
       // Held: the twist eases to a slower turn and keeps going.
       const double a = std::min(1.0, (twistT_ - half) / 0.1);
@@ -796,7 +797,7 @@ void Shaker::stroke(double speed, int hand) {
       twistOn_ = true;
       twistHeld_ = true;
       releasing_ = false;
-      twistT_ = 0;
+      twistT_ = twistFrom_ = 0;
       twistPeak_ = 0.45 * speed;  // the cylinder's surface speed (m/s)
       twistDur_ = 0.15 - 0.035 * std::min(speed, 2.5);  // a harder twist is quicker
       break;
@@ -815,8 +816,10 @@ void Shaker::cabasa(double speed, Cabasa how, int dir) {
     case Cabasa::kTurn:
       // On the same way: still turning, the twist picks up from its speed now
       // (no fresh start, no reversal: the chains keep leaning and sliding).
-      twistPeak_ = std::max(0.45 * speed, twistS_);
-      twistT_ = twistOn_ ? 0.25 * twistDur_ : 0;
+      // (from the speed it has to this note's own; until 2026-12-20 it jumped to 0.7 of the peak, and never to a softer one)
+      twistFrom_ = twistOn_ ? twistS_ : 0;
+      twistPeak_ = 0.45 * speed;
+      twistT_ = 0;
       twistDur_ = 0.15 - 0.035 * std::min(speed, 2.5);
       twistOn_ = twistHeld_ = true;
       releasing_ = false;
@@ -827,7 +830,7 @@ void Shaker::cabasa(double speed, Cabasa how, int dir) {
       if (dir != twistDir_ || !twistOn_) throwShell(chains, 0.6 * speed, dir);
       twistOn_ = twistHeld_ = true;
       releasing_ = false;
-      twistT_ = 0;
+      twistT_ = twistFrom_ = 0;
       twistPeak_ = 0.45 * speed;
       twistDur_ = 0.15 - 0.035 * std::min(speed, 2.5);
       break;
@@ -858,11 +861,24 @@ void Shaker::cabasa(double speed, Cabasa how, int dir) {
   twistDir_ = dir;
 }
 
+// A maraca's flick: tighter than a slap, as hard (PJ_MARACA_FLICK: how tight).
+static double flickTight() {
+  static const double k = knob("PJ_MARACA_FLICK", 0.45);
+  return k;
+}
+static double flickSpeed(double speed) {
+  static const double k = knob("PJ_MARACA_FLICKV", 0.85);
+  return k * speed;
+}
+
 void Shaker::maraca(int h, double speed, Maraca how, double lead, double gap) {
   asleep_ = false;
   quiet_ = 0;
   Gest& g = gest_[h & 1];
   const bool rolling = g.rolling;
+  // (a slap still to come, the last note's own or its double's second, is not lost to this one: it keeps its moment)
+  if (g.on && !g.thrown) slaps_[h & 1].push_back({g.lead - g.t, g.how == Maraca::kFlick ? flickSpeed(g.speed) : g.speed, g.dir, g.how == Maraca::kFlick ? flickTight() : 0});
+  if (g.on && g.how == Maraca::kDouble && !g.second) slaps_[h & 1].push_back({g.lead + g.gap - g.t, 0.55 * g.speed, -g.dir, 0});
   g = Gest();
   g.rolling = rolling && how == Maraca::kSlap;
   g.on = true;
@@ -896,6 +912,13 @@ void Shaker::stepGesture(int h) {
     p.u = float(dir * u * (0.5 + ur()));
     if (!p.moving) { p.moving = true; ++s.moving; }
   };
+  for (size_t k = 0; k < slaps_[h].size();) {
+    Slap& w = slaps_[h][k];
+    if ((w.in -= dt_) > 0) { ++k; continue; }
+    if (w.tight > 0) throwShell(s, w.speed, w.dir, w.tight, 1.0);
+    else throwShell(s, w.speed, w.dir);
+    slaps_[h].erase(slaps_[h].begin() + long(k));
+  }
   if (g.on) {
     if (!g.thrown && g.t < g.lead) {
       if (g.how == Maraca::kChest) {
@@ -907,11 +930,7 @@ void Shaker::stepGesture(int h) {
     } else if (!g.thrown) {
       g.thrown = true;
       switch (g.how) {
-        case Maraca::kFlick: {  // (tighter than a slap, as hard; PJ_MARACA_FLICK: how tight)
-          static const double kTight = knob("PJ_MARACA_FLICK", 0.45), kV = knob("PJ_MARACA_FLICKV", 0.85);
-          throwShell(s, kV * g.speed, g.dir, kTight, 1.0);
-          break;
-        }
+        case Maraca::kFlick: throwShell(s, flickSpeed(g.speed), g.dir, flickTight(), 1.0); break;
         case Maraca::kDouble: throwShell(s, g.speed, g.dir); break;
         default: throwShell(s, g.speed, g.dir); break;
       }
@@ -971,7 +990,7 @@ float Shaker::sample() {
   float y = 0, s = 0;
   if (type_ == Type::kMaracas)
     for (int h = 0; h < 2; ++h)
-      if (gest_[h].on || gest_[h].rolling) stepGesture(h);
+      if (gest_[h].on || gest_[h].rolling || !slaps_[h].empty()) stepGesture(h);
   for (Shell& sh : shells_) {
     const float v = stepShell(sh);
     y += v;
@@ -992,7 +1011,8 @@ float Shaker::sample() {
     const float q = 1 - float(6.9078 * dt_) * damp_ / kSoft;
     for (Mode& m : rattleModes_) { m.re *= q; m.im *= q; }
   }
-  const float dy = y - prevY_, ds = s - prevS_;
+  const float perS = float(fs_ / 48000);  // (the difference a second: at 48 kHz as it is)
+  const float dy = perS * (y - prevY_), ds = perS * (s - prevS_);
   prevY_ = y;
   prevS_ = s;
   y = dy * gain_;
@@ -1016,8 +1036,12 @@ float Shaker::sample() {
     }
   }
   side_ = ds * gain_;
-  if (!std::isfinite(y)) { reset(); return 0; }
-  bool moving = twistOn_ || gest_[0].on || gest_[1].on || gest_[0].rolling || gest_[1].rolling || !pend_.empty() || roll_.on || choke_ > 0;
+  if (!std::isfinite(y)) {  // (the first and the hundredth said, as Voice::sayNotFinite)
+    reset();
+    if (++resets_ == 1 || resets_ == 100) std::fprintf(stderr, "a shaker (kind %d): its state ran away and was reset%s\n", int(type_), resets_ == 100 ? " (100 times by now)" : "");
+    return 0;
+  }
+  bool moving = twistOn_ || gest_[0].on || gest_[1].on || gest_[0].rolling || gest_[1].rolling || !slaps_[0].empty() || !slaps_[1].empty() || !pend_.empty() || roll_.on || choke_ > 0;
   for (const Shell& sh : shells_) moving |= sh.moving > 0;
   for (const Rattler& r : rat_) moving |= r.moving;
   if (!moving && std::fabs(y) < 1e-7f) {
@@ -1122,6 +1146,8 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
                                : velocity <= kDouble ? Shaker::Maraca::kDouble
                                                      : Shaker::Maraca::kFlick;
     const double gap = clk.valid ? 0.25 * clk.beatLen : 0.09;
+    // (the other hand's maraca, still turning for the key before: let go, as nothing would stop it later)
+    if (marHand_ >= 0 && marRolling_) m_.shaker().maracaStop(marHand_);
     m_.shaker().maraca(hand_, v, how, lead, gap);
     marHand_ = hand_;
     marHeld_ = 0;
@@ -1147,11 +1173,14 @@ void ShakerPlayer::noteOn(int midi, int velocity) {
       static const bool kCabRest = knob("PJ_CABASA_REST", 1) > 0;
       if (kCabRest && clock_ - lastCab_ > 0.6) cabCount_ = 0;
       const SongClock& clk = SongClock::get();
-      const int beat = clk.valid ? int(std::floor(clk.beat + 0.25)) & 3 : cabCount_ & 3;
-      static const double kAccent[4] = {1.0, 0.8, 0.9, 0.7};
+      // (by the bar's own beats: a waltz's 1 the strongest, 3 a little over 2; a bar of five and more: its 1 alone)
+      const int bar = clk.valid ? std::max(1, int(std::lround(clk.beatsPerBar))) : 4;
+      const int beat = clk.valid ? ((int(std::floor(clk.beat + 0.25)) % bar) + bar) % bar : cabCount_ & 3;
+      static const double kFour[4] = {1.0, 0.8, 0.9, 0.7}, kThree[3] = {1.0, 0.75, 0.8};
+      const double accent = bar == 3 ? kThree[beat] : bar <= 4 ? kFour[beat] : beat == 0 ? 1.0 : 0.8;
       const Iqa& iq = iqaPiece();
       if (iq.n > 0 && clk.valid) v *= 0.75 + 0.35 * std::min(1.0, 1.5 * iq.weight(clk.beat));  // (the cycle's strokes: src/iqa.h)
-      else v *= kAccent[beat];
+      else v *= accent;
     }
     lastCab_ = clock_;
     ++cabCount_;
@@ -1190,7 +1219,11 @@ void ShakerPlayer::tambourineOn(int velocity) {
   tambPlanned_ = false;
   if (clk.playing && !tambourinePlan().empty()) {
     if (const TambPlanned* p = plannedTambourine(clk.now + lead)) {
-      if (p->skip) return;
+      if (p->skip) {  // (a planned key too: its release ends no roll of the plan's)
+        tambPlanned_ = true;
+        tambHeld_ = false;
+        return;
+      }
       g = p->g;
       vel = p->velocity;
       tambPlanned_ = true;
@@ -1228,7 +1261,8 @@ void ShakerPlayer::tambourineOn(int velocity) {
   tambVel_ = vel;
 }
 
-void ShakerPlayer::noteOff(int) {
+void ShakerPlayer::noteOff(int midi) {
+  if (midi != note_) return;  // (an older key let go: the newer one's hold, roll or twist goes on)
   jingleHeld_ = false;
   if (m_.shaker().type() == Shaker::Type::kTambourine) {
     tambHeld_ = false;

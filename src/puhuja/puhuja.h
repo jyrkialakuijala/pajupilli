@@ -296,6 +296,9 @@ class Synth {
   void setTiltHz(float hz) { tiltHz_ = hz; }
   // (pajupilli, singing: CHANGES.md 2026-12-14) the folds' layers' coupling x shearX for this voice (LarynxControl::shearX).
   void setFoldShear(float shearX) { foldShear_ = shearX; }
+  // (pajupilli, singing: CHANGES.md 2026-12-19) the glottal slit's viscous drag x this for this voice
+  // (LarynxControl::viscousX; 1: as speech has it).
+  void setGlottalViscosity(float x) { glottalViscous_ = x; }
   // (pajupilli, singing: CHANGES.md 2026-12-18) the per-cycle jitter and shimmer (LARYNX_CYCLE_JITTER, _SHIMMER, the
   // voice's cycleJitter / cycleShimmer) x these for this voice: a trained singer's cycles vary far less than speech's.
   void setCycleVariation(float jitterX, float shimmerX) { cycleJitterX_ = jitterX, cycleShimmerX_ = shimmerX; }
@@ -1134,6 +1137,7 @@ class Synth {
   float planPitchVmax_ = -1;  // (setPitchSpeed)
   float exprTilt_ = 0, tiltHz_ = 1200;  // (Expr::tilt, setTiltHz)
   float foldShear_ = 1;  // (setFoldShear)
+  float glottalViscous_ = 1;  // (setGlottalViscosity)
   float cycleJitterX_ = 1, cycleShimmerX_ = 1;  // (setCycleVariation)
   float exprOpen_ = 0, exprAdduct_ = 1, exprNeutral_ = 0, exprFront_ = 0, exprTall_ = 0;
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity

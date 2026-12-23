@@ -1,8 +1,8 @@
 // The string ensembles (General MIDI 49 "String Ensemble 1" and 50 "String Ensemble 2"): a string
 // orchestra's section, played, not a sample or a pad.
 //
-// 24 players, each one bowed instrument of its own (src/bass.h): 12 violins, 6 violas, 3 cellos,
-// 3 double basses, seated across the stage, the violins on the left, the basses on the right.
+// 26 players, each one bowed instrument of its own (src/bass.h): 12 violins, 5 violas, 6 cellos,
+// 3 double basses (in a Baroque piece 13: 8, 2, 2, 1; stringSections), seated across the stage, the violins on the left, the basses on the right.
 // A key is its sounding note. Every section plays the held keys that lie in its register, and
 // divides between them as a section does (divisi): the players of a section are shared out
 // evenly over its keys, at most so many keys a section (the rest are left to the other
@@ -37,6 +37,7 @@
 // The pizzicato section (GM 46) has no wait: every seat, the double basses too, plucks each key at once
 // (BowPlayer::pizzKey); a bowed section switched to pizzicato (CC 80: setPizzicato) does the same.
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <cmath>
 #include <cstdlib>
@@ -93,7 +94,7 @@ const StringSection* stringSections() {
   return kOn ? kBetter : kStringSections;
 }
 
-bool gShareOn = false;  // (-play: Ensemble::shareStrings)
+std::atomic<bool> gShareOn{false};  // (-play: Ensemble::shareStrings)
 
 // A pizzicato part's keys are plucked at once by every seat (BowPlayer::pizzKey): the double basses
 // are not held back for the others' wait, which they do not have there. PJ_PIZZ_OLD=1: as before
@@ -107,7 +108,7 @@ bool pizzPlucks() {
 
 // --- The shared orchestra. A played file's string parts (String Ensemble 1 and 2, Tremolo
 // Strings, Pizzicato Strings, on however many channels) are one string orchestra, as a score's
-// are: 24 players, not 24 a part. Each part is a client: its held keys, its way of playing, its
+// are: 26 players, not 26 a part. Each part is a client: its held keys, its way of playing, its
 // fader. Every section divides between all the clients' keys in its register (each client's own
 // keys chosen as a part alone chooses them); a player on a client's key plays that client's way
 // (bowed, the slow ensemble's eased strokes, tremolo, plucked), at that client's level (the
@@ -138,7 +139,7 @@ struct Ensemble::StringShare {
     int lastWho = -1;               // whose its sound still is (a tail ringing on)
     double at = 0;
     int vel = 64, body = 0;
-    bool late = false;
+    bool late = false, again = false;  // (again: the key it still plays struck anew)
     double habit = 0;
   };
   std::vector<Seat> seats;
@@ -154,9 +155,7 @@ std::weak_ptr<Ensemble::StringShare>& Ensemble::theShare() {
 
 bool Ensemble::shareStrings(bool on) {
   static const bool kOn = knob("PJ_STRINGS_SHARED", 1) != 0;
-  const bool was = gShareOn;
-  gShareOn = on && kOn;
-  return was;
+  return gShareOn.exchange(on && kOn, std::memory_order_acq_rel);
 }
 
 Ensemble* Ensemble::shareKid() const { return share_ ? share_->ens.get() : nullptr; }
@@ -170,6 +169,16 @@ void Ensemble::stringsBand(const SoundingSet* band, int self, int fam) {
     return;
   }
   if (!kids_.empty()) kids_[0].ens->setBand(band, self, fam);
+}
+
+// The string section's player on a key (a shared orchestra's: this part's own), or none. (Until 2026-12-22 a string
+// section told the band it was at its tempered pitch whatever its players' fingers did.)
+const Ensemble::Slot* Ensemble::stringSeat(int key) const {
+  const Ensemble* e = share_ ? share_->ens.get() : kids_.empty() ? nullptr : kids_[0].ens.get();
+  if (!e) return nullptr;
+  for (const Slot& s : e->f_)
+    if (s.earNote == key && (!share_ || s.earSelf == self_)) return &s;
+  return nullptr;
 }
 
 void Ensemble::setShareGain(float g) {
@@ -377,6 +386,18 @@ void Ensemble::initBowed(const Instrument& inst, const Calibration& cal, const R
   }
 }
 
+// One of a player's settings as a new Performer has it.
+static void stringNeutral(Performer& p, void (Performer::*set)(double)) {
+  static const struct { void (Performer::*set)(double); double x; } kNeutral[] = {
+      {&Performer::setDynamics, 0.5}, {&Performer::setBreath, 0}, {&Performer::setLipRoll, 0}, {&Performer::setAir, 0.35},
+      {&Performer::setFlutter, 0}, {&Performer::setModWheel, 0}, {&Performer::setVibrato, 0}, {&Performer::setVibratoRate, 5},
+      {&Performer::setBrightness, 1}, {&Performer::setHardness, 1}, {&Performer::setRelease, 0.030}, {&Performer::setFormantSpread, 0},
+      {&Performer::setMute, 0}, {&Performer::setColLegno, 0}, {&Performer::setPizzicato, 0}, {&Performer::setLevelRide, 0},
+      {&Performer::setAccompaniment, 0}};
+  for (const auto& n : kNeutral)
+    if (n.set == set) { (p.*set)(n.x); return; }
+}
+
 // A player takes a client's way of playing (and its cue, its settings).
 void Ensemble::stringWay(Performer& p, const Instrument& in, const StringClient& c) {
   const bool small = std::strcmp(in.name, "violin") == 0 || std::strcmp(in.name, "viola") == 0;
@@ -409,6 +430,9 @@ void Ensemble::shareAssign() {
   const double kSpread = kSpreadBase * (kBarSpread && pieceEra() == 1 ? 0.65 : 1.0);
   const double kLate = bowsShortKeys() ? 0.0 : knob("PJ_PIZZ_MS", 100) / 1000;  // (the others' wait: PJ_PIZZ_LIVE, PJ_PIZZ_FILE only)
   StringShare& sh = *share_;
+  // (PJ_NOTE_SEEDS, as sectAssign: by the moment; 0, 0 the shared orchestra, no part's compass)
+  static const bool kNoteSeeds = knob("PJ_NOTE_SEEDS", 0) > 0;
+  if (kNoteSeeds) sh.rng.reseed(streamSeed(Stream::kSectNoteSpread, 0, 0, unsigned(std::lround(sh.now * 100)) & 0xffff));
   auto rnd = [&]() { return sh.rng.unit(); };  // 0 .. 1
   auto gauss = [&]() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; };
   const StringSection* secs = stringSections();
@@ -467,10 +491,12 @@ void Ensemble::shareAssign() {
         const bool late = t.late && !(c.pizz && pizzPlucks());
         t.want = entries[e].key;
         t.wantWho = entries[e].who;
+        t.again = t.want == t.cur && t.wantWho == t.curWho;  // (let go and struck again before its bow had lifted)
         t.vel = std::clamp(c.held[t.want] + int(13 * rnd()) - 6, 1, 127);
         t.body = c.acc[t.want] != 0 ? std::clamp(t.vel - c.acc[t.want], 1, 127) : 0;
         const double enter = c.slow ? 0.30 * rnd() : std::max(0.0, 0.020 + 0.015 * gauss());
-        const double move = kSpread * (c.slow ? 0.10 : 0.03);
+        // (PJ_STRINGS_SPREAD once, below, not its square; the Baroque share squared, as heard)
+        const double move = (kSpreadBase > 0 ? kSpread / kSpreadBase : 1.0) * (c.slow ? 0.10 : 0.03);
         t.at = sh.now + std::max(0.0, kSpread * ((fresh ? enter : move * rnd()) + t.habit + secAt)) + (late ? kLate : 0);
       }
     for (; next < spare.size(); ++next) {  // nothing for it: it lifts its bow
@@ -518,8 +544,11 @@ void Ensemble::shareRender(float* left, float* right, int n) {
       Slot& f = kid.f_[t.slot];
       // (its level: the client's whose key it plays, or whose note still rings in it)
       if (t.lastWho >= 0) f.sg = sh.clients[t.lastWho]->gain * sh.clients[t.lastWho]->fader * sh.clients[t.lastWho]->comp;
-      if ((t.want == t.cur && t.wantWho == t.curWho) || sh.now < t.at) continue;
-      if (t.want >= 0 && t.wantWho == t.curWho) {
+      if ((t.want == t.cur && t.wantWho == t.curWho && !t.again) || sh.now < t.at) continue;
+      if (t.want >= 0 && t.want == t.cur && t.wantWho == t.curWho) {  // (the same key anew: a stroke of its own)
+        kid.drive(t.slot, t.cur, 0, false);
+        kid.drive(t.slot, t.want, t.vel, true, t.body);
+      } else if (t.want >= 0 && t.wantWho == t.curWho) {
         // To its new key before it leaves the old one: a slur in the same bow.
         kid.drive(t.slot, t.want, t.vel, true, t.body);
         if (t.cur >= 0) kid.drive(t.slot, t.cur, 0, false);
@@ -527,7 +556,17 @@ void Ensemble::shareRender(float* left, float* right, int n) {
         if (t.cur >= 0) kid.drive(t.slot, t.cur, 0, false);
         if (t.want >= 0) {  // another client's key: its way of playing, its level, a new start
           const StringClient& c = *sh.clients[t.wantWho];
-          stringWay(f.v->player(), f.v->instrument(), c);
+          // (what the part it played for last had set, and this one has not, back to where it was: until 2026-12-22 the
+          // other part's vibrato, breath, wheel and cue came along)
+          Performer& pl = f.v->player();
+          if (t.lastWho >= 0 && t.lastWho != t.wantWho) {
+            for (const auto& kv : sh.clients[t.lastWho]->sets) stringNeutral(pl, kv.first);
+            if (sh.clients[t.lastWho]->hasCue && !c.hasCue) {
+              pl.direct(Cue{});
+              pl.clearCue();
+            }
+          }
+          stringWay(pl, f.v->instrument(), c);
           f.sg = c.gain * c.fader * c.comp;
           f.earSelf = c.self;
           t.lastWho = t.wantWho;
@@ -536,6 +575,7 @@ void Ensemble::shareRender(float* left, float* right, int n) {
       }
       t.cur = t.want;
       t.curWho = t.wantWho;
+      t.again = false;
     }
     const int m = std::min(n - done, 128);
     kid.render(left + done, right + done, m);
@@ -560,7 +600,7 @@ void Ensemble::drive(int slot, int pitch, int velocity, bool on, int body, const
   // table: the pull's depth is already General MIDI's curve, BowPlayer::pizzKey.)
   static const Instrument* const kPizz = findInstrument("pizzicato-strings");
   const auto* bp = dynamic_cast<const BowPlayer*>(&s.v->player());
-  const bool pizz = bp && bp->pizzicatoOnly() && kPizz;
+  const bool pizz = bp && bp->plucking() && kPizz;  // (also by the switch, CC 80: until 2026-12-20 the bowed rows on top of the pull's own curve)
   if (velGain_ && (pizz || velocityAsGain(s.v->instrument()))) {
     s.vgTo = fastPow(10.0, (pizz ? std::min(6.0, gmKeyDb(*kPizz, pitch)) : velocityGainDb(s.v->instrument(), velocity, pitch)) / 20);
     s.vgTau = s.held ? 0.06 : 0.005;
@@ -602,7 +642,7 @@ void Ensemble::sectAssign() {
   // A start: 20 ms after the key give or take 15 ms (its standard deviation), anew for every
   // note, on top of the seat's own habit; the slow ensemble's players one after another instead.
   auto enter = [&]() { return slow_ ? 0.30 * rnd() : std::max(0.0, 0.020 + 0.015 * gauss()); };
-  const double off = kSpread * (slow_ ? 0.35 : 0.06), move = kSpread * (slow_ ? 0.10 : 0.03);
+  const double off = kSpread * (slow_ ? 0.35 : 0.06), move = slow_ ? 0.10 : 0.03;  // (x kSpread below)
   // (the orchestra's four sections, or the part's own one: initBowed)
   const StringSection own{ownInst_, ownSeats_.players, lo_, hi_, ownSeats_.maxDiv, ownSeats_.prefer};
   const StringSection* secs = own_ ? &own : stringSections();
@@ -651,6 +691,7 @@ void Ensemble::sectAssign() {
         SectPlayer& p = sp_[spare[next++]];
         const bool fresh = p.want < 0;
         p.want = keys[k];
+        p.again = p.want == p.cur;  // (let go and struck again before its bow had lifted)
         p.vel = std::clamp(sheld_[keys[k]] + int(13 * rnd()) - 6, 1, 127);
         p.body = sacc_[keys[k]] != 0 ? std::clamp(p.vel - sacc_[keys[k]], 1, 127) : 0;
         p.at = now_ + std::max(0.0, kSpread * ((fresh ? enter() : move * rnd()) + p.habit + secAt)) + (p.late && !(pizzOnly_ && pizzPlucks()) ? kLate : 0);
@@ -686,10 +727,18 @@ void Ensemble::sectOn(int key, int velocity) {
     pizzOff_.erase(std::remove_if(pizzOff_.begin(), pizzOff_.end(), [key](const auto& p) { return p.first == key; }), pizzOff_.end());
   }
   if (share_) {
+    if (client_->held[key] > 0) {  // (struck again while the pedal holds it: let go first; a seat's stroke begins anew)
+      client_->held[key] = 0;
+      shareAssign();
+    }
     client_->held[key] = std::clamp(velocity, 1, 127);
     client_->acc[key] = bodyNow_ > 0 ? velocity - bodyNow_ : 0;
     shareAssign();
     return;
+  }
+  if (sheld_[key] > 0) {  // (struck again while the pedal holds it, as above)
+    sheld_[key] = 0;
+    sectAssign();
   }
   sheld_[key] = std::clamp(velocity, 1, 127);
   sacc_[key] = bodyNow_ > 0 ? velocity - bodyNow_ : 0;
@@ -717,6 +766,9 @@ void Ensemble::sectOff(int key) {
   }
   if (pizzOnly_) {  // (every player's pluck is under way: strokeHold)
     static const double kHold = strokeHold(*findInstrument("pizzicato-strings"));
+    if ((share_ ? client_->held[key] : sheld_[key]) <= 0) return;  // (up already)
+    for (const auto& p : pizzOff_)
+      if (p.first == key) return;  // (its end is set)
     if (sectClock_ - pizzOn_[key] < kHold) { pizzOff_.push_back({key, pizzOn_[key] + kHold}); return; }
   }
   sectLetGo(key);
@@ -780,7 +832,9 @@ void Ensemble::sectRender(float* left, float* right, int n) {
   hitR_.resize(n);
   for (int done = 0; done < n;) {
     for (SectPlayer& p : sp_) {
-      if (p.want == p.cur || now_ < p.at) continue;
+      if ((p.want == p.cur && !p.again) || now_ < p.at) continue;
+      if (p.want >= 0 && p.want == p.cur) kid.drive(p.slot, p.cur, 0, false), p.cur = -1;  // (the same key anew: a stroke of its own)
+      p.again = false;
       // To its new key before it leaves the old one: a slur in the same bow.
       if (p.want >= 0) kid.drive(p.slot, p.want, p.vel, true, p.body);
       if (p.cur >= 0) kid.drive(p.slot, p.cur, 0, false);

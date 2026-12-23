@@ -442,8 +442,10 @@ GuitarAmp::Preset GuitarAmp::fingerStack() {
   p.name = "finger-stack";
   p.treble = knob("PJ_BAMP_TREBLE", 0.5);
   // (The volume lower: the preamp clean; the master where a v127 open E is 1.8 % in its attack,
-  // a v100 one clean (-42 dB).)
-  p.volume = knob("PJ_BAMP_VOLUME", 0.2);
+  // a v100 one clean (-42 dB). The volume 0.16, not 0.2: the bass's per-key pull (src/ebass.cc
+  // keyPull, 2026-12-20) put ~2 dB more into the first stage at E1, and the v100 residual rose
+  // to -38.5 dB; 0.16 puts the stage back where this was measured.)
+  p.volume = knob("PJ_BAMP_VOLUME", 0.16);
   p.master = knob("PJ_BAMP_MASTER", 0.16);
   p.oversample = 2;  // (it growls little: 2x, the cost of GM 34's fliptop)
   p.studio = int(knob("PJ_BAMP_STUDIO", 1));

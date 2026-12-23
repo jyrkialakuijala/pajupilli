@@ -1,10 +1,13 @@
 #include "reed.h"
+#include "learningbare.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstddef>
+#include <string>
 #include <vector>
 
 #include "director.h"
@@ -36,12 +39,13 @@ double bagpipePitchHz() {
   // (the A the pipes are tuned to, one parse for the chanter's geometry here and the drones' tuning in
   // src/reedplayer.cc: "475abc" is garbage, not 475 -- strtod to its end; an invalid value is said once)
   static const double hz = [] {
-    const char* bp = std::getenv("PJ_BAGPIPE_PITCH");
-    if (!bp || !*bp) return 440.0;
-    if (std::strcmp(bp, "highland") == 0 || std::strcmp(bp, "band") == 0) return 475.0;
-    char* end = nullptr;
-    const double v = std::strtod(bp, &end);
-    if (end && *end == '\0' && v >= 420.0 && v <= 500.0) return v;
+    const std::string word = knobWord("PJ_BAGPIPE_PITCH");
+    const char* const bp = word.c_str();
+    if (word.empty()) return 440.0;
+    if (word == "highland" || word == "band") return 475.0;
+    const char* end = nullptr;
+    double v = 0;
+    if (parseDoubleC(bp, &end, &v) && *end == '\0' && v >= 420.0 && v <= 500.0) return v;
     std::fprintf(stderr, "PJ_BAGPIPE_PITCH=%s not understood (highland, band, or the A in Hz, 420 .. 500): 440 Hz used\n", bp);
     return 440.0;
   }();
@@ -53,12 +57,12 @@ double bagpipeResampleHz() {
     const double a = knob("PJ_BAGPIPE_A", 0);
     if (a == 0) return 0.0;
     if (!(a > 200 && a <= 880)) {  // (75 for 475 is said too)
-      std::fprintf(stderr, "PJ_BAGPIPE_A=%g: not a pipe's A (over 200, up to 880 Hz): concert pitch 440 Hz used\n", a);
+      std::fprintf(stderr, "PJ_BAGPIPE_A=%g: not a pipe's A (over 200, up to 880 Hz): ignored, the pipes at %g Hz\n", a, bagpipePitchHz());
       return 0.0;
     }
     // (PJ_BAGPIPE_PITCH already builds the pipes at its A, bore, reed and drones: resampled on top, 475 and 475 put
     // the drones at 513. The one that builds the pipes is kept, lens review T526cc133.)
-    if (std::fabs(bagpipePitchHz() - 440.0) > 0.1) {
+    if (!knobWord("PJ_BAGPIPE_PITCH").empty()) {
       std::fprintf(stderr, "PJ_BAGPIPE_A=%g and PJ_BAGPIPE_PITCH (%g Hz) both set: the pitch is moved once, by PJ_BAGPIPE_PITCH\n", a, bagpipePitchHz());
       return 0.0;
     }
@@ -68,6 +72,24 @@ double bagpipeResampleHz() {
 }
 
 double bagpipeSoundingHz() { return bagpipeResampleHz() > 0 ? bagpipeResampleHz() : bagpipePitchHz(); }
+
+namespace {
+// The vowel's resonance in the mouth, its Q (Embouchure::tract). At 0 or under it the mouth's resistance is infinite
+// or negative and the mouth's pressure runs away to NaN.
+double mouthQ() {
+  static const double k = knobFrom("PJ_TRACTQ", 6, 0, true, "a resonance's Q");
+  return k;
+}
+
+// The blades' progressive closing an instrument has by its name, over its design's (the variants share a design):
+// where they begin to meet (ReedParams::meetAt) and the contact's stiffness (ReedParams::contact).
+void reedLay(const Instrument& inst, double* meetAt, double* contact) {
+  // (the bassoons and the duduk have theirs in their designs; these knobs at 0 give them the hard stop back)
+  const bool bassoon = std::strcmp(inst.family, "bassoon") == 0, duduk = std::strcmp(inst.name, "duduk") == 0;
+  if ((bassoon && knob("PJ_BASSOON_CONTACT", 1) <= 0) || (duduk && knob("PJ_DUDUK_DARK", 1) <= 0)) *meetAt = 1, *contact = 0;
+  if (std::strcmp(inst.name, "baroque-oboe") == 0 && knob("PJ_BAROQUE_OBOE", 1) > 0) *meetAt = 0.62, *contact = 0.35;
+}
+}  // namespace
 
 Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   const Design& d = *inst.design;
@@ -82,33 +104,42 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // det through zero, the implicit step's kk through it, NaN for good -- so a negative is refused with
   // the default, lens review T5753bc50. With both at least 0, det = 1 + hd g + hd^2 w2 is at least 1
   // and kk = 1 + beta ki at least 1, and neither divides by zero.)
-  kSweep_ = [] {
-    const double v = knob("PJ_REEDSWEEP", 1);
-    if (v < 0) {
-      std::fprintf(stderr, "PJ_REEDSWEEP=%g: not a swept flow (0 or more): the default 1 used\n", v);
-      return 1.0;
-    }
-    return v;
-  }();  // the reed's swept flow
+  kSweep_ = knobFrom("PJ_REEDSWEEP", 1, 0, false, "a swept flow");  // the reed's swept flow
   kLipH_ = knob("PJ_LIPH", 0.6);          // lip force closes the reed: H ~ (lip)^-kLipH
   kGlotNoise_ = knob("PJ_GLOTNOISE", 0.5);
-  kFr_ = knob("PJ_REEDFR", 1);  // the reed's resonance, x the design's
-  kQr_ = [] {
-    const double v = knob("PJ_REEDQ", 1);
-    if (v < 0) {
-      std::fprintf(stderr, "PJ_REEDQ=%g: not a damping (0 or more): the default 1 used\n", v);
-      return 1.0;
-    }
-    return v;
-  }();  // its damping, x the design's
+  // (the resonance x: at 0 the reed's mass is infinite and it never moves, under it the damping is negative)
+  kFr_ = knobFrom("PJ_REEDFR", 1, 0, true, "a reed's resonance");  // the reed's resonance, x the design's
+  kQr_ = knobFrom("PJ_REEDQ", 1, 0, false, "a damping");  // its damping, x the design's
   // (Experiments: a double reed's duct loss, in place of the design's.)
   psi_ = rp_.psi;
-  contact_ = knob("PJ_REEDCONTACT", rp_.contact);  // the blades' contact stiffness, x the reed's (0: the hard stop alone)
+  // (the instrument's own first, then the knob over it: "auto", an empty value or a typo leave the instrument's)
+  double layMeet = rp_.meetAt, layContact = rp_.contact;
+  reedLay(inst, &layMeet, &layContact);
+  // (PJ_CLAR_SCHOOL, german / oehler or classical / boxwood, gives every clarinet without a school of its own one, the
+  // A, the E flat and the bass with the plain B flat; boehm, off, auto or unset: none. The oehler- and the classical-clarinet have theirs by name, whatever it says.)
+  enum School { kBoehm, kGerman, kClassical };
+  School school = kBoehm;
+  if (std::strcmp(inst.name, "oehler-clarinet") == 0) school = kGerman;
+  else if (std::strcmp(inst.name, "classical-clarinet") == 0) school = kClassical;
+  else if (std::strcmp(inst.family, "clarinet") == 0) {
+    static const School kSchool = [] {
+      const char* e = std::getenv("PJ_CLAR_SCHOOL");
+      const std::string v = e ? e : "";
+      if (v == "classical" || v == "boxwood") return kClassical;
+      if (v == "german" || v == "oehler") return kGerman;
+      if (!(v.empty() || v == "auto" || v == "boehm" || v == "off" || v == "0"))
+        std::fprintf(stderr, "PJ_CLAR_SCHOOL=%s not understood (boehm, german, classical, off): boehm used\n", e);
+      return kBoehm;
+    }();
+    school = kSchool;
+  }
+  if (school == kClassical) layMeet = 0.68, layContact = 0.35;
+  contact_ = knobFrom("PJ_REEDCONTACT", layContact, 0, false, "a contact stiffness");  // the blades' contact stiffness, x the reed's (0: the hard stop alone)
   contactAt_ = knob("PJ_REEDCONTACTAT", 0.5);  // where the blades start to meet (share of the closure)
-  contactD_ = knob("PJ_REEDCONTACTD", 0.5);    // the contact's damping ratio
-  meetAt_ = knob("PJ_REEDMEETAT", rp_.meetAt);  // where the blades begin to meet (share of the closure; 1: at the tip only)
-  meet_ = knob("PJ_REEDMEET", 1);      // how the open width shrinks past it: (open share)^meet
-  if (const double psi = knob("PJ_REEDPSI", -1); psi >= 0) psi_ = psi;
+  contactD_ = knobFrom("PJ_REEDCONTACTD", 0.5, 0, false, "a damping ratio");   // the contact's damping ratio
+  meetAt_ = knob("PJ_REEDMEETAT", layMeet);  // where the blades begin to meet (share of the closure; 1: at the tip only)
+  meet_ = knobFrom("PJ_REEDMEET", 1, 0, false, "an exponent of the open share");     // how the open width shrinks past it: (open share)^meet
+  if (const double psi = knob("PJ_REEDPSI", -1); psi >= 0 && rp_.sd > 0) psi_ = psi;  // (a double reed's duct: a single reed has none)
   // The reed at the top: the grid's first cell centre (the mouthpiece's or the
   // reed's own volume is the first stretch of the bore profile).
   const double half = 0.5 * kC / (Bore::kCourantMax * fs_);
@@ -140,9 +171,9 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
     return 0.5 * (lo + hi);
   };
   // Highland bagpipe concert pitch scaling (PJ_BAGPIPE_PITCH, bagpipePitchHz above: 440 default,
-  // "highland"/475 for modern pipe-band pitch ~+132 c; OrchestraReview World p.2502): exact acoustic
-  // similarity scaling of the chanter bore, tone holes and reed frequency (default 440 leaves bagpipe
-  // bit-identical).
+  // "highland"/475 for modern pipe-band pitch ~+132 c; OrchestraReview World p.2502): the
+  // chanter's bore, tone holes and the reed's resonance scaled alike (default 440 leaves bagpipe
+  // bit-identical). Not the reed's slit, swept area and stiffness: the same reed on a shorter chanter.
   double bagS = 1.0;
   if (std::strcmp(inst.family, "bagpipe") == 0) {
     bagS = 440.0 / bagpipePitchHz();
@@ -159,10 +190,10 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   addRadiators(false, 0);
   damUpA_ = 1.0 - std::exp(-1.0 / (0.35 * fs_));
   damDnA_ = 1.0 - std::exp(-1.0 / (0.60 * fs_));
-  damLpA_ = 1.0 - std::exp(-2.0 * M_PI * 520.0 / fs_);
+  damLpA_ = 1.0 - std::exp(-2.0 * math::kPi * 520.0 / fs_);
   // The saxophone's bell wall (PJ_SAX_WALL=1 on, 0 -- the default -- none, as before 2026-12-06:
   // src/saxwall.h; lens review Tfbf396d1): the bore's cells over its last 2.2 bell radii.
-  if (std::strcmp(inst.family, "sax") == 0 && !SaxWall::calibrating && knob("PJ_SAX_WALL", 0) > 0) {
+  if (std::strcmp(inst.family, "sax") == 0 && !learningBare() && knob("PJ_SAX_WALL", 0) > 0) {
     const double dx = bore_.dx(), x0 = bore_.x0(), rEnd = 0.5 * diameter(endX_);
     const double len = 2.2 * rEnd;
     std::vector<int> cells;
@@ -179,9 +210,15 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
       wallOn_ = true;
     }
   }
+  auto room = [&](double fc) {  // (a filter over the model's band has nothing to do; one with no place left is a fault)
+    if (fc <= 0 || fc >= 0.45 * fs_) return false;
+    if (mpN_ < kMaxVoiceBiquads) return true;
+    std::fprintf(stderr, "%s: more voicing filters than %d places (src/reed.h): the one at %g Hz left out\n", inst.name, kMaxVoiceBiquads, fc);
+    return false;
+  };
   auto addPeak = [&](double fc, double q, double gdb) {
-    if (mpN_ >= kMaxVoiceBiquads || fc <= 0 || fc >= 0.45 * fs_) return;
-    const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+    if (!room(fc)) return;
+    const double w = 2 * math::kPi * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
     const double A = fastPow(10.0, gdb / 40.0), a0 = 1 + al / A;
     mpB_[mpN_][0] = (1 + al * A) / a0;
     mpB_[mpN_][1] = -2 * cw / a0;
@@ -191,8 +228,8 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
     ++mpN_;
   };
   auto addHighShelf = [&](double fc, double q, double gdb) {
-    if (mpN_ >= kMaxVoiceBiquads || fc <= 0 || fc >= 0.45 * fs_) return;
-    const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
+    if (!room(fc)) return;
+    const double w = 2 * math::kPi * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
     const double A = fastPow(10.0, gdb / 40.0), sqA = 2 * std::sqrt(A) * al;
     const double a0 = (A + 1) - (A - 1) * cw + sqA;
     mpB_[mpN_][0] = A * ((A + 1) + (A - 1) * cw + sqA) / a0;
@@ -206,65 +243,58 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // OrchestraReview Saxophones #10): a baffle lifts 2-4 kHz +4.5 dB in jazz/pop/rock/R&B while a large
   // classical chamber rolls it back -1.5 dB (~5.5-6 dB contrast between jazz and -style classical).
   if (std::strcmp(inst.family, "sax") == 0) {
-    const char* mp = std::getenv("PJ_SAX_MOUTHPIECE");
-    const bool off = mp && (std::strcmp(mp, "off") == 0 || std::strcmp(mp, "0") == 0);
-    if (!off) {
-      const bool forceBaffle = mp && (std::strcmp(mp, "jazz") == 0 || std::strcmp(mp, "baffle") == 0);
-      const bool forceChamber = mp && (std::strcmp(mp, "classical") == 0 || std::strcmp(mp, "chamber") == 0);
-      const bool autoMode = !mp || !*mp || std::strcmp(mp, "auto") == 0;
-      const bool baffle = forceBaffle || (autoMode && (jazzPiece() || popPiece() || ampedPiece()));
-      const bool chamber = forceChamber || (!baffle && autoMode && pieceEra() >= 1 && pieceEra() <= 3);
-      if (baffle || chamber) addPeak(baffle ? 2900.0 : 3000.0, baffle ? 0.9 : 0.8, baffle ? 4.5 : -1.5);
-    }
+    enum Piece { kAuto, kOff, kBaffle, kChamber };
+    static const Piece kPiece = [] {
+      const std::string v = knobWord("PJ_SAX_MOUTHPIECE");
+      if (offWord(v.c_str())) return kOff;
+      if (v == "jazz" || v == "baffle") return kBaffle;
+      if (v == "classical" || v == "chamber") return kChamber;
+      if (!(v.empty() || v == "auto" || v == "on" || v == "true" || v == "yes" || v == "1"))
+        std::fprintf(stderr, "PJ_SAX_MOUTHPIECE=%s not understood (auto, jazz, baffle, classical, chamber, off): auto used\n", v.c_str());
+      return kAuto;
+    }();
+    const bool baffle = kPiece == kBaffle || (kPiece == kAuto && (jazzPiece() || popPiece() || ampedPiece()));
+    const bool chamber = kPiece == kChamber || (!baffle && kPiece == kAuto && pieceEra() >= 1 && pieceEra() <= 3);
+    // (The calibration learns the bare instrument: it is kept for the next run under the binary and the knobs, not the piece.
+    // Until 2026-12-20 one learned as a jazz piece began was played in every piece after it: the alto's written G#5 1.2 dB
+    // softer, its lips x2.40 for 2.07.)
+    if ((baffle || chamber) && !learningBare()) addPeak(baffle ? 2900.0 : 3000.0, baffle ? 0.9 : 0.8, baffle ? 4.5 : -1.5);
   }
   // German Oehler & Classical 5-key boxwood clarinet schools (OrchestraReview Flute/Clarinet #10, p.625):
   // Oehler: narrower stiffer reed & darker focused clarion (-4 dB around 3.2 kHz);
   // Classical boxwood (Mozart K. 622 / Lotz): softer progressive reed contact, warm chalumeau (+2 dB @ 760 Hz)
   // and mellow wooden upper roll-off (-5.5 dB shelf above 2.4 kHz). Default boehm leaves clarinet bit-identical.
-  if (std::strcmp(inst.family, "clarinet") == 0) {
-    const char* sch = std::getenv("PJ_CLAR_SCHOOL");
-    const bool off = sch && (std::strcmp(sch, "off") == 0 || std::strcmp(sch, "0") == 0 || std::strcmp(sch, "boehm") == 0);
-    const bool classical = !off && (std::strcmp(inst.name, "classical-clarinet") == 0 ||
-                                    (sch && (std::strcmp(sch, "classical") == 0 || std::strcmp(sch, "boxwood") == 0)));
-    const bool german = !off && !classical && (std::strcmp(inst.name, "oehler-clarinet") == 0 ||
-                                               (sch && (std::strcmp(sch, "german") == 0 || std::strcmp(sch, "oehler") == 0)));
-    if (classical) {
-      if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.68;
-      if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.35;
-      kQr_ *= 1.18;
-      addPeak(760.0, 1.0, 2.0);
-      addHighShelf(2400.0, 0.72, -5.5);
-    } else if (german) {
-      kQr_ *= 1.15;
-      addPeak(3200.0, 0.75, -4.0);
-    }
+  if (school == kClassical) {
+    kQr_ *= 1.18;
+    addPeak(760.0, 1.0, 2.0);
+    addHighShelf(2400.0, 0.72, -5.5);
+  } else if (school == kGerman) {
+    kQr_ *= 1.15;
+    addPeak(3200.0, 0.75, -4.0);
   }
   // Bassoon progressive reed contact (PJ_BASSOON_CONTACT=1, OrchestraReview Oboe/Bassoon #9): a
   // wired bassoon reed curls progressively onto its lay instead of slamming into a hard stop,
   // softening ff upper-harmonic glare and smoothing loud low-register starts; 0 restores meetAt=1, contact=0.
-  const bool isBassoonFam = std::strcmp(inst.family, "bassoon") == 0;
-  if (isBassoonFam && knob("PJ_BASSOON_CONTACT", 1) > 0) {
-    if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.72;
-    if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.35;
-  }
+  // (The numbers are the designs', src/designs.cc; the knob is asked in reedLay above.)
   // Bassoon formant warmth (PJ_BASSOON_FORMANT=1, OrchestraReview Oboe/Bassoon #4) and French
   // basson / contrabassoon voicing (Oboe/Bassoon #11): Heckel bassoon dual-formant contour (+4 dB
   // @ 475 Hz, +2.5 dB @ 1150 Hz); Buffet French basson (+3.5 dB @ 1350 Hz vocal reediness, -2.5 dB
   // @ 220 Hz lighter low end); contrabassoon (+3.5 dB @ 180 Hz sub-bass, +2.0 dB @ 480 Hz).
+  // (The knob is the Heckel's alone: the other two are told from it by theirs.)
   if (std::strcmp(inst.name, "bassoon") == 0 && knob("PJ_BASSOON_FORMANT", 1) > 0) {
     addPeak(475.0, 1.4, 4.0);
     addPeak(1150.0, 1.5, 2.5);
-    // Bassoon upper-band reed presence (PJ_BASSOON_AIR=1, OrchestraReview Oboe/Bassoon #8):
-    // gentle +2.5 dB shelf above 5.5 kHz (unity DC, zero pitch shift) lifting upper reed sheen.
-    if (knob("PJ_BASSOON_AIR", 1) > 0) addHighShelf(5500.0, 0.72, 2.5);
   } else if (std::strcmp(inst.name, "french-bassoon") == 0) {
     addPeak(1350.0, 1.1, 3.5);
     addPeak(220.0, 0.8, -2.5);
-    if (knob("PJ_BASSOON_AIR", 1) > 0) addHighShelf(5500.0, 0.72, 2.5);
   } else if (std::strcmp(inst.name, "contrabassoon") == 0) {
     addPeak(180.0, 1.0, 3.5);
     addPeak(480.0, 1.2, 2.0);
   }
+  // Bassoon upper-band reed presence (PJ_BASSOON_AIR=1, OrchestraReview Oboe/Bassoon #8; the Heckel's and the French):
+  // gentle +2.5 dB shelf above 5.5 kHz (unity DC, zero pitch shift) lifting upper reed sheen.
+  if ((std::strcmp(inst.name, "bassoon") == 0 || std::strcmp(inst.name, "french-bassoon") == 0) && knob("PJ_BASSOON_AIR", 1) > 0)
+    addHighShelf(5500.0, 0.72, 2.5);
   // English horn pear-bell bulb (PJ_EH_BULB=1, OrchestraReview Oboe/Bassoon #7): the liebesfuss
   // cavity lifts the 400-630 Hz warmth band (+5 dB @ 510 Hz) and eases 2 kHz (-3 dB @ 2050 Hz).
   if (std::strcmp(inst.name, "english-horn") == 0 && knob("PJ_EH_BULB", 1) > 0) {
@@ -273,16 +303,16 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   }
   // Oboe bell lip & vent radiation (PJ_OBOE_BELL=1, OrchestraReview Oboe/Bassoon #7) and Viennese
   // / Baroque oboe variants (Oboe/Bassoon #11): Wiener Oboe (+3.5 dB @ 1050 Hz, -3.5 dB @ 2700 Hz,
-  // softer reed damping); Baroque oboe (mellow woody +2.5 dB @ 880 Hz, -4.5 dB shelf above 2.1 kHz).
+  // a more damped reed); Baroque oboe (mellow woody +2.5 dB @ 880 Hz, -4.5 dB shelf above 2.1 kHz).
   if (std::strcmp(inst.name, "oboe") == 0 && knob("PJ_OBOE_BELL", 1) > 0) {
     addPeak(1250.0, 1.3, 2.5);
   } else if (std::strcmp(inst.name, "wiener-oboe") == 0) {
-    kQr_ *= 1.15;
+    kQr_ *= 1.10;  // (more damping than the oboe's; until 2026-12-20 1.15, at which its top F6 did not speak: 276 c flat, 13 dB down)
     addPeak(1050.0, 1.1, 3.5);
     addPeak(2700.0, 0.9, -3.5);
-  } else if (std::strcmp(inst.name, "baroque-oboe") == 0) {
-    if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.62;
-    if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.35;
+  } else if (std::strcmp(inst.name, "baroque-oboe") == 0 && knob("PJ_BAROQUE_OBOE", 1) > 0) {
+    // (PJ_BAROQUE_OBOE=0: the oboe's reed and no voicing, to measure against. The same bore and keys as the oboe's:
+    // a modern oboe voiced darker, not a period instrument's model.)
     addPeak(880.0, 1.0, 2.5);
     addHighShelf(2100.0, 0.75, -4.5);
   }
@@ -290,8 +320,6 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // huge soft reed closing progressively onto its lay plus warm fundamental-led radiation (+4.5 dB
   // @ 420 Hz, -9 dB high shelf above 1.35 kHz) so the duduk stays mellow rather than zurna-bright.
   if (std::strcmp(inst.name, "duduk") == 0 && knob("PJ_DUDUK_DARK", 1) > 0) {
-    if (!std::getenv("PJ_REEDMEETAT")) meetAt_ = 0.65;
-    if (!std::getenv("PJ_REEDCONTACT")) contact_ = 0.45;
     addPeak(420.0, 0.9, 4.5);
     addHighShelf(1350.0, 0.7, -9.0);
   }
@@ -308,12 +336,31 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
 }
 
 void Reed::snapTract() {
-  cur_.tract = target_.tract;
-  cur_.tractHz = target_.tractHz;
+  cur_.tract = std::clamp(target_.tract, 0.0, 1.0);  // (within the bounds controlStep glides in)
+  cur_.tractHz = std::max(target_.tractHz, 50.0);
   cur_.tractQ = target_.tractQ;
   cur_.tractHiss = target_.tractHiss;
-  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  static const double kTractQ = mouthQ();
   tractHissScale_ = cur_.tractQ > 0 ? std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : 1.0;
+  mouthSet();
+}
+
+// The mouth's numbers for the samples to come: its compliance and the vowel's tube (Embouchure::tract; as src/horn.cc),
+// none of them moving within a block.
+void Reed::mouthSet() {
+  // (experiments: the mouth's volume, x. 0 would leave the cavity no volume: mt = 1 / (wt^2 cm) and
+  // rt = sqrt(mt / cm) divide by it, ut_ and pm_ NaN for good -- refused with the default, lens review Tfe24cd0a)
+  static const double kMouthMul = knobFrom("PJ_MOUTHVOL", 1, 0, true, "a mouth's volume");
+  const double dt = 1 / fs_;
+  double cm = kMouthMul * kMouthVol * rp_.mouth / (kRho * kC * kC);
+  if (mouthX_ != 1) cm *= mouthX_;  // (a "ku"'s mouth: setMouth)
+  static const double kTractQ = mouthQ();
+  const double wt = 2 * math::kPi * std::clamp(cur_.tractHz, 50.0, 0.12 * fs_);  // (0 Hz: mt infinite, pm_ NaN for good)
+  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / (cur_.tractQ > 0 ? cur_.tractQ : kTractQ);
+  mouthC_ = cm;
+  mouthCdt_ = cm / dt;
+  vowelDt_ = dt / mt;
+  vowelDen_ = 1 + dt * rt / mt;
 }
 
 void Reed::resetAir() {
@@ -323,10 +370,14 @@ void Reed::resetAir() {
   played_ = false;  // (reset means reset: the "never blown, the reed is free" passive state again, not the
                     // damped one a first blow latched for the process, lens review T1252f257)
   glotLp_ = noiseLp_ = noiseHp_ = 0;
+  if (mouthX_ != 1) setMouth(1);
   primeAt_ = primeLen_ = 0;
   slapAt_ = slapLen_ = 0;
   throatRes_ = 0;
-  damEnv_ = damPh_ = damLp_ = 0;
+  damEnv_ = damPh_ = damLp_ = damHz_ = damTarget_ = 0;
+  // (no breath left over: it blew the reed again, damped, at the next control step)
+  cur_.lung = target_.lung = 0;
+  prT_ = prN_ = prG_ = prShut_ = prH_ = prK_ = prYY_ = prDD_ = prY_ = prWallPk_ = 0;
   for (int s = 0; s < kMaxVoiceBiquads; ++s) mpZ_[s][0] = mpZ_[s][1] = 0;
 }
 
@@ -338,14 +389,15 @@ void Reed::settle() {
   cur_.reed = target_.reed;  // the lips on the reed
   cur_.reedDamp = target_.reedDamp;
   cur_.lipPress = target_.lipPress;  // (the rest opening, by the bite)
-  cur_.tract = target_.tract;
-  cur_.tractHz = target_.tractHz;
+  cur_.tract = std::clamp(target_.tract, 0.0, 1.0);
+  cur_.tractHz = std::max(target_.tractHz, 50.0);
   cur_.tractQ = target_.tractQ;
   cur_.tractHiss = target_.tractHiss;
-  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  static const double kTractQ = mouthQ();
   tractHissScale_ = cur_.tractQ > 0 ? std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : 1.0;
   cur_.noise = target_.noise;
   cur_.air = target_.air;
+  mouthSet();
 }
 
 void Reed::controlStep() {
@@ -362,7 +414,7 @@ void Reed::controlStep() {
   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
   cur_.tractQ = target_.tractQ;
   cur_.tractHiss = target_.tractHiss;
-  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  static const double kTractQ = mouthQ();
   tractHissScale_ = cur_.tractQ > 0 ? std::pow(std::min(1.0, kTractQ / cur_.tractQ), cur_.tractHiss) : 1.0;
   cur_.glottis += (1 - std::exp(-blockDt / 0.0005)) * (target_.glottis - cur_.glottis);
   tongue_ += (1 - std::exp(-blockDt / 0.001)) * (target_.tongue - tongue_);
@@ -372,8 +424,8 @@ void Reed::controlStep() {
   // (and the bite of the dynamics, Embouchure::lipPress: the rest opening alone, src/reedplayer.cc)
   H_ = rp_.h0 * fastPow(lip, -kLipH_) * cur_.lipPress;
   const double fr = rp_.fr * kFr_;
-  const double wr = 2 * M_PI * fr * std::pow(lip, 0.25);
-  const double mu = rp_.k / (2 * M_PI * fr) / (2 * M_PI * fr);  // mass per area (kg/m^2)
+  const double wr = 2 * math::kPi * fr * std::pow(lip, 0.25);
+  const double mu = rp_.k / (2 * math::kPi * fr) / (2 * math::kPi * fr);  // mass per area (kg/m^2)
   invMu_ = 1 / mu;
   w2_ = wr * wr;
   kEff_ = mu * w2_;  // (the stiffness per area with the lips: k H the closing pressure)
@@ -405,6 +457,7 @@ void Reed::controlStep() {
     cb0_ = j01 * dt;
     cb1_ = j11 * dt;
   }
+  mouthSet();
   updateHoles(blockDt);
   holeLosses();
 }
@@ -463,34 +516,19 @@ float Reed::sample() {
   const double dpg = std::max(std::fabs(cur_.lung - pm_), 1.0);
   const double gg = ag * std::sqrt(2 / (kRho * dpg));
   const double gIn = 1 / (1 / gg + kAirwayR);
-  // (experiments: the mouth's volume, x. 0 would leave the cavity no volume: mt = 1 / (wt^2 cm) and
-  // rt = sqrt(mt / cm) divide by it, ut_ and pm_ NaN for good -- refused with the default, lens review Tfe24cd0a)
-  static const double kMouthMul = [] {
-    const double v = knob("PJ_MOUTHVOL", 1);
-    if (!(v > 0)) {
-      std::fprintf(stderr, "PJ_MOUTHVOL=%g: not a mouth's volume (over 0): the default 1 used\n", v);
-      return 1.0;
-    }
-    return v;
-  }();
-  double cm = kMouthMul * kMouthVol / (kRho * kC * kC);
-  if (mouthX_ != 1) cm *= mouthX_;  // (a "ku"'s mouth: setMouth)
   const double vg = gIn * (cur_.lung - pm_) / ag;
   glotLp_ += glotA_ * (whiteNoise() - glotLp_);
   const double hiss = kGlotNoise_ * 0.5 * kRho * vg * vg * glotLp_;
-  // The vowel (Embouchure::tract; as src/horn.cc): the mouth tuned by the tongue.
-  static const double kTractQ = knob("PJ_TRACTQ", 6);
+  // The vowel (Embouchure::tract; as src/horn.cc): the mouth tuned by the tongue (its numbers: mouthSet).
   const double w = cur_.tract;
-  const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
-  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / (cur_.tractQ > 0 ? cur_.tractQ : kTractQ);
   // (A voiced top note's sharp resonance, Embouchure::tractQ: the breath's noise driven into it no more than into
-  // the vowels' Q, kTractQ. Driven whole, the resonance gathered it Q-fold into a narrow band at the note: the
+  // the vowels' Q. Driven whole, the resonance gathered it Q-fold into a narrow band at the note: the
   // baritone's F6 wavered in level by 18 %, the calibration found it steady only at dynamics 0.5, lips x2.0 and
   // breath x0.7, 9 dB under its neighbours; scaled, 7 %, dynamics 0.45..1.0, lips x1.5, level with them.
   // The power, Embouchure::tractHiss: 1, PJ_REED_VOICEHISS; the soprano's 0, driven whole, ReedParams::voiceHiss.)
   const double hissT = hiss * tractHissScale_;
-  ut_ = (ut_ + dt / mt * (cur_.lung + hissT - pm_)) / (1 + dt * rt / mt);
-  pm_ = (cm / dt * pm_ + (1 - w) * gIn * (cur_.lung + hiss) + w * ut_ - u_) / (cm / dt + (1 - w) * gIn);
+  ut_ = (ut_ + vowelDt_ * (cur_.lung + hissT - pm_)) / vowelDen_;
+  pm_ = (mouthCdt_ * pm_ + (1 - w) * gIn * (cur_.lung + hiss) + w * ut_ - u_) / (mouthCdt_ + (1 - w) * gIn);
   // --- The bore, then the mouthpiece cell with the reed flow (trapezoidal).
   float pOld, jIn;
   stepBore(&pOld, &jIn);
@@ -523,16 +561,17 @@ float Reed::sample() {
   const double ur = sweep * v_ - ki * dp_;
   // Flow coefficient: Bernoulli through the slit, plus a double reed's duct.
   const double wh = width * h_;
-  const double A = wh > 0 ? std::sqrt(2 / kRho) / std::sqrt(1 / (wh * wh) + psi_ / (rp_.sd * rp_.sd + 1e-30)) : 0;
+  // (a slit closing under the tongue comes by 1e-162, whose square is 0: the flow there is none)
+  const double A = wh > 1e-150 ? std::sqrt(2 / kRho) / std::sqrt(1 / (wh * wh) + psi_ / (rp_.sd * rp_.sd + 1e-30)) : 0;
   // (Tests: a small flow impulse, 1e-8 m^3/s per unit: the holes stay linear.)
   double q = 1e-8 * testDp_;
   if (primeAt_ < primeLen_) {  // the start's few cycles (Hann-shaped)
-    const double w = std::sin(M_PI * primeAt_ / primeLen_);
+    const double w = std::sin(math::kPi * primeAt_ / primeLen_);
     q -= primeAmp_ * w * w * std::sin(primeW_ * primeAt_);
     ++primeAt_;
   }
   if (slapAt_ < slapLen_) {  // zero-DC reed slap-tongue suction-release pop
-    const double u = (slapAt_ + 0.5) / slapLen_, sw = std::sin(M_PI * u);
+    const double u = (slapAt_ + 0.5) / slapLen_, sw = std::sin(math::kPi * u);
     q -= slapAmp_ * (1.0 - 2.0 * u) * sw * sw;
     ++slapAt_;
   }
@@ -549,25 +588,13 @@ float Reed::sample() {
   testDp_ = 0;
   static const double kProbe = knob("PJ_REEDPROBE", 0);  // (diagnosis: s between prints to stderr; 0 none)
   if (kProbe > 0) {
+    prAt_ += dt;
     prT_ += dt;
     prN_ += 1;
     prG_ += pm_ / std::max(1.0, kEff_ * H_);
     prShut_ += h_ <= 0.02 * H_ ? 1 : 0;
     prH_ += H_;
     prK_ += kEff_;
-    if (wall_) prWallPk_ = std::max(prWallPk_, wall_->peakOverH());
-    if (prT_ >= kProbe) {
-      // (the instrument named, as the tongue trace and the project log name theirs: a render with several
-      // reed voices interleaves their probes, lens review Tc1a90b64)
-      std::fprintf(stderr, "reedprobe %s gamma %.3f shut %.1f %% H %.3f mm k %.2e pm %.0f level %.1f dB bright %.0f Hz\n", instrument().name,
-                   prG_ / prN_, 100 * prShut_ / prN_, 1e3 * prH_ / prN_, prK_ / prN_, pm_, 10 * std::log10(prYY_ / prN_ + 1e-20),
-                   fs_ / (2 * M_PI) * 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(prDD_ / (prYY_ + 1e-30)))));
-      if (wall_)
-        std::fprintf(stderr, "wallprobe %s peak %.3g of h, energy %.3g J, flow out %.3g m^3/s, nonlinear ran %ld samples\n",
-                     instrument().name, prWallPk_, wall_->energy(), wallQ_, wall_->nlRuns_);
-      prWallPk_ = 0;
-      prT_ = prN_ = prG_ = prShut_ = prH_ = prK_ = prYY_ = prDD_ = 0;
-    }
   }
   // Turbulence in the slit: a little noise on the flow.
   noiseLp_ += noiseA_ * (whiteNoise() - noiseLp_);
@@ -591,23 +618,39 @@ float Reed::sample() {
     const double u = 4.0 * rad;
     rad += throatRes_ * (0.16 / 4.0) * std::tanh(u) * std::fabs(u);
   }
-  if (damHz_ > 20.0 && (damTarget_ > 1e-5 || damEnv_ > 1e-5)) {
-    // Armenian duduk dam tonic drone (PJ_DUDUK_DAM, OrchestraReview World #6): soft warm cylindrical
-    // reed spectrum (odd-dominant + 520 Hz mellow LP) breathing gently under the solo melody.
-    damEnv_ += (damTarget_ > damEnv_ ? damUpA_ : damDnA_) * (damTarget_ - damEnv_);
-    damPh_ += 2.0 * M_PI * damHz_ * dt;
-    if (damPh_ > 2.0 * M_PI) damPh_ -= 2.0 * M_PI;
-    const double raw = std::sin(damPh_) + 0.14 * std::sin(2.0 * damPh_) + 0.32 * std::sin(3.0 * damPh_) + 0.10 * std::sin(5.0 * damPh_);
-    damLp_ += damLpA_ * (raw - damLp_);
-    rad += damEnv_ * damLp_;
-  }
   const float y = finish(float(rad));
   if (kProbe > 0) {
     prYY_ += double(y) * y;
     prDD_ += (y - prY_) * (y - prY_);
     prY_ = y;
+    if (wall_) prWallPk_ = std::max(prWallPk_, wall_->peakOverH());
+    if (prT_ >= kProbe) {
+      // (the instrument named, as the tongue trace and the project log name theirs: a render with several
+      // reed voices interleaves their probes, lens review Tc1a90b64; which of them, and its own time since it was
+      // made, lens review T24261e80)
+      std::fprintf(stderr, "reedprobe %s@%p %.2f s gamma %.3f shut %.1f %% H %.3f mm k %.2e pm %.0f level %.1f dB bright %.0f Hz\n", instrument().name, static_cast<const void*>(this), prAt_,
+                   prG_ / prN_, 100 * prShut_ / prN_, 1e3 * prH_ / prN_, prK_ / prN_, pm_, 10 * std::log10(prYY_ / prN_ + 1e-20),
+                   fs_ / (2 * math::kPi) * 2 * std::asin(std::min(1.0, 0.5 * std::sqrt(prDD_ / (prYY_ + 1e-30)))));
+      if (wall_)
+        std::fprintf(stderr, "wallprobe %s@%p %.2f s peak %.3g of h, energy %.3g J, flow out %.3g m^3/s, nonlinear ran %lld samples\n",
+                     instrument().name, static_cast<const void*>(this), prAt_, prWallPk_, wall_->energy(), wallQ_, static_cast<long long>(wall_->nlRuns_));
+      prWallPk_ = 0;
+      prT_ = prN_ = prG_ = prShut_ = prH_ = prK_ = prYY_ = prDD_ = 0;
+    }
   }
   return y;
+}
+
+// Armenian duduk dam tonic drone (PJ_DUDUK_DAM, OrchestraReview World #6): soft warm cylindrical
+// reed spectrum (odd-dominant + 520 Hz mellow LP) breathing gently under the solo melody.
+float Reed::damSample() {
+  if (!(damHz_ > 0 && (damTarget_ > 1e-5 || damEnv_ > 1e-5))) return 0;
+  damEnv_ += (damTarget_ > damEnv_ ? damUpA_ : damDnA_) * (damTarget_ - damEnv_);
+  damPh_ += 2.0 * math::kPi * damHz_ / fs_;
+  if (damPh_ > 2.0 * math::kPi) damPh_ -= 2.0 * math::kPi;
+  const double raw = std::sin(damPh_) + 0.14 * std::sin(2.0 * damPh_) + 0.32 * std::sin(3.0 * damPh_) + 0.10 * std::sin(5.0 * damPh_);
+  damLp_ += damLpA_ * (raw - damLp_);
+  return float(damEnv_ * damLp_ * kOut_);
 }
 
 }  // namespace pajupilli

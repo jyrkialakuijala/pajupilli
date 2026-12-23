@@ -13,7 +13,9 @@
 //     (A tenor or a bass recorder, heavier in the hands or on its strap: a smaller one, setCircle.)
 //   - kTransverse (the flute): the body sways, the flute and the face turning with it, 2 degrees,
 //     growing to 5 over a long note, at 0.15 .. 0.25 Hz; the foot a little below the lips.
-// The pose follows as a body moves: the lift in ~0.3 s twice over, the side in ~0.6 s. PJ_AIM
+// The pose follows as a body moves: the lift in ~0.3 s twice over, the side in ~0.6 s twice over, so the circles and the
+// sways come out smaller than the sizes above, which are what is aimed at: at 0.17 .. 0.28 turns a second the side
+// reaches 0.71 .. 0.47 of them, the lift (0.7 of the side's) 0.91 .. 0.78, the circle near round. PJ_AIM
 // scales the motion (0: held still).
 #pragma once
 
@@ -53,9 +55,8 @@ class HeldAim {
       const double lift = kind_ == kTransverse ? 0.25 : 1.0;
       d = rest() - lift * ((kind_ == kFree ? 26 : 18) * deg * (loud - 0.5) + 6 * deg * high + 5 * deg * accent);
       if (ending) d += lift * 10 * deg * std::min(1.0, sinceOn / 0.8);  // (bowing into the phrase's end)
-    } else if (sinceOff < 1.5) {
-      d = down_[0];  // (a short rest: held where it was)
     }
+    const bool held = !on && sinceOff < 1.5;  // (a short rest: held where it was)
     // (the circling or the sway: wider over a long note, settling between notes)
     const double grow = on ? std::clamp(sinceOn / 3, 0.0, 1.0) : 0.0;
     const double rTo = kind_ == kFree ? (on ? 1.5 + 5.5 * grow : 0.7) * circle_ * deg : kind_ == kTransverse ? (on ? 2 + 3 * grow : 1.5) * deg : 0.0;
@@ -71,6 +72,7 @@ class HeldAim {
     }
     const double lo = kind_ == kTransverse ? 0 : 28 * deg, hi = kind_ == kTransverse ? 20 * deg : 72 * deg;
     d = rest() + scale_ * (std::clamp(d, lo, hi) - rest());
+    if (held) d = down_[0];  // (as posed, scaled already: fed through the scale again it ran away from PJ_AIM 1)
     s *= scale_;
     const double ad = 1 - std::exp(-dt / 0.3), as = 1 - std::exp(-dt / 0.6);
     down_[0] += ad * (d - down_[0]);

@@ -22,14 +22,29 @@ double urand(Rng& r) { return r.unit(); }  // 0 .. 1
 void setStretch(GuitarSpec& g, const double (&coreM)[6], double youngPa, double tune) {
   static const double kX = knob("PJ_GUITAR_STRETCHX", 1.0), kTune = knob("PJ_GUITAR_TUNEMM", 1.0);
   if (kX <= 0) return;
-  for (int i = 0; i < 6; ++i) g.stretch[i] = youngPa * M_PI / 4 * coreM[i] * coreM[i] * kX;
+  for (int i = 0; i < 6; ++i) g.stretch[i] = youngPa * kPi / 4 * coreM[i] * coreM[i] * kX;
   g.stretchMm = tune * kTune;
 }
 constexpr double kIn = 0.0254;
+// A pickup switch's place, 1 .. n, from 0; what is no place on it is said, and the guitar's own taken.
+int selector(const char* name, int def, int n) {
+  const double x = knob(name, def);
+  if (x == std::floor(x) && x >= 1 && x <= n) return int(x) - 1;
+  std::fprintf(stderr, "%s=%g: the switch has the places 1 .. %d; %d taken\n", name, x, n, def);
+  return def - 1;
+}
+// A plate mode's draws, one after another: in the one expression that used them the language leaves their order to the
+// compiler, and another would have built another guitar from the same seed.
+struct PlateDraw {
+  explicit PlateDraw(Rng& r) : f(urand(r)), q(urand(r)), mass(urand(r)), sign(urand(r) < 0.5 ? -1 : 1), rad(urand(r)), side(urand(r)),
+                               alongSign(urand(r) < 0.5 ? -1 : 1), along(urand(r)) {}
+  double f, q, mass, sign, rad, side, alongSign, along;  // (drawn in this order: the members')
+};
 }  // namespace
 
 GuitarSpec classicalGuitar() {
   GuitarSpec g;
+  g.stoppedTuned = true;
   g.name = "nylon-guitar";
   g.scale = 0.650;
   g.frets = 19;
@@ -58,9 +73,9 @@ GuitarSpec classicalGuitar() {
   double fq = 455;
   for (int i = 0; i < 23; ++i) {
     const double t = i / 22.0;
-    g.body.push_back({fq * (1 + 0.04 * (urand(rng) - 0.5)), 30 + 25 * urand(rng), massK * (0.56 + 1.8 * t) * (0.7 + 0.6 * urand(rng)),
-                      (urand(rng) < 0.5 ? -1 : 1) * (0.5 - 0.32 * t) * (0.5 + urand(rng)), (urand(rng) - 0.5) * 0.6,
-                      (urand(rng) < 0.5 ? -1 : 1) * (0.1 + 0.5 * urand(rng))});
+    const PlateDraw d(rng);
+    g.body.push_back({fq * (1 + 0.04 * (d.f - 0.5)), 30 + 25 * d.q, massK * (0.56 + 1.8 * t) * (0.7 + 0.6 * d.mass),
+                      d.sign * (0.5 - 0.32 * t) * (0.5 + d.rad), (d.side - 0.5) * 0.6, d.alongSign * (0.1 + 0.5 * d.along)});
     fq *= 1.092;  // (to 3.2 kHz)
   }
   g.alongDetune = knob("PJ_GUITAR_ALONGDETUNE", 0.0015);
@@ -79,6 +94,8 @@ GuitarSpec classicalGuitar() {
 // only in the pickups selected and how they are played.
 GuitarSpec electricGuitar(const char* name) {
   GuitarSpec g;
+  g.stoppedTuned = true;
+  g.neckProfile = knob("PJ_EGTR_NECKPHYS", 1) > 0;
   g.name = name;
   g.scale = 0.648;
   g.frets = 21;
@@ -136,7 +153,8 @@ GuitarSpec electricGuitar(const char* name) {
   // 4th-harmonic node (the 5th fret's harmonic would be gone), the bridge's hears the low
   // harmonics thinly; the middle has no node near harmonics 2-5.
   const bool harmonics = std::strcmp(name, "guitar-harmonics") == 0;
-  const int pos = std::clamp(int(knob("PJ_EGTR_PICKUP", muted ? 2 : harmonics ? 3 : 4)), 1, 5) - 1;
+  const bool twin = std::strcmp(name, "overdriven-guitar") == 0 || std::strcmp(name, "distortion-guitar") == 0;  // (two humbuckers, PJ_LP_PICKUP below)
+  const int pos = twin ? 0 : selector("PJ_EGTR_PICKUP", muted ? 2 : harmonics ? 3 : 4, 5);
   g.select[0] = kSel[pos][0];
   g.select[1] = kSel[pos][1];
   g.pots = 125e3;  // (250 k volume and 250 k tone, both full up)
@@ -144,7 +162,7 @@ GuitarSpec electricGuitar(const char* name) {
   g.palmSat = knob("PJ_EGTR_PALMSAT", 30.0);
   if (std::strcmp(name, "overdriven-guitar") == 0 || std::strcmp(name, "distortion-guitar") == 0) {
     // A twin-humbucker solid-body (GM 30 and 31, 2.4, 13; distortion_guitar.md 10.7: the same hot bridge pickup): 628 mm, 22 frets; the same strings 6 % slacker and 13 % more
-    // inharmonic; two humbuckers (twin-humbucker solid-body: bridge ~40 mm, neck ~155 mm from the saddle [M]),
+    // inharmonic (B ~ 1 / (T L^2): r^4; r^2, 6.5 %, until 2026-12-20); two humbuckers (twin-humbucker solid-body: bridge ~40 mm, neck ~155 mm from the saddle [M]),
     // each two coils 18 mm apart in series: twice a coil's signal, and the pair's own comb. The
     // bridge one hot (a 498T: 8.0 H, 6.2 [T]); 500 k pots.
     const double r = 0.648 / 0.628;
@@ -153,23 +171,23 @@ GuitarSpec electricGuitar(const char* name) {
     // (Its overtones ring longer: the twin-humbucker solid-body's sustain, the mahogany and the set neck [L];
     // half the three-pickup solid-body's estimated loss above the fundamental.)
     const double lpHigh = knob("PJ_EGTR_LPRING", 0.5);
-    for (GuitarString& st : g.str) { st.tension /= r * r; st.B *= r * r; st.loss1 *= lpHigh; }
-    const double hv = 0.15 * 2.6 * knob("PJ_EGTR_VOLTS", 1.0), hw = knob("PJ_EGTR_WIDTH", 5e-3);
+    for (GuitarString& st : g.str) { st.tension /= r * r; st.B *= r * r * r * r; st.loss1 *= lpHigh; }
+    const double hv = 0.15 * 2.6 * knob("PJ_EGTR_VOLTS", 1.0), hw = knob("PJ_LP_WIDTH", 5e-3);
     g.pickups = {
         {"neck", {0.155, 0.155, 0.155, 0.155, 0.155, 0.155}, {3.2e-3, 3.1e-3, 3.0e-3, 2.9e-3, 2.8e-3, 2.7e-3}, hw, 0.018, 4.2, 7.5e3, 120e-12, 0.8 * hv},
         {"bridge", {0.044, 0.043, 0.042, 0.040, 0.039, 0.038}, {2.8e-3, 2.7e-3, 2.6e-3, 2.5e-3, 2.4e-3, 2.4e-3}, hw, 0.018, 8.0, 13.5e3, 150e-12, hv}};
     // The three-way switch: 1 bridge, 2 both, 3 neck. GM 30's: the bridge.
     static const int kLp[3][2] = {{1, -1}, {1, 0}, {0, -1}};
-    const int lp = std::clamp(int(knob("PJ_EGTR_PICKUP", 1)), 1, 3) - 1;
+    const int lp = selector("PJ_LP_PICKUP", 1, 3);  // (a switch of its own since 2026-12-20: PJ_EGTR_PICKUP's five places are the other guitar's)
     g.select[0] = kLp[lp][0];
     g.select[1] = kLp[lp][1];
     g.pots = 250e3;  // (500 k volume and tone)
     if (kNeckPhys) {
       g.body = {{knob("PJ_EGTR_DEADHZ", 232), 22, 0.85 / neck, 0, 0, 0.12}, {370, 26, 1.30 / neck, 0, 0, -0.08}};
-      // The shorter 628 mm set-neck's slacker strings sustain their bridge-picked swing longer with
-      // realistic neck impedance; tune open strings against a rock pick stroke (2.0 mm vs 0.4 mm).
-      if (std::strcmp(name, "distortion-guitar") == 0) g.stretchMm = 2.0e-3 * knob("PJ_GUITAR_TUNEMM", 1.0);
     }
+    // The shorter 628 mm set-neck's slacker strings swing longer under a rock pick: its open strings tuned against a
+    // stroke of 2.0 mm, not 0.4 mm (whichever neck: until 2026-12-20 with PJ_EGTR_NECKPHYS alone).
+    if (std::strcmp(name, "distortion-guitar") == 0 && g.stretchMm > 0) g.stretchMm = 2.0e-3 * knob("PJ_GUITAR_TUNEMM", 1.0);
   }
   return g;
 }
@@ -180,6 +198,7 @@ GuitarSpec electricGuitar(const char* name) {
 // them; the wound strings' loss is their wrap's, the plain ones' the air's.
 GuitarSpec steelGuitar() {
   GuitarSpec g;
+  g.stoppedTuned = true;
   g.name = "steel-guitar";
   g.scale = 0.645;
   g.frets = 20;
@@ -214,9 +233,10 @@ GuitarSpec steelGuitar() {
   for (int i = 0; fq < 10000; ++i) {
     const double t = std::min(1.0, i / 27.0);
     const double G = fq < 2000 ? 0.0022 : 0.0022 - 0.0007 * std::min(1.0, (fq - 2000) / 1500);
-    g.body.push_back({fq * (1 + 0.04 * (urand(rng) - 0.5)), 30 + 25 * urand(rng), massK / (0.3 * fq * G) * (0.7 + 0.6 * urand(rng)),
-                      (urand(rng) < 0.5 ? -1 : 1) * (0.5 - (0.5 - radHigh) * t) * (0.5 + urand(rng)), (urand(rng) - 0.5) * 0.6,
-                      (urand(rng) < 0.5 ? -1 : 1) * (0.1 + 0.5 * urand(rng))});
+    const PlateDraw d(rng);
+    g.body.push_back({fq * (1 + 0.04 * (d.f - 0.5)), 30 + 25 * d.q, massK / (0.3 * fq * G) * (0.7 + 0.6 * d.mass),
+                      d.sign * (0.5 - (0.5 - radHigh) * t) * (0.5 + d.rad), (d.side - 0.5) * 0.6,
+                      d.alongSign * (0.1 + 0.5 * d.along)});
     fq *= 1.075;
   }
   g.radiate = 9.6e-3 * knob("PJ_STEEL_OUT", 1.0);
@@ -248,6 +268,7 @@ GuitarSpec steelGuitar() {
 //     apart and narrower, 2.6 H [E]: the highs reach further; the tone pot at 150 k (guitarinst.cc).
 GuitarSpec jazzGuitar() {
   GuitarSpec g;
+  g.stoppedTuned = true;
   g.name = "jazz-guitar";
   const bool floating = knob("PJ_JAZZ_VOICE", 0) >= 1;
   g.scale = floating ? 0.635 : 0.628;
@@ -273,13 +294,14 @@ GuitarSpec jazzGuitar() {
   g.alongJitter = 0.5;
   g.tilt = knob("PJ_JAZZ_TILT", 0.35);
   g.tiltJitter = 0.3;
-  g.towardsLoss = knob("PJ_JAZZ_TOWARDS", 2.0);
+  g.towardsLoss = knob("PJ_JAZZ_TOWARDS", 1.4);  // (1.4, not 2: at 2 the pickup's second harmonic of the flatwound E died in 2.67 s against Rau17's 4.49 (the EMF dies with the fast, towards-the-top swing first); at 1.4 harmonics 1-5 read 6.49 3.92 0.97 1.21 1.32 s against Rau17's 5.45 4.49 0.86 0.87 1.12, each within its 40 %)
   // The body: f, Q, mass under the bridge (kg), its sound, its side, its share of the along-pull.
-  const double lam = floating ? 1.0 : 0.8, rad = floating ? 0.8 : 0.5, mk = knob("PJ_JAZZ_BODYMASS", 1.0);
+  const double lam = floating ? 1.0 : 0.8, rad = floating ? 0.8 : 0.5, mk = knobFrom("PJ_JAZZ_BODYMASS", 1.0, 0, true, "a scale of the body's masses");
   // (The masses: the research's table (2.3) x8 for the box, x100 for the neck's three modes, fitted
   // with the losses above to Rau17's open low E through the pickup: harmonics 1-5 15 dB down in 5.7,
   // 3.4, 0.5, 1.2, 1.0 s against 5.45, 4.49, 0.86, 0.87, 1.12. The table's own drained the
-  // fundamental in 0.4 s: Rau sees the neck's modes at the bridge, but they take little.)
+  // fundamental in 0.4 s: Rau sees the neck's modes at the bridge, but they take little. A fit to that one note: the
+  // strings' losses and the masses could trade against each other, and no other note has been held against a recording.)
   const double nk = 100 * mk, bx = 8 * mk;
   g.body = {{85, 25 * lam, 0.25 * nk, 0, 0, 0.1},           {125, 20 * lam, 1.2 * bx, 0.6 * rad, 0.05, 0.05},
             {175, 28 * lam, 0.35 * nk, 0, 0, 0.1},           {240, 20 * lam, 0.45 * bx, 1.0 * rad, -0.08, 0.3},
@@ -288,9 +310,10 @@ GuitarSpec jazzGuitar() {
   double fq = 500;
   for (int i = 0; i < 15; ++i) {
     const double t = i / 14.0;
-    g.body.push_back({fq * (1 + 0.04 * (urand(rng) - 0.5)), lam * (25 + 20 * urand(rng)), bx * (1 + 2 * t) * (0.7 + 0.6 * urand(rng)),
-                      rad * (urand(rng) < 0.5 ? -1 : 1) * (0.3 - 0.25 * t) * (0.5 + urand(rng)), (urand(rng) - 0.5) * 0.6,
-                      (urand(rng) < 0.5 ? -1 : 1) * 0.3 * urand(rng)});
+    const PlateDraw d(rng);
+    g.body.push_back({fq * (1 + 0.04 * (d.f - 0.5)), lam * (25 + 20 * d.q), bx * (1 + 2 * t) * (0.7 + 0.6 * d.mass),
+                      rad * d.sign * (0.3 - 0.25 * t) * (0.5 + d.rad), (d.side - 0.5) * 0.6,
+                      d.alongSign * 0.3 * d.along});
     fq *= 1.11;
   }
   g.radiate = 9.6e-3;
@@ -309,7 +332,7 @@ GuitarSpec jazzGuitar() {
     p.C = 90e-12;
   }
   static const int kSel[3][2] = {{1, -1}, {1, 0}, {0, -1}};
-  const int pos = std::clamp(int(knob("PJ_JAZZ_PICKUP", 3)), 1, 3) - 1;
+  const int pos = selector("PJ_JAZZ_PICKUP", 3, 3);
   g.select[0] = kSel[pos][0];
   g.select[1] = kSel[pos][1];
   g.pots = 500e3;  // (the volume pot full up; the tone branch is the amp's Source)
@@ -351,7 +374,8 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
   }
   // Each mode's axes and its split: fixed for the instrument (its saddle and nut). (The set
   // decides the distortion guitar's envelope against FluidR3's and whether a bent G4 outsounds
-  // the open G's octave: few sets hold both, the old generator's 4049 did; 4100 here.)
+  // the open G's octave: few sets hold both, the old generator's 4049 did; 4100 here. Picked by those two checks, it
+  // is a fitted number: their passing says nothing for the model.)
   Rng rng(4100);
   for (int i = 0; i < kStrings; ++i)
     for (int k = 0; k < kMaxModes; ++k) {
@@ -371,7 +395,7 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
   if (s_.stretchMm > 0)  // (GuitarSpec::stretchMm: tuned by ear at the tensions now, the slacker string's stroke wider by its give)
     for (int i = 0; i < kStrings; ++i) {
       const double a = s_.stretchMm * s_.give[i];
-      s_.stretchTuned[i] = s_.stretch[i] * M_PI * M_PI * a * a / (8 * s_.scale * s_.scale * s_.str[i].tension);
+      s_.stretchTuned[i] = s_.stretch[i] * kPi * kPi * a * a / (8 * s_.scale * s_.scale * s_.str[i].tension);
     }
   for (int i = 0; i < kStrings; ++i) {
     if (s_.stretch[i] > 0) str_[i].dTT = -s_.stretchTuned[i];  // (at rest: as tuned, GuitarSpec::stretchTuned)
@@ -382,7 +406,6 @@ Guitar::Guitar(double fs, const GuitarSpec& spec) : s_(spec), fs_(fs), dt_(1 / f
     // the first fret and the last, each crown its own; the open string from the saddle to the nut
     // set by its height over the 17th fret and over the first.
     fretA_.assign(size_t(kStrings) * kMaxFrets * 2 * kMaxModes, 0.0f);
-    fretK_.assign(size_t(kStrings) * 4 * kMaxModes, 0.0f);
     const int F = std::min(s_.frets, kMaxFrets);
     const double L = s_.scale, x1 = L * std::exp2(-1 / 12.0), xF = L * std::exp2(-F / 12.0);
     Rng r(7177);
@@ -426,11 +449,10 @@ void Guitar::tune(Str& st, int index, bool place) {
   const double end = stopped ? (s_.fingerLoss <= 0 ? 1.15 : 1.0) : s_.nutLoss;
   // Cantilever neck bending profile for solid-body electric guitars (PJ_EGTR_NECKPHYS=1):
   // dead-spot coupling peaks around frets 6-11 and recedes toward the rigid nut and neck heel.
-  // Restricted to guitar scales (< 0.72 m) so 34" electric/pick/fretless/slap basses keep full neck coupling.
-  static const bool kNeckPhys = knob("PJ_EGTR_NECKPHYS", 1) > 0;
+  // (GuitarSpec::neckProfile: the solid-body guitars'; the 34" basses keep full neck coupling.)
   double neckCoup = 1.0;
-  if (kNeckPhys && electric() && s_.radiate == 0 && s_.scale < 0.72) {
-    const double u = std::sin(kPi * std::clamp((st.fret + st.cents / 100.0) / 17.0, 0.0, 1.0));
+  if (s_.neckProfile) {
+    const double u = std::sin(kPi * std::clamp((s_.capo + st.fret + st.cents / 100.0) / 17.0, 0.0, 1.0));  // (from the nut, also with a capo on)
     neckCoup = 0.20 + 0.80 * u * u;
   }
   const double top = std::min(0.45 * fs_, s_.topHz > 0 ? s_.topHz : 1e9);
@@ -445,12 +467,12 @@ void Guitar::tune(Str& st, int index, bool place) {
       double w = 2 * kPi * f * (dir ? 1 + (s_.alongJitter > 0 ? st.split[i] : s_.alongDetune) : 1.0);
       // (PJ_GUITAR_OPENTUNE=1, OrchestraReview Guitars #8: compensate the fundamental for the
       // body's reactive admittance at the bridge -- as a guitarist tunes open strings by ear and
-      // a luthier compensates the saddle -- so nylon open G3 (-13 c), steel D/G/E and clean low
+      // a luthier compensates the saddle -- so the steel D/G/E and the clean low
       // strings sit within ~1-2 c instead of pulled flat by nearby top/neck modes; on 34" solid-body
       // basses apply only to open strings so fretted notes like A3 keep natural neck-coupled
       // polarization split instead of beating flat across 0.3-1.5 s; 0 restores prior.)
       static const bool kOpenTune = knob("PJ_GUITAR_OPENTUNE", 1) > 0;
-      if (kOpenTune && k == 1 && !s_.body.empty() && (!stopped || s_.scale < 0.72)) {
+      if (kOpenTune && k == 1 && !s_.body.empty() && (!stopped || s_.stoppedTuned)) {
         const double ct = st.ct[0], sn = st.st[0];
         double reY = 0;
         for (const GuitarSpec::Mode& bm : s_.body) {
@@ -460,11 +482,14 @@ void Guitar::tune(Str& st, int index, bool place) {
           const double d2 = wb * wb - w * w, damp = w * wb / bm.q;
           reY += (g * g) * d2 / (bm.mass * (d2 * d2 + damp * damp));
         }
-        // (PJ_GUITAR_OPENTUNE_CAP=18, OrchestraReview Guitars #8: widen clamp from +-12 c to +-18 c
-        // so nylon open G3 (-13 c) compensates fully to 0 c instead of clipping at +12 c; 12 restores prior.)
+        // (PJ_GUITAR_OPENTUNE_CAP=18, OrchestraReview Guitars #8: the limit +-18 c, +-12 before.
+        // What each open string asks: PJ_GUITAR_TUNEDBG=1. The nylon's open G3, the reason once given here, is not near either.)
         static const double kOpenCap = std::clamp(knob("PJ_GUITAR_OPENTUNE_CAP", 18.0), 0.0, 24.0);
-        const double factor = std::clamp(std::sqrt(std::max(0.5, 1.0 + (2.0 * d.tension * (1 + st.dTT) / st.len) * reY * (neckCoup * neckCoup))),
-                                         std::exp2(-kOpenCap / 1200), std::exp2(kOpenCap / 1200));
+        const double asked = std::sqrt(std::max(0.5, 1.0 + (2.0 * d.tension * (1 + st.dTT) / st.len) * reY * (neckCoup * neckCoup)));
+        const double factor = std::clamp(asked, std::exp2(-kOpenCap / 1200), std::exp2(kOpenCap / 1200));
+        static const bool kTuneDbg = knob("PJ_GUITAR_TUNEDBG", 0) > 0;
+        if (kTuneDbg && st.dTT == (s_.stretch[index] > 0 ? -s_.stretchTuned[index] : 0.0))
+          std::fprintf(stderr, "open tuning: string of %.1f Hz at %.1f Hz, %s: %+.1f c asked, %+.1f c given\n", d.f0, f, dir ? "along" : "across", 1200 * std::log2(asked), 1200 * std::log2(factor));
         w *= factor;
       }
       st.w[dir][i] = float(w);
@@ -613,6 +638,7 @@ void Guitar::letGo(int s, const Rest* r, int n, double lay) {
   st.restN = std::min(n, 3);
   std::copy(r, r + st.restN, st.rests);
   tune(st, s);
+  if (s_.fretContact) placeFrets(s);
   damp(s, lay);
 }
 
@@ -665,6 +691,7 @@ void Guitar::stop(int s, double semis) {
   if (std::fabs(semis - st.placed) > 0.04 || (was == 0) != (semis == 0)) {
     st.placed = semis;
     tune(st, s);
+    if (s_.fretContact) placeFrets(s);
   } else {
     // (Only the frequencies: the losses and the ears move little within 4 c.)
     const double openKey = std::round(69 + 12 * std::log2(s_.str[s].f0 / 440));
@@ -903,6 +930,8 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   // meets the nail's rounded back: one broad, soft place.
   shapeAt(st, shape, st.fromBridge, st.wNail, strum ? 0 : 0.003);
   push(st, shape, st.pushN, angle);
+  st.fbMode[0] = st.fbMode[1] = -1;  // (what held the note before lets go, as in the other strokes)
+  st.holdN = 0;
   st.pkOn = false;
   st.thOn = false;
   st.clock = 0;
@@ -1029,7 +1058,7 @@ void Guitar::hold(int s, double hz, double level, double rate) {
   Str& st = str_[s];
   st.holdN = 0;
   if (level <= 0) return;
-  for (int i = 0; i < st.n && st.w[0][i] < 2 * M_PI * hz; ++i) {
+  for (int i = 0; i < st.n && st.w[0][i] < 2 * kPi * hz; ++i) {
     st.holdTarget[i] = float(level * modeAmp(s, i + 1));
     st.holdOwn[i] = float(-std::log(std::max(1e-9f, std::min(st.decay[0][i], st.decay[1][i]))) * fs_);
     st.holdN = i + 1;
@@ -1129,7 +1158,9 @@ void Guitar::pop(int s, double depth, double fromBridge, double angle, double wi
 void Guitar::thump(int s, double speed, double fromBridge, double angle, double width, double mass, double stiffness, double lift,
                    double gap, double damping) {
   Str& st = str_[s];
-  st.fromBridge = std::clamp(fromBridge, 0.02, 0.5 * st.len);
+  // (a negative place: that far from the stopped end, the fretting hand's)
+  const double place = std::clamp(std::fabs(fromBridge), std::min(0.02, fromBridge < 0 ? 0.005 : 0.02), 0.5 * st.len);
+  st.fromBridge = fromBridge < 0 ? st.len - place : place;
   float shape[kMaxModes];
   shapeAt(st, shape, st.fromBridge, width);
   push(st, shape, st.pushF, angle);
@@ -1211,14 +1242,6 @@ void Guitar::placeFrets(int s) {
   const double hf = st.fret > 0 ? crown_[s][st.fret] : nut;
   st.fretFirst = st.fret + 1;
   st.fretCount = std::max(0, F - st.fret);
-  float* K = &fretK_[size_t(s) * 4 * kMaxModes];
-  for (int i = 0; i < kMaxModes; ++i) {
-    const bool on = i < st.n;
-    K[i] = on ? float(st.invMass * st.sn[0][i] / st.w[0][i]) : 0.0f;
-    K[kMaxModes + i] = on ? float(st.invMass * st.sn[1][i] / st.w[1][i]) : 0.0f;
-    K[2 * kMaxModes + i] = on ? float(st.invMass * st.cs[0][i]) : 0.0f;
-    K[3 * kMaxModes + i] = on ? float(st.invMass * st.cs[1][i]) : 0.0f;
-  }
   for (int j = 0; j < st.fretCount; ++j) {
     const int q = st.fretFirst + j;
     const double x = L * std::exp2(-q / 12.0);
@@ -1227,7 +1250,6 @@ void Guitar::placeFrets(int s) {
     float* a0 = &fretA_[((size_t(s) * kMaxFrets + j) * 2) * kMaxModes];
     float* a1 = a0 + kMaxModes;
     const double u = 1 - x / st.len;
-    double g = 0;
     for (int i = 0; i < kMaxModes; ++i) {
       // (a raised cosine of width w: its transform 1 / (1 - (a/pi)^2) sinc-like, a = k pi w / (2 len))
       const double a = (i + 1) * kPi * s_.fretWidth / (2 * st.len);
@@ -1235,9 +1257,7 @@ void Guitar::placeFrets(int s) {
       const double ph = i < st.n ? std::sin((i + 1) * kPi * u) * sm : 0.0;
       a0[i] = float(ph * st.ct[i]);
       a1[i] = float(-ph * st.st[i]);
-      g += double(a0[i]) * a0[i] * K[i] + double(a1[i]) * a1[i] * K[kMaxModes + i];
     }
-    fretG_[s][j] = float(g);
   }
   fretLive_[s] = ~0u;
   fretFull_[s] = true;
@@ -1344,18 +1364,19 @@ void Guitar::damp(int s, double rate) {
 void Guitar::reset() {
   for (Str& st : str_) {
     for (int d = 0; d < 2; ++d) { std::fill(st.q[d], st.q[d] + kMaxModes, 0.0f); std::fill(st.v[d], st.v[d] + kMaxModes, 0.0f); }
-    if (const int i = int(&st - str_); st.dTT != (s_.stretch[i] > 0 ? -s_.stretchTuned[i] : 0)) {  // (still: at rest, as tuned)
-      st.dTT = s_.stretch[i] > 0 ? -s_.stretchTuned[i] : 0;
-      tune(st, i, false);
-    }
+    // (still: at rest, as tuned; the fingers that lay on it off, and their losses with them)
+    const int i = int(&st - str_);
+    const double rest = s_.stretch[i] > 0 ? -s_.stretchTuned[i] : 0;
+    const bool stale = st.dTT != rest || st.touchN || st.restN;
+    st.dTT = rest;
+    st.touchN = st.restN = 0;
+    if (stale) tune(st, i, false);
     st.clock = 1e9;
     st.clickT = 1e9;
     st.pkOn = false;
     st.thOn = false;
     st.fbMode[0] = st.fbMode[1] = -1;
     st.holdN = 0;
-    st.touchN = 0;
-    st.restN = 0;
     st.rubRate = 0;
     st.rubT = 1e9;
     st.active = false;

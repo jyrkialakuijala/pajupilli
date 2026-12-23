@@ -2427,7 +2427,7 @@ classical guitar, in steel, heard through pickups; the amp is a module of its ow
 - **The twin-humbucker solid-body** (GM 30): 628 mm, 22 frets (the same strings 6 % slacker, 13 % more
   inharmonic); two humbuckers, each two coils 18 mm apart in series (twice a coil's signal, and
   the pair's own comb), the bridge one hot (8 H, 13.5 kΩ: its resonance near 2 kHz), 500 k pots;
-  the three-way switch (`PJ_EGTR_PICKUP` 1 bridge, 2 both, 3 neck; GM 30: the bridge). A single
+  the three-way switch (`PJ_LP_PICKUP` 1 bridge, 2 both, 3 neck; GM 30: the bridge). A single
   note gives ~0.5 V, a hard power chord 1.3 V. Its overtones ring twice as long as the three-pickup solid-body's
   (`PJ_EGTR_LPRING`, 0.5 of the loss). The pick over the bridge pickup (~6 cm).
 - **Feedback** (GM 30): loud and driven, a held note sings as long as it is held. The player
@@ -2660,7 +2660,8 @@ jazz guitarist into a clean jazz amp.
   half the time, ghost notes, late shallow vibrato. Octaves (two notes 12 apart) on strings s and
   s+2 with the middle one muted, with Wes's thumb (`PJ_JAZZ_THUMB`: 0 never, 1 octaves and the
   soft notes among them, 2 every single line). `PJ_JAZZ_PLACE`, `PJ_JAZZ_MOVE`, `PJ_JAZZ_PICKMM`,
-  `PJ_JAZZ_EDGE`, `PJ_JAZZ_TIPW`, `PJ_JAZZ_PICKUP` (1 bridge, 2 both, 3 neck), `PJ_JAZZ_DEBUG=1`,
+  `PJ_JAZZ_EDGE`, `PJ_JAZZ_TIPW`, `PJ_JAZZ_PICKUP` (1 bridge, 2 both, 3 neck), `PJ_JAZZ_DEBUG=1`, `PJ_GUITAR_TUNEDBG=1` (what each open string's tuning
+  against the body asks, cents),
   `PJ_JAZZ_STATS=1`.
 - **The line** (2026-11-29, `research/jazz_guitar.md` 13): an up stroke sounds within 1-2 dB of a down
   one (`PJ_JAZZ_UP`; it was 5-11 dB under, so a line's off-beats sank); a hammer-on or pull-off
@@ -3294,7 +3295,8 @@ The pipes read the wind sample by sample (`PJ_WIND_SMOOTH`); `PJ_WIND_FIX` holds
 logs it. The pipes alone droop ~0.25 c a %, `PJ_WIND_PITCH` the rest. **Registrations by name** in `PJ_ORGAN_STOPS`, alone or with stops:
 `foundations`, `plenum`, `plenum16`, `grandjeu`, `cornet`, `sesquialtera`, `strings`, `soft`,
 `tutti` (all 53 but the Voix céleste, which beats against the chorus), `tutti37` (the research's
-37). `PJ_WIND=0`: steady wind.
+37). In a list of stops `sesquialtera` is the stop; alone, the registration. `PJ_VIOLON_FREIN` (92.5 Hz): the
+violon's frein harmonique from this pitch up; 46.25: on its lowest 19 pipes too. `PJ_WIND=0`: steady wind.
 
 **The crescendo roller** (`-inst organ-crescendo`, or `crescendo` in `PJ_ORGAN_STOPS`): every stop
 built, drawn by one control (live: K1; `-dyn`; in `-play`, CC11): silence at 0, then ppp (the swell's
@@ -4332,6 +4334,7 @@ van der Pol valve driven by pressure and tension gestures after Gardner et al., 
 resonance following the note; each key its own bird, its repertoire drawn from the key: three songs
 of two or three phrases, each phrase one kind of syllable, a falling or rising sweep, a whistle or a
 trill's quick notes; held, it sings them in turn, never the same twice running, 0.6–1.6 s apart;
+`PJ_BIRD_HOLD=0`: the throat springs to the song's low note between two syllables, as before 2026-12-22;
 `PJ_BIRD_SONGS=0`: one phrase of falling sweeps again every 0.4 s, as before 2026-12-03), `telephone` (a polarised ringer: the 20 Hz ring
 current, as long as the key is held, turns the armature against its spring, ~19 Hz; on it a long
 arm, springy itself, whose steel ball bounces off one small steel gong into the other as it will,
@@ -4781,7 +4784,7 @@ the references; 2 s notes, so the profile sees little of the echoes).
 Velocity sets the fold's drive (1 up to K1's maximum), the drop, the ping's strength and its FM
 index. The bass is mostly discharge, the treble mostly ping. Knobs (live's K1–K4, `-seq`'s
 `knob K X`; their starting places `PJ_SCIFI_FOLD`, `PJ_SCIFI_RATIO`, `PJ_SCIFI_BALANCE`,
-`PJ_SCIFI_RING`):
+`PJ_SCIFI_RING`; `PJ_SCIFI_PING=0`: the strike as before 2026-12-20):
 
 | Knob | Sets |
 |---|---|
@@ -4928,7 +4931,8 @@ tuning by ear is heard only by the notes after it (struck together: the lower by
 winds never chase each other, and where the winds sound alone their mean heals to equal temperament
 (1 s, `PJ_WIND_EAR_HEAL`): four winds through the comma pump (C Am Dm G C, common tones held) keep
 the C chord within 3 c of equal temperament round after round. `PJ_WIND_EAR=0`: as before;
-`PJ_WIND_EAR_LOG=1`: each note's pull, 2: every change of its tuning.
+`PJ_WIND_EAR_LOG=1`: each note's pull, 2: every change of its tuning. `PJ_PIZZ_EAR=1`: the pizzicato
+section tunes by ear too (0: it does not).
 
 The drum kit, live (`src/drumkit.h`): the same drum keys from the keyboard.
 
@@ -5376,8 +5380,8 @@ five kettledrums (32, 29, 26, 23 and 20 in.) for one timpanist, C2–G♯2, A2�
 G3–B♭3 and B3–E4 (outside, the outer drums); while a key's drum still rings at another pitch,
 the key goes to a quiet drum whose pedal reaches it (32 in. to A2, 29 from F2, 26 from B♭2, 23 from
 D3, 20 from F3) and stays there while that drum keeps its tuning, so a tonic and a dominant in one
-drum's keys ring together (`PJ_TIMP_SPREAD` 0: always the key's own drum). `PJ_TIMP_BEND=1` (off, not yet
-heard) makes the pitch wheel the pedal: the drum struck last glides with it while it rings, up to a fifth
+drum's keys ring together (`PJ_TIMP_SPREAD` 0: always the key's own drum). `PJ_TIMP_BEND` (on; 0: not)
+makes the pitch wheel the pedal: the drum struck last glides with it while it rings, up to a fifth
 either way (retuned every `PJ_TIMP_BENDSTEP` 20 ms, each a glide as long). Each head is a membrane heard as its modes, not
 a grid: what makes the drum pitched is its partials at 1 : 1.50 : 1.98 : 2.44 : 2.90 on the
 (m, 1) modes, which the air on the head and the kettle's air make out of the ideal membrane's
@@ -5390,13 +5394,15 @@ the head where it is now, a quarter of the way in from the rim, a little further
 and bounces off; a hard stroke stretches the film (fff on D2 starts ~+55 c sharp). The head's
 far field is heard towards the hall, each mode's own pattern (the (1,1) a dipole along the line
 from the player through the centre), and the timpani play in the concert hall. A key on a drum
-tuned elsewhere retunes it; a key held 0.22 s or more is damped by the hand 0.15 s after its
-release (unless struck again first), shorter ones ring on. Rolls: strokes under 140 ms apart on
+tuned elsewhere retunes it; a key held 0.14 s or more is damped by the hand 0.09–0.24 s after its
+release (unless the drum is struck again first; `PJ_TIMP_NOTELEN=0`: 0.22 s, 0.15 s after), shorter ones ring on; a
+roll's last note too (`PJ_TIMP_ROLLDAMP=0`: a roll rings on, as before 2026-12-22). Rolls: strokes under 140 ms apart on
 one drum are a roll, the hands 12 cm apart round the ring (each its own mix of modes), evened
 to ~±0.5 dB and a few ms late at random, each landing on the moving head and adding to its
 swing or taking from it (the main tone moves ~3 dB stroke to stroke); the mod wheel (live: pad 1)
 rolls a held key at the natural rate, 10 (f / 110 Hz)^0.4 strokes a second (8.5 on D2, 13 on
-A3), faster as it gets louder, its depth the roll's level, following the expression;
+A3), faster as it gets louder, its depth the roll's level, following the expression, begun when the wheel comes up
+under the key and ended when it goes down;
 `PJ_TIMP_ROLL=1` rolls any key held over 0.6 s. About 1.3 % of a core per ringing drum. `-seq`
 takes `wheel X` and `expr X` (the mod wheel and the expression, 0..1) for such tests. (`wheel` is the
 flutter: -play's CC 1 on the timpani, the harmonica, the electric pianos, the fretless, the vibraphone and the rotary;

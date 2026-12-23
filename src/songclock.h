@@ -2,6 +2,8 @@
 // circles): set by the MIDI file player as it renders; not valid live.
 #pragma once
 
+#include "learningbare.h"
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -93,7 +95,7 @@ struct SongClock {
   SongClock() { for (double& t : lastOn) t = -1e9; }
   static SongClock& get() {
     static SongClock c;
-    return c;
+    return bareOr(c);
   }
 };
 

@@ -256,6 +256,23 @@ class FluePipe {
     // before 2026-12-04, which put a 2x pipe's breath and puff an octave higher than its neighbours', a 4x two,
     // and 3-6 dB softer)
     static const bool kOsNoise = knob("PJ_ORGAN_OSNOISE", 1) != 0;
+    // (how slow the jet may go, for the loop's delay. At the attack its floor is the speech's
+    // own (0.35: the slow jet the chiff lives in). At the release the loop must not follow
+    // the slowing jet down (its delay grows and the loop glides down a quarter-tone and more
+    // over the pallet's fall, at a level still heard): there the floor is graded by pitch
+    // (the same delay error is four times the cents at a 2' pipe's pitch), 0.85 two octaves
+    // over C6. PJ_JET_VMIN over both.)
+    static const double kVMinKnob = knob("PJ_JET_VMIN", 0);
+    static const double kTauMinKnob = knob("PJ_JET_TAUMIN", 0);
+    vMin_ = float(kVMinKnob > 0 ? kVMinKnob : 0.35);
+    tauMin_ = float(kTauMinKnob > 0 ? kTauMinKnob : (kVMinKnob > 0 ? kVMinKnob : 0.35));
+    closeVMin_ = float(kVMinKnob > 0 ? kVMinKnob : 0.35 + 0.5 * std::clamp(std::log2(hz / 1046.0) / 2.0, 0.0, 1.0));
+    // (a small pipe's own answer to its pallet: its foot is short and its toe hole small, so
+    // its wind is up well before a big pipe's on the same pallet (the pallet itself, shared
+    // with the reeds on the key, keeps its 24 ms). The scale grades with the square root of
+    // the pitch ratio over C6, times PJ_SMALL_PALLET (1 = the plain grading).)
+    static const double kSmallPallet = knob("PJ_SMALL_PALLET", 0.8);
+    palletScale_ = hz > 1046 ? float(std::min(1.0, kSmallPallet * std::sqrt(1046.0 / hz))) : 1.0f;
     const double r = kOsNoise ? std::max(1, os) : 1.0;
     breathA_ = float(1 - std::pow(1 - 0.41, 1 / r));
     puffA_ = float(1 - std::pow(v.puffHz > 0 ? std::exp(-2 * M_PI * v.puffHz * std::max(1, os) / fs) : 1 - 0.33, 1 / r));
@@ -413,11 +430,11 @@ class FluePipe {
     }
     on_ = true;
     awake_ = true;
-    moveTime_ = secs > 0 ? secs : v_.valve;
+    moveTime_ = (secs > 0 ? secs : v_.valve) * palletScale_;
   }
   void close(double secs = 0) {
     on_ = false;
-    moveTime_ = secs > 0 ? secs : v_.release;
+    moveTime_ = (secs > 0 ? secs : v_.release) * palletScale_;  // (as at the open: else the pitch glides down a quarter-tone and more over the pallet's 30 ms while the tail is still loud)
   }
   bool awake() const { return awake_; }
   // One sample: the wind's pressure at the chest (1 = the voicing's), the
@@ -438,7 +455,7 @@ class FluePipe {
     const float v = std::sqrt(p);  // the jet's speed
     // The mouth flow tau ago (tau ~ 1 / v: a slower jet takes longer: the
     // pipe goes flat as the wind sags); linear interpolation.
-    const float tau = float(tau_) / std::max(v, 0.35f) * (1 + float(v_.windTau) * (1 - wind));
+    const float tau = float(tau_) / std::max(v, on_ ? tauMin_ : closeVMin_) * (1 + float(v_.windTau) * (1 - wind));  // the loop's pitch floor: the speech (gain, edge) keeps its own slow jet below
     float u;
     if (jetLine_) {  // (never past the line's end; the fraction from tau itself, not from the read position:
                      // the same in a line of any length)
@@ -462,7 +479,7 @@ class FluePipe {
     const float n = float(v_.noise) * white;
     float x = float(v_.gain) * (u * uScale_ + 0.05f * room);
     if (slow_) {  // (the slow jet's receptivity and growth: recomputed as its speed moves)
-      const float vs = std::max(v, 0.35f);
+      const float vs = std::max(v, vMin_);
       if (std::fabs(vs - gsV_) > 2e-4f) {
         gsV_ = vs;
         gs_ = float(std::exp(-v_.slowGain * std::log(double(vs)) + v_.slowGrow * (1 / double(vs) - 1)));
@@ -470,7 +487,7 @@ class FluePipe {
       x *= gs_;
     }
     if (edgeC_ != 0) {  // (the lip's field from the jet's swing a travel ago, at the flue at once)
-      const float t = std::min(edgeT_ / std::max(v, 0.35f), float(mask_ - 1));
+      const float t = std::min(edgeT_ / std::max(v, vMin_), float(mask_ - 1));
       const int ti = int(t);
       const float fr = t - float(ti);
       const float e = eh_[(w_ - ti - 1) & mask_] * fr + eh_[(w_ - ti) & mask_] * (1 - fr);
@@ -644,7 +661,7 @@ class FluePipe {
   float noiseA_ = 1, nl1_ = 0, nl2_ = 0;
   float breathA_ = 0.41f, puffA_ = 0.33f, noiseG_ = 1, diffG_ = 1, toeA_ = 0.18f, toeG_ = 1, toeLp_ = 0;
   double moveTime_ = 0.012;
-  float lastD_ = 0, uScale_ = 1, swingUp_ = 0.01f, swingDown_ = 0.0003f;
+  float lastD_ = 0, uScale_ = 1, swingUp_ = 0.01f, swingDown_ = 0.0003f, vMin_ = 0.35f, tauMin_ = 0.35f, closeVMin_ = 0.35f, palletScale_ = 1;
   float edgeC_ = 0, edgeA_ = 0, edgeT_ = 0, jm_ = 0, gsV_ = -1, gs_ = 1;  // (the edge tone; the slow jet's gain)
   std::vector<float> eh_;  // (the jet's swing at the lip, its history)
   bool slow_ = false;

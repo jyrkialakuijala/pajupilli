@@ -15,24 +15,36 @@ namespace {
 constexpr int kStd[6] = {40, 45, 50, 55, 59, 64};
 // The catalogue (research/guitar_tuning_capo.md 1-4). Nashville tuning is left out: it is not a retuning but another set of
 // strings (the 12-string set's octave strings).
-const GuitarTuning kTunings[] = {
-    {"standard", {40, 45, 50, 55, 59, 64}, 0},
-    {"halfdown", {39, 44, 49, 54, 58, 63}, 0},
-    {"dropd", {38, 45, 50, 55, 59, 64}, 0},
-    {"dropcs", {37, 44, 49, 54, 58, 63}, 0},
-    {"dadgad", {38, 45, 50, 55, 57, 62}, 0},
-    {"openg", {38, 43, 50, 55, 59, 62}, 0},
-    {"opend", {38, 45, 50, 54, 57, 62}, 0},
-    {"opene", {40, 47, 52, 56, 59, 64}, 0},
+// A row: the tuning, its name in print, and what it costs to retune to it (prior()'s units).
+struct TuningRow {
+  GuitarTuning t;
+  const char* nice;
+  double effort;
 };
+const TuningRow kTunings[] = {
+    {{"standard", {40, 45, 50, 55, 59, 64}, 0}, "standard", 0},
+    {{"halfdown", {39, 44, 49, 54, 58, 63}, 0}, "half a step down", 0.5},
+    {{"dropd", {38, 45, 50, 55, 59, 64}, 0}, "drop D", 0.35},
+    {{"dropcs", {37, 44, 49, 54, 58, 63}, 0}, "drop C#", 0.8},
+    {{"dadgad", {38, 45, 50, 55, 57, 62}, 0}, "DADGAD", 0.9},
+    {{"openg", {38, 43, 50, 55, 59, 62}, 0}, "open G", 1.0},
+    {{"opend", {38, 45, 50, 54, 57, 62}, 0}, "open D", 1.0},
+    {{"opene", {40, 47, 52, 56, 59, 64}, 0}, "open E", 1.3},
+};
+const TuningRow* rowOf(const char* name) {
+  for (const TuningRow& r : kTunings)
+    if (std::strcmp(r.t.name, name) == 0) return &r;
+  return nullptr;
+}
+// Each change of tuning is some trouble; a capo is a little, more the higher it goes (the strings' tone thins).
+double tuningEffort(const GuitarTuning& t) {
+  const TuningRow* r = rowOf(t.name);
+  return (r ? r->effort : 0) + (t.capo ? 0.3 + 0.04 * t.capo + 0.3 * std::max(0, t.capo - 5) : 0);
+}
 const char* const kNote[12] = {"C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"};
 const char* niceName(const char* n) {
-  static const struct { const char* id; const char* nice; } k[] = {{"standard", "standard"}, {"halfdown", "half a step down"}, {"dropd", "drop D"},
-                                                                    {"dropcs", "drop C#"}, {"dadgad", "DADGAD"}, {"openg", "open G"},
-                                                                    {"opend", "open D"}, {"opene", "open E"}};
-  for (const auto& x : k)
-    if (std::strcmp(x.id, n) == 0) return x.nice;
-  return n;
+  const TuningRow* r = rowOf(n);
+  return r ? r->nice : n;
 }
 int pcOf(int k) { return ((k % 12) + 12) % 12; }
 }  // namespace
@@ -49,9 +61,8 @@ std::string GuitarTuning::label() const {
 }
 
 const GuitarTuning* findTuning(const char* name) {
-  for (const GuitarTuning& t : kTunings)
-    if (std::strcmp(t.name, name) == 0) return &t;
-  return nullptr;
+  const TuningRow* r = rowOf(name);
+  return r ? &r->t : nullptr;
 }
 
 GuitarSpec retuned(const GuitarSpec& spec, const GuitarTuning& t) {
@@ -89,12 +100,18 @@ GuitarTuning forcedTuning(bool* ft, bool* fc) {
   const char* e = std::getenv("PJ_GTR_TUNING");
   if (e && *e && std::strcmp(e, "auto") != 0) {
     if (const GuitarTuning* f = findTuning(e)) { t = *f; *ft = true; }
-    else std::fprintf(stderr, "PJ_GTR_TUNING=%s: no such tuning (standard halfdown dropd dropcs dadgad openg opend opene)\n", e);
+    else {
+      std::string all;
+      for (const TuningRow& r : kTunings) all += std::string(all.empty() ? "" : " ") + r.t.name;
+      std::fprintf(stderr, "PJ_GTR_TUNING=%s: no such tuning (%s)\n", e, all.c_str());
+    }
   }
   const char* c = std::getenv("PJ_GTR_CAPO");
   if (c && *c && std::strcmp(c, "auto") != 0) {
-    t.capo = std::clamp(std::atoi(c), 0, 7);
-    *fc = true;
+    char* end = nullptr;
+    const long n = std::strtol(c, &end, 10);
+    if (end != c && !*end && n >= 0 && n <= 7) { t.capo = int(n); *fc = true; }
+    else std::fprintf(stderr, "PJ_GTR_CAPO=%s: no fret for a capo (0 .. 7, or auto): as the piece asks\n", c);
   }
   return t;
 }
@@ -140,10 +157,13 @@ Play playOf(const std::vector<TuneNote>& part, const GuitarTuning& t, int frets)
       while (k.first < nut[0]) k.first += 12;
       while (k.first > nut[5] + F) k.first -= 12;
     }
+    // (In order again: a note folded up may lie over another now, or on it: one string for both. Until 2026-12-20 searched as
+    // they were, the folded chord had no fingering or a stretched one, and standard, which folds the most, paid for it.)
+    std::sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return a.first != b.first ? a.first < b.first : a.second > b.second; });
+    keys.erase(std::unique(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), keys.end());
     // The strings: every increasing assignment of the notes (low to high) to strings, the best by the hand.
     const int n = int(keys.size());
     double best = 1e9, bestPos = hand, bestOpen = 0, bestReach = 0;
-    int pick[6];
     std::function<void(int, int)> go;
     int fr[6];
     go = [&](int at, int from) {
@@ -164,12 +184,10 @@ Play playOf(const std::vector<TuneNote>& part, const GuitarTuning& t, int frets)
         const int f = keys[at].first - nut[s];
         if (f < 0 || f > F) continue;
         fr[at] = f;
-        pick[at] = s;
         go(at + 1, s + 1);
       }
     };
     go(0, 0);
-    (void)pick;
     if (best < 1e8) {
       openD += bestOpen;
       reach += bestReach;
@@ -210,7 +228,8 @@ Play playOf(const std::vector<TuneNote>& part, const GuitarTuning& t, int frets)
   }
   p.openShare = all > 0 ? openD / all : 0;
   p.foldShare = all > 0 ? foldD / all : 0;
-  p.slurShare = pairs > 0 ? double(slurs) / pairs : 0;
+  // (by how many pairs there are to join: one among hundreds of notes would have swung the choice by twice its margin)
+  p.slurShare = double(slurs) / (pairs + 8);
   p.reach = groups ? reach / groups : 0;
   p.shift = groups ? shift / groups : 0;
   p.high = groups ? high / groups : 0;
@@ -270,13 +289,23 @@ Piece readPiece(const TuneInput& in) {
     if (in.minor) for (int d : kMin) in_[(in.tonic + d) % 12] = true;
     else for (int d : kMaj) in_[(in.tonic + d) % 12] = true;
     for (int i = 0; i < 12; ++i) if (!in_[i]) p.chroma += p.h[i];
+  } else if (tot > 0) {  // (no key known: what lies off the scale that holds the most of it; until 2026-12-20 none at all)
+    static const int kMaj[7] = {0, 2, 4, 5, 7, 9, 11};
+    double most = 0;
+    for (int k = 0; k < 12; ++k) {
+      double v = 0;
+      for (int d : kMaj) v += p.h[(k + d) % 12];
+      most = std::max(most, v);
+    }
+    p.chroma = std::max(0.0, 1 - most);
   }
   // The key window by window (16 quarters): the major or minor scale that holds most of its sound; a change counted where
   // a window's differs from the one before and holds clearly more.
   if (!in.all.empty()) {
-    const double win = 16 * in.quarter;
     double end = 0;
     for (const TuneNote& n : in.all) end = std::max(end, n.off);
+    // (a quarter that is no time, or next to none: the piece in a thousand windows at most)
+    const double quarter = std::isfinite(in.quarter) && in.quarter > 0 ? in.quarter : 0.5, win = std::max(16 * quarter, end / 1000);
     int last = -1;
     for (double a = 0; a < end; a += win) {
       double w[12] = {}, sum = 0;
@@ -284,7 +313,7 @@ Piece readPiece(const TuneInput& in) {
         const double o = std::min(n.off, a + win) - std::max(n.t, a);
         if (o > 0) { w[pcOf(n.key)] += o; sum += o; }
       }
-      if (sum < 2 * in.quarter) continue;
+      if (sum < 2 * quarter) continue;
       int best = -1;
       double bv = -1, second = -1;
       static const int kMaj[7] = {0, 2, 4, 5, 7, 9, 11};
@@ -313,18 +342,15 @@ double prior(const TuneInput& in, const Piece& pc, const GuitarTuning& t, std::s
   double c = 0;
   std::string w;
   auto say = [&](const char* s) { if (why && w.find(s) == std::string::npos) w += std::string(w.empty() ? "" : ", ") + s; };
-  // Each change of tuning is some trouble; a capo is a little, more the higher it goes (the strings' tone thins).
-  static const double kEffort[] = {0, 0.5, 0.35, 0.8, 0.9, 1.0, 1.0, 1.3};
-  for (size_t i = 0; i < sizeof kTunings / sizeof kTunings[0]; ++i)
-    if (!std::strcmp(kTunings[i].name, n)) c += kEffort[i];
-  if (t.capo) c += 0.3 + 0.04 * t.capo + 0.3 * std::max(0, t.capo - 5);
+  c += tuningEffort(t);
+  // (why: what speaks for the tuning; what speaks against it only costs)
   // The instrument.
-  if (jazzGtr) { c += (std0 ? 0 : 4.0) + (t.capo ? 4.0 : 0); say("an archtop jazz guitar is rarely retuned"); }
+  if (jazzGtr) { c += (std0 ? 0 : 4.0) + (t.capo ? 4.0 : 0); }  // (an archtop is rarely retuned)
   if (nylon) { c += half || dropcs ? 0.8 : open ? 3.0 : dadgad ? 0.6 : 0; c += t.capo ? (in.latin ? 0.15 : 0.3) : 0; }  // (the classical player rarely capos; the flamenco player nearly always)
   if (driven) { c += open || dadgad ? 2.0 : 0; c += t.capo ? 1.5 : 0; }  // (rock barres; it tunes down, not up)
   if (!steel && !nylon && !driven && !jazzGtr && t.capo) c += !std::strcmp(in.inst, "muted-guitar") ? 0.8 : 0.5;  // (an electric, less often capoed; a funk player's hardly)
   // The style.
-  if (in.jazz) { c += (std0 ? 0 : 2.0) + (t.capo ? 1.2 : 0); say("jazz keeps standard tuning"); }
+  if (in.jazz) { c += (std0 ? 0 : 2.0) + (t.capo ? 1.2 : 0); }  // (jazz keeps standard tuning)
   if (driven || in.riff) {
     if (dropd || dropcs) { c -= 0.2; say("drop tunings are rock's"); }
     if (half) { c -= 0.15; say("half a step down: the 80s rock and blues sound"); }
@@ -389,7 +415,7 @@ double prior(const TuneInput& in, const Piece& pc, const GuitarTuning& t, std::s
   if (bright && t.capo) { c -= 0.03 * std::min(t.capo, 5); say("a bright piece: a capo up"); }
   // The complexity: chromatic or key-changing music is played in standard tuning, without a capo.
   const double cx = std::clamp(std::max(0.0, pc.chroma - 0.08) / 0.15 + 0.3 * pc.keyChanges / std::max(1.0, 0.25 * pc.windows), 0.0, 1.5);
-  if (cx > 0.05) { c += 1.2 * cx; if (cx > 0.3) say("chromatic or changing keys favour standard"); }
+  if (cx > 0.05) c += 1.2 * cx;
   if (why) *why = w;
   return c;
 }
@@ -400,27 +426,44 @@ TuneChoice chooseGuitarTuning(const TuneInput& in) {
   TuneChoice out;
   bool ft, fc;
   const GuitarTuning forced = forcedTuning(&ft, &fc);
-  const std::string ruleS = [] { const char* e = std::getenv("PJ_GTR_RULE"); return std::string(e && *e ? e : "both"); }();
+  const std::string ruleS = [] {
+    const char* e = std::getenv("PJ_GTR_RULE");
+    const std::string r = e && *e ? e : "both";
+    if (r == "both" || r == "spectral" || r == "heuristic") return r;
+    static const bool said = [&] { std::fprintf(stderr, "PJ_GTR_RULE=%s: no such rule (both spectral heuristic): both\n", r.c_str()); return true; }();
+    (void)said;
+    return std::string("both");
+  }();
   const Piece pc = readPiece(in);
   const bool harmonics = !std::strcmp(in.inst, "guitar-harmonics");
   // The candidates: every tuning with every capo the instrument takes.
-  std::vector<GuitarTuning> cands;
-  for (const GuitarTuning& t0 : kTunings)
+  std::vector<GuitarTuning> every, cands;  // (cands: those a forced tuning or capo leaves)
+  for (const TuningRow& row : kTunings)
     for (int capo = 0; capo <= 7; ++capo) {
-      GuitarTuning t = t0;
+      GuitarTuning t = row.t;
       t.capo = capo;
+      if (harmonics && !t.standard()) continue;
+      every.push_back(t);
       if (ft && std::strcmp(t.name, forced.name) != 0) continue;
       if (fc && capo != forced.capo) continue;
-      if (harmonics && !t.standard()) continue;
       cands.push_back(t);
     }
+  const bool refused = (ft || fc) && cands.empty();  // (guitar-harmonics: its player's places are standard tuning's)
   const GuitarTuning stdT;
   const Play p0 = playOf(in.part, stdT, in.frets);
   const double s0 = spectralFit(pc.h, pc.hb, in.tonic, stdT);
+  // (the part laid out once in each tuning, whichever rule asks)
+  std::vector<std::pair<GuitarTuning, Play>> plays;
+  auto laid = [&](const GuitarTuning& t) -> Play {
+    for (const auto& x : plays)
+      if (x.first == t && !std::strcmp(x.first.name, t.name)) return x.second;
+    plays.push_back({t, playOf(in.part, t, in.frets)});
+    return plays.back().second;
+  };
   auto score = [&](const GuitarTuning& t, int rule) {  // (rule: 0 both, 1 spectral, 2 heuristic)
     TuneScore r;
     r.t = t;
-    const Play p = playOf(in.part, t, in.frets);
+    const Play p = laid(t);
     r.openShare = p.openShare;
     r.foldShare = p.foldShare;
     r.slurShare = p.slurShare;
@@ -429,10 +472,7 @@ TuneChoice chooseGuitarTuning(const TuneInput& in) {
     // The effort alone, for the spectral rule (no style, key, mood or complexity).
     double effort = 0;
     if (!t.standard()) {
-      static const double kEffort[] = {0, 0.5, 0.35, 0.8, 0.9, 1.0, 1.0, 1.3};
-      for (size_t i = 0; i < sizeof kTunings / sizeof kTunings[0]; ++i)
-        if (!std::strcmp(kTunings[i].name, t.name)) effort += kEffort[i];
-      if (t.capo) effort += 0.3 + 0.04 * t.capo + 0.3 * std::max(0, t.capo - 5);
+      effort = tuningEffort(t);
       if (!std::strcmp(in.inst, "jazz-guitar")) effort += 2.5;
     }
     // A note folded an octave is a wrong note: whatever the rule.
@@ -448,12 +488,12 @@ TuneChoice chooseGuitarTuning(const TuneInput& in) {
     static const double kMargin = knob("PJ_GTR_MARGIN", 0.4);
     r.total = r.prior + r.play + r.spectral + (t.standard() ? 0.0 : kMargin);
     if (t.standard()) r.total = 0;
-    r.why = pw;
+    r.why = rule == 1 ? "" : pw;  // (the spectral rule has none of the prior's reasons)
     return r;
   };
-  auto best = [&](int rule) {
-    TuneScore b = score(cands.empty() ? stdT : cands[0], rule);
-    for (const GuitarTuning& t : cands) {
+  auto best = [&](int rule, const std::vector<GuitarTuning>& of) {
+    TuneScore b = score(of.empty() ? stdT : of[0], rule);
+    for (const GuitarTuning& t : of) {
       TuneScore s = score(t, rule);
       if (s.total < b.total - 1e-9) b = s;
     }
@@ -469,24 +509,24 @@ TuneChoice chooseGuitarTuning(const TuneInput& in) {
       std::fprintf(stderr, "    %-22s total %+.2f prior %+.2f play %+.2f spectral %+.2f open %.0f %% fold %.0f %% slur %.0f %%\n", all[i].t.label().c_str(), all[i].total,
                    all[i].prior, all[i].play, all[i].spectral, 100 * all[i].openShare, 100 * all[i].foldShare, 100 * all[i].slurShare);
   }
-  const TuneScore bb = best(rule);
-  out.spectral = best(1).t;
-  out.heuristic = best(2).t;
+  const TuneScore bb = best(rule, cands);
+  out.spectral = best(1, every).t;
+  out.heuristic = best(2, every).t;
   out.t = bb.t;
   out.chosen = bb;
   out.standard = score(stdT, rule);
   out.standard.openShare = p0.openShare;
-  out.rule = ft || fc ? "PJ_GTR_TUNING/CAPO" : ruleS;
+  out.rule = refused ? "the harmonics' guitar stays in standard tuning: PJ_GTR_TUNING/CAPO not followed" : ft || fc ? "PJ_GTR_TUNING/CAPO" : ruleS;
   char b[512];
   std::string reason = bb.why;
   if (bb.foldShare + 1e-9 < p0.foldShare) reason = std::string("the low notes in their octave") + (reason.empty() ? "" : ", ") + reason;
   if (out.t.standard())
-    std::snprintf(b, sizeof b, "standard tuning, no capo; %.0f %% of the notes on open strings%s", 100 * p0.openShare,
-                  p0.foldShare > 0.005 ? (" (" + std::to_string(int(std::lround(100 * p0.foldShare))) + " % folded up an octave)").c_str() : "");
+    std::snprintf(b, sizeof b, "standard tuning, no capo; %.0f %% of the sound on open strings%s", 100 * p0.openShare,
+                  p0.foldShare > 0.005 ? (" (" + std::to_string(int(std::lround(100 * p0.foldShare))) + " % moved by octaves into the compass)").c_str() : "");
   else
-    std::snprintf(b, sizeof b, "%s%s%s; %.0f %% of the notes on open strings, was %.0f %%%s", out.t.label().c_str(), reason.empty() ? "" : ", ",
+    std::snprintf(b, sizeof b, "%s%s%s; %.0f %% of the sound on open strings, was %.0f %%%s", out.t.label().c_str(), reason.empty() ? "" : ", ",
                   reason.c_str(), 100 * bb.openShare, 100 * p0.openShare,
-                  p0.foldShare > 0.005 ? (", folded " + std::to_string(int(std::lround(100 * bb.foldShare))) + " %, was " + std::to_string(int(std::lround(100 * p0.foldShare))) + " %").c_str() : "");
+                  p0.foldShare > 0.005 ? (", moved by octaves " + std::to_string(int(std::lround(100 * bb.foldShare))) + " %, was " + std::to_string(int(std::lround(100 * p0.foldShare))) + " %").c_str() : "");
   out.summary = b;
   out.summary += " [" + out.rule + ": " + out.t.label() + " | spectral: " + out.spectral.label() + " | heuristic: " + out.heuristic.label() + "]";
   return out;

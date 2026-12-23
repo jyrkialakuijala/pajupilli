@@ -4,13 +4,17 @@
 
 #include <algorithm>
 #include <atomic>
-#include <numeric>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <functional>
+#include <mutex>
+#include <numeric>
+#include <set>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -134,7 +138,9 @@ void struckDef(ModalSet::Def& d, const ModeList& m, double f0, double mass, uint
   for (int k = 0; k < d.n; ++k) {
     const double f = f0 * m.ratio[k];
     d.freq[k] = float(f);
-    d.t60[k] = float(m.t60[k] * fastPow(m.fRef / std::max(f, 20.0), m.tExp));
+    // Scale by note fundamental f0 (matching ModeList contract: per-mode t60 tables are already
+    // measured at fRef, so scaling by f0 * ratio[k] double-divided upper modes by their ratio).
+    d.t60[k] = float(m.t60[k] * fastPow(m.fRef / std::max(f0, 20.0), m.tExp));
     d.exc[k] = m.amp[k];
     d.rad[k] = m.amp[k];
     d.side[k] = float(0.4 * m.amp[k] * ((r.next() >> 63) ? 1 : -1));
@@ -252,8 +258,19 @@ void ModalModel::resetAir() {
   Tube::resetAir();
   set_.reset();
   if (sfx) sfx->reset();
+  if (rattle_) rattle_->reset();
   for (RevVoice& v : revV) { v.pos = -1; v.wait = 0; v.rel = false; }
+  for (Bowed& b : bowed) {
+    std::fill(b.neck, b.neck + Bowed::kN, 0.0f);
+    std::fill(b.bridge, b.bridge + Bowed::kN, 0.0f);
+    b.pos = 0;
+    b.vel = b.velTo = b.press = b.pressTo = 0;
+    b.lp = 0;
+    b.quiet = 0;
+    b.active = false;
+  }
   dezeZ_[0][0] = dezeZ_[0][1] = dezeZ_[1][0] = dezeZ_[1][1] = 0;
+  mbiraPk_ = mbiraTk_ = 0;
   last_ = 0;
   side_.clear();
   for (auto& p : part_) p.clear();
@@ -280,6 +297,8 @@ static void tensionMod(ModalSet::Def& d, const ModalModel::Str& st, double L) {
 
 void ModalModel::stopString(int si, double f) {
   Str& st = strings[si];
+  // Preserve banjo open-string bridge-loading pre-compensation when stopping at the nominal open pitch.
+  if (type_ == kBanjo && st.fNom > 0 && std::fabs(f / st.fNom - 1.0) <= 1e-4) f = st.f0;
   const double r = f / st.f0, L = st.L / r;
   ModalSet::Def d;
   // (Stopped, a sitar's string ends on a fingertip pressing it to a curved
@@ -287,8 +306,9 @@ void ModalModel::stopString(int si, double f) {
   // finger (no frets); a banjo's on a metal fret: none.)
   const double soft = type_ == kSitar ? 0.5 / std::sqrt(r) : type_ == kShamisen ? 0.7 : 1.0;
   const double t0 = r > 1.0001 ? st.t0 * soft : st.t0;
-  // (a koto's ji is the far end: the tsume still 3 cm from the fixed bridge)
-  stringDef(d, f, L, st.T, st.B * r * r, st.n, t0, st.fc, type_ == kKoto ? st.pluckAt * r : st.pluckAt / r, st.split);
+  // Plucking at a fixed physical distance from the bridge is a larger share (st.pluckAt * r) of the shorter string.
+  const double pluckShare = std::clamp(st.pluckAt * r, 0.02, 0.48);
+  stringDef(d, f, L, st.T, st.B * r * r, st.n, t0, st.fc, pluckShare, st.split);
   if (type_ == kKoto) atFarEnd(d);
   tensionMod(d, st, L);
   d.one = st.one;
@@ -301,6 +321,7 @@ void ModalModel::stopString(int si, double f) {
 
 void ModalModel::moveString(int si, double f) {
   Str& st = strings[si];
+  if (type_ == kBanjo && st.fNom > 0 && std::fabs(f / st.fNom - 1.0) <= 1e-4) f = st.f0;
   const double r = f / st.f0, L = st.L / r;
   ModalSet::Def d;
   // (Stopped, a sitar's string ends on a fingertip pressing it to a curved
@@ -308,8 +329,8 @@ void ModalModel::moveString(int si, double f) {
   // finger (no frets); a banjo's on a metal fret: none.)
   const double soft = type_ == kSitar ? 0.5 / std::sqrt(r) : type_ == kShamisen ? 0.7 : 1.0;
   const double t0 = r > 1.0001 ? st.t0 * soft : st.t0;
-  // (a koto's ji is the far end: the tsume still 3 cm from the fixed bridge)
-  stringDef(d, f, L, st.T, st.B * r * r, st.n, t0, st.fc, type_ == kKoto ? st.pluckAt * r : st.pluckAt / r, st.split);
+  const double pluckShare = std::clamp(st.pluckAt * r, 0.02, 0.48);
+  stringDef(d, f, L, st.T, st.B * r * r, st.n, t0, st.fc, pluckShare, st.split);
   if (type_ == kKoto) atFarEnd(d);
   tensionMod(d, st, L);
   d.one = st.one;
@@ -323,7 +344,8 @@ void ModalModel::moveString(int si, double f) {
 float ModalModel::Bowed::step(float* bridgeForce) {
   // Delays: the whole loop is fs / f (less the filter's few samples), split at the bow.
   const double fs = 48000;
-  const double base = std::max(8.0, fs / fNow - 2.5);
+  const double safeF = std::isfinite(fNow) ? std::clamp(fNow, 20.0, fs / 12.0) : std::clamp(f, 20.0, fs / 12.0);
+  const double base = std::max(8.0, fs / safeF - 2.5);
   const double dB = std::max(1.0, base * beta), dN = std::max(1.0, base - dB);
   auto read = [&](const float* buf, double d) {
     const double p = pos - d;
@@ -369,6 +391,11 @@ float ModalModel::sample() {
       float fb;
       b.step(&fb);
       F += fb;
+      if (b.velTo == 0 && b.pressTo == 0 && b.press < 1e-4 && std::fabs(fb) < 1e-6f && std::fabs(b.lp) < 1e-6f) {
+        if (++b.quiet >= 4800) b.active = false;
+      } else {
+        b.quiet = 0;
+      }
     }
     set_.push(F * 2.0f);
   }
@@ -387,7 +414,7 @@ float ModalModel::sample() {
     if (v.pos < 0) continue;
     if (v.wait > 0) { v.wait -= 1; continue; }
     const int i = int(v.pos);
-    if (i >= 1 && i < int(rev[0].size())) {
+    if (i >= 0 && i < int(rev[0].size())) {
       const double f = v.pos - i;
       double r = 0, rs = 0;
       if (revSinc) {
@@ -406,11 +433,13 @@ float ModalModel::sample() {
             if (!revSide[l].empty()) rs += v.w[l] * h * revSide[l][j];
           }
         }
-      } else
-      for (int l = 0; l < revLayers; ++l) {
-        if (v.w[l] == 0) continue;
-        r += v.w[l] * (rev[l][i] * (1 - f) + rev[l][i - 1] * f);
-        if (!revSide[l].empty()) rs += v.w[l] * (revSide[l][i] * (1 - f) + revSide[l][i - 1] * f);
+      } else {
+        const int i1 = std::min(i + 1, int(rev[0].size()) - 1);
+        for (int l = 0; l < revLayers; ++l) {
+          if (v.w[l] == 0) continue;
+          r += v.w[l] * (rev[l][i] * (1 - f) + rev[l][i1] * f);
+          if (!revSide[l].empty()) rs += v.w[l] * (revSide[l][i] * (1 - f) + revSide[l][i1] * f);
+        }
       }
       y += float(v.gain * v.env * r);
       sd += float(v.gain * v.env * rs);
@@ -420,7 +449,7 @@ float ModalModel::sample() {
       v.pos = -1;
     }
   }
-  if (!std::isfinite(y)) {
+  if (!std::isfinite(y) || !std::isfinite(sd)) {
     resetAir();
     ++resets_;
     y = 0;
@@ -436,13 +465,19 @@ float ModalModel::sample() {
     }
     y = float(d);
   }
-  if (rattle_) {
-    y += float(rattleOut_ * rattle_->step(rattleIn_ * y));
-    if (kMbiraPeak()) {
-      static thread_local double pk = 0, tk = 0;
-      pk = std::max(pk, std::fabs(double(y)));
-      if ((tk += 1 / fs_) > 0.25) { std::fprintf(stderr, "mbira peak %.4g\n", pk); pk = tk = 0; }
+  if (type_ == kKalimba && kMbiraPeak()) {
+    mbiraPk_ = std::max(mbiraPk_, std::fabs(double(y)));
+    if ((mbiraTk_ += 1 / fs_) > 0.25) {
+      std::fprintf(stderr, "mbira peak %.4g\n", mbiraPk_);
+      mbiraPk_ = mbiraTk_ = 0;
     }
+  }
+  if (rattle_) y += float(rattleOut_ * rattle_->step(rattleIn_ * y));
+  if (!std::isfinite(y) || !std::isfinite(sd)) {
+    resetAir();
+    ++resets_;
+    y = 0;
+    sd = 0;
   }
   last_ = y;
   side_.push_back(float(gain * outScale()) * sd);
@@ -468,29 +503,46 @@ namespace pajupilli {
 
 namespace {
 
-// The reverse cymbal's rendered crash (three strokes, ~0.9 s of work) kept in ~/.cache/pajupilli, as
-// the calibrations are (src/calibrate.cc): keyed on this binary, the sample rate and the PJ_* knobs
-// (std::hash of them); PJ_NOCALCACHE bypasses it.
-std::string revCymbalCache(double fs) {
+uint64_t fnv1a64(const void* data, size_t len, uint64_t h = 14695981039346656037ULL) {
+  const auto* p = static_cast<const unsigned char*>(data);
+  for (size_t i = 0; i < len; ++i) h = (h ^ uint64_t(p[i])) * 1099511628211ULL;
+  return h;
+}
+
+struct RevCacheHeader {
+  char magic[8];
+  uint32_t endianTag;
+  uint32_t layers;
+  uint32_t samples;
+  uint32_t rateHz;
+  uint64_t keyHash;
+  uint64_t payloadHash;
+};
+
+// The reverse cymbal's rendered crash (three strokes, ~0.9 s of work) kept in ~/.cache/pajupilli:
+// keyed deterministically (FNV-1a) on binaryIdentity(), integer sample rate, and only the knobs that
+// affect reverse-cymbal / cymbal / plate synthesis; PJ_NOCALCACHE bypasses it.
+std::string revCymbalCache(double fs, uint64_t* hashOut) {
   const char* home = std::getenv("HOME");
   struct stat st;
-  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || stat("/proc/self/exe", &st) != 0) return "";
-  std::string key = binaryIdentity() + "/" + std::to_string(fs);
+  if (knob("PJ_NOCALCACHE", 0) != 0 || !home || home[0] != '/' || stat("/proc/self/exe", &st) != 0) return "";
+  char rateBuf[32];
+  std::snprintf(rateBuf, sizeof rateBuf, "%lld", static_cast<long long>(std::llround(fs)));
+  std::string key = binaryIdentity() + "/" + rateBuf;
   std::vector<std::string> env;
   for (char** e = environ; *e; ++e)
-    if (std::strncmp(*e, "PJ_", 3) == 0) {
-      bool skip = false;
-      for (const char* k : {"PJ_THREADS=", "PJ_VOICE_THREADS=", "PJ_PLAY_UNTIL=", "PJ_PLAY_TICK=", "PJ_PLAY_LEAD="})
-        skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
-      if (!skip) env.emplace_back(*e);
-    }
+    if (std::strncmp(*e, "PJ_REVCYM_", 10) == 0 || std::strncmp(*e, "PJ_CYM", 6) == 0 ||
+        std::strncmp(*e, "PJ_PLATE", 8) == 0)
+      env.emplace_back(*e);
   std::sort(env.begin(), env.end());
   for (const std::string& e : env) key += "\n" + e;
+  const uint64_t h = fnv1a64(key.data(), key.size());
+  if (hashOut) *hashOut = h;
   const std::string cache = std::string(home) + "/.cache", dir = cache + "/pajupilli";
   mkdir(cache.c_str(), 0755);
   mkdir(dir.c_str(), 0755);
   char name[48];
-  std::snprintf(name, sizeof name, "/revcymbal-%016llx.bin", static_cast<unsigned long long>(std::hash<std::string>{}(key)));
+  std::snprintf(name, sizeof name, "/revcymbal-%016llx.bin", static_cast<unsigned long long>(h));
   return dir + name;
 }
 
@@ -687,10 +739,10 @@ void ModalModel::build1() {
           if (inScale(m)) taraf[n++] = m;
       }
       // Sitar sympathetic taraf halo polish (PJ_SITAR_TARAF_RING=1, OrchestraReview World #1):
-      // slightly longer sympathetic sustain (11 vs 8 s) and clearer bridge coupling (0.145 vs 0.12); 0: prior.
+      // longer sympathetic sustain (11 vs 8 s); 0: prior 8 s.
       static const bool kTarafRing = knob("PJ_SITAR_TARAF_RING", 1) > 0;
       for (int t : taraf) {
-        const int i = addString(hz(t), 0.55, 18 * r * r, 1e-5, 16, kTarafRing ? 11.0 : 8.0, 1600, kTarafRing ? 0.145 : 0.12, 0.003);
+        const int i = addString(hz(t), 0.55, 18 * r * r, 1e-5, 16, kTarafRing ? 11.0 : 8.0, 1600, 0.12, 0.003);
         ModalSet::Def d = S_def(S, i);
         d.one = true;  // (y only: they ring along, never plucked)
         strings[i].one = true;
@@ -708,7 +760,7 @@ void ModalModel::build1() {
       // A Deering Eagle II (Woodhouse, Politzer & Mansour 2021; research/
       // banjo_koto.md): open G, the 5th string 0.50 m, the others 0.67 m;
       // tensions as measured; the modes die in 100-200 ms below 1 kHz.
-      static const float hm = float(knob("PJ_BANJO_HEAD", 8.0));
+      static const float hm = float(knobFrom("PJ_BANJO_HEAD", 8.0, 0, true, "a positive banjo head mass factor"));
       // Open-string Mylar-head bridge-loading pitch pre-compensation (PJ_BANJO_OPENTUNE=1,
       // OrchestraReview World #12): compensates coupled-head susceptance shift on the 5 undriven
       // open strings so sympathetic open strings ring dead in tune; 0 restores uncompensated f0.
@@ -729,11 +781,16 @@ void ModalModel::build1() {
         const double dw = std::clamp(-(T / L) * sum, -0.04, 0.04);
         return f0 / (1.0 + dw);
       };
-      addString(banjoHz(67, 0.50, 54.5), 0.50, 54.5, 3e-5, 48, 1.4, 2500, 0.14, 0.002);  // 5th: g4
-      addString(banjoHz(50, 0.67, 56.5), 0.67, 56.5, 5.6e-5, 48, 1.4, 2500, 0.104, 0.002);  // 4th: D3 (wound)
-      addString(banjoHz(55, 0.67, 45.7), 0.67, 45.7, 3e-5, 48, 1.4, 2500, 0.104, 0.002);    // 3rd: G3
-      addString(banjoHz(59, 0.67, 51.9), 0.67, 51.9, 2.5e-5, 48, 1.4, 2500, 0.104, 0.002);  // 2nd: B3
-      addString(banjoHz(62, 0.67, 60.7), 0.67, 60.7, 1.4e-5, 48, 1.4, 2500, 0.104, 0.002);  // 1st: D4
+      auto addBanjo = [&](int midi, double L, double T, double B, double at) {
+        const int idx = addString(banjoHz(midi, L, T), L, T, B, 48, 1.4, 2500, at, 0.002);
+        strings[idx].fNom = hz(midi);
+        strings[idx].openMidi = midi;
+      };
+      addBanjo(67, 0.50, 54.5, 3e-5, 0.14);     // 5th: g4
+      addBanjo(50, 0.67, 56.5, 5.6e-5, 0.104);  // 4th: D3 (wound)
+      addBanjo(55, 0.67, 45.7, 3e-5, 0.104);    // 3rd: G3
+      addBanjo(59, 0.67, 51.9, 2.5e-5, 0.104);  // 2nd: B3
+      addBanjo(62, 0.67, 60.7, 1.4e-5, 0.104);  // 1st: D4
       // Each string's tension moves with its own swing and with the bridge (research/banjo_koto.md 1.2,
       // 10: Politzer's "ring"): steel, E 200 GPa, the plain diameters 0.24 / 0.25 (the wound 4th's core) /
       // 0.33 / 0.28 / 0.25 mm; 5 cm behind the bridge to the tailpiece, the break angle 12.5 degrees (the
@@ -783,10 +840,19 @@ void ModalModel::build1() {
       // sansagari [C3-F3-Bb3], or auto by SongClock key in -play).
       int s2Midi = 53, s3Midi = 60;
       double s2T = 35, s2B = 3e-5, s3T = 30, s3B = 3e-5;
-      if (const char* stune = std::getenv("PJ_SHAMISEN_TUNING")) {
+      if (const char* stune = std::getenv("PJ_SHAMISEN_TUNING"); stune && *stune) {
         bool niagari = std::strcmp(stune, "niagari") == 0;
         bool sansagari = std::strcmp(stune, "sansagari") == 0;
-        if (std::strcmp(stune, "auto") == 0) {
+        const bool honchoshi = std::strcmp(stune, "honchoshi") == 0;
+        const bool isAuto = std::strcmp(stune, "auto") == 0;
+        if (!niagari && !sansagari && !honchoshi && !isAuto) {
+          static std::mutex mu;
+          static std::set<std::string> said;
+          std::lock_guard<std::mutex> lock(mu);
+          if (said.insert(stune).second)
+            std::fprintf(stderr, "PJ_SHAMISEN_TUNING=%s unrecognized (expected honchoshi, niagari, sansagari, or auto): honchoshi used\n", stune);
+        }
+        if (isAuto) {
           const SongClock& clk = SongClock::get();
           if (clk.playing && clk.tonic >= 0) {
             if (clk.tonic == 10 || (clk.minor && clk.tonic == 5)) sansagari = true;
@@ -816,7 +882,7 @@ void ModalModel::build1() {
       // own masses. At 1 (as before 2026-12-11) the 151.7 Hz mode pulled the low string's fundamental
       // flat of its harmonics (C3 -79 c, D3 -150 c, against +5..+46) and its open strings held the
       // played string's old pitch under a wheel bend; at 8 C3's fundamental lies within 7 c of them.
-      static const float q = float(knob("PJ_SHAMISEN_KOMA", 8.0));
+      static const float q = float(knobFrom("PJ_SHAMISEN_KOMA", 8.0, 0, true, "a positive shamisen koma mass factor"));
       body({67.6f, 85.4f, 151.7f, 240, 303, 339, 387, 443, 570, 631, 672, 900},
            {0.5f, 0.4f, 0.72f, 0.4f, 0.3f, 0.28f, 0.25f, 0.22f, 0.1f, 0.1f, 0.1f, 0.08f},
            {0.2f, 0.2f, 0.006f * q, 0.006f * q, 0.006f * q, 0.007f * q, 0.007f * q, 0.008f * q, 0.03f, 0.03f, 0.03f, 0.01f},
@@ -835,6 +901,7 @@ void ModalModel::build1() {
       for (int t : tune) {
         const double L = c / (2 * hz(t));
         const int i = addString(hz(t), L, 147, 1e-4, 48, 4, 3000, std::min(0.25, 0.03 / L), 0.002);
+        strings[i].openMidi = t;
         ModalSet::Def d = S_def(S, i);
         atFarEnd(d);
         S.setVib(i, d);
@@ -843,7 +910,7 @@ void ModalModel::build1() {
       // a 50 Hz component; Ando's 132, 181, 211 Hz), Q ~30..40 (no measurement).
       // PJ_KOTO_LOW: the 50 and 84 Hz modes' radiation, x, the 100 Hz top's by its square root
       // (below the lowest string, they gave the pluck a boom: by ear, less of it).
-      static const float kLow = float(knob("PJ_KOTO_LOW", 0.35));
+      static const float kLow = float(knobFrom("PJ_KOTO_LOW", 0.35, 0, false, "a non-negative koto low-body radiation factor"));
       body({50.0f, 84.0f, 100.0f, 132.0f, 181.0f, 211.0f, 300.0f, 450.0f, 700.0f, 1100.0f}, {1.32f, 1.04762f, 0.88f, 0.666667f, 0.486188f, 0.417062f, 0.293333f, 0.195556f, 0.125714f, 0.08f},
            {1.8f, 1.2f, 1.2f, 1.0f, 0.9f, 0.9f, 0.75f, 0.75f, 0.6f, 0.6f}, {0.6f * kLow, 1.2f * kLow, std::sqrt(kLow), 0.9f, 0.9f, 0.8f, 0.7f, 0.6f, 0.5f, 0.4f},
            {0.2f, -0.2f, 0.4f, -0.3f, 0.3f, -0.4f, 0.3f, -0.3f, 0.2f, -0.2f});
@@ -888,7 +955,7 @@ void ModalModel::build1() {
       // the ideal cantilever's 6.27: the part behind the bridge), the next
       // ~16.5 x; the fundamental rings ~3.4 s, the overtones 0.1..0.4 s.
       // (PJ_KALIMBA_POOL: 24 tines before stealing, 16 before; avoids pitch-warped steals on busy runs.)
-      static const int kKalimbaPool = std::clamp(int(knob("PJ_KALIMBA_POOL", 24)), 1, ModalSet::kMaxVib);
+      static const int kKalimbaPool = knobInt("PJ_KALIMBA_POOL", 24, 1, ModalSet::kMaxVib);
       pool = kKalimbaPool;
       // (The pressure bar holds the tine: a small share of its root force
       // reaches the box.)
@@ -922,8 +989,10 @@ void ModalModel::build1() {
       // rattles' sound: PJ_MBIRA_RATTLE (a gain; 25: the halo ~22 dB under a mezzo-forte tine at the pluck, ~14 dB in
       // its ring, the shells' landings stopping as the board falls under their preload).
       {
-        static const int kN = int(knob("PJ_MBIRA_BUZZ", 8));
-        static const double kLift = knob("PJ_MBIRA_LIFT", 0.01), kOut = knob("PJ_MBIRA_RATTLE", 25);
+        const bool isMbira = std::strcmp(inst_.name, "mbira") == 0;
+        const int kN = knobInt("PJ_MBIRA_BUZZ", isMbira ? 8 : 0, 0, RattleBank::kMax);
+        const double kLift = knobFrom("PJ_MBIRA_LIFT", 0.01, 0, true, "a positive mbira lift-off threshold");
+        const double kOut = knob("PJ_MBIRA_RATTLE", 25);
         if (kN > 0) {
           rattle_ = std::make_unique<RattleBank>();
           rattle_->setup(fs_, streamSeed(Stream::kMbiraRattle, 0xffff), kN);
@@ -933,7 +1002,6 @@ void ModalModel::build1() {
         // Deze calabash gourd resonator (PJ_MBIRA_DEZE; default 1 on -inst mbira, 0 on chromatic kalimba)
         // and Shona Nyamaropa non-equal tuning + per-instrument spread drawn once from streamSeed
         // (PJ_MBIRA_NYAMAROPA; OrchestraReview World #7).
-        const bool isMbira = std::strcmp(inst_.name, "mbira") == 0;
         if (knob("PJ_MBIRA_DEZE", isMbira ? 1 : 0) > 0) {
           auto mkPk = [this](int idx, double fc, double q, double gdb) {
             const double w = 2 * M_PI * fc / fs_, cw = std::cos(w), sw = std::sin(w), al = sw / (2 * q);
@@ -950,9 +1018,10 @@ void ModalModel::build1() {
         }
         if (knob("PJ_MBIRA_NYAMAROPA", isMbira ? 1 : 0) > 0) {
           static const double kNyamaropa[12] = {0, -14, -10, +18, -16, -8, -12, +4, -10, -14, +16, -18};
-          const uint32_t seed = uint32_t(std::max(0.0, knob("PJ_MBIRA_SEED", 1)));
+          const uint32_t seed = uint32_t(knobInt("PJ_MBIRA_SEED", 1, 0, 1000000000));
           Rng tr(streamSeed(Stream::kMbiraTuning, seed));
           for (int pc = 0; pc < 12; ++pc) mbiraCents_[pc] = kNyamaropa[pc] + 8.0 * tr.sym();
+          hasMbiraTuning_ = true;
         }
       }
       break;
@@ -1039,7 +1108,7 @@ void ModalModel::build1() {
         // research 2.1; mounted, they fade while the tube carries the
         // fundamental on): their T60 x PJ_VIB_SUPPORT (0.2, a design value).
         // The bright start of a hard stroke that turns into the tone: "blium".
-        static const double kSupport = knob("PJ_VIB_SUPPORT", 0.2);
+        static const double kSupport = knobFrom("PJ_VIB_SUPPORT", 0.2, 0, true, "a positive vibraphone support damping factor");
         for (int k = 0; k < 6; ++k) {
           const double fk = f * r[k];
           d.freq[k] = float(fk);
@@ -1068,22 +1137,26 @@ void ModalModel::build1() {
         // metal's losses grow fast up there): the bright "bl" of a hard stroke
         // that turns at once into the ringing tone. Their decay is a design
         // value (no measurement found): PJ_VIB_HIGHT60 at 8 kHz, ~f^-0.5.
-        static const double kHiT60 = knob("PJ_VIB_HIGHT60", 0.15), kHiExc = knob("PJ_VIB_HIGHEXC", 0.35);
+        static const double kHiT60 = knobFrom("PJ_VIB_HIGHT60", 0.15, 0, true, "a positive vibraphone high-mode T60 (s)"),
+                            kHiExc = knob("PJ_VIB_HIGHEXC", 0.35);
         // (each a little off the 1.32 ladder, +-3 %, the bar's own draw; a sine of the index until 2026-12-03)
         Rng scatter(streamSeed(Stream::kVibraphoneScatter, uint32_t(i)));
         // (PJ_VIB_COMPUTED: the bar's own next eight modes, bending 5-8, torsion 2-3, lateral 2-3, their
         // shapes at the stroke and radiation computed, x PJ_VIB_CHIGH (0.35: the first 40 ms above 5 kHz as the
         // drawn ones gave on the mean of F3, C4, C5, C6, -35 dB); their decay still the design's)
         static const double kCHigh = knob("PJ_VIB_CHIGH", 0.35);
+        int nModes = 7;
         for (int k = 0; k < kVibHigh; ++k) {
-          const double fk = std::min(17000.0, kComputed ? f * vb.hr[k] : f * r[3] * fastPow(1.32, k + 1) * (1 + 0.03 * scatter.sym()));
-          const int m = 7 + k;
+          const double fk = kComputed ? f * vb.hr[k] : f * r[3] * fastPow(1.32, k + 1) * (1 + 0.03 * scatter.sym());
+          if (fk > 17000.0) continue;  // drop ultrasonic modes instead of piling degenerate oscillators at 17 kHz
+          const int m = nModes++;
           d.freq[m] = float(fk);
           d.t60[m] = float(kHiT60 * std::sqrt(8000 / fk));
           d.exc[m] = kComputed ? float(kCHigh * vb.hexc[k]) : float(kHiExc * (k % 2 ? 0.7 : 1.0) / (1 + 0.15 * k));
           d.rad[m] = kComputed ? float(kCRad * vb.hrad[k]) : 0.5f;
-          d.side[m] = float(0.5 * 0.4 * -px * (k % 2 ? 1 : -1));
+          d.side[m] = float(d.rad[m] * 0.4 * -px * (k % 2 ? 1 : -1));
         }
+        d.n = nModes;
         d.nl = 1;
         d.lin[0] = {0, kVibAir, float(7e3 * fastPow(f / 175, 1.739))};
         S.setVib(i, d);
@@ -1102,10 +1175,10 @@ void ModalModel::build1() {
       // (GM 113's bells: 24, PJ_TINKLE_POOL; 12 before. A handbell's hum rings 4.5 s: of 12, a run of
       // eight new keys a second gave the next one a bell 1.5 s from its stroke, still at about -20 dB,
       // whose ring then moved to the new pitch; of 24, 3 s on, ~-40 dB.)
-      static const int kTinklePool = std::clamp(int(knob("PJ_TINKLE_POOL", 24)), 1, ModalSet::kMaxVib);
-      static const int kAgogoPool = std::clamp(int(knob("PJ_AGOGO_POOL", 16)), 1, ModalSet::kMaxVib);
-      static const int kBlockPool = std::clamp(int(knob("PJ_BLOCK_POOL", 16)), 1, ModalSet::kMaxVib);
-      static const int kTaikoPool = std::clamp(int(knob("PJ_TAIKO_POOL", 10)), 1, ModalSet::kMaxVib);
+      static const int kTinklePool = knobInt("PJ_TINKLE_POOL", 24, 1, ModalSet::kMaxVib);
+      static const int kAgogoPool = knobInt("PJ_AGOGO_POOL", 16, 1, ModalSet::kMaxVib);
+      static const int kBlockPool = knobInt("PJ_BLOCK_POOL", 16, 1, ModalSet::kMaxVib);
+      static const int kTaikoPool = knobInt("PJ_TAIKO_POOL", 10, 1, ModalSet::kMaxVib);
       pool = type_ == kTaiko ? kTaikoPool : type_ == kTinkle ? kTinklePool : type_ == kAgogo ? kAgogoPool : kBlockPool;
       // (A mezzo-forte hit near a tenth of full scale.)
       gain = type_ == kTinkle ? 0.0008 : type_ == kAgogo ? 0.017 : type_ == kWoodblock ? 0.03 : 0.4;
@@ -1209,7 +1282,8 @@ void ModalModel::build1() {
       ModalSet c(fs_);
       Rng r(streamSeed(Stream::kModalChurchBells));
       auto rnd = [&]() { return r.unit(); };
-      for (int v = 0; v < 3; ++v) {
+      const bool kCrash = knob("PJ_REVCYM_CRASH", 1) > 0;  // (the crash's layers, below: the bank not needed)
+      for (int v = 0; v < 3 && !kCrash; ++v) {
         ModalSet::Def d;
         d.n = ModalSet::kModes;
         d.modalMass = 0.05f;
@@ -1219,7 +1293,8 @@ void ModalModel::build1() {
           const double f = 81 * fastPow(14000.0 / 81, (v + 3.0 * k + rnd()) / (3.0 * d.n));
           d.freq[k] = float(f);
           d.t60[k] = float(4.5 * fastPow(1000 / f, 0.6));
-          d.exc[k] = float(0.6 + 0.4 * rnd()) * (rnd() < 0.5 ? -1 : 1);
+          const double size = rnd(), sign = rnd();  // (in this order: a product's is the compiler's)
+          d.exc[k] = float(0.6 + 0.4 * size) * (sign < 0.5 ? -1 : 1);
           // (The energy moves up the modes in the first 100 ms of a real
           // crash; here the highs are struck and radiate the more.)
           d.rad[k] = float(fastPow(f / 1000, 0.8));
@@ -1243,7 +1318,7 @@ void ModalModel::build1() {
       }
       const double rel = knob("PJ_REVCYM_REL", 0.08);
       revRel = rel > 0 ? std::exp(-6.91 / (rel * fs_)) : 0;
-      if (knob("PJ_REVCYM_CRASH", 1) > 0) {
+      if (kCrash) {
         // The kit's 16 in thin crash (src/cymbal.h, the cascade of a hard stroke in it), struck with
         // the shoulder on its edge as a drummer crashes it, at the cymbal player's stick speeds for
         // velocities 40, 88 and 127 (0.6, 2.5, 5.1 m/s: src/cymbal.cc stickSpeed); its two
@@ -1254,32 +1329,55 @@ void ModalModel::build1() {
         const double kRms = knob("PJ_REVCYM_RMS", 0.01048);
         const double speeds[3] = {0.06 + 5.0 * std::pow(40 / 127.0, 1.9), 0.06 + 5.0 * std::pow(88 / 127.0, 1.9), 5.06};
         // (each layer on its own thread: ~0.9 s of work at construction, ~0.3 s waited)
-        const std::string path = revCymbalCache(fs_);
+        uint64_t keyHash = 0;
+        const std::string path = revCymbalCache(fs_, &keyHash);
+        const uint32_t rateHz = uint32_t(std::llround(fs_));
         if (!path.empty()) {
           if (FILE* f = std::fopen(path.c_str(), "rb")) {
-            bool ok = true;
+            RevCacheHeader hdr{};
+            bool ok = std::fread(&hdr, sizeof hdr, 1, f) == 1 &&
+                      std::memcmp(hdr.magic, "PJRC0001", 8) == 0 &&
+                      hdr.endianTag == 0x01020304u &&
+                      hdr.layers == 3u &&
+                      hdr.samples == uint32_t(n) &&
+                      hdr.rateHz == rateHz &&
+                      hdr.keyHash == keyHash;
+            uint64_t ph = 14695981039346656037ULL;
             for (int l = 0; l < 3 && ok; ++l) {
               rev[l].resize(n);
               revSide[l].resize(n);
               ok = std::fread(rev[l].data(), sizeof(float), n, f) == size_t(n) &&
                    std::fread(revSide[l].data(), sizeof(float), n, f) == size_t(n);
+              if (ok) {
+                ph = fnv1a64(rev[l].data(), size_t(n) * sizeof(float), ph);
+                ph = fnv1a64(revSide[l].data(), size_t(n) * sizeof(float), ph);
+                for (int i = 0; i < n && ok; ++i)
+                  ok = std::isfinite(rev[l][i]) && std::fabs(rev[l][i]) <= 10.0f &&
+                       std::isfinite(revSide[l][i]) && std::fabs(revSide[l][i]) <= 10.0f;
+              }
             }
+            if (ok) ok = (ph == hdr.payloadHash) && (std::fgetc(f) == EOF);
             std::fclose(f);
             if (ok) {
               gain = 1.0;
               break;
             }
+            static std::atomic<bool> refused{false};
+            if (!refused.exchange(true))
+              std::fprintf(stderr, "reverse-cymbal: the cache %s is damaged or another build's: rendered again\n", path.c_str());
           }
         }
         const CymbalSpec spec = cymbalSpec(2);
-        std::thread th[3];
-        for (int l = 0; l < 3; ++l) th[l] = std::thread([&, l]() {
+        // Pre-allocate before launching threads so workers cannot throw std::bad_alloc on resize.
+        for (int l = 0; l < 3; ++l) {
+          rev[l].assign(n, 0.0f);
+          revSide[l].assign(n, 0.0f);
+        }
+        auto renderLayer = [&](int l) {
           // (the Cymbal's instance number seeds only its brush, unused here: the three strokes 200 + l,
           // apart from every other brush's: the kit's cymbals 31 .. 36, hi-hat 7, snare 1, 2, toms by key)
           Cymbal cy(fs_, spec, 200u + uint32_t(l));
           cy.stick(speeds[l], 0.9 * cy.plate().radius(), 2 * M_PI * 0.1, true);
-          rev[l].resize(n);
-          revSide[l].resize(n);
           for (int i = 0; i < n; ++i) {
             rev[l][i] = cy.sample();
             revSide[l][i] = cy.side();
@@ -1290,20 +1388,58 @@ void ModalModel::build1() {
           const double rms = std::sqrt(e / m) + 1e-12;
           const float g = float(kRms / rms);
           for (int i = 0; i < n; ++i) rev[l][i] *= g, revSide[l][i] *= g;
-        });
-        for (std::thread& t : th) t.join();
+        };
+        std::thread th[3];
+        std::exception_ptr workerErr[3];
+        struct JoinGuard {
+          std::thread* threads;
+          ~JoinGuard() { for (int i = 0; i < 3; ++i) if (threads[i].joinable()) threads[i].join(); }
+        } guard{th};
+        for (int l = 0; l < 3; ++l) {
+          try {
+            th[l] = std::thread([&, l]() {
+              try { renderLayer(l); }
+              catch (...) { workerErr[l] = std::current_exception(); }
+            });
+          } catch (const std::system_error&) {
+            renderLayer(l);  // fall back synchronously on calling thread under thread-limit pressure
+          }
+        }
+        for (int l = 0; l < 3; ++l)
+          if (th[l].joinable()) th[l].join();
+        for (int l = 0; l < 3; ++l)
+          if (workerErr[l]) std::rethrow_exception(workerErr[l]);
         if (!path.empty()) {
           static std::atomic<unsigned> revTmpSeq{0};
           const std::string tmp = path + ".tmp" + std::to_string(getpid()) + "." +
                                   std::to_string(revTmpSeq.fetch_add(1, std::memory_order_relaxed));
+          uint64_t ph = 14695981039346656037ULL;
+          for (int l = 0; l < 3; ++l) {
+            ph = fnv1a64(rev[l].data(), size_t(n) * sizeof(float), ph);
+            ph = fnv1a64(revSide[l].data(), size_t(n) * sizeof(float), ph);
+          }
+          RevCacheHeader hdr{};
+          std::memcpy(hdr.magic, "PJRC0001", 8);
+          hdr.endianTag = 0x01020304u;
+          hdr.layers = 3u;
+          hdr.samples = uint32_t(n);
+          hdr.rateHz = rateHz;
+          hdr.keyHash = keyHash;
+          hdr.payloadHash = ph;
+          bool saved = false;
           if (FILE* f = std::fopen(tmp.c_str(), "wb")) {
-            bool ok = true;
-            for (int l = 0; l < 3; ++l)
-              ok = ok && std::fwrite(rev[l].data(), sizeof(float), n, f) == size_t(n) &&
+            bool ok = std::fwrite(&hdr, sizeof hdr, 1, f) == 1;
+            for (int l = 0; l < 3 && ok; ++l)
+              ok = std::fwrite(rev[l].data(), sizeof(float), n, f) == size_t(n) &&
                    std::fwrite(revSide[l].data(), sizeof(float), n, f) == size_t(n);
             ok = std::fclose(f) == 0 && ok;
-            if (ok) std::rename(tmp.c_str(), path.c_str());
+            if (ok && std::rename(tmp.c_str(), path.c_str()) == 0) saved = true;
             else std::remove(tmp.c_str());
+          }
+          if (!saved) {
+            static std::atomic<bool> warned{false};
+            if (!warned.exchange(true))
+              std::fprintf(stderr, "reverse-cymbal: failed to save cache %s (continuing without disk cache)\n", path.c_str());
           }
         }
         gain = 1.0;
@@ -1311,12 +1447,15 @@ void ModalModel::build1() {
       }
       for (int v = 0; v < 3; ++v) c.strike(v, 0.05, 4, 2e9, 1.5);
       rev[0].resize(n);
+      revSide[0].resize(n);
       double peak = 1e-9;
       for (int i = 0; i < n; ++i) {
         rev[0][i] = c.sample();
+        revSide[0][i] = c.side();
         peak = std::max(peak, double(std::fabs(rev[0][i])));
       }
       for (float& x : rev[0]) x = float(x / peak * 0.3);
+      for (float& x : revSide[0]) x = float(x / peak * 0.3);
       if (knob("PJ_REVCYM_PRINTRMS", 0) > 0) {
         double e = 0;
         const int m = int(2.2 * fs_);
@@ -1335,8 +1474,9 @@ ModalPlayer::ModalPlayer(ModalModel& m) : Performer(m), m_(m), s_(m.set()) {
   std::fill(keyOf_, keyOf_ + ModalSet::kMaxVib, -1);
   std::fill(tunedTo_, tunedTo_ + ModalSet::kMaxVib, -1);
   std::fill(vibOf_, vibOf_ + 128, -1);
+  std::fill(sinceOn_, sinceOn_ + ModalSet::kMaxVib, 1e9);
   if (m_.type() == ModalModel::kKoto)
-    for (int i = 0; i < 13; ++i) kotoOpen_[i] = int(std::lround(69 + 12 * std::log2(m_.strings[i].f0 / 440)));
+    for (int i = 0; i < 13; ++i) kotoOpen_[i] = m_.strings[i].openMidi;
 }
 
 double ModalPlayer::bendCents() const {
@@ -1347,8 +1487,25 @@ double ModalPlayer::bendCents() const {
   return 100;
 }
 
+double ModalPlayer::wheelHoldCents() const {
+  const double safeRoll = std::isfinite(roll_) ? roll_ : 0.0;
+  const ModalModel::Type t = m_.type();
+  if (t == ModalModel::kSitar) return 500.0 * std::max(0.0, safeRoll);
+  if (t == ModalModel::kKoto) {
+    static const bool kWheelHold = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0;
+    return kWheelHold ? 200.0 * safeRoll : 0.0;
+  }
+  if (t == ModalModel::kBanjo || t == ModalModel::kShamisen) {
+    static const bool kWheel200 = knob("PJ_MODAL_WHEEL200", 1) > 0;
+    return kWheel200 ? 200.0 * safeRoll : 0.0;
+  }
+  return 0.0;
+}
+
 void ModalPlayer::setKotoPlan(const KotoPlan& plan) {
   kotoPlan_ = plan.steps;
+  for (auto& s : kotoPlan_)  // (MIDI keys: the tuner counts them by pitch class)
+    for (int& o : s.open) o = std::clamp(o, 0, 127);
   kotoStrokes_ = plan.strokes;
   kotoAt_ = kotoStrokeAt_ = 0;
 }
@@ -1359,18 +1516,24 @@ void ModalPlayer::setKotoPlan(const KotoPlan& plan) {
 int ModalPlayer::kotoFingerFor(int midi, double now) {
   int f = -1;
   if (!kotoStrokes_.empty()) {
-    if (kotoStrokeAt_ >= kotoStrokes_.size() || kotoStrokes_[kotoStrokeAt_].t > now + 0.04) kotoStrokeAt_ = 0;
+    if (kotoStrokeAt_ >= kotoStrokes_.size() ||
+        (kotoStrokeAt_ > 0 && kotoStrokes_[kotoStrokeAt_ - 1].t >= now - 0.04)) {
+      auto it = std::lower_bound(kotoStrokes_.begin(), kotoStrokes_.end(), now - 0.04,
+                                 [](const KotoStroke& s, double t) { return s.t < t; });
+      kotoStrokeAt_ = size_t(it - kotoStrokes_.begin());
+    }
     while (kotoStrokeAt_ < kotoStrokes_.size() && kotoStrokes_[kotoStrokeAt_].t < now - 0.04) ++kotoStrokeAt_;
     double bd = 1e9;
     for (size_t i = kotoStrokeAt_; i < kotoStrokes_.size() && kotoStrokes_[i].t <= now + 0.04; ++i) {
-      const double d = std::fabs(kotoStrokes_[i].t - now) + (kotoStrokes_[i].key == midi ? 0 : 1);
+      if (kotoStrokes_[i].key != midi) continue;
+      const double d = std::fabs(kotoStrokes_[i].t - now);
       if (d < bd) { bd = d; f = kotoStrokes_[i].finger; }
     }
   }
   if (f < 0) {
     const double ioi = now - kotoLastT_;
-    if (midi == kotoLastKey_ && ioi < 0.3) f = kotoLastFinger_ == kKotoThumb ? kKotoIndex : kKotoThumb;
-    else if (ioi < 0.12 && midi > kotoLastKey_) f = kKotoIndex;
+    if (midi == kotoLastKey_ && ioi >= 0 && ioi < 0.3) f = kotoLastFinger_ == kKotoThumb ? kKotoIndex : kKotoThumb;
+    else if (ioi >= 0 && ioi < 0.12 && midi > kotoLastKey_) f = kKotoIndex;
     else f = kKotoThumb;
   }
   kotoLastT_ = now;
@@ -1461,7 +1624,7 @@ void ModalPlayer::kotoStroke(int si, int vib, int finger, double amp, int key) {
   // ring on)
   shape(rs, s_.def(rv).n, exc);
   s_.setExcitation(rv, exc);
-  s_.touch(rv, kRest, f.rise + f.hold + f.slip);
+  s_.touch(rv, kRest, f.rise + f.hold + slip);
 }
 
 // The band's pull on a koto note (research/koto_expressive.md 2): string si sounding `key`, its
@@ -1513,7 +1676,7 @@ double ModalPlayer::kotoPull(int si, int key, int fileKey, double* weight, bool 
 // fresh begins at the pitch class most of its strings have, the whole then centred on the band's
 // pitch.
 void ModalPlayer::kotoTune(const int open[13]) {
-  static const int kOrder = std::clamp(int(knob("PJ_KOTO_TUNE_ORDER", 4)), 1, 8);
+  static const int kOrder = int(std::clamp(knob("PJ_KOTO_TUNE_ORDER", 4), 1.0, 8.0));
   static const double kSemi = knob("PJ_KOTO_SEMI", 90);
   bool tuned[13];
   int nt = 0;
@@ -1538,7 +1701,7 @@ void ModalPlayer::kotoTune(const int open[13]) {
       if (count[open[i] % 12] > count[open[ref] % 12]) ref = i;
     set(ref, 0);
   }
-  static const bool kLog = std::getenv("PJ_KOTO_LOG") != nullptr;
+  static const bool kLog = knob("PJ_KOTO_LOG", 0) > 0;
   while (nt < 13) {
     int bi = -1, bj = -1, bk = 0, bl = 0;
     double bw = 0;
@@ -1602,13 +1765,13 @@ void ModalPlayer::kotoTune(const int open[13]) {
 // by ear; the press made before the pluck when the left hand had the time; the pressing finger
 // taking from each partial by how much it swings where the finger is.
 void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
-  // PJ_KOTO_JI: tuned by ear (1) or equal-tempered (0); PJ_KOTO_JI_LIM: how far (c) a ji is
+  // PJ_KOTO_JI: tuned by ear (1) or equal-tempered (0; the press's lean stays: PJ_KOTO_LEAN=0 too for none); PJ_KOTO_JI_LIM: how far (c) a ji is
   // nudged, and a press deepened or eased; PJ_KOTO_LEAN: the players' lean (a semitone's press a
   // little over, a whole tone's under: +4, -6 c, x this); PJ_KOTO_PRESS_EARLY: how long (s) the left
   // hand needs to press before the pluck (else it is late, the pitch scooped); PJ_KOTO_PRESS_DAMP:
   // the pressing finger's loss (1/s) on a partial swinging fully there, at a whole tone's press;
   // PJ_KOTO_PRESS_AT: where it presses, m behind the ji.
-  static const double kJi = knob("PJ_KOTO_JI", 1), kLimOpen = knob("PJ_KOTO_JI_LIM", 12), kLean = knob("PJ_KOTO_LEAN", 1),
+  static const double kJi = knob("PJ_KOTO_JI", 1), kLimOpen = std::max(0.0, knob("PJ_KOTO_JI_LIM", 12)), kLean = knob("PJ_KOTO_LEAN", 1),
                       kEarly = knob("PJ_KOTO_PRESS_EARLY", 0.1), kPressDamp = knob("PJ_KOTO_PRESS_DAMP", 4),
                       kPressAt = knob("PJ_KOTO_PRESS_AT", 0.12);
   constexpr double kHalf = 0.0005;  // (the band's pull followed as w / (w + kHalf), as the fretless's)
@@ -1624,10 +1787,20 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
     for (int i = 0; i < 13; ++i)
       if (lastKey_[i] == kotoLastKey_ && keyOf_[i] < 0 && sinceOn_[i] < 0.65 && (pv < 0 || sinceOn_[i] < sinceOn_[pv])) pv = i;
   if (!kotoStrokes_.empty() && pv >= 0) {
+    if (kotoStrokeAt_ >= kotoStrokes_.size() ||
+        (kotoStrokeAt_ > 0 && kotoStrokes_[kotoStrokeAt_ - 1].t >= now - 0.04)) {
+      auto it = std::lower_bound(kotoStrokes_.begin(), kotoStrokes_.end(), now - 0.04,
+                                 [](const KotoStroke& s, double t) { return s.t < t; });
+      kotoStrokeAt_ = size_t(it - kotoStrokes_.begin());
+    }
+    while (kotoStrokeAt_ < kotoStrokes_.size() && kotoStrokes_[kotoStrokeAt_].t < now - 0.04) ++kotoStrokeAt_;
     int how = kKotoPluck;
-    double bd = 0.04;
-    for (const KotoStroke& ks : kotoStrokes_)
-      if (ks.key == midi && std::fabs(ks.t - now) <= bd) { bd = std::fabs(ks.t - now); how = ks.how; }
+    double bd = 1e9;  // (the first of two as near, as kotoFingerFor)
+    for (size_t i = kotoStrokeAt_; i < kotoStrokes_.size() && kotoStrokes_[i].t <= now + 0.04; ++i)
+      if (kotoStrokes_[i].key == midi && std::fabs(kotoStrokes_[i].t - now) < bd) {
+        bd = std::fabs(kotoStrokes_[i].t - now);
+        how = kotoStrokes_[i].how;
+      }
     const int si = pv;
     const int press = key - kotoOpen_[si];
     if (how != kKotoPluck && (keyOf_[pv] == kotoLastKey_ || keyOf_[pv] < 0) && s_.energy(pv) > 1e-12 && press >= 0 &&
@@ -1637,10 +1810,13 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
                           kPressAt = knob("PJ_KOTO_PRESS_AT", 0.12);
       const double cents = press == 0 ? kotoJi_[si] : press == 1 ? 4 * kLean : -6 * kLean;
       const double ratio = hz(key) * std::exp2(cents / 1200) / hz(kotoOpen_[si]);
-      s_.retune(pv, ratio, how == kKotoAtoOshi ? kAto : kHanashi);
+      const double wCents = wheelHoldCents();
+      const double dur = how == kKotoAtoOshi ? kAto : kHanashi;
+      s_.retune(pv, ratio * std::exp2(wCents / 1200.0), dur);
       kotoRatio_[pv] = ratio;
       kotoCents_[midi] = cents;
-      lastCents_[pv] = 0;
+      lastCents_[pv] = wCents;
+      glideUntil_[pv] = clock_ + dur;
       // (the pressing finger's loss, as kotoNote's below: by the press now)
       if (press > 0 && kPressDamp > 0) {
         const ModalSet::Def& d = s_.def(pv);
@@ -1655,7 +1831,7 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
       } else {
         s_.dampModes(pv, nullptr);
       }
-      static const bool kLogI = std::getenv("PJ_KOTO_LOG") != nullptr;
+      static const bool kLogI = knob("PJ_KOTO_LOG", 0) > 0;
       if (kLogI)
         say(stderr, "koto: key %d on string %d (open %d) %s, press %d: %+.1f c\n", midi, si + 1, kotoOpen_[si],
             how == kKotoAtoOshi ? "pressed up after the pluck" : "the press let down", press, cents);
@@ -1687,8 +1863,12 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
     if (c < bc) { bc = c; best = i; }
   }
   if (best < 0) {  // nothing within reach: the nearest string's ji moved to it
-    for (int i = 0; i < 13; ++i)
-      if (std::abs(key - open[i]) < bc) { bc = std::abs(key - open[i]); best = i; }
+    for (int i = 0; i < 13; ++i) {
+      const int kv = m_.strings[i].vib;
+      const bool busy = keyOf_[kv] >= 0 && keyOf_[kv] != midi && held_[keyOf_[kv]];  // (as above: only if there is no other)
+      const double c = std::abs(key - open[i]) + (busy ? 1000 : 0);
+      if (c < bc) { bc = c; best = i; }
+    }
     open[best] = key;
   }
   vib = m_.strings[best].vib;
@@ -1721,37 +1901,36 @@ void ModalPlayer::kotoNote(int midi, double amp, int& vib) {
       }
     }
   }
-  static const bool kLog = std::getenv("PJ_KOTO_LOG") != nullptr;  // (each pluck: its string, press, tuning)
+  if (press == 1) cents += 4 * kLean;
+  else if (press == 2) cents -= 6 * kLean;
+  static const bool kLog = knob("PJ_KOTO_LOG", 0) > 0;  // (each pluck: its string, press, tuning with the press's lean)
   if (kLog)
     say(stderr, "koto: key %d string %d (open %d) press %d, the band pulls %+.1f c (w %.5f): %+.1f c\n", midi,
                  best + 1, open[best], press, want, w, cents);
-  if (press == 1) cents += 4 * kLean;
-  else if (press == 2) cents -= 6 * kLean;
   kotoCents_[midi] = cents;
   const double ratio = hz(key) * std::exp2(cents / 1200) / hz(open[best]);
   kotoRatio_[vib] = ratio;
-  // Koto wheel-held press retention & whole-tone oshide range (PJ_KOTO_WHEEL_HOLD=1,
-  // OrchestraReview World p.2498): honour an already-held pitch wheel on new plucks and reset
-  // lastCents_ so a sustained +200 c bend stays held until the wheel moves (0: prior 100 c).
-  static const bool kWheelHold = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0;
-  const double wCents = kWheelHold ? 200.0 * roll_ : 0.0;
+  const double wCents = wheelHoldCents();
   const double wRatio = ratio * std::exp2(wCents / 1200.0);
-  if (kWheelHold) lastCents_[vib] = wCents;
+  lastCents_[vib] = wCents;
   if (press > 0) {
     // Pressed before the pluck, as players do: the note starts at its pitch, the finger settling a
     // few cents into it. Late (the left hand just pressed another string, or this string sounded
     // the note before only now), the press lands with the pluck: the pitch scoops up into it.
     const bool late = now - pressAt_ < kEarly || sinceOn_[vib] < kEarly;
     if (late) {
-      s_.retune(vib, 1 + 0.6 * (wRatio - 1));
+      s_.retune(vib, (1 + 0.6 * (ratio - 1)) * std::exp2(wCents / 1200.0));  // (the scoop the press's, the wheel's bend whole)
       s_.retune(vib, wRatio, 0.05);
+      glideUntil_[vib] = clock_ + 0.05;
     } else {
       s_.retune(vib, wRatio * std::exp2(-3.0 / 1200));
       s_.retune(vib, wRatio, 0.04);
+      glideUntil_[vib] = clock_ + 0.04;
     }
     pressAt_ = now;
   } else {
     s_.retune(vib, wRatio);
+    glideUntil_[vib] = 0;
   }
   // The pressing finger on the string 10..15 cm behind the ji: each partial loses by its mode's
   // swing there (sin^2 of its place on the sounding length's shape, carried over the ji), the more
@@ -1778,16 +1957,20 @@ void ModalPlayer::setMotorPlan(const std::vector<MotorStep>& plan) {
   motor_ = plan;
   motorTh_.assign(plan.size(), 0.0);
   motorCorr_.assign(plan.size(), 0.0);
+  motorFrom_.assign(plan.size(), 0.0);
   motorAt_ = 0;
-  // (the angle at each step's start as the shaft ran on; a locked step's target there is an
-  // opening (0 mod pi): the glide takes the difference away)
+  // Track both the angle and the instantaneous achieved rate at each step boundary using the
+  // exact integral evaluated by motorAngle(), so steps closer than kMotorGlide remain C1-continuous.
   double th = 0;
   for (size_t k = 0; k < plan.size(); ++k) {
-    if (k > 0) {
-      const double dt = plan[k].t - plan[k - 1].t, g = std::min(dt, kMotorGlide);
-      // (through the previous step's glide its rate went from the one before to its own)
-      const double from = k > 1 ? plan[k - 2].hz : plan[k - 1].hz;
-      th = motorTh_[k - 1] + M_PI * (0.5 * (from + plan[k - 1].hz) * g + plan[k - 1].hz * (dt - g));
+    if (k == 0) {
+      motorFrom_[0] = plan[0].hz;
+    } else {
+      const double dt = std::max(0.0, plan[k].t - plan[k - 1].t), g = std::min(dt, kMotorGlide);
+      const double from = motorFrom_[k - 1], to = plan[k - 1].hz;
+      th = motorTh_[k - 1] + M_PI * (from * g + 0.5 * (to - from) * g * g / kMotorGlide + to * (dt - g));
+      if (plan[k - 1].locked && k > 1) th -= motorCorr_[k - 1] * (1.0 - g / kMotorGlide);
+      motorFrom_[k] = from + (to - from) * (g / kMotorGlide);
     }
     if (plan[k].locked) {
       const double off = std::remainder(th, M_PI);  // (how far past the nearest opening)
@@ -1799,14 +1982,14 @@ void ModalPlayer::setMotorPlan(const std::vector<MotorStep>& plan) {
   }
 }
 
-// The disc angle at t: the step's start angle, its rate gliding in from the last step's over
-// kMotorGlide, and a locked step's correction to the grid fading in over the same.
+// The disc angle at t: the step's start angle, its rate gliding in from the achieved rate at the
+// step boundary over kMotorGlide, and a locked step's correction to the grid fading in over the same.
 double ModalPlayer::motorAngle(double t) {
   if (motorAt_ >= motor_.size() || (motorAt_ > 0 && t < motor_[motorAt_].t)) motorAt_ = 0;
   while (motorAt_ + 1 < motor_.size() && motor_[motorAt_ + 1].t <= t) ++motorAt_;
   const size_t k = motorAt_;
   const double u = std::max(0.0, t - motor_[k].t);
-  const double from = k > 0 ? motor_[k - 1].hz : motor_[k].hz, to = motor_[k].hz;
+  const double from = motorFrom_[k], to = motor_[k].hz;
   const double g = std::min(u, kMotorGlide);
   // (the rate's integral: linear from `from` to `to` over the glide, then `to`)
   double th = motorTh_[k] + M_PI * (from * g + 0.5 * (to - from) * g * g / kMotorGlide + to * (u - g));
@@ -1839,7 +2022,10 @@ void ModalPlayer::setHold(bool h) {
   hold_ = h;
   if (h) return;
   for (int k = 0; k < 128; ++k)
-    if (!held_[k] && vibOf_[k] >= 0) noteOff(k);
+    if (pendingOff_[k] || (!held_[k] && vibOf_[k] >= 0)) {
+      pendingOff_[k] = false;
+      noteOff(k);
+    }
 }
 
 // The string for a key: the highest whose open note is not above it, free if
@@ -1850,24 +2036,26 @@ int ModalPlayer::pickString(int midi) const {
   int playable = int(m_.strings.size());
   if (m_.type() == ModalModel::kSitar) playable = 2;
   if (m_.type() == ModalModel::kBanjo) playable = 5;
+  auto openHz = [](const ModalModel::Str& st) { return st.fNom > 0 ? st.fNom : st.f0; };
   int best = -1;
   for (int i = 0; i < playable; ++i) {
     const ModalModel::Str& st = m_.strings[i];
-    if (st.f0 > f * 1.0001) continue;
-    if (m_.type() == ModalModel::kBanjo && i == 0 && std::fabs(12 * std::log2(f / st.f0)) > 0.01) continue;  // the 5th: open only
+    const double of = openHz(st);
+    if (of > f * 1.0001) continue;
+    if (m_.type() == ModalModel::kBanjo && i == 0 && std::fabs(12 * std::log2(f / of)) > 0.01) continue;  // the 5th: open only
     // (a string only the pedal keeps ringing is free to take: its key is up, no finger is on it. Counted as
     // taken, each note under the pedal went to a lower string stopped higher up: softer and sooner gone.
     // Not the sitar: plucked anew while it rings under the pedal, its main string's peak doubled)
     const bool sitar = m_.type() == ModalModel::kSitar;
     auto taken = [&](int vib) { return keyOf_[vib] >= 0 && (sitar || held_[keyOf_[vib]]); };
     if (best < 0 || (!taken(st.vib) && taken(m_.strings[best].vib)) ||
-        (taken(st.vib) == taken(m_.strings[best].vib) && st.f0 > m_.strings[best].f0))
+        (taken(st.vib) == taken(m_.strings[best].vib) && of > openHz(m_.strings[best])))
       best = i;
   }
   if (best < 0) {  // below every string: the lowest, tuned down (a scordatura)
     best = 0;
     for (int i = 1; i < playable; ++i)
-      if (m_.strings[i].f0 < m_.strings[best].f0) best = i;
+      if (openHz(m_.strings[i]) < openHz(m_.strings[best])) best = i;
   }
   return best;
 }
@@ -1990,6 +2178,7 @@ double ModalPlayer::strikeCents(const ModalSet::Def& d, int fileKey) const {
 
 void ModalPlayer::noteOn(int midi, int velocity) {
   if (midi < 0 || midi > 127) return;
+  const int fileKey = midi;
   const ModalModel::Type t = m_.type();
   const Instrument& in = m_.instrument();
   // (The vibraphone, the kalimba and the bells of GM 113 too: a key outside the compass is played
@@ -2002,6 +2191,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
   }
   if (midi < in.lo || midi > in.hi) { compassNote(Compass::kSilent, midi, in.lo, in.hi); return; }
   held_[midi] = true;
+  pendingOff_[midi] = false;
   note_ = midi;
   blowing_ = true;
   const double v = std::clamp(velocity / 127.0, 0.02, 1.0);
@@ -2049,6 +2239,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       b.f = b.fNow = hz(midi);
       b.beta = std::clamp(0.08 * m_.strings[si].f0 / b.f * 1.3, 0.05, 0.14);
       b.active = true;
+      b.quiet = 0;
       b.damp = 0.995f;
       bowDir_ = -bowDir_;
       bowKey_ = midi;
@@ -2068,13 +2259,21 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       if (t == ModalModel::kSitar && velocity <= 45) {
         static const bool kDown = knob("PJ_SITAR_MEEND_DOWN", 1) > 0;
         const int mv = m_.strings[0].vib, held = keyOf_[mv];
-        if (held >= 0 && (midi > held || (kDown && midi < held)) && std::abs(midi - held) <= 7 && sinceOn_[mv] < 4) {
+        const double fs0 = m_.strings[0].fStop > 0 ? m_.strings[0].fStop : m_.strings[0].f0;
+        const double targetF = hz(midi);
+        const bool withinFret = targetF >= m_.strings[0].f0 * 0.9999 &&
+                                std::fabs(12.0 * std::log2(targetF / fs0)) <= 7.01;
+        if (held >= 0 && withinFret && (midi > held || (kDown && midi < held)) && std::abs(midi - held) <= 7 && sinceOn_[mv] < 4) {
           vibOf_[held] = -1;
           keyOf_[mv] = midi;
           vibOf_[midi] = mv;
           velOf_[midi] = velOf_[held];
-          const double fs0 = m_.strings[0].fStop > 0 ? m_.strings[0].fStop : m_.strings[0].f0;
-          s_.retune(mv, hz(midi) / fs0, 0.12 + 0.03 * std::abs(midi - held));
+          lastKey_[mv] = midi;
+          const double wCents = wheelHoldCents();
+          const double dur = 0.12 + 0.03 * std::abs(midi - held);
+          s_.retune(mv, (targetF / fs0) * std::exp2(wCents / 1200.0), dur);
+          lastCents_[mv] = wCents;
+          glideUntil_[mv] = clock_ + dur;
           return;
         }
       }
@@ -2103,7 +2302,12 @@ void ModalPlayer::noteOn(int midi, int velocity) {
             keyOf_[v0] = midi;
             vibOf_[midi] = v0;
             velOf_[midi] = velOf_[k0];
-            s_.retune(v0, hz(midi) / fNow, 0.1 + 0.03 * std::abs(d));
+            lastKey_[v0] = midi;
+            const double wCents = wheelHoldCents();
+            const double dur = 0.1 + 0.03 * std::abs(d);
+            s_.retune(v0, (hz(midi) / fNow) * std::exp2(wCents / 1200.0), dur);
+            lastCents_[v0] = wCents;
+            glideUntil_[v0] = clock_ + dur;
             return;
           }
           if (std::abs(d) <= 4 && velocity <= strokeVel_ - 8 && sinceOn_[v0] <= 0.2) {
@@ -2134,10 +2338,13 @@ void ModalPlayer::noteOn(int midi, int velocity) {
           // The left hand: no pick. The string rings on at its new length, struck or plucked by the finger there.
           if (keyOf_[vib] >= 0) vibOf_[keyOf_[vib]] = -1;
           s_.damp(vib, 0);
+          liftAt_[vib] = 0;
+          glideUntil_[vib] = 0;
           const double oldLen = st.L * st.f0 / (st.fStop > 0 ? st.fStop : st.f0);
           if (q->how == BanjoSlur::kSlide) {
             const int steps = std::abs(midi - q->from);
-            slide_[si] = {q->from, midi, clock_ + q->secs / std::max(1, steps), q->secs / std::max(1, steps), amp};
+            if (steps > 0)
+              slide_[si] = {q->from, midi, clock_ + q->secs / steps, q->secs / steps, amp};
           } else {
             m_.moveString(si, hz(midi));
             banjoTouch(si, q->how, amp, oldLen);
@@ -2155,21 +2362,23 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       }
       if (keyOf_[vib] >= 0 && keyOf_[vib] != midi) vibOf_[keyOf_[vib]] = -1;
       s_.damp(vib, 0);
+      liftAt_[vib] = 0;
+      glideUntil_[vib] = 0;
       // The finger stops the string (its exc: the pluck place, now a larger
       // share of the shorter string, made with it).
       m_.stopString(si, hz(midi));
       // Sync lastCents_ with the freshly stopped string so a held pitch wheel is applied immediately
       // instead of being silently dropped by the delta guard in render() (PJ_MODAL_WHEEL200=1).
-      static const bool kWheel200 = knob("PJ_MODAL_WHEEL200", 1) > 0;
-      if (kWheel200) {
+      {
+        const double holdC = wheelHoldCents();
         lastCents_[vib] = 0;
-        if (roll_ != 0) {
-          const double holdC = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_) : 200 * roll_;
-          if (std::fabs(holdC) >= 0.2) {
-            const double base = hz(midi) / (st.fStop > 0 ? st.fStop : st.f0);
-            s_.retune(vib, base * std::exp2(holdC / 1200));
-            lastCents_[vib] = holdC;
-          }
+        if (std::fabs(holdC) >= 0.2) {
+          const bool openBanjo = t == ModalModel::kBanjo && st.fNom > 0 &&
+                                 std::fabs(hz(midi) / st.fNom - 1.0) <= 1e-4 &&
+                                 (st.fStop <= 0 || std::fabs(st.fStop / st.f0 - 1.0) <= 1e-4);
+          const double base = openBanjo ? 1.0 : hz(midi) / (st.fStop > 0 ? st.fStop : st.f0);
+          s_.retune(vib, base * std::exp2(holdC / 1200));
+          lastCents_[vib] = holdC;
         }
       }
       {
@@ -2221,12 +2430,13 @@ void ModalPlayer::noteOn(int midi, int velocity) {
               s_.pluck(m_.strings[c].vib, 1.5 * amp, 0.0015, 0.001, 0.0002, 0.7);
           }
           // Sitar jhala rhythmic chikari accompaniment (PJ_SITAR_JHALA=1, OrchestraReview World p.2480):
-          // on energetic phrases (v >= 68), pulse alternating chikari drone strings (C#4/C#5) on the
-          // subdivision between melodic strokes; quiet alap (v < 60) leaves chikari silent.
+          // on energetic multi-note phrases (v >= 68, recent stroke within 0.08..0.45 s), pulse alternating
+          // chikari drone strings (C#4/C#5) on the subdivision between melodic strokes; isolated notes and
+          // quiet alap (v < 60) leave jhala silent.
           static const double kJhala = knob("PJ_SITAR_JHALA", 1.0);
-          if (kJhala > 0 && velocity >= 68 && int(m_.strings.size()) >= 6) {
-            const double gap = clock_ - prevStroke;
-            jhalaStep_ = (gap > 0.08 && gap < 0.45) ? std::clamp(0.5 * gap, 0.09, 0.22) : 0.16;
+          const double gap = clock_ - prevStroke;
+          if (kJhala > 0 && velocity >= 68 && int(m_.strings.size()) >= 6 && gap > 0.08 && gap < 0.45) {
+            jhalaStep_ = std::clamp(0.5 * gap, 0.09, 0.22);
             jhalaNext_ = clock_ + jhalaStep_;
             jhalaUntil_ = clock_ + std::min(1.4, 6.0 * jhalaStep_);
             jhalaAmp_ = kJhala * 0.65 * amp * std::clamp((velocity - 58.0) / 55.0, 0.25, 1.0);
@@ -2275,9 +2485,9 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         d.t60[2] = float(std::clamp(0.12 * sc, 0.025, 0.25));
       }
       {
-        const double c = strikeCents(d, midi) + m_.mbiraCents(midi), q = std::exp2(c / 1200);
+        const double c = (m_.hasMbiraTuning() ? 0.0 : strikeCents(d, fileKey)) + m_.mbiraCents(midi), q = std::exp2(c / 1200);
         for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * q);
-        kotoCents_[midi] = c;
+        kotoCents_[fileKey] = c;
       }
       static const float part[3] = {0.25f, 0.13f, 0.08f};
       supportCoupling(d, part);
@@ -2336,14 +2546,15 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // the bell rode its fundamental for half a cycle, the partials gone;
         // the many modes of a real shell make its point stiff, the contact
         // short.)
-        static const double bellMass = knob("PJ_AGOGO_MASS", 0.08), tip = knob("PJ_AGOGO_TIP", 0.006);
+        static const double bellMass = knobFrom("PJ_AGOGO_MASS", 0.08, 0, true, "a positive agogo bell mass"),
+                            tip = knobFrom("PJ_AGOGO_TIP", 0.006, 0, true, "a positive agogo stick tip mass");
         mass = bellMass;
         struckDef(d, {9, kAgogoRatio, kAgogoT60, kAgogoAmp, 0.0f, 800, 0.03f}, hz(midi), mass, rng_.next());
         // A wooden tip on the metal: ~0.15 ms (K 3e8), shorter the harder the stroke (Hertz,
         // v^-0.2), so a hard one brings out the upper partials: the first 30 ms' centre at C5
         // 595 -> 628 Hz from velocity 30 to 127 (with K 3e9, ~0.05 ms, every stroke the same
         // colour); the gain 0.02 -> 0.017 for the level it gained (PJ_AGOGO_K).
-        static const double tipK = knob("PJ_AGOGO_K", 3e8);
+        static const double tipK = knobFrom("PJ_AGOGO_K", 3e8, 0, true, "a positive agogo contact stiffness");
         // (PJ_AGOGO_VELHARD 1: wooden stick tip compresses onto denser grain with velocity, anchored at
         // calibration v90 so soft strokes stay warm and hard strokes brighten ~1.5x; 0: fixed tipK.)
         static const bool kAgogoVelHard = knob("PJ_AGOGO_VELHARD", 1) > 0;
@@ -2402,9 +2613,9 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       }
       if (own < 0) {
         if (t == ModalModel::kTinkle) {
-          const double c = strikeCents(d, midi), q = std::exp2(c / 1200);
+          const double c = strikeCents(d, fileKey), q = std::exp2(c / 1200);
           for (int k = 0; k < d.n; ++k) d.freq[k] = float(d.freq[k] * q);
-          kotoCents_[midi] = c;
+          kotoCents_[fileKey] = c;
         }
         s_.setVib(vib, d);
       }
@@ -2424,15 +2635,15 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       if (vib < 0 || vib >= ModalModel::kVibBars) { compassNote(Compass::kSilent, midi, ModalModel::kVibLo, ModalModel::kVibLo + ModalModel::kVibBars - 1); return; }
       s_.damp(vib, 0);
       released_[vib] = false;
-      if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), midi) / 1200));  // (a bar at rest: tuned by ear)
-      kotoCents_[midi] = 1200 * std::log2(s_.ratio(vib));
+      if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), fileKey) / 1200));  // (a bar at rest: tuned by ear)
+      kotoCents_[fileKey] = 1200 * std::log2(s_.ratio(vib));
       {
         // The mallets: Mike Balter's Pro Vibe series, PJ_VIB_MALLET 21 (yellow
         // cord, hard), 22 (green, medium hard), 23 (blue, medium: the default),
         // 24 (red, soft), 25 (silver, "jazz": very hard, its thin
         // cord over the core firm from the first touch, alpha 2.0; the
         // instrument vibraphone-25r). Hardness factors on K^(1/3.5).
-        static const int kMallet = int(knob("PJ_VIB_MALLET", 23));
+        static const int kMallet = knobInt("PJ_VIB_MALLET", 23, 21, 25);
         const int mallet = std::strcmp(m_.instrument().name, "vibraphone-25r") == 0 ? 25 : kMallet;
         // (All but the softest made harder, so a stroke's bright transient
         // changes quickly into the tone: the "blium".)
@@ -2444,7 +2655,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // crisp attack; 0 restores -0.25 + 0.6 * w * w.)
         static const bool kSoftWarm = knob("PJ_VIB_SOFT_WARM", 1) > 0;
         const double w = std::clamp(velocity, 1, 127) / 127.0;
-        const double h = hardness_ * base * (1 + kVel * (kSoftWarm ? -0.35 + 0.70 * w * w : -0.25 + 0.6 * w * w));
+        const double h = std::max(0.05, hardness_ * base * (1 + kVel * (kSoftWarm ? -0.35 + 0.70 * w * w : -0.25 + 0.6 * w * w)));
         // (alpha 2.0 against 2.5: K rescaled to the same force at 0.2 mm.)
         const double K = 2.6e10 * std::pow(h, 3.5) * fastPow(2e-4, 2.5 - alpha);
         // Where the mallet lands: never twice on the same spot. The drawn shares (exc) are the free
@@ -2485,8 +2696,8 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       vib = midi >= 60 ? midi - 60 : midi >= 52 ? 31 + midi - 52 : -1;
       if (vib < 0 || vib >= 39) { compassNote(Compass::kSilent, midi, 52, 90); return; }
       s_.damp(vib, 0);
-      if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), midi) / 1200));  // (a note at rest: tuned by ear)
-      kotoCents_[midi] = 1200 * std::log2(s_.ratio(vib));
+      if (s_.energy(vib) < 1e-6) s_.retune(vib, std::exp2(strikeCents(s_.def(vib), fileKey) / 1200));  // (a note at rest: tuned by ear)
+      kotoCents_[fileKey] = 1200 * std::log2(s_.ratio(vib));
       // A rubber-tipped stick (~30 g, Hertz ~5e6 at v80: 1.5 ms on the note); the lower pan's
       // fatter tip ~2e6. Under PJ_PAN_VOICE (1), the rubber sleeve compresses onto the wood core
       // with velocity (0.25..1.8)^2.2 so soft strokes stay mellow (~3.4 ms at v40) and hard strokes
@@ -2528,39 +2739,44 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       v->planned = false;
       {  // (the swell planned to its target: from further back in the crash, or later where the crash is too short)
         const SongClock& clk = SongClock::get();
-        for (const RevSwell& r : revPlan_)
-          if (clk.playing && std::fabs(r.on - clk.now) < 0.03) {
-            const double want = r.swell * m_.fs() * v->rate, have = double(m_.rev[0].size() - 1);
-            v->pos = std::min(want, have);
-            v->wait = std::max(0.0, (want - have) / v->rate);
-            v->planned = true;
-            break;
+        if (clk.playing && !revPlan_.empty()) {
+          if (revPlanAt_ >= revPlan_.size() ||
+              (revPlanAt_ > 0 && revPlan_[revPlanAt_ - 1].on >= clk.now - 0.03)) {
+            auto it = std::lower_bound(revPlan_.begin(), revPlan_.end(), clk.now - 0.03,
+                                       [](const RevSwell& r, double t) { return r.on < t; });
+            revPlanAt_ = size_t(it - revPlan_.begin());
           }
+          while (revPlanAt_ < revPlan_.size() && revPlan_[revPlanAt_].on < clk.now - 0.03) ++revPlanAt_;
+          for (size_t ri = revPlanAt_; ri < revPlan_.size() && revPlan_[ri].on <= clk.now + 0.03; ++ri) {
+            const RevSwell& r = revPlan_[ri];
+            if (std::fabs(r.on - clk.now) < 0.03) {
+              const double want = r.swell * m_.fs() * v->rate, have = double(m_.rev[0].size() - 1);
+              v->pos = std::min(want, have);
+              v->wait = std::max(0.0, (want - have) / v->rate);
+              v->planned = true;
+              break;
+            }
+          }
+        }
       }
-      // (The level as the key table was fitted: the stroke the key's row would have asked for, found
-      // from the file's velocity (here remapped by the curve alone, voicesKeys), sets the gain as
-      // before; the strokes' blend below follows the velocity alone.)
-      double gainAmp = amp;
-      if (revKeyDb_[midi] != 0) {
-        const Instrument& in = m_.instrument();
-        int v0 = velocity;
-        for (int u = 1; u <= 127; ++u)
-          if (velocityRemap(in, u) >= velocity) { v0 = u; break; }
-        const int vk = velocityRemap(in, v0, midi);
-        gainAmp = std::min(1.0, fastPow(std::clamp(vk / 127.0, 0.02, 1.0), ex) * dyn);
-      }
-      v->gain = 0.3 + gainAmp;
+      // Honor voiceKey(midi, db) directly as a linear gain scaling so layer blend follows velocity alone
+      // and direct callers of Performer::voiceKey() get the exact requested dB shift.
+      v->gain = (0.3 + amp) * fastPow(10.0, revKeyDb_[midi] / 20.0);
       v->env = 1;
       v->rel = false;
-      // The layers: soft, middle, hard strokes, at velocities 40, 88 and 127 (blended between).
+      // The layers: soft, middle, hard strokes, at velocities 40, 88 and 127 (equal-power crossfade
+      // between uncorrelated crash layers to avoid -3 dB dips at intermediate velocities; blends by
+      // unremapped file velocity in -play when rawVelocity() was supplied).
+      const int blendVel = revRawVel_ >= 0 ? revRawVel_ : velocity;
+      revRawVel_ = -1;
       v->w[0] = 1; v->w[1] = v->w[2] = 0;
       if (m_.revLayers == 3) {
-        const double at[3] = {40, 88, 127}, x = std::clamp(double(velocity), at[0], at[2]);
+        const double at[3] = {40, 88, 127}, x = std::clamp(double(blendVel), at[0], at[2]);
         const int l = x < at[1] ? 0 : 1;
         const double u = (x - at[l]) / (at[l + 1] - at[l]);
         v->w[0] = 0;
-        v->w[l] = float(1 - u);
-        v->w[l + 1] = float(u);
+        v->w[l] = float(std::cos(u * 0.5 * M_PI));
+        v->w[l + 1] = float(std::sin(u * 0.5 * M_PI));
       }
       vibOf_[midi] = -1;
       return;
@@ -2584,7 +2800,8 @@ void ModalPlayer::noteOff(int midi) {
     while (midi > in.hi) midi -= 12;
   }
   held_[midi] = false;
-  if (hold_) return;
+  if (hold_) { pendingOff_[midi] = true; return; }
+  pendingOff_[midi] = false;
   if (m_.sfx) {
     m_.sfx->noteOff(midi);
     return;
@@ -2610,6 +2827,7 @@ void ModalPlayer::noteOff(int midi) {
       if (bowKey_ == midi) bowKey_ = -1;
       break;
     case ModalModel::kBanjo:
+      if (vib < 5) slide_[vib].to = -1;
       if (vib < 5 && clock_ < ringTo_[vib]) { ringTo_[vib] = clock_ + 0.25; break; }  // (it rings on into the slur to come)
       [[fallthrough]];
     case ModalModel::kShamisen:
@@ -2641,7 +2859,7 @@ void ModalPlayer::liftLater(int vib) {
 void ModalPlayer::rollStrokes() {
   int from, to;
   double scale;
-  static const bool kLog = std::getenv("PJ_ROLL_LOG") != nullptr;  // (each stroke, for the tests)
+  static const bool kLog = knob("PJ_ROLL_LOG", 0) > 0;  // (each stroke, for the tests)
   while (panRoll_.due(clock_, rng_, &from, &to, &scale)) {
     const double dyn = std::clamp(0.4 + 0.6 * dyn_ + breathCtl_, 0.2, 1.6);
     const double amp = std::min(1.0, 0.75 * scale * fastPow(rollV_, 1.6) * dyn);
@@ -2680,6 +2898,7 @@ void ModalPlayer::render(float* out, int n) {
       for (int si = 0; si < 5; ++si) {
         // (A slide: fret by fret, the finger pressed on; a string that rang on for a slur that never came.)
         Slide& sl = slide_[si];
+        if (sl.to >= 0 && (keyOf_[si] < 0 || sl.key == sl.to)) sl.to = -1;
         if (sl.to >= 0 && clock_ >= sl.next) {
           sl.key += sl.to > sl.key ? 1 : -1;
           const ModalModel::Str& st = m_.strings[si];
@@ -2717,30 +2936,41 @@ void ModalPlayer::render(float* out, int n) {
       if (t == ModalModel::kSitar || t == ModalModel::kBanjo || t == ModalModel::kShamisen || t == ModalModel::kFiddle ||
           t == ModalModel::kKoto) {
         vib_.turn(bdt, 5.5);  // (the fiddle's wheel, vibwheel.h: the plain turn, read as a sine)
+        const double safeRoll = std::isfinite(roll_) ? roll_ : 0.0;
         for (int k = 0; k < 128; ++k) {
           const int v = vibOf_[k];
           if (v < 0) continue;
           if (t == ModalModel::kFiddle) {
-            const double cents = 100 * roll_ + 100 * vibOut() * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
-            m_.bowed[v].fNow = m_.bowed[v].f * std::exp2(cents / 1200);
+            const double rawC = 100 * safeRoll + 100 * vibOut() * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+            const double cents = std::isfinite(rawC) ? std::clamp(rawC, -2400.0, 2400.0) : 0.0;
+            m_.bowed[v].fNow = std::clamp(m_.bowed[v].f * std::exp2(cents / 1200), 20.0, m_.fs() / 12.0);
             continue;
           }
+          // Do not abort active timed glides (sitar meend, shamisen suri, koto press/ato-oshi) or
+          // jump mid-fret during a banjo slide.
+          if (clock_ < glideUntil_[v]) continue;
+          if (t == ModalModel::kBanjo && v < 5 && slide_[v].to >= 0) continue;
           const ModalModel::Str& sv = m_.strings[v];
-          const double base = t == ModalModel::kKoto ? kotoRatio_[v] : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
+          const bool openBanjo = t == ModalModel::kBanjo && sv.fNom > 0 &&
+                                 std::fabs(hz(k) / sv.fNom - 1.0) <= 1e-4 &&
+                                 (sv.fStop <= 0 || std::fabs(sv.fStop / sv.f0 - 1.0) <= 1e-4);
+          const double base = t == ModalModel::kKoto ? kotoRatio_[v]
+                              : openBanjo ? 1.0
+                                          : hz(k) / (sv.fStop > 0 ? sv.fStop : sv.f0);
           static const double kKotoSpan = knob("PJ_KOTO_WHEEL_HOLD", 1) > 0 ? 200.0 : 100.0;
           static const double kPluckSpan = knob("PJ_MODAL_WHEEL200", 1) > 0 ? 200.0 : 100.0;
-          double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, roll_)
-                         : t == ModalModel::kKoto ? kKotoSpan * roll_
-                         : (t == ModalModel::kShamisen || t == ModalModel::kBanjo) ? kPluckSpan * roll_
-                                                                                  : 100 * roll_;
-          if (t == ModalModel::kFiddle) cents += 100 * vibOut() * vibOrWheel() * 4 * vib_.im() * std::min(1.0, sinceOn_[v] / 0.4);
+          double cents = t == ModalModel::kSitar ? 500 * std::max(0.0, safeRoll)
+                         : t == ModalModel::kKoto ? kKotoSpan * safeRoll
+                         : (t == ModalModel::kShamisen || t == ModalModel::kBanjo) ? kPluckSpan * safeRoll
+                                                                                  : 100 * safeRoll;
           // (A file's mod wheel, General MIDI's vibrato, on the plucked four: the left hand pressing or pulling
           // the string and letting it back, never under the note (a koto's yuri behind the ji, a sitar's pull),
           // up to PJ_MODAL_WHEEL cents at the full wheel (40, as the guitars'; 0: not read, as before 2026-12-04),
           // eased in over the note's first 0.4 s as the fiddle's.)
           static const double kPluckWheel = knob("PJ_MODAL_WHEEL", 40.0);
-          if (t != ModalModel::kFiddle && modWheel_ > 0)
+          if (modWheel_ > 0)
             cents += kPluckWheel * modWheel_ * (0.5 - 0.5 * vib_.re()) * std::min(1.0, sinceOn_[v] / 0.4);
+          if (!std::isfinite(cents)) continue;
           // Only when the bend moves (a meend's or an oshide's glide runs on).
           if (std::fabs(cents - lastCents_[v]) < 0.2) continue;
           lastCents_[v] = cents;
@@ -2759,11 +2989,11 @@ void ModalPlayer::render(float* out, int n) {
       static const double kFan = knob("PJ_FAN", -1), kFanHz = knob("PJ_FANHZ", -1), kFanPh = knob("PJ_FANPH", 0);
       static const bool kVibMod = knob("PJ_VIB_MODWHEEL", 1) > 0;
       const double wheel = std::max(flutter_, kVibMod ? modWheel_ : 0.0);
-      const double depth = kFan >= 0 ? kFan : std::clamp(fanDepth_, 0.0, 1.0);
-      const double rate = kFanHz > 0 ? kFanHz : std::min(5.0, fanRate_ + 4.3 * std::clamp(wheel, 0.0, 1.0));
+      const double depth = std::clamp(kFan >= 0 ? kFan : fanDepth_, 0.0, 1.0);
+      const double rate = kFanHz >= 0 ? kFanHz : std::min(5.0, fanRate_ + 4.3 * std::clamp(wheel, 0.0, 1.0));
       const SongClock& clk = SongClock::get();
-      if (!motor_.empty() && kFanHz <= 0 && clk.playing) fanPh_ = motorAngle(clk.now);
-      else if (depth > 0) fanPh_ = std::fmod(fanPh_ + M_PI * rate * bdt, 2 * M_PI);
+      if (!motor_.empty() && kFanHz < 0 && clk.playing) fanPh_ = motorAngle(clk.now);
+      else if (depth > 0 && rate > 0) fanPh_ = std::fmod(fanPh_ + M_PI * rate * bdt, 2 * M_PI);
       // Two shafts, the naturals' and the accidentals', on one belt: in step, but the accidentals'
       // set apart by how its pulley was tightened (PJ_FAN_ROWS rad of disc angle, ~11 degrees) and
       // swaying a little against the other once a turn (the belt's give); each disc a few degrees

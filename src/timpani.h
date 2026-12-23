@@ -35,8 +35,8 @@
 //   - The pedal: a key on a drum tuned elsewhere retunes it (at once: no look-ahead to do it
 //     earlier); a ringing head glides there in 5 ms (PJ_TIMP_PEDAL, ms), each mode's frequency
 //     and decay and its radiation together (at once, the sound's slope jumped: a click). The
-//     hand: a key held 0.22 s or more is damped 0.15 s after its release, unless the drum is
-//     struck again first; shorter notes ring on.
+//     hand: a key held 0.14 s or more is damped 0.09-0.24 s after its release (a roll too), unless the
+//     drum is struck again first; shorter notes ring on (PJ_TIMP_NOTELEN=0: 0.22 s, 0.15 s after).
 //   - Two mallets: a stroke while the last one is still pressed into the head is the other
 //     hand's; a mallet still on the head after 30 ms is lifted off at 0.5 m/s (taken out at once,
 //     its force stopped in one sample: a click).
@@ -82,7 +82,7 @@ class Kettle {
   std::vector<float> wRe_[2], wIm_[2];
   // The pedal's glide on a ringing head (each mode's family frequency, Hz, and T60, s; the
   // weights): from, now, to; its length and where it is (samples).
-  std::vector<double> hzFrom_, hzCur_, hzTo_, tFrom_, tCur_, tTo_, mass_;
+  std::vector<double> hzFrom_, hzCur_, hzTo_, tFrom_, tCur_, tTo_, mass_, hzLog_, tLog_;
   std::vector<float> wReFrom_[2], wImFrom_[2], wReTo_[2], wImTo_[2];
   struct SympMode { int idx; float gain; };
   std::vector<SympMode> symp_;  // pitched (1,1)..(3,1) modes' acoustic coupling area (m^2 / sqrt(kg))
@@ -151,6 +151,8 @@ class TimpaniPlayer : public Performer {
   double ur();
   void strike(int d, double speed, double r, double theta, double hard = 1);
   double rollRate(int d) const;  // strokes a second
+  double unbent(int d) const;    // the drum's tuning (Hz) with the pitch wheel at rest
+  void heldRoll(int d);          // the held key's roll begun or ended by the wheel
   TimpaniModel& m_;
   Rng rng_{streamSeed(Stream::kTimpaniPlayer, 0)};
   double now_ = 0;
@@ -163,6 +165,7 @@ class TimpaniPlayer : public Performer {
   // Rolls: a held key's (its key, the next stroke, its velocity), and a written-out one's
   // strokes (evened, each a little late: the one waiting).
   int rollKey_[8], rollVel_[8] = {};
+  int heldKey_[8], ownerKey_[8];  // (the key held on the drum, -1: none; the key struck on it last)
   double rollNext_[8] = {}, evenSpeed_[8] = {};
   struct Pending { double due = -1, speed = 0, r = 0, th = 0, hard = 1; } pend_[8];
   const SoundingSet* band_ = nullptr;
@@ -174,6 +177,7 @@ class TimpaniPlayer : public Performer {
   // tuned to the bent pitch.
   int bendDrum_ = -1;
   double bendBase_ = 0, bendNow_ = 0, bendNext_ = 0;
+  double bent_[8] = {};  // (what each drum is bent by now, c: one the wheel has not touched, 0)
 };
 
 }  // namespace pajupilli

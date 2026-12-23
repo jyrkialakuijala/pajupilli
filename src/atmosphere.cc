@@ -231,6 +231,7 @@ float AtmosphereModel::sample() {
         s.drive = s.coil * (1 + kBias * s.coil / imax);
       } else {
         s.drive = 0;
+        s.coil -= s.coil * kc;  // (the current dies in the magnet: left standing, it pushed the string when K1 came up again)
       }
       out += n.voice * o;
       side += n.voice * s.pan * o;

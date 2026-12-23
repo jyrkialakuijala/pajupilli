@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <sstream>
 
@@ -70,6 +71,11 @@ const BrassSeatDef kOrchestralSeatsEuro[] = {
     {"trombone", "tb3", kBrTrombone, 36, 65, 38, 60, 3.4},
     {"tuba", "tuba", kBrTuba, 28, 58, 31, 53, 4.0},
 };
+constexpr int kMaxBrassSeats = 10;
+static_assert(sizeof kPopSeats / sizeof kPopSeats[0] <= kMaxBrassSeats, "kPopSeats exceeds kMaxBrassSeats");
+static_assert(sizeof kBigBandSeats / sizeof kBigBandSeats[0] <= kMaxBrassSeats, "kBigBandSeats exceeds kMaxBrassSeats");
+static_assert(sizeof kOrchestralSeats / sizeof kOrchestralSeats[0] <= kMaxBrassSeats, "kOrchestralSeats exceeds kMaxBrassSeats");
+static_assert(sizeof kOrchestralSeatsEuro / sizeof kOrchestralSeatsEuro[0] <= kMaxBrassSeats, "kOrchestralSeatsEuro exceeds kMaxBrassSeats");
 
 // ---- Chords ----
 struct ChordQ { const char* sym; int pcs[4]; int n; };
@@ -95,24 +101,46 @@ const char* const kFlat[12] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", 
 std::string noteStr(int k) { return k < 0 ? "-" : std::string(kFlat[k % 12]) + std::to_string(k / 12 - 1); }
 int pcOf(int k) { return ((k % 12) + 12) % 12; }
 
-// How long each instrument takes to speak (s): the key to its sound within 10 dB of its steady
-// level, measured on the players here (velocity 100, -seq): the trumpet ~20-33 ms, the trombone
-// 27 ms low to ~50 ms high, the horn's long bore up to 85 ms, the tuba ~40 ms.
-double speakTime(BrassKind kind, int note) {
-  struct P { int k; double ms; };
-  static const P kTp[] = {{58, 19}, {64, 30}, {70, 33}, {76, 28}, {82, 26}};
-  static const P kTb[] = {{40, 32}, {46, 30}, {52, 30}, {58, 46}, {64, 52}, {70, 54}};  // (+4 ms: as heard in the section)
-  static const P kHn[] = {{45, 34}, {52, 80}, {58, 76}, {64, 76}, {70, 84}, {76, 51}};
-  static const P kTu[] = {{31, 44}, {36, 39}, {41, 42}, {46, 41}, {52, 40}};
-  const P* t = kTp;
-  int n = 5;
-  if (kind == kBrTrombone) { t = kTb; n = 6; }
-  if (kind == kBrHorn) { t = kHn; n = 6; }
-  if (kind == kBrTuba) { t = kTu; n = 5; }
-  if (note <= t[0].k) return t[0].ms / 1000;
-  for (int i = 1; i < n; ++i)
-    if (note <= t[i].k) return (t[i - 1].ms + (t[i].ms - t[i - 1].ms) * (note - t[i - 1].k) / double(t[i].k - t[i - 1].k)) / 1000;
-  return t[n - 1].ms / 1000;
+// How long a seat's instrument takes to speak (s): the soloists' table (brassSpeakAhead, src/instruments.cc), by key and
+// velocity. (Until 2026-12-20 a table of the section's own, measured at velocity 100 on lips the seats no longer have:
+// the horn's low notes 34 ms where they take 100 and more.) The section's own correction on it, from the stab
+// measure (tools/test.py brass_section): on the solo table's word the trombones land 11-16 ms before the trumpets
+// in the section (their attack crosses the stab's landmark that much earlier against its solo speaking time), so
+// their estimate is 10 ms less and they start that much later; the trumpets are the reference.
+double speakTime(const Instrument& inst, BrassKind kind, int note, int velocity) {
+  const double off = kind == kBrTrombone ? -0.010 : 0.0;
+  return std::max(0.0, brassSpeakAhead(inst, note, velocity) + off);
+}
+
+// What PJ_BRASS_MODE asks (src/brasssect.h's kinds of section): -1 none (unset, empty, auto).
+int brassModeAsked() {
+  static const int kMode = [] {
+    const char* m = std::getenv("PJ_BRASS_MODE");
+    const std::string s = m ? m : "";
+    if (s.empty() || s == "auto") return -1;
+    if (s == "bigband" || s == "1") return int(kBrassBigBand);
+    if (s == "orchestral" || s == "2") return int(kBrassOrchestral);
+    if (s == "pop" || s == "0") return int(kBrassPop);
+    std::fprintf(stderr, "PJ_BRASS_MODE=%s: not pop, bigband, orchestral or auto: by the music\n", m);
+    return -1;
+  }();
+  return kMode;
+}
+
+// What PJ_BRASS_SEATING asks: the European places, or with them the German instruments too.
+enum { kSeatAuto = -1, kSeatUs, kSeatEuropean, kSeatGerman };
+int brassSeatingAsked() {
+  static const int kSeat = [] {
+    const char* m = std::getenv("PJ_BRASS_SEATING");
+    const std::string s = m ? m : "";
+    if (s.empty() || s == "auto") return int(kSeatAuto);
+    if (s == "us" || s == "0") return int(kSeatUs);
+    if (s == "european" || s == "1") return int(kSeatEuropean);
+    if (s == "german") return int(kSeatGerman);
+    std::fprintf(stderr, "PJ_BRASS_SEATING=%s: not us, european, german or auto: by the piece\n", m);
+    return int(kSeatAuto);
+  }();
+  return kSeat;
 }
 
 // The low interval limits (research 5.1, the user's "no close thirds below about E3/F3"): an
@@ -187,10 +215,15 @@ std::vector<int> voicingTones(int q, int li, int n) {
       t = n >= 4 ? std::vector<int>{0, 3, 7, 10} : std::vector<int>{3, 7, 10};
       if (n < 4 && li == 0) t = {0, 3, 10};
       break;
-    case kQMin6: t = n >= 4 ? std::vector<int>{0, 3, 7, 9} : std::vector<int>{0, 3, 9}; break;
-    case kQHalfDim: t = n >= 4 ? std::vector<int>{0, 3, 6, 10} : std::vector<int>{3, 6, 10}; break;
-    case kQDim7: case kQDim: t = n >= 4 ? std::vector<int>{0, 3, 6, 9} : std::vector<int>{0, 3, 6}; break;
-    case kQSus4: case kQ7Sus4: t = n >= 4 ? std::vector<int>{0, 5, 7, 10} : std::vector<int>{0, 5, 7}; break;
+    // (three parts: the tone left out comes back when it is the lead)
+    case kQMin6: t = n >= 4 ? std::vector<int>{0, 3, 7, 9} : li == 7 ? std::vector<int>{3, 7, 9} : std::vector<int>{0, 3, 9}; break;
+    case kQHalfDim: t = n >= 4 ? std::vector<int>{0, 3, 6, 10} : li == 0 ? std::vector<int>{0, 3, 6} : std::vector<int>{3, 6, 10}; break;
+    case kQDim7: case kQDim:
+      t = n >= 4 ? std::vector<int>{0, 3, 6, 9} : li == 9 && q == kQDim7 ? std::vector<int>{3, 6, 9} : std::vector<int>{0, 3, 6};
+      break;
+    // (a plain sus4 in four parts: the 9 the fourth, no seventh the chord has not, unless the lead is it)
+    case kQSus4: t = n < 4 ? std::vector<int>{0, 5, 7} : li == 10 ? std::vector<int>{0, 5, 7, 10} : std::vector<int>{0, 2, 5, 7}; break;
+    case kQ7Sus4: t = n >= 4 ? std::vector<int>{0, 5, 7, 10} : li == 10 ? std::vector<int>{0, 5, 10} : std::vector<int>{0, 5, 7}; break;
     default: return {};
   }
   auto has = [&](int pc) { return std::find(t.begin(), t.end(), pc) != t.end(); };
@@ -212,6 +245,25 @@ std::vector<int> voicingTones(int q, int li, int n) {
   return {};
 }
 
+// Single source of truth for European/German orchestral seating and German instrument routing
+// (strictly gated on mode == kBrassOrchestral so PJ_BRASS_SEATING=german never affects pop or big band).
+bool orchestralEuroSeating(int mode) {
+  if (mode != kBrassOrchestral) return false;
+  static const bool kEuroSeat = knob("PJ_BRASS_EURO_SEAT", 1) > 0;
+  if (!kEuroSeat) return false;
+  const int s = brassSeatingAsked();
+  if (s == kSeatUs) return false;
+  if (s >= kSeatEuropean) return true;
+  return pieceEra() >= 1 && pieceEra() <= 3 && !jazzPiece() && !popPiece();
+}
+bool orchestralGermanInstruments(int mode) {
+  if (!orchestralEuroSeating(mode)) return false;
+  static const bool kGermanInst = knob("PJ_BRASS_SECT_GERMAN", 1) > 0;
+  if (!kGermanInst) return false;
+  const int s = brassSeatingAsked();
+  return s == kSeatGerman || (s == kSeatAuto && (pieceEra() == 2 || pieceEra() == 3));
+}
+
 }  // namespace
 
 int brassLowLimit(int d) { return d >= 1 && d <= 11 ? kLowLimit[d] : 0; }
@@ -219,16 +271,7 @@ int brassLowLimit(int d) { return d >= 1 && d <= 11 ? kLowLimit[d] : 0; }
 const BrassSeatDef* brassSeats(int mode, int* n) {
   if (mode == kBrassBigBand) { *n = int(sizeof kBigBandSeats / sizeof kBigBandSeats[0]); return kBigBandSeats; }
   if (mode == kBrassOrchestral) {
-    // (PJ_BRASS_SEATING: auto (default) chooses European seating in Baroque/Classical/Romantic
-    // orchestral pieces, US otherwise; european/1 forces Euro, us/0 forces US; OrchestraReview Brass #11.)
-    static const int kSeat = [] {
-      const char* s = std::getenv("PJ_BRASS_SEATING");
-      if (!s || !*s || std::strcmp(s, "auto") == 0) return -1;
-      if (std::strcmp(s, "us") == 0 || std::strcmp(s, "0") == 0) return 0;
-      return 1;
-    }();
-    const bool euro = kSeat == 1 || (kSeat < 0 && pieceEra() >= 1 && pieceEra() <= 3 && !jazzPiece() && !popPiece());
-    if (euro) {
+    if (orchestralEuroSeating(mode)) {
       *n = int(sizeof kOrchestralSeatsEuro / sizeof kOrchestralSeatsEuro[0]);
       return kOrchestralSeatsEuro;
     }
@@ -246,7 +289,7 @@ const char* brassModeName(int mode) {
 bool parseBrassChord(const std::string& s, int* root, int* quality) {
   if (s.empty()) return false;
   static const int kL[7] = {9, 11, 0, 2, 4, 5, 7};  // A..G
-  const char c = char(std::toupper(s[0]));
+  const char c = char(std::toupper(static_cast<unsigned char>(s[0])));
   if (c < 'A' || c > 'G') return false;
   int r = kL[c - 'A'];
   size_t i = 1;
@@ -272,10 +315,11 @@ BrassVoicer::BrassVoicer(int mode) : mode_(mode) { s_ = brassSeats(mode, &n_); }
 // comfort of each seat on its note, the motion from where it was, the trumpets on top and the low
 // brass at the bottom. unison: per seat, may it play key 0 (a lone key: those at ease on it).
 double BrassVoicer::deal(const std::vector<Key>& keys, const std::vector<int>& prev, const std::vector<bool>* unison,
-                         std::vector<int>* out) const {
+                         std::vector<int>* out, std::vector<int>* srcOut) const {
   const int K = int(keys.size()), P = n_;
   constexpr double kInf = 1e18;
   out->assign(P, -1);
+  if (srcOut) srcOut->assign(P, -1);
   if (K == 0) return 0;
   // dp[c][m]: c keys covered, m players on key c - 1 so far. At most `cap` players a key (the
   // lead one more): a chord's notes are shared out, not all spares on the lead.
@@ -355,7 +399,10 @@ double BrassVoicer::deal(const std::vector<Key>& keys, const std::vector<int>& p
   const double total = dp[end];
   for (int s = P - 1, st = end; s >= 0; --s) {
     const int ch = choice[s][st];
-    if (ch != -1) (*out)[s] = keys[st / M - 1].k;
+    if (ch != -1) {
+      (*out)[s] = keys[st / M - 1].k;
+      if (srcOut) (*srcOut)[s] = keys[st / M - 1].src;
+    }
     st = from[s][st];
   }
   return total;
@@ -363,8 +410,8 @@ double BrassVoicer::deal(const std::vector<Key>& keys, const std::vector<int>& p
 
 // A sparse onset voiced under its lead (and the other given key, if a dyad): the candidates of
 // the mode, each dealt; the cheapest that keeps every practical rule.
-bool BrassVoicer::harmonise(int lead, int other, const BrassHint& h, const std::vector<int>& prev, std::vector<int>* out,
-                            std::string* how) const {
+bool BrassVoicer::harmonise(int lead, int leadSrc, int other, int otherSrc, const BrassHint& h, const std::vector<int>& prev,
+                            std::vector<int>* out, std::vector<int>* srcOut, std::string* how) const {
   if (h.root < 0 || h.quality < 0 || mode_ == kBrassOrchestral) return false;
   const int n = mode_ == kBrassBigBand ? 4 : 3;
   const int li = pcOf(lead - h.root);
@@ -430,20 +477,18 @@ bool BrassVoicer::harmonise(int lead, int other, const BrassHint& h, const std::
       const bool isThird = third >= 0 && pcOf(k) == third;
       thirds += isThird;
       lowThird += isThird && k < 60;
-      keys.push_back({k, k != lead && k != other, false, k == lead - 12});
+      const int ksrc = k == lead ? leadSrc : k == other ? otherSrc : -1;
+      keys.push_back({k, ksrc < 0, false, k == lead - 12, ksrc});
     }
     double cost = c.cost + (thirds > 1 && lowThird ? 3 : 0);
-    std::vector<int> o;
-    const double d = deal(keys, prev, nullptr, &o);
+    std::vector<int> o, so;
+    const double d = deal(keys, prev, nullptr, &o, srcOut ? &so : nullptr);
     if (d >= 1e17) continue;
-    // (every part of the voicing played: a candidate whose notes the seats cannot all take loses)
-    int played = 0;
-    for (int k : v) played += std::find(o.begin(), o.end(), k) != o.end();
-    if (played < int(v.size())) continue;
     cost += d;
     if (cost < best) {
       best = cost;
       *out = o;
+      if (srcOut) *srcOut = so;
       if (how) *how = c.name;
     }
   }
@@ -451,25 +496,49 @@ bool BrassVoicer::harmonise(int lead, int other, const BrassHint& h, const std::
 }
 
 std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassHint& h, const std::vector<int>& prev,
-                                    std::string* how) const {
-  std::vector<int> ks = keysIn;
-  std::sort(ks.begin(), ks.end(), std::greater<int>());
-  ks.erase(std::unique(ks.begin(), ks.end()), ks.end());
+                                    std::string* how, std::vector<int>* srcOut) const {
+  std::vector<int> origKs = keysIn;
+  std::sort(origKs.begin(), origKs.end(), std::greater<int>());
+  origKs.erase(std::unique(origKs.begin(), origKs.end()), origKs.end());
   std::vector<int> out(n_, -1);
-  if (ks.empty()) {
+  if (srcOut) srcOut->assign(n_, -1);
+  if (origKs.empty()) {
     if (how) *how = "rest";
     return out;
   }
+  auto lostSuffix = [&](const std::vector<int>& o) {
+    std::string lost;
+    for (int k : origKs) {
+      if (std::find(o.begin(), o.end(), k) != o.end()) continue;
+      int at = -1;
+      for (int x : o)
+        if (x >= 0 && pcOf(x) == pcOf(k) && (at < 0 || std::abs(x - k) < std::abs(at - k))) at = x;
+      lost += ", " + noteStr(k) + (at >= 0 ? " at " + noteStr(at) : " left out");
+    }
+    return lost;
+  };
   int lo = 127, hi = 0;
   for (int i = 0; i < n_; ++i) { lo = std::min(lo, s_[i].lo); hi = std::max(hi, s_[i].hi); }
-  // (a key beyond every seat: into the section's range by octaves, the only octave ever moved)
-  for (int& k : ks) {
+  // (a key beyond every seat: into the section's range by octaves, preserving its originating input key)
+  struct Folded { int k, src; };
+  std::vector<Folded> fk;
+  fk.reserve(origKs.size());
+  for (int orig : origKs) {
+    int k = orig;
     while (k > hi) k -= 12;
     while (k < lo) k += 12;
+    fk.push_back({k, orig});
   }
-  std::sort(ks.begin(), ks.end(), std::greater<int>());
-  ks.erase(std::unique(ks.begin(), ks.end()), ks.end());
-  const int lead = ks[0];
+  // Prefer an exact in-range key over an octave-folded duplicate on the same folded pitch.
+  std::sort(fk.begin(), fk.end(), [](const Folded& a, const Folded& b) {
+    if (a.k != b.k) return a.k > b.k;
+    return std::abs(a.src - a.k) < std::abs(b.src - b.k);
+  });
+  fk.erase(std::unique(fk.begin(), fk.end(), [](const Folded& a, const Folded& b) { return a.k == b.k; }), fk.end());
+  std::vector<int> ks;
+  ks.reserve(fk.size());
+  for (const Folded& f : fk) ks.push_back(f.k);
+  const int lead = fk[0].k, leadSrc = fk[0].src;
   // The third of the harmony (the song's, or the keys' own): not doubled low down.
   int root = h.root, quality = h.quality;
   if (root < 0 && ks.size() >= 3) {
@@ -482,9 +551,12 @@ std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassH
   // A sparse onset the song lets us voice.
   if (h.harmonise && (ks.size() == 1 || (ks.size() == 2 && !octaveDyad))) {
     std::string hw;
-    if (harmonise(lead, ks.size() == 2 ? ks[1] : -1, h, prev, &out, &hw)) {
-      if (how) *how = hw;
-      return compact(out);
+    std::vector<int> so;
+    if (harmonise(lead, leadSrc, ks.size() == 2 ? fk[1].k : -1, ks.size() == 2 ? fk[1].src : -1, h, prev, &out,
+                  srcOut ? &so : nullptr, &hw)) {
+      if (how) *how = hw + lostSuffix(out);
+      if (srcOut) *srcOut = so;
+      return compact(out, srcOut);
     }
     // A passing note between voiced ones (big band): the whole voicing moves with the lead
     // (planing), if it was voiced a step away.
@@ -496,23 +568,20 @@ std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassH
     if (mode_ == kBrassBigBand && ks.size() == 1 && distinct >= 4 && pl >= 0 && std::abs(lead - pl) <= 2 && lead != pl &&
         h.len >= 0 && h.len < 0.4) {
       std::vector<Key> keys;
-      for (int p : pv) keys.push_back({p + lead - pl, p != pl, false});
+      for (int p : pv) keys.push_back({p + lead - pl, p != pl, false, false, p == pl ? leadSrc : -1});
       std::sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) { return a.k > b.k; });
       std::vector<int> v;
       for (const Key& k : keys) v.push_back(k.k);
-      std::vector<int> o;
-      if (lowLimitsOk(v) && deal(keys, prev, nullptr, &o) < 1e17) {
-        int played = 0;
-        for (int k : v) played += std::find(o.begin(), o.end(), k) != o.end();
-        if (played == int(v.size())) {
-          if (how) *how = "planed (a passing note)";
-          return compact(o);
-        }
+      std::vector<int> o, so;
+      if (lowLimitsOk(v) && deal(keys, prev, nullptr, &o, srcOut ? &so : nullptr) < 1e17) {
+        if (how) *how = "planed (a passing note)" + lostSuffix(o);
+        if (srcOut) *srcOut = so;
+        return compact(o, srcOut);
       }
     }
   }
   std::vector<Key> keys;
-  for (int k : ks) keys.push_back({k, false, third >= 0 && pcOf(k) == third && k < 60});
+  for (const Folded& f : fk) keys.push_back({f.k, false, third >= 0 && pcOf(f.k) == third && f.k < 60, false, f.src});
   static const bool kOctave = knob("PJ_BRASS_OCTAVE", 1) > 0;
   std::string what = keys.size() == 1 ? "unison" : octaveDyad ? "octaves" : "dealt";
   // Big band: a close chord of two to four keys in the trumpets, the trombones on it an octave
@@ -522,23 +591,9 @@ std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassH
     std::vector<int> all = ks;
     for (int k : ks) all.push_back(k - 12);
     if (lowLimitsOk(all)) {
-      for (int k : ks) keys.push_back({k - 12, true, third >= 0 && pcOf(k) == third && k - 12 < 60, true});
+      for (int k : ks) keys.push_back({k - 12, true, third >= 0 && pcOf(k) == third && k - 12 < 60, true, -1});
       what = "dealt, the trombones 8vb";
     }
-  }
-  // Too many keys for the seats: the inner ones go, an octave's duplicate first, then the one
-  // closest to the key above it.
-  while (int(keys.size()) > n_) {
-    int drop = -1;
-    for (int j = int(keys.size()) - 2; j >= 1 && drop < 0; --j)
-      for (int i = 0; i < int(keys.size()); ++i)
-        if (i != j && pcOf(keys[i].k) == pcOf(keys[j].k)) { drop = j; break; }
-    if (drop < 0) {
-      int gap = 1000;
-      for (int j = 1; j + 1 < int(keys.size()); ++j)
-        if (keys[j - 1].k - keys[j].k < gap) { gap = keys[j - 1].k - keys[j].k; drop = j; }
-    }
-    keys.erase(keys.begin() + drop);
   }
   // A lone key: a unison of those at ease on it; in a line, the trombones (or horns) an octave
   // under a lead at G4 or above (research 5.1).
@@ -573,27 +628,36 @@ std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassH
     }
     if (!any) std::fill(uni.begin(), uni.end(), true);
     if (kOctave && h.line && h.octaves && lead >= 67 && lead - 12 >= 52) {
-      keys.push_back({lead - 12, true, false, true});
+      keys.push_back({lead - 12, true, false, true, -1});
       for (int s = 0; s < n_; ++s)  // (the low brass all on the octave)
         if (s_[s].kind == kBrTrombone || (s_[s].kind == kBrHorn && lead > 72)) uni[s] = false;
       what = "unison, the low brass 8vb";
     }
   }
-  std::vector<int> o;
-  double c = deal(keys, prev, keys.size() == 1 || (keys.size() == 2 && keys[1].octave) ? &uni : nullptr, &o);
+  std::vector<int> o, so;
+  std::vector<int>* const sp = srcOut ? &so : nullptr;
+  double c = int(keys.size()) <= n_
+                 ? deal(keys, prev, keys.size() == 1 || (keys.size() == 2 && keys[1].octave) ? &uni : nullptr, &o, sp)
+                 : 1e18;
   if (c >= 1e17 && keys.size() == 2 && keys[1].octave) {  // (no one for the octave: the unison alone)
     keys.pop_back();
     what = "unison";
-    c = deal(keys, prev, &uni, &o);
+    c = deal(keys, prev, &uni, &o, sp);
   }
-  if (c >= 1e17) c = deal(keys, prev, nullptr, &o);
-  // (more keys in a register than seats reach there: inner keys go, the top and the bottom stay)
+  if (c >= 1e17 && int(keys.size()) <= n_) c = deal(keys, prev, nullptr, &o, sp);
+  // (too many keys for the seats or for a register: inner keys go, an octave's duplicate first, then smallest upper gap)
   while (c >= 1e17 && keys.size() > 2) {
-    int drop = 1, gap = 1000;
-    for (int j = 1; j + 1 < int(keys.size()); ++j)
-      if (keys[j - 1].k - keys[j].k < gap) { gap = keys[j - 1].k - keys[j].k; drop = j; }
+    int drop = -1;
+    for (int j = int(keys.size()) - 2; j >= 1 && drop < 0; --j)
+      for (int i = 0; i < int(keys.size()); ++i)
+        if (i != j && pcOf(keys[i].k) == pcOf(keys[j].k)) { drop = j; break; }
+    if (drop < 0) {
+      int gap = 1000;
+      for (int j = 1; j + 1 < int(keys.size()); ++j)
+        if (keys[j - 1].k - keys[j].k < gap) { gap = keys[j - 1].k - keys[j].k; drop = j; }
+    }
     keys.erase(keys.begin() + drop);
-    c = deal(keys, prev, nullptr, &o);
+    if (int(keys.size()) <= n_) c = deal(keys, prev, nullptr, &o, sp);
   }
   if (c >= 1e17) {
     // (nobody reaches a key: each to the nearest seat that does, by octaves)
@@ -605,27 +669,47 @@ std::vector<int> BrassVoicer::voice(const std::vector<int>& keysIn, const BrassH
       k.k = best;
     }
     std::sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) { return a.k > b.k; });
-    deal(keys, prev, nullptr, &o);
+    c = deal(keys, prev, nullptr, &o, sp);
+    // (two keys only one seat reaches, e.g., E1 & B1 in tuba alone or Bb5 & Ab5 in tp1 alone:
+    // try moving the upper one up 1-2 octaves, or symmetrically the lower one down 1-2 octaves)
+    for (int up = 12; c >= 1e17 && keys.size() == 2 && up <= 24; up += 12) {
+      std::vector<Key> t = keys;
+      t[0].k += up;
+      if ((c = deal(t, prev, nullptr, &o, sp)) < 1e17) keys = t;
+    }
+    for (int down = 12; c >= 1e17 && keys.size() == 2 && down <= 24; down += 12) {
+      std::vector<Key> t = keys;
+      t[1].k -= down;
+      if ((c = deal(t, prev, nullptr, &o, sp)) < 1e17) keys = t;
+    }
+    if (c >= 1e17 && keys.size() > 1) {
+      keys.resize(1);
+      c = deal(keys, prev, nullptr, &o, sp);
+    }
   }
-  if (how) *how = what;
-  return compact(o);
+  if (how) *how = what + lostSuffix(o);
+  if (srcOut) *srcOut = so;
+  return compact(o, srcOut);
 }
 
 // Within each instrument's row the notes from its first seat down, the resting seats last (two
 // seats on one note are the same to the listener; the row reads as an arranger writes it).
-std::vector<int> BrassVoicer::compact(std::vector<int> o) const {
+std::vector<int> BrassVoicer::compact(std::vector<int> o, std::vector<int>* srcOut) const {
   for (int a = 0; a < n_;) {
     int b = a;
     while (b < n_ && s_[b].kind == s_[a].kind) ++b;
-    std::vector<int> v;
+    std::vector<std::pair<int, int>> v;
     for (int i = a; i < b; ++i)
-      if (o[i] >= 0) v.push_back(o[i]);
-    std::sort(v.begin(), v.end(), std::greater<int>());
+      if (o[i] >= 0) v.push_back({o[i], srcOut ? (*srcOut)[i] : -1});
+    std::sort(v.begin(), v.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
     // (not if a note would leave its seat's range: the bass trombone's low notes stay its own)
     bool fits = true;
-    for (int i = a; i < b && i - a < int(v.size()); ++i) fits &= v[i - a] >= s_[i].lo && v[i - a] <= s_[i].hi;
+    for (int i = a; i < b && i - a < int(v.size()); ++i) fits &= v[i - a].first >= s_[i].lo && v[i - a].first <= s_[i].hi;
     if (fits)
-      for (int i = a; i < b; ++i) o[i] = i - a < int(v.size()) ? v[i - a] : -1;
+      for (int i = a; i < b; ++i) {
+        o[i] = i - a < int(v.size()) ? v[i - a].first : -1;
+        if (srcOut) (*srcOut)[i] = i - a < int(v.size()) ? v[i - a].second : -1;
+      }
     a = b;
   }
   return o;
@@ -718,10 +802,7 @@ BrassPlan planBrassSection(const std::vector<BrassNoteIn>& notes, int div, int s
   if (ebass || guitar) pop += 0.5;
   if (med < 0.25) pop += 1;
   P.mode = orch > pop && orch >= big ? kBrassOrchestral : big > pop ? kBrassBigBand : kBrassPop;
-  if (const char* m = std::getenv("PJ_BRASS_MODE")) {
-    const std::string s = m;
-    P.mode = s == "bigband" || s == "1" ? kBrassBigBand : s == "orchestral" || s == "2" ? kBrassOrchestral : kBrassPop;
-  }
+  if (brassModeAsked() >= 0) P.mode = brassModeAsked();
   // Its own octaves written: then none are added.
   P.octaves = oct < 0.15 * G;
   // The harmony under each onset: the other channels' notes sounding over it (weighted by how
@@ -793,8 +874,8 @@ BrassPlan planBrassSection(const std::vector<BrassNoteIn>& notes, int div, int s
   std::sort(P.hints.begin(), P.hints.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   char b[512];
   std::snprintf(b, sizeof b,
-                "the brass section: %s (%d onsets: %.0f %% single, %.0f %% of 3+ keys; median note %.2f s; %s%s%s%s); %s%s",
-                brassModeName(P.mode), int(G), 100 * g1 / G, 100 * g3 / G, med, swing ? "swung, " : "",
+                "the brass section: %s%s (%d onsets: %.0f %% single, %.0f %% of 3+ keys; median note %.2f s; %s%s%s%s); %s%s",
+                brassModeName(P.mode), brassModeAsked() >= 0 ? ", by PJ_BRASS_MODE" : "", int(G), 100 * g1 / G, 100 * g3 / G, med, swing ? "swung, " : "",
                 sax ? "saxes, " : "", strings || timpani ? "strings, " : "", drums ? "drums" : "no drums",
                 P.harmonise ? "sparse onsets voiced under the song's chords" : "the keys as written",
                 P.octaves ? "" : " (its own octaves: none added)");
@@ -809,28 +890,56 @@ int brassVoiceDemo(const std::string& spec) {
   std::vector<int> prev;
   std::stringstream all(spec);
   std::string step;
+  int stepsRun = 0;
   while (std::getline(all, step, ';')) {
     std::istringstream is(step);
     std::string w;
     BrassHint h;
     std::vector<int> keys;
-    bool any = false;
+    bool any = false, hadStepHint = false;
     while (is >> w) {
       if (w == "mode") {
-        is >> w;
-        const int m = w == "bigband" ? kBrassBigBand : w == "orchestral" ? kBrassOrchestral : kBrassPop;
+        std::string arg;
+        if (!(is >> arg)) { std::fprintf(stderr, "-brassvoice: mode expects pop, bigband or orchestral\n"); return 1; }
+        if (arg != "pop" && arg != "bigband" && arg != "orchestral") { std::fprintf(stderr, "-brassvoice: mode pop, bigband or orchestral, not %s\n", arg.c_str()); return 1; }
+        const int m = arg == "bigband" ? kBrassBigBand : arg == "orchestral" ? kBrassOrchestral : kBrassPop;
         if (m != mode) prev.clear();
         mode = m;
       } else if (w == "chord") {
-        is >> w;
-        if (!parseBrassChord(w, &h.root, &h.quality)) { std::fprintf(stderr, "-brassvoice: not a chord: %s\n", w.c_str()); return 1; }
+        std::string arg;
+        if (!(is >> arg)) { std::fprintf(stderr, "-brassvoice: chord expects a chord symbol (e.g. C, Dm7, G7)\n"); return 1; }
+        if (!parseBrassChord(arg, &h.root, &h.quality)) { std::fprintf(stderr, "-brassvoice: not a chord: %s\n", arg.c_str()); return 1; }
         h.harmonise = true;
-      } else if (w == "line") h.line = true;
-      else if (w == "noline") h.line = false;
-      else if (w == "len") is >> h.len;
-      else { keys.push_back(std::atoi(w.c_str())); any = true; }
+        hadStepHint = true;
+      } else if (w == "line") { h.line = true; hadStepHint = true; }
+      else if (w == "noline") { h.line = false; hadStepHint = true; }
+      else if (w == "len") {
+        std::string tok;
+        if (!(is >> tok)) { std::fprintf(stderr, "-brassvoice: len expects a non-negative number of seconds\n"); return 1; }
+        const char* end = nullptr;
+        double val = 0;
+        if (!parseDoubleC(tok.c_str(), &end, &val) || *end != '\0' || !std::isfinite(val) || val < 0.0) {
+          std::fprintf(stderr, "-brassvoice: len wants a non-negative number of seconds, not %s\n", tok.c_str());
+          return 1;
+        }
+        h.len = val;
+        hadStepHint = true;
+      } else {
+        char* end = nullptr;
+        const long k = std::strtol(w.c_str(), &end, 10);
+        if (end == w.c_str() || *end || k < 0 || k > 127) { std::fprintf(stderr, "-brassvoice: neither a key 0..127 nor a word it knows: %s\n", w.c_str()); return 1; }
+        keys.push_back(int(k));
+        any = true;
+      }
     }
-    if (!any) continue;
+    if (!any) {
+      if (hadStepHint) {
+        std::fprintf(stderr, "-brassvoice: step has chord/line/len hint without any keys\n");
+        return 1;
+      }
+      continue;
+    }
+    ++stepsRun;
     BrassVoicer v(mode);
     if (prev.size() != size_t(v.seats())) prev.assign(v.seats(), -1);
     std::string how;
@@ -846,6 +955,10 @@ int brassVoiceDemo(const std::string& spec) {
     for (int s = 0; s < v.seats(); ++s) std::printf(" %d", o[s]);
     std::printf("\n");
     prev = o;
+  }
+  if (stepsRun == 0) {
+    std::fprintf(stderr, "-brassvoice: spec contains no keys\n");
+    return 1;
   }
   return 0;
 }
@@ -871,7 +984,7 @@ bool brassSectionInstrument(const Instrument& inst) { return std::strcmp(inst.fa
 
 BrassSectionModel::BrassSectionModel(const Instrument& inst) : Tube(inst) {
   static const Calibration cal;
-  ens_.reset(new Ensemble(inst, cal, 1, std::getenv("PJ_BRASS_SHOW") != nullptr, nullptr));
+  ens_.reset(new Ensemble(inst, cal, 1, knob("PJ_BRASS_SHOW", 0) > 0, nullptr));
 }
 BrassSectionModel::~BrassSectionModel() = default;
 void BrassSectionModel::resetAir() {
@@ -922,9 +1035,21 @@ struct BrassState {
   int mode = kBrassPop;
   std::unique_ptr<BrassVoicer> voicer;
   struct Seat {
+    struct Pending {
+      double at = 0;
+      double queuedAt = -1e9;
+      int note = -1;
+      int src = -1;
+      int vel = 64, body = 0;
+      bool lead = false, added = false;
+    };
     int slot = 0;
-    int cur = -1, want = -1;  // the note it plays; the note it is to play (-1: none)
-    double at = 0;            // ... from when
+    int cur = -1, want = -1;  // the note it plays; the latest planned target (-1: none)
+    int src = -1;             // the key held down that its latest planned note stands for (-1: voicing's own)
+    int curSrc = -1;          // the key held down for cur
+    bool curAdded = false;    // whether cur is an added voicing/doubling voice (for live keysW)
+    double at = 0;            // ... from when (legacy mirror of queue.back().at)
+    std::deque<Pending> queue;
     int vel = 64, body = 0;   // (body: bodyNext's, its accent the attack's; 0: as vel)
     double habit = 0;         // its own lateness (s)
     double noteAt = -1e9;     // when its note began
@@ -940,9 +1065,8 @@ struct BrassState {
   double pressT[128] = {};
   double ivDb[128] = {};       // (the interval practice's trim of the key as it came, src/intervaltrim.h: on its seats' gain)
   bool ghost[128] = {};
-  int ghostOf[128];           // (the key that took over its line)
   double groupT = -1e9;
-  int groupN = 0, lastGroupN = 1, prevGroupN = 1;
+  int groupN = 0, lastGroupN = 1;
   BrassHint hint;
   bool hinted = false;
   std::vector<int> committed;
@@ -954,6 +1078,7 @@ struct BrassState {
   double dyn = 0.5, expr = 1;
   double lead = 0;  // (-play: the keys come this early, noteLead)
   bool verbose = false, built = false;
+  int seat0 = -1;   // (this section's first seat number, kMaxSeats of them: the same when it is built again for another mode)
   Rng rng{2062};
   std::string lastShow, pendingShow;
   std::map<std::string, std::unique_ptr<Calibration>> cals;
@@ -969,15 +1094,9 @@ void Ensemble::initBrass(const Instrument& inst, const RoomSpec* room) {
   B.inst = &inst;
   B.hasRoom = room != nullptr;
   if (room) B.roomSpec = *room;
-  B.verbose = verbose_ || std::getenv("PJ_BRASS_SHOW");
+  B.verbose = verbose_ || knob("PJ_BRASS_SHOW", 0) > 0;
   B.lead = noteLeadsApplied() ? noteLead(inst) : 0;
-  std::fill(B.ghostOf, B.ghostOf + 128, -1);
-  int mode = kBrassPop;
-  if (const char* m = std::getenv("PJ_BRASS_MODE")) {
-    const std::string s = m;
-    mode = s == "bigband" || s == "1" ? kBrassBigBand : s == "orchestral" || s == "2" ? kBrassOrchestral : kBrassPop;
-  }
-  brassBuild(mode);
+  brassBuild(brassModeAsked() >= 0 ? brassModeAsked() : int(kBrassPop));
 }
 
 void Ensemble::setBrassMode(int mode) {
@@ -988,91 +1107,100 @@ void Ensemble::setBrassMode(int mode) {
 // The section's players (one ensemble, kids_[0]), each its own (vary) on its own instrument.
 void Ensemble::brassBuild(int mode) {
   BrassState& B = *brass_;
-  B.mode = mode;
-  B.voicer.reset(new BrassVoicer(mode));
-  kids_.clear();
+  // Build all fallible state into locals first so any exception leaves the existing working section intact.
+  std::unique_ptr<BrassVoicer> newVoicer(new BrassVoicer(mode));
+  const int n = newVoicer->seats();
+  if (n > kMaxBrassSeats) throw std::logic_error("brass section: more seats than kMaxBrassSeats");
+  const int seat0 = B.seat0 >= 0 ? B.seat0 : int(takeSeats(kMaxBrassSeats));  // (this render's: src/rng.h)
+  Rng newRng(seat0 ? streamSeed(Stream::kBrassSectionState, seat0) : 2062);    // (the first section keeps 2062)
+  std::vector<BrassState::Seat> newSeats(n);
   std::vector<Member> members;
-  const int n = B.voicer->seats();
-  B.seats.assign(n, BrassState::Seat());
-  B.committed.assign(n, -1);
+  members.reserve(n);
+  const bool germanInst = orchestralGermanInstruments(mode);
+  static const bool kSectFf = knob("PJ_BRASS_SECT_FF", 1) > 0;
   for (int i = 0; i < n; ++i) {
-    const BrassSeatDef& d = B.voicer->seat(i);
-    // European/German orchestral brass seating & instruments (PJ_BRASS_EURO_SEAT=1, PJ_BRASS_SECT_GERMAN=1,
-    // OrchestraReview Brass #11): in Classical/Romantic orchestral mode or PJ_BRASS_SEATING=german, place
-    // horns left-centre (-1.6..-0.7 m), trumpets centre (-0.2..+0.4 m), trombones right (+1.0..+1.8 m),
-    // tuba far-right (+2.2 m), and route seats to German rotary-trumpet / double-horn / german-trombone.
-    static const bool kEuroSeat = knob("PJ_BRASS_EURO_SEAT", 1) > 0;
-    static const bool kGermanInst = knob("PJ_BRASS_SECT_GERMAN", 1) > 0;
-    const char* bsEnv = std::getenv("PJ_BRASS_SEATING");
-    const bool wantEuro = kEuroSeat && ((bsEnv && std::strcmp(bsEnv, "german") == 0) ||
-                                        (!bsEnv && mode == kBrassOrchestral && (pieceEra() == 2 || pieceEra() == 3)));
+    const BrassSeatDef& d = newVoicer->seat(i);
     const char* instName = d.inst;
-    if (wantEuro && kGermanInst) {
+    if (germanInst) {
       const char* alt = d.kind == kBrTrumpet ? "rotary-trumpet"
                         : d.kind == kBrHorn ? "double-horn"
                         : d.kind == kBrTrombone ? "german-trombone"
                                                 : nullptr;
       if (alt && findInstrument(alt)) instName = alt;
     }
-    // Brass section loud-side ff form (PJ_BRASS_SECT_FF=1, OrchestraReview Brass #1):
-    // give section seats the calibrated solo ff lip form instead of plainLips so section
-    // chords crescendo monotonically through v127 with rising centroid (0: plainLips as before).
-    static const bool kSectFf = knob("PJ_BRASS_SECT_FF", 1) > 0;
-    const Instrument* in = kSectFf ? findInstrument(instName) : &plainLips(*findInstrument(instName));
+    const Instrument* baseIn = findInstrument(instName);
+    if (!baseIn) throw std::logic_error(std::string("brass section: unknown instrument ") + instName);
+    const Instrument* in = kSectFf ? baseIn : &plainLips(*baseIn);
     auto& c = B.cals[instName];
     if (!c) c.reset(new Calibration(knob("PJ_NOCAL", 0) ? Calibration() : calibrate(*in, 440, nullptr)));
     Member m{in, c.get()};
-    if (wantEuro) {
-      int kIdx = 0;
-      for (int j = 0; j < i; ++j) kIdx += B.voicer->seat(j).kind == d.kind;
-      if (d.kind == kBrHorn) m.x = -1.6 + 0.30 * kIdx;
-      else if (d.kind == kBrTrumpet) m.x = -0.2 + 0.30 * kIdx;
-      else if (d.kind == kBrTrombone) m.x = 1.0 + 0.40 * kIdx;
-      else if (d.kind == kBrTuba) m.x = 2.2;
-      else m.x = d.x;
-    } else {
-      m.x = d.x;
-    }
+    m.x = d.x;  // (single coordinate source: kPopSeats / kBigBandSeats / kOrchestralSeats / kOrchestralSeatsEuro)
     members.push_back(m);
-    BrassState::Seat& s = B.seats[i];
+    BrassState::Seat& s = newSeats[i];
     s.slot = i;
     // (its habit: up to 3 ms early or late, the lead on time; how it follows a bend: later, its own speed)
-    s.habit = i == 0 ? 0 : 0.003 * (2 * B.rnd() - 1);
-    s.bendDelay = i == 0 ? 0 : 0.003 + 0.017 * B.rnd();
-    s.bendSpeed = 1 + 0.15 * (2 * B.rnd() - 1);
+    s.habit = i == 0 ? 0 : 0.003 * (2 * newRng.unit() - 1);
+    s.bendDelay = i == 0 ? 0 : 0.003 + 0.017 * newRng.unit();
+    s.bendSpeed = 1 + 0.15 * (2 * newRng.unit() - 1);
   }
-  Section s;
-  s.ens.reset(new Ensemble(members, false, B.hasRoom ? &B.roomSpec : nullptr));
-  s.ens->quiet_ = true;
-  s.ens->mixFixed_ = true;  // (the section's own balance: brassRender)
+  Section newSec;
+  newSec.ens.reset(new Ensemble(members, false, B.hasRoom ? &B.roomSpec : nullptr));
+  newSec.ens->quiet_ = true;
+  newSec.ens->mixFixed_ = true;  // (the section's own balance: brassRender)
   // (the held chord tuned by its partials, as the organ's keys: the overtones lock. At full
   // strength: the spectral pull is itself mild, a close major third about 5 c narrow, an open one
   // 9 c, a seventh left near tempered. PJ_BRASS_JI_SPECTRAL=0, PJ_BRASS_JI=0.5: the interval
   // table at half strength, as before)
-  s.ens->spectral_ = knob("PJ_BRASS_JI_SPECTRAL", 1) != 0;
-  s.ens->jiScale_ = knob("PJ_BRASS_JI", s.ens->spectral_ ? 1.0 : 0.5);
-  s.lo = lo_;
-  s.hi = hi_;
-  s.gain = 1;
-  s.stops = true;
-  kids_.push_back(std::move(s));
-  // A key at about one trumpet's level, +2 dB (research 6.4; measured on a unison key).
-  B.gain = knob("PJ_BRASS_GAIN", 1.08) * levelTrim(*B.inst);  // (-play: a unison G4 2 dB over the trumpet at velocity 100; 0.72 while -play sounded the trumpet a tone low)
-  unsigned seat = takeSeats(unsigned(kids_[0].ens->f_.size()));  // (this render's: src/rng.h)
-  if (seat) B.rng.reseed(streamSeed(Stream::kBrassSectionState, seat));  // (the first section keeps 2062)
-  for (Slot& f : kids_[0].ens->f_) {
+  newSec.ens->spectral_ = knob("PJ_BRASS_JI_SPECTRAL", 1) != 0;
+  newSec.ens->jiScale_ = knob("PJ_BRASS_JI", newSec.ens->spectral_ ? 1.0 : 0.5);
+  newSec.lo = lo_;
+  newSec.hi = hi_;
+  newSec.gain = 1;
+  newSec.stops = true;
+  unsigned seat = unsigned(seat0);
+  for (Slot& f : newSec.ens->f_) {
     ++seat;
     f.v->player().vary(seat);
     static const bool kBuild = knob("PJ_BRASS_BUILD", 1) > 0;  // (0: every instrument the same)
     if (kBuild) f.v->model().vary(seat);
   }
+  // Commit cleanly and clear any active performance/key state from a previous mode.
+  for (int k = 0; k < 128; ++k) {
+    if (sheld_[k] > 0) sectionTrimOff(k);
+    sheld_[k] = 0;
+    sacc_[k] = 0;
+    B.ghost[k] = false;
+    B.ivDb[k] = 0;
+    B.pressT[k] = 0;
+  }
+  B.hinted = false;
+  B.groupT = -1e9;
+  B.groupN = 0;
+  B.lastGroupN = 1;
+  B.commitT = -1;
+  B.bends.clear();
+  B.bendX = 0;
+  B.g = 0;
+  B.keysW = 1;
+  B.pendingShow.clear();
+  B.lastShow.clear();
+  B.seat0 = seat0;
+  B.mode = mode;
+  B.voicer = std::move(newVoicer);
+  B.rng = newRng;
+  B.seats = std::move(newSeats);
+  B.committed.assign(n, -1);
+  kids_.clear();
+  kids_.push_back(std::move(newSec));
+  // A key at about one trumpet's level, +2 dB (research 6.4; measured on a unison key).
+  B.gain = knob("PJ_BRASS_GAIN", 1.08) * levelTrim(*B.inst);  // (-play: a unison G4 2 dB over the trumpet at velocity 100; 0.72 while -play sounded the trumpet a tone low)
   B.built = true;
-  if (std::getenv("PJ_BRASS_DEBUG"))
+  if (knob("PJ_BRASS_DEBUG", 0) > 0)
     for (Slot& f : kids_[0].ens->f_)
       if (auto* hp = dynamic_cast<HornPlayer*>(&f.v->player())) say(stderr, "brass: seat cents %+.1f\n", hp->seatCents());
   if (B.verbose) {
     std::string who;
-    for (int i = 0; i < n; ++i) who += std::string(i ? ", " : "") + B.voicer->seat(i).label;
+    for (int i = 0; i < n; ++i) who += std::string(i ? ", " : "") + B.voicer->seat(i).label + " " + members[i].inst->name;
     say(stderr, "brass: the %s section: %s\n", brassModeName(mode), who.c_str());
   }
 }
@@ -1114,7 +1242,6 @@ void Ensemble::brassOn(int key, int velocity) {
   B.ivDb[key] = sectionTrimDb(key);
   // An onset: keys within 35 ms of the first are one chord.
   if (now_ - B.groupT > 0.035) {
-    B.prevGroupN = B.lastGroupN;
     B.lastGroupN = B.groupN > 0 ? B.groupN : B.lastGroupN;
     B.groupT = now_;
     B.groupN = 0;
@@ -1138,12 +1265,9 @@ void Ensemble::brassOn(int key, int velocity) {
         ++held;
         if (k != key && now_ - B.pressT[k] > 0.035 && std::abs(k - key) < nd) { nd = std::abs(k - key); near = k; }
       }
-    if (held > lines && near >= 0) {
-      B.ghost[near] = true;
-      B.ghostOf[near] = key;
-    }
+    if (held > lines && near >= 0) B.ghost[near] = true;
   }
-  brassAssign(true);
+  brassAssign();
   B.hinted = false;
 }
 
@@ -1156,23 +1280,29 @@ void Ensemble::brassOff(int key) {
   // The players on it stop; the others play on (no one moves to another key on a release).
   bool any = false;
   for (int k = 0; k < 128; ++k) any |= sheld_[k] > 0 && !B.ghost[k];
-  if (!any) { brassAssign(false); return; }
+  if (!any) { brassAssign(); return; }
   // (the voicing's added notes go with the lead: they stop if it was the lead's key)
   bool wasTop = true;
   for (int k = key + 1; k < 128; ++k) wasTop &= !(sheld_[k] > 0 && !B.ghost[k]);
   for (BrassState::Seat& s : B.seats) {
     if (s.want < 0) continue;
-    const bool keep = s.added ? !wasTop : s.want != key;
+    const bool keep = s.added ? !wasTop : s.src != key;
     if (keep) continue;
     const bool stab = now_ - s.noteAt < 0.3;
+    const double offAt = now_ + B.lead + (stab ? 0.002 + 0.005 * std::fabs(B.gauss()) : 0.010 + 0.025 * B.rnd());
+    BrassState::Seat::Pending ev{offAt, now_, -1, -1, 64, 0, false, false};
+    // Keep any earlier scheduled onset (short note < B.lead); only overwrite transitions queued at the same instant.
+    while (!s.queue.empty() && s.queue.back().queuedAt == now_) s.queue.pop_back();
+    if (!s.queue.empty() && ev.at < s.queue.back().at + 0.001) ev.at = s.queue.back().at + 0.001;
+    s.queue.push_back(ev);
     s.want = -1;
     s.added = false;
-    s.at = now_ + B.lead + (stab ? 0.002 + 0.005 * std::fabs(B.gauss()) : 0.010 + 0.025 * B.rnd());
+    s.at = ev.at;
   }
 }
 
-// The held keys voiced and dealt to the seats (brasssect.h); onset: a key went down.
-void Ensemble::brassAssign(bool /*onset*/) {
+// The held keys voiced and dealt to the seats (brasssect.h).
+void Ensemble::brassAssign() {
   BrassState& B = *brass_;
   const int n = int(B.seats.size());
   // What the seats were doing before this moment: the voice leading's starting point.
@@ -1191,74 +1321,124 @@ void Ensemble::brassAssign(bool /*onset*/) {
   if (B.hinted) h = B.hint;
   else h.line = B.groupN <= 1 && B.lastGroupN <= 1;  // (live, -seq: a run of single keys is a line)
   std::string how;
-  const std::vector<int> v = keys.empty() ? std::vector<int>(n, -1) : B.voicer->voice(keys, h, B.committed, &how);
+  std::vector<int> srcs(n, -1);
+  const std::vector<int> v = keys.empty() ? std::vector<int>(n, -1) : B.voicer->voice(keys, h, B.committed, &how, &srcs);
   // Its weight in the mix: the keys, and a third of a key for each note the voicing added.
-  int added = 0;
   {
     std::vector<int> d;
-    for (int x : v)
-      if (x >= 0 && std::find(d.begin(), d.end(), x) == d.end()) d.push_back(x);
-    for (int x : d) added += std::find(keys.begin(), keys.end(), x) == keys.end();
-    const int given = int(d.size()) - added;
-    B.keysW = std::max(1.0, fastPow(std::max(1, given), 0.7) + 0.3 * added);  // (four keys ~ +8 dB over one, as the GM section)
+    std::vector<bool> dGiven;
+    for (int i = 0; i < n; ++i) {
+      const int x = v[i];
+      if (x < 0) continue;
+      auto it = std::find(d.begin(), d.end(), x);
+      if (it == d.end()) {
+        d.push_back(x);
+        dGiven.push_back(srcs[i] >= 0);
+      } else if (srcs[i] >= 0) {
+        dGiven[size_t(it - d.begin())] = true;
+      }
+    }
+    int given = 0, added = 0;
+    for (bool g : dGiven) (g ? ++given : ++added);
+    B.keysW = std::max(1.0, fastPow(std::max(1, given), 0.7) + 0.3 * added);  // (a power, brassRender: four keys +4.2 dB over one)
   }
   const bool longish = h.len > 0 ? h.len >= 0.5 : topVel < 64;
   // Each section's moment for this onset (trumpets, horns, trombones, tuba).
   double moment[4];
   for (double& m : moment) m = 0.004 * (2 * B.rnd() - 1);
+  // The first trumpet's instrument: the seat every other seat's timing is referenced to (below).
+  const Instrument* tpInst = nullptr;
+  for (int j = 0; j < n && !tpInst; ++j)
+    if (B.voicer->seat(j).kind == kBrTrumpet) tpInst = &kids_[0].ens->f_[B.seats[j].slot].v->instrument();
   bool leadSet = false;
   for (int i = 0; i < n; ++i) {
     BrassState::Seat& s = B.seats[i];
     const int w = v[i];
-    const bool isLead = w >= 0 && w == top && !leadSet;
+    const int src = srcs[i];
+    const bool isLead = w >= 0 && src == top && !leadSet;
     if (isLead) leadSet = true;
-    const bool isAdded = w >= 0 && std::find(keys.begin(), keys.end(), w) == keys.end();
-    if (w == s.want) {
+    const bool isAdded = w >= 0 && src < 0;
+    if (w >= 0) s.src = src;
+    const bool prevFromEarlier = (!s.queue.empty() && s.queue.back().queuedAt < now_) || (s.queue.empty() && s.cur == w);
+    const bool restarting = w >= 0 && s.want == w && src >= 0 && B.pressT[src] == now_ && prevFromEarlier;
+    if (w == s.want && !restarting) {
       s.lead = isLead;
       s.added = isAdded;
+      if (!s.queue.empty() && s.queue.back().note == w) {
+        s.queue.back().lead = isLead;
+        s.queue.back().added = isAdded;
+        s.queue.back().src = src;
+      }
       continue;
     }
-    const bool restarting = w >= 0 && s.cur == w && B.pressT[w] == now_;  // (its key struck again)
+    const bool wasRest = s.want < 0 && s.cur < 0;
     s.lead = isLead;
     s.added = isAdded;
     if (w < 0) {
       if (s.want < 0) continue;
       const bool stab = now_ - s.noteAt < 0.3;
+      const double offAt = now_ + B.lead + (stab ? 0.002 + 0.005 * std::fabs(B.gauss()) : 0.010 + 0.025 * B.rnd());
+      BrassState::Seat::Pending ev{offAt, now_, -1, -1, 64, 0, false, false};
+      while (!s.queue.empty() && s.queue.back().queuedAt == now_) s.queue.pop_back();
+      if (!s.queue.empty() && ev.at < s.queue.back().at + 0.001) ev.at = s.queue.back().at + 0.001;
+      s.queue.push_back(ev);
       s.want = -1;
-      s.at = now_ + B.lead + (stab ? 0.002 + 0.005 * std::fabs(B.gauss()) : 0.010 + 0.025 * B.rnd());
+      s.at = ev.at;
       continue;
     }
     const BrassKind kind = B.voicer->seat(i).kind;
     const double mom = moment[kind];
-    const int keyVel = sheld_[w] > 0 ? sheld_[w] : topVel;
+    const int keyVel = src >= 0 ? sheld_[src] : topVel;
     // Its velocity: the key's, its own a little (+-4); the voicing's added notes softer, under the lead.
-    s.vel = std::clamp(keyVel + int(std::lround(4 * (2 * B.rnd() - 1))) - (isAdded ? 8 : 0), 1, 127);
-    const int acc = sheld_[w] > 0 ? sacc_[w] : topAcc;  // (a voiced note: the top key's accent)
-    s.body = acc != 0 ? std::clamp(s.vel - acc, 1, 127) : 0;
-    const bool fresh = s.cur < 0 || s.want < 0 || restarting;
+    const int vel = std::clamp(keyVel + int(std::lround(4 * (2 * B.rnd() - 1))) - (isAdded ? 8 : 0), 1, 127);
+    const int acc = src >= 0 ? sacc_[src] : topAcc;  // (a voiced note: the top key's accent)
+    const int body = acc != 0 ? std::clamp(vel - acc, 1, 127) : 0;
+    const bool fresh = wasRest || s.want < 0 || restarting;
     // Played from a file the keys come B.lead early: each player starts its instrument's speaking
-    // time before the beat (the trumpet's 30 ms, the horn's 80), so the section lands together;
-    // live, as they come.
-    const double ahead = fresh ? B.lead - speakTime(kind, w) + speakTime(kBrTrumpet, w) : B.lead;
+    // time before the beat (the trumpet's 30 ms, the horn's 80 and more), so the section lands together
+    // on it, as a soloist does; live, as they come. (Timed against the first trumpet's speaking
+    // time, as it was before the speakTime-by-instrument rework: without that reference each seat
+    // landed its own speaking time after the beat and the stabs smeared (span 20 -> 34 ms).)
+    const double ahead = fresh ? B.lead - speakTime(kids_[0].ens->f_[s.slot].v->instrument(), kind, w, vel) + (tpInst ? speakTime(*tpInst, kBrTrumpet, w, vel) : 0.0) : B.lead;
     double d;
     if (!fresh) d = isLead ? 0 : 0.003 * B.rnd();  // (a change of note on the same breath)
     else if (isLead) d = longish ? std::max(0.0, 0.004 + 0.004 * B.gauss()) : 0;
     else if (longish) d = std::max(0.0005, 0.010 + 0.015 * B.gauss() + s.habit + mom);
     else d = std::max(0.002, 0.004 + 0.006 * B.gauss() + s.habit + mom);  // (the others after the lead)
     d = std::max(0.0, d + ahead);
-    if (restarting) {  // (the old note let go first: the key struck again is a new attack)
-      kids_[0].ens->drive(s.slot, s.cur + s.shift, 0, false);
-      s.cur = -1;
-      s.shift = 0;
+    // Replace only events queued at the exact same timestamp (chord keys arriving one-by-one at now_),
+    // preserving earlier scheduled transitions so short notes < B.lead are never dropped.
+    while (!s.queue.empty() && s.queue.back().queuedAt == now_) s.queue.pop_back();
+    if (restarting) {
+      if (d <= 0.005 && s.queue.empty() && s.cur >= 0) {
+        // Live immediate re-attack: release old note immediately as before.
+        kids_[0].ens->drive(s.slot, s.cur + s.shift, 0, false);
+        s.cur = -1;
+        s.shift = 0;
+      } else {
+        // File lookahead re-attack: schedule release right before the new attack instead of cutting off ~140 ms early.
+        const double offAt = std::max(now_, now_ + d - 0.015);
+        BrassState::Seat::Pending offEv{offAt, now_, -1, -1, 64, 0, false, false};
+        if (!s.queue.empty() && offEv.at < s.queue.back().at + 0.001) offEv.at = s.queue.back().at + 0.001;
+        s.queue.push_back(offEv);
+      }
     }
+    BrassState::Seat::Pending onEv{now_ + d, now_, w, src, vel, body, isLead, isAdded};
+    if (!s.queue.empty() && onEv.at < s.queue.back().at + 0.001) onEv.at = s.queue.back().at + 0.001;
+    s.queue.push_back(onEv);
+    s.vel = vel;
+    s.body = body;
     s.want = w;
-    s.at = now_ + d;
+    s.at = onEv.at;
   }
   if (B.verbose && !keys.empty()) {
+    char at[32];
+    std::snprintf(at, sizeof at, " (at %.3f s)", now_ + B.lead);
     std::string line = "brass: ";
     if (B.hint.root >= 0 && B.hinted) line += brassChordName(B.hint.root, B.hint.quality) + " ";
     line += "keys";
     for (int k : keys) line += " " + noteStr(k);
+    line += at;
     line += " -> " + how + ":";
     for (int i = 0; i < n; ++i)
       if (v[i] >= 0) line += std::string(" ") + B.voicer->seat(i).label + " " + noteStr(v[i]);
@@ -1267,10 +1447,10 @@ void Ensemble::brassAssign(bool /*onset*/) {
 }
 
 void Ensemble::brassRender(float* left, float* right, int n) {
+  if (n <= 0) return;
   BrassState& B = *brass_;
   Ensemble& kid = *kids_[0].ens;
-  hitL_.resize(n);
-  hitR_.resize(n);
+  float hitL[128], hitR[128];
   static const double kLeadDb = knob("PJ_BRASS_LEAD_DB", 1.5);
   static const double kVib = knob("PJ_BRASS_VIB", 0.6);  // (the lead's depth without a director's cue)
   if (!B.pendingShow.empty()) {
@@ -1278,50 +1458,90 @@ void Ensemble::brassRender(float* left, float* right, int n) {
     B.lastShow = B.pendingShow;
     B.pendingShow.clear();
   }
+  static const double kRange = knob("PJ_BRASS_BEND_RANGE", 2);  // (General MIDI's bend: +-2 semitones)
+  // The whole semitones a seat on this note is to be glided by its bend now, from `was`; 0 where its range ends.
+  auto glideTo = [&](const BrassState::Seat& s, int note, int was) {
+    const double semis = s.roll * kRange;
+    if (std::fabs(semis - was) <= 0.65) return was;
+    const int to = int(std::lround(semis));
+    const BrassSeatDef& d = B.voicer->seat(s.slot);
+    return note + to >= d.lo && note + to <= d.hi ? to : was;
+  };
+  int topKey = -1;
+  for (int k = 0; k < 128; ++k)
+    if (sheld_[k] > 0 && !B.ghost[k]) topKey = k;
   for (int done = 0; done < n;) {
     const int m = std::min(n - done, 128);
     const double dt = m / 48000.0;
-    int playing = 0, sounding = 0;
+    int sounding = 0;
+    int sPitch[kMaxBrassSeats];
+    bool sGiven[kMaxBrassSeats];
+    int sDistinct = 0;
     for (BrassState::Seat& s : B.seats) {
-      if (s.want != s.cur && now_ >= s.at) {
+      while (!s.queue.empty() && now_ >= s.queue.front().at) {
+        const BrassState::Seat::Pending ev = s.queue.front();
+        s.queue.pop_front();
+        if (ev.note == s.cur) {
+          if (ev.note >= 0) { s.curSrc = ev.src; s.curAdded = ev.added; }
+          continue;
+        }
         // To its new note before it leaves the old one: a slur on the same breath.
-        if (s.want >= 0) {
+        if (ev.note >= 0) {
           const bool fresh = s.cur < 0;
-          // (the expression taken and the player's dynamics set before its key: the key's
-          // velocity is weighed against them. Set after it, a seat's first note met the dynamics
-          // left from its silence, 1.1 clamped to 1, and the key's velocity was clamped away with
-          // them: every seat's first note 8 dB under its others.)
           if (fresh) s.dynAt = B.expr;
           kid.f_[s.slot].v->player().setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
-          kid.drive(s.slot, s.want, s.vel, true, s.body);
+          // (the bend already held when the note starts: played at the bent key from the start, not struck and then glided)
+          const int to = glideTo(s, ev.note, 0);
+          // (a slur onto the very note the bend had taken it to: let go first, the same key)
+          if (s.cur >= 0 && s.cur + s.shift == ev.note + to) kid.drive(s.slot, s.cur + s.shift, 0, false), s.cur = -1;
+          kid.drive(s.slot, ev.note + to, ev.vel, true, ev.body);
           s.noteAt = now_;
+          s.vel = ev.vel;
+          s.body = ev.body;
+          s.curSrc = ev.src;
+          s.curAdded = ev.added;
           Slot& f = kid.f_[s.slot];
-          double g = s.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
-          // (and the section's key row at the note it plays: asked with no key before 2026-12-03, so
-          // the row was never heard and its fits ran to the limits for nothing)
+          double g = ev.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
           static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
-          if (velGain_) g *= fastPow(10.0, velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1) / 20);
-          // Brass section loud-side headroom (PJ_BRASS_SECT_LOUD=1, OrchestraReview Brass #1):
-          // smoothly extends section ff gain (+3.5 dB above v96 to v127) so v20..v127 stays >= 20 dB
-          // monotone alongside the calibrated ff lip form; pp..f (vel <= 96) is untouched bit-for-bit.
           static const bool kSectLoud = knob("PJ_BRASS_SECT_LOUD", 1) > 0;
-          if (kSectLoud && s.vel > 96) g *= fastPow(10.0, (3.5 * (s.vel - 96) / 31.0) / 20.0);
-          if (B.ivDb[s.want] != 0) g *= fastPow(10.0, B.ivDb[s.want] / 20);
+          auto velDb = [&](int vel) {
+            return (velGain_ ? velocityGainDb(*B.inst, vel, kRows ? ev.note : -1) : 0.0) + (kSectLoud && vel > 96 ? 3.5 * (vel - 96) / 31.0 : 0.0);
+          };
+          g *= fastPow(10.0, velDb(ev.vel) / 20);
+          const int trimOf = ev.src >= 0 ? ev.src : topKey;  // (a note of the voicing's own: the top key's trim)
+          if (trimOf >= 0 && B.ivDb[trimOf] != 0) g *= fastPow(10.0, B.ivDb[trimOf] / 20);
           s.vgTo = g;
           s.vgBody = 0;
-          if (velGain_ && s.body > 0) s.vgFull = g, s.vgBody = g * fastPow(10.0, (velocityGainDb(*B.inst, s.body, kRows ? s.want : -1) - velocityGainDb(*B.inst, s.vel, kRows ? s.want : -1)) / 20);
+          if (velGain_ && ev.body > 0) s.vgFull = g, s.vgBody = g * fastPow(10.0, (velDb(ev.body) - velDb(ev.vel)) / 20);
           if (fresh || !f.v->player().busy()) s.vg = g;
+          if (s.cur >= 0) kid.drive(s.slot, s.cur + s.shift, 0, false);
+          s.shift = to;
+        } else {
+          if (s.cur >= 0) kid.drive(s.slot, s.cur + s.shift, 0, false);
+          s.shift = 0;
+          s.curSrc = -1;
+          s.curAdded = false;
         }
-        if (s.cur >= 0) kid.drive(s.slot, s.cur + s.shift, 0, false);
-        s.cur = s.want;
-        s.shift = 0;
+        s.cur = ev.note;
       }
       Slot& f = kid.f_[s.slot];
       Performer& p = f.v->player();
-      playing += s.cur >= 0 || p.busy();
-      sounding += s.cur >= 0;
+      if (s.cur >= 0) {
+        ++sounding;
+        int idx = -1;
+        for (int j = 0; j < sDistinct; ++j)
+          if (sPitch[j] == s.cur) { idx = j; break; }
+        if (idx < 0 && sDistinct < kMaxBrassSeats) {
+          sPitch[sDistinct] = s.cur;
+          sGiven[sDistinct] = !s.curAdded;
+          ++sDistinct;
+        } else if (idx >= 0 && !s.curAdded) {
+          sGiven[idx] = true;
+        }
+      }
       if (s.vgBody > 0) {  // (bodyNext: the attack's accent held a moment, then let go to the body)
-        static const double kHold = knob("PJ_VELBODY_HOLD", 0.04), kTau = knob("PJ_VELBODY_TAU", 0.1);
+        static const double kHold = knobFrom("PJ_VELBODY_HOLD", 0.04, 0, false, "a hold time (s)");
+        static const double kTau = knobFrom("PJ_VELBODY_TAU", 0.1, 0, true, "a decay time (s)");
         const double age = now_ - s.noteAt, w = age < kHold ? 1.0 : std::exp(-(age - kHold) / kTau);
         s.vgTo = s.vgBody + (s.vgFull - s.vgBody) * w;
         if (w < 1e-3) s.vgTo = s.vgBody, s.vgBody = 0;
@@ -1330,7 +1550,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       static const int kOnly = int(knob("PJ_BRASS_ONLY", 0));  // (tests: one seat heard, 1 .. n; the others play on)
       f.vg = kOnly > 0 && s.slot + 1 != kOnly ? 0.0 : s.vg;
       // Vibrato (research 6.3): none under 0.6 s; then the lead a little, the other trumpets less
-      // and later; the horns, trombones and tuba none; none in a unison.
+      // and later; the horns, trombones and tuba none; in a unison the lead's alone.
       const BrassKind kind = B.voicer->seat(s.slot).kind;
       double want = 0;
       if (s.cur >= 0) {
@@ -1352,36 +1572,39 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       s.roll += (1 - std::exp(-dt / (0.025 * s.bendSpeed))) * (bx - s.roll);
       // Past a semitone the player glides down (or up) the valves or the slide a semitone at a
       // time, the lips bending the rest (their roll reaches ~30 c): a fall through the notes.
-      static const double kRange = knob("PJ_BRASS_BEND_RANGE", 2);  // (General MIDI's bend: +-2 semitones)
       const double semis = s.roll * kRange;
-      if (s.cur >= 0 && std::fabs(semis - s.shift) > 0.65) {
-        const int to = int(std::lround(semis));
-        const BrassSeatDef& d = B.voicer->seat(s.slot);
-        if (to != s.shift && s.cur + to >= d.lo && s.cur + to <= d.hi) {
-          kid.drive(s.slot, s.cur + to, 30, true);  // (a soft key over the held one: a glide)
+      if (s.cur >= 0) {
+        const int to = glideTo(s, s.cur, s.shift);
+        if (to != s.shift) {
+          p.forceGlideNext();
+          kid.drive(s.slot, s.cur + to, s.vel, true);  // (explicit glide preserving breath dynamics)
           kid.drive(s.slot, s.cur + s.shift, 0, false);
           s.shift = to;
         }
       }
-      p.setLipRoll(std::clamp((semis - s.shift) / 0.3, -1.0, 1.0));  // (the rest, by the lips: 30 c a unit)
+      const double rest = semis - s.shift, lips = std::clamp(rest, -0.3, 0.3);
+      p.setLipRoll(lips / 0.3);  // (the rest, by the lips: 30 c a unit)
+      // (... and what the roll does not reach by the player's aim, at most what is left to the next semitone: until
+      // 2026-12-20 a bend of 0.3 to 0.65 semitone sounded as 30 c, then jumped)
+      if (auto* hp = dynamic_cast<HornPlayer*>(&p)) hp->setBendCents(100 * std::clamp(rest - lips, -0.4, 0.4));
       // A swell inside a held note (CC 11) moves the breath too: darker and brighter with it.
       p.setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
     }
-    // The section's level: a key about one trumpet's (+2 dB: B.gain), a voiced chord adding up.
-    // (Shared by the seats holding a note: those still ringing out from the last chord are not
-    // counted, or a soft key after a chord came out as soft as four seats' share, 6-10 dB under
-    // its level. With no seat holding one, the gain stays where it was: the tails die as they were.)
-    (void)playing;
+    // The section's level: recompute live keysW from currently sounding seats so partial chord
+    // releases do not leave B.keysW stale and surge surviving seats by +6..+10 dB.
     if (sounding > 0) {
-      const double target = B.gain * std::sqrt(B.keysW / sounding);
+      int liveGiven = 0, liveAdded = 0;
+      for (int j = 0; j < sDistinct; ++j) (sGiven[j] ? ++liveGiven : ++liveAdded);
+      const double liveKeysW = std::max(1.0, fastPow(std::max(1, liveGiven), 0.7) + 0.3 * liveAdded);
+      const double target = B.gain * std::sqrt(liveKeysW / sounding);
       if (B.g <= 0) B.g = target;
       B.g += (1 - std::exp(-dt / 0.03)) * (target - B.g);
     }
-    kid.render(hitL_.data(), hitR_.data(), m);
+    kid.render(hitL, hitR, m);
     const float g = float(B.g);
     for (int i = 0; i < m; ++i) {
-      left[done + i] = g * hitL_[i];
-      right[done + i] = g * hitR_[i];
+      left[done + i] = g * hitL[i];
+      right[done + i] = g * hitR[i];
     }
     now_ += dt;
     done += m;

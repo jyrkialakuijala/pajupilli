@@ -126,7 +126,7 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
   }
   gClick_.set(fs, 6000, 2, 1);
   // The charrasca's sheet: the modes of the owner's recordings (steel, held in a hand).
-  const double qx = knob("PJ_CHARRASCA_Q", 1.0);
+  const double qx = knobFrom("PJ_CHARRASCA_Q", 1.0, 0, true, "a resonance's Q, x its own");
   const double size = std::pow(2.0, charrascaTune() / 12);  // (a smaller or larger tube of the same build: the same Q)
   for (const auto& b : kChModes) {
     mBody_.emplace_back();
@@ -179,6 +179,12 @@ ScraperModel::ScraperModel(const Instrument& inst) : Tube(inst), dt_(1 / inst.fs
   wNoise_.set(fs, 3200, 4, 1);
 }
 
+// (a blow-up reset: the first and the hundredth, as Voice::sayNotFinite)
+void ScraperModel::sayReset() {
+  if (++resets_ == 1 || resets_ == 100)
+    std::fprintf(stderr, "%s: its state ran away and was reset%s\n", instrument().name, resets_ == 100 ? " (100 times by now)" : "");
+}
+
 double ScraperModel::ur() {
   return rng_.unit();
 }
@@ -196,7 +202,8 @@ void ScraperModel::resetAir() {
   gClick_.re = gClick_.im = wNoise_.re = wNoise_.im = 0;
   gLastF_ = mLast_ = 0;
   prevA_ = 0;
-  gOn_ = gTouch_ = cOn_ = false;
+  gOn_ = gTouch_ = cOn_ = gRest_ = false;
+  gHeld_ = 0;
   for (int k = 0; k < kHead; ++k) hx_[k] = hv_[k] = 0;
   sx_ = sv_ = 0;
   for (int i = 0; i < kPins; ++i) pv_[i] = 0;
@@ -218,10 +225,12 @@ void ScraperModel::scrape(double len, double dur, double press, bool connected) 
   // is (unless that would run off the end: then it is lifted and set there).
   const double mid = len > 0.5 * kGuiroL ? 0.5 * kGuiroL : (high ? 0.68 : 0.32) * kGuiroL;
   double x0 = mid - gDir_ * 0.5 * len;
-  const bool stay = connected && gConnected_ && gOn_ == false && gTouch_;
+  // (by the hand, which rests the stick on the notches after a joined stroke: the tip itself may hang just over one)
+  bool stay = connected && gConnected_ && !gOn_ && gRest_;
   if (stay) {
     const double end = gx_ + gDir_ * len;
     if (end >= 0 && end <= kGuiroL && std::fabs(gx_ - x0) < 0.5 * kGuiroL) x0 = gx_;
+    else stay = false;  // (set down anew, at the new place's height)
   }
   const bool moved = std::fabs(x0 - gx_) > 1e-4;
   gx_ = std::clamp(x0, 0.0, kGuiroL);
@@ -251,6 +260,8 @@ void ScraperModel::scrape(double len, double dur, double press, bool connected) 
     gvy_ = -v;
   }
   gOn_ = true;
+  gRest_ = false;
+  gHeld_ = press;
   asleep_ = false;
   quiet_ = 0;
 }
@@ -324,6 +335,7 @@ float ScraperModel::guiro() {
       if (gt_ >= gDur_) {  // done: the stick lifts away, or (connected) rests on the notches
         gOn_ = false;
         if (!gConnected_) gHand_ = 0.01;
+        else gRest_ = true;
       }
     }
     // The tip against the notches, four steps a sample (the contact is stiff).
@@ -348,7 +360,7 @@ float ScraperModel::guiro() {
         if (idx != gNotch_ && !gNotchHz_.empty()) {
           gNotch_ = idx;
           gRing_ = (gRing_ + 1) & 3;
-          static const double kQ = knob("PJ_GUIRO_RIDGEQ", 18), kG = knob("PJ_GUIRO_RIDGE", 0.8);
+          static const double kQ = knobFrom("PJ_GUIRO_RIDGEQ", 18, 0, true, "a resonance's Q"), kG = knob("PJ_GUIRO_RIDGE", 0.8);
           gRidge_[gRing_].set(1 / dt_, gNotchHz_[std::clamp(idx, 0, int(gNotchHz_.size()) - 1)], kQ, kG);
         }
       }
@@ -364,7 +376,11 @@ float ScraperModel::guiro() {
   // The force on the gourd (less the hand's steady press) into its cavity and
   // shell; the tip's click (the force's change) above.
   static const float kOut = float(knob("PJ_GUIRO_OUT", 0.0013));
-  const float f = F - float(gOn_ ? gPress_ : 0.0);
+  // (resting on the notches the press is whatever the notch gives: let go into silence within ~20 ms, no step as the
+  // stroke ends and no steady push after it)
+  static const double kLetGo = 1 - std::exp(-dt_ / 0.005);
+  if (gRest_) gHeld_ += (F - gHeld_) * kLetGo;
+  const float f = F - float(gOn_ ? gPress_ : gRest_ ? gHeld_ : 0.0);
   float y = 0;
   for (Ring& r : gBody_) y += r.step(f);
   for (int k = 0; k < 4; ++k) y += gRidge_[k].step(k == gRing_ ? f : 0.0f);
@@ -485,7 +501,7 @@ float ScraperModel::cuica() {
 }
 
 float ScraperModel::vibraslap() {
-  // The wire's swing (22 Hz, dying over ~1.4 s), the box on it.
+  // The wire's swing (22 Hz, 30 dB down in 1.4 s, 60 in 2.8), the box on it.
   static const double w = 2 * kPi * 22, g = 6.91 / 1.4 / 2;
   const double a = -w * w * sx_ - 2 * g * sv_;
   sv_ += a * dt_;
@@ -550,7 +566,7 @@ float ScraperModel::whistle() {
     wq_ += acc * h;
     wp_ += wq_ * h;
   }
-  if (!std::isfinite(wp_) || std::fabs(wp_) > 50) { wp_ = wq_ = 0; }
+  if (!std::isfinite(wp_) || std::fabs(wp_) > 50) { wp_ = wq_ = 0; sayReset(); }
   const float noise = wNoise_.step(float(0.004 * b * (2 * ur() - 1)));
   // (The cavity's mouth is not symmetric: a little second harmonic.)
   return float(wp_ + 0.3 * wp_ * wp_ / A0 * (b > 0.05 ? 1 : 0)) + noise;
@@ -566,7 +582,7 @@ float ScraperModel::sample() {
     case Kind::kWhistle: y = whistle(); break;
     case Kind::kCharrasca: y = charrasca(); break;
   }
-  if (!std::isfinite(y)) { resetAir(); y = 0; }
+  if (!std::isfinite(y)) { resetAir(); y = 0; sayReset(); }
   last_ = y;
   const bool busy = gOn_ || cOn_ || (kind_ == Kind::kWhistle && wt_ < wDur_);
   if (std::fabs(y) < 1e-5f && !busy) {
@@ -598,9 +614,9 @@ void ScraperPlayer::noteOn(int midi, int velocity) {
       const double len = (lng ? 0.15 : 0.063) * j;
       double dur = (lng ? 0.24 : 0.099) * (1.8 - 1.2 * v) * j;
       // (guiroSpeedCap, PJ_GUIRO_VCAP m/s: the stroke no faster on the average than this, so the click rate
-      // stays under the gourd's air's 330 Hz; past it a harder stroke came out softer (the long one at
-      // velocity 127 4 dB under 112). Above it (velocity ~105 up) a harder stroke is a deeper press alone. 0:
-      // as before)
+      // of the long one stays under the gourd's air's 330 Hz; past it a harder stroke came out softer (the long one at
+      // velocity 127 4 dB under 112). The short one's, PJ_GUIRO_VCAPSHORT, by its level alone. Above it (velocity ~108
+      // up the long, ~119 the short) a harder stroke is a deeper press alone. 0: as before)
       if (const double cap = guiroSpeedCap(lng); cap > 0) dur = std::max(dur, len / cap);
       // Soft strokes are joined (the stick stays on, the next goes on from
       // where it is); harder ones are separate, the stick lifted between them.
@@ -653,7 +669,7 @@ void ScraperPlayer::noteOn(int midi, int velocity) {
 
 void ScraperPlayer::noteOff(int midi) {
   static const bool kHold = knob("PJ_WHISTLE_HOLD", 1) > 0;
-  if (kHold && midi == 72 && m_.kind() == ScraperModel::Kind::kWhistle) m_.unblow(0.45);
+  if (kHold && midi == 72 && note_ == 72 && m_.kind() == ScraperModel::Kind::kWhistle) m_.unblow(0.45);
 }
 
 void ScraperPlayer::render(float* out, int n) {

@@ -49,11 +49,10 @@ class WoodPercModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
-  void define(int vib, double f0, double detune);
+  void define(int vib, double f0);
   Kind kind_;
   ModalSet set_;
   double gain_ = 1;
-  double tuned_[2] = {-1, -1};  // each vibrator's detune now (redefined when it changes much)
   float last_ = 0;
   std::vector<float> side_, sideOut_;
 };

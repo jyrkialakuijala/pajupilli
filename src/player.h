@@ -26,6 +26,10 @@ class Player : public WindPlayer {
   void seed(unsigned s) override;
   void direct(const Cue& c) override;
   double bendCents() const override;
+  double bendUnit() const;   // cents a unit of the wheel
+  double bendAim() const;    // where the wheel now asks the ear to be (cents)
+  double shakuBend() const;  // the shakuhachi's bend, as far as its lips go (cents)
+  double shakuTurn_ = 0;     // ... and the lips' turn toward it (units of roll)
 
  private:
   // (kGu, kKu: the back of the tongue, "ga", "ka": a fast run's second syllable; kLu: the tip
@@ -37,14 +41,18 @@ class Player : public WindPlayer {
   // key(s). trill_: the trill in progress (or null), trillBase_: its sounding
   // lower note.
   struct Trill;
-  static const Trill kTrills[9];
+  static constexpr int kNumTrills = 9;
+  static const Trill kTrills[kNumTrills];
   const Trill* trill_ = nullptr;
   int trillBase_ = -1;
+  bool trillOver_ = false;  // (both its keys let go, its upper note still sounding)
   const char* holesFor(int midi);
   char trillHoles_[kHoles + 1] = {};
+  const void* trillTold_ = nullptr;  // (the trill whose key has been named: once a trill, not at each upper note)
   // The tin whistle's cut (PJ_WHISTLE_CUTS): a released note's air kept on for cutWait_; the same
   // note again within it is joined by a cut, a finger above it lifted for 20-35 ms, not the tongue.
   double cutWait_ = 0;
+  bool cutOff_ = false;  // (the pedal came during that wait: the note ends at it all the same)
   char cutHoles_[kHoles + 1] = {};
   Rng cutRng_{4 * 256};  // (kept: src/rng.h)
   bool whistle_ = false;
@@ -58,7 +66,7 @@ class Player : public WindPlayer {
   // The correction is remembered per trill: the next time it starts closer.
   bool onTrillKey_ = false;
   double trillClock_ = 0, trillLip_ = 1, kTrillTune_, kTrillHeld_;
-  double trillCorr_[9] = {};  // log coverage, per trill
+  double trillCorr_[kNumTrills] = {};  // log coverage, per trill
   bool heldTold_ = false;
   // A trill starts only when its two notes alternate fast: the last key event
   // (press or release) was one of them, under kTrillFast_ seconds before (not a
@@ -84,21 +92,23 @@ class Player : public WindPlayer {
   int flattBy_ = 0;
   double flatt_ = 0, flattPeak_ = 0.55, flattClimax_ = 0;
   // The finger's depth learned by ear, note by note (a cross-fingering's vent is touchy, a plain one's dull): x
-  // its reach, nudged every 0.4 s of flattement toward PJ_FLATT_CENTS of dip (the pitch heard with the finger near
-  // against away); the block's nearness, the heard pitch's sums near and away, and the clock.
-  double flattGain_[128] = {}, flattNear_ = 0, flattHi_ = 0, flattLo_ = 0, flattClock_ = 0;
+  // its reach, nudged at each judged cycle of flattement toward PJ_FLATT_CENTS of dip (the pitch heard with the finger near
+  // against away); the block's nearness (the flattement's alone), the heard pitch's sums near and away.
+  double flattGain_[128] = {}, flattFinger_ = 0, flattHi_ = 0, flattLo_ = 0, flattDh_ = 0, flattDl_ = 0;
+  double noteClock_ = 1e9;   // s since this note began, slurred in or tongued (sinceOn_: since the breath's last attack)
   int flattNh_ = 0, flattNl_ = 0;
   // The finger's vibrato eased in (the owner, 2026-12-13: "starts a bit abruptly"): its first cycle at 1/4 of the
   // reach, the second at 1/2, then whole, each step taken where the finger is farthest (the cycle's bottom); the
   // cycles counted, the last sv and its slope.
-  int flattCycle_ = -1, flattCounted_ = 0;
-  double flattSv_ = 0, flattDsv_ = 0, flattEase_ = 0.25;
-  bool flattArmed_ = false, flattEnd_ = false;  // (sv went under -0.3 since its last rise through 0; a cycle ended)
+  int flattCycle_ = -1;
+  double flattSaid_ = 0;  // (PJ_FLATT_DEBUG: s since this player last said)
+  double flattSv_ = 0, flattDsv_ = 0;
+  bool flattEnd_ = false;  // (a cycle ended: sv at its bottom)
   double flattD_ = 0, flattDpk_ = 0, flattNorm_ = 0, flattJudged_ = 0;  // (the dip wanted now, the cycle's peak, its peak over the gain)
   int flattHeard_ = 0;                          // (cycles the ear has judged on this note)
   // A fast run's tonguing (the director's kCueTongue): the note's place in its pair or three;
-  // the player's three is da-da-ga (TTK) or, by habit, da-ga-ga (TKK; PJ_PAN_TKK, a seeded
-  // player's own choice: one in three).
+  // the player's three is da-da-ga (TTK) or, by habit, da-ga-ga (TKK; a seeded
+  // player's own choice, one in three; the first player TTK. PJ_PAN_TKK: 1 all TKK, 0 all TTK, -1 each its own).
   int tongueCue_ = 0;
   bool tkk_ = false;
   // A slur down a semitone or two on the same pipe (bottle): the lip covers more of the rim and
@@ -108,6 +118,9 @@ class Player : public WindPlayer {
   // semitone; kBendProb_: how often a player bends rather than moves (PJ_PAN_BEND, x; 0 never).
   int pipeNote_ = -1;
   double bend_ = 0, kBend_ = 0.5, kBendProb_ = 1;
+  void ownPipe(int midi);  // (a key's own pipe, tilted where the nai's row has none: pipeNote_, tilted_)
+  void earToNote(int from);
+  bool ownHoles_ = false;  // (PJ_HOLES' fingering played)
   Rng bendRng_{3 * 256};  // (kept: src/rng.h; seed() moves it to the player's own)
   // A pan flute's phrase end (the director's cue, not the piece's last): blown softer and more
   // diffuse, a lower, airier breath, growing over the note (endAir_ 0 .. 1).
@@ -149,6 +162,7 @@ class Player : public WindPlayer {
   double aimSet_[2] = {-1, 0}, kAim_ = 1, aimSince_ = 0;
   bool aimNew_ = false, aimEnd_ = false, aimKind_ = false;
   unsigned aimSeed_ = 0;
+  bool unplayable_[128] = {};  // (keys asked for without a fingering, each told once)
   double glottisClock_ = 1e9;
   bool kLipCloseAll_ = true;
   double regKick_ = 0, kLipClose_ = 0.012, kRelTune_ = 0, lungHeld_ = 0, kKickH_ = 0, kKickY_ = 0, kGeoH_ = 0.5, kGeoY_ = 1, kKickP_, kKickW_, kKickT_, kKickDyn_, kSlurKick_ = 1.9, kVentKickDyn_ = 0,
@@ -167,7 +181,7 @@ class Player : public WindPlayer {
   bool practised_ = false;
   bool tilted_ = false;  // (this note a nai's tilted accidental: on the pipe a semitone above)
   bool siku_ = false;    // (an Andean piece's pan flute: a siku's row, breathy, the golpe on the beat)
-  // A recorder's shading for pitch (OrchestraReview, the recorder maker: "breath for colour, shading for pitch,
+  // (A trial, off by default, PJ_REC_SHADE.) A recorder's shading for pitch (OrchestraReview, the recorder maker: "breath for colour, shading for pitch,
   // gain for the rest"): the harder breath's sharpness taken back by a finger held over the first vent, its dip
   // as a share of the note's whole (the flattement's units), learned by ear on the note and kept, by the note and
   // its loudness (five steps), for the next time.
@@ -183,7 +197,7 @@ class Player : public WindPlayer {
   bool joinTongue_ = false;
   int kJoinTry_ = 0;
   double kJoinTongue_, joinLen_ = 0;
-  double touchScale() const;
+  double touchScale(double base) const;
   int slurDir_ = 0;
   // Irish whistle long roll on held notes (PJ_WHISTLE_ROLL): scheduled mid-note upper cut + lower strike/tap.
   int rollStage_ = 0;

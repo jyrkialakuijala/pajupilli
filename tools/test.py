@@ -68,6 +68,64 @@ def vectorised():
     fma = len(re.findall(r'vf(?:n?m(?:add|sub))\w*\s+.*zmm', body))
     check('Bore::step is AVX-512', fma >= 8, f'{fma} zmm FMAs (the 8-vector loops stay rolled)')
 
+def table_rows():
+    """The measured tables (src/*_data.h) are read by name: a row misspelt, twice there or an instrument's that is no
+    more is read by nobody, and its instrument plays at 0 dB without a word."""
+    r = run(['-inst'])
+    known = set(re.findall(r'[a-z0-9][a-z0-9+-]*[a-z0-9]', r.stdout + r.stderr))
+    # (calibName's: these play by another's rows, src/instruments.cc; the fiddle's key row is kept, not read)
+    for f in ('gmkeys_data.h', 'velgain_data.h', 'gmlevels_data.h', 'levels_data.h', 'linemap_data.h'):
+        rows = re.findall(r'^\s+\{"([^"]+)"', open(os.path.join(ROOT, 'src', f)).read(), re.M)
+        twice = sorted({n for n in rows if rows.count(n) > 1})
+        # (NAME-rowMMDD: an old row under its knob, and then NAME has one too; NAME+ff: a brass player's ff form)
+        odd = [n for n in rows if re.sub(r'(-row\d{4}[a-z]?|\+ff)$', '', n) not in known]
+        lone = [n for n in rows if re.search(r'-row\d', n) and re.sub(r'-row\d{4}[a-z]?$', '', n) not in rows]
+        src = open(os.path.join(ROOT, 'src', 'instruments.cc')).read()
+        unread = sorted({m for m in re.findall(r'-row\w+', ' '.join(rows)) if m + '"' not in src})
+        check(f'{f}: every row an instrument\'s, once', rows and not (twice or odd or lone or unread),
+              f'{len(rows)} rows' + ''.join(f', {w}: {x}' for w, x in (('twice', twice), ('unknown', odd), ('without its new row', lone), ('read by no knob', unread)) if x))
+
+    # (no trim on purpose, src/levels_data.h: their file levels were measured as they are, or they are a kit's, the church
+    # organ's or an effect's own; the words of -inst that are no instrument)
+    bare = set(('agogo analog-kit applause banjo bird-tweet breath-noise caxixi charrasca concert-bass-drum darbuka drum electric-grand '
+                'electronic-kit fiddle-waveguide fret-noise guitar gunshot helicopter kalimba koto lead mbira orchestra-hit organ-plan pad piano '
+                'pizzicato-strings reverse-cymbal seashore shamisen sitar slow-strings steel-drums strings taiko telephone tinkle-bell tom tr-909 '
+                'tremolo-strings variants vibraphone voice-lead woodblock').split())
+    listed = set(re.findall(r'(?:\d+ |, |: |\n\s+)([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?=[,\n)]| \()', r.stdout + r.stderr))
+    rows = set(re.findall(r'^\s+\{"([^"]+)"', open(os.path.join(ROOT, 'src', 'levels_data.h')).read(), re.M))
+    check('levels_data.h: no instrument without a trim but the ones known', len(listed) > 100 and not (listed - rows - bare),
+          f'{len(listed)} names' + ''.join(', none for ' + n for n in sorted(listed - rows - bare)))
+
+def bagpipe_drone_alone():
+    """A drone's key after the chanter's was let go: the drone alone, and silence after it (until 2026-12-20 the chanter's last note came back and stayed)."""
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        w = os.path.join(d, 'b.wav')
+        run(['-inst', 'bagpipe', '-seq', 'on 76 90 wait 0.5 off 76 wait 1 on 45 90 wait 1 off 45 wait 1', '-o', w])
+        fs, x = wavfile.read(w)
+        x = x.astype(float) if x.ndim == 1 else x.astype(float).mean(1)
+    def at(t, f):
+        y = x[int(t * fs):int((t + 0.3) * fs)]
+        n = np.arange(len(y)) / fs
+        return 20 * math.log10(abs(np.sum(y * np.hanning(len(y)) * np.exp(-2j * np.pi * f * n))) + 1e-9)
+    f = max(np.arange(645, 675, 0.5), key=lambda f: at(0.15, f))  # (the chanter's E5 where it sounds)
+    a, b, c = at(0.15, f), at(2.0, f), at(3.0, f)
+    check('bagpipe: a drone after the chanter sounds alone', a - b > 20 and a - c > 40, f'the chanter\'s E5 {a - b:.0f} dB down under the drone, {a - c:.0f} dB after it')
+
+def stream_numbers():
+    """src/streams.h: a number a stream, none twice, and kLastStream, which the build checks, really the last."""
+    src = open(os.path.join(ROOT, 'src', 'streams.h')).read()
+    st = re.findall(r'^\s+(k\w+) = (\d+),', src, re.M)
+    n = [int(x) for _, x in st]
+    last = re.search(r'kLastStream = (k\w+)', src)
+    check('streams.h: every number once, the last one checked', n and len(set(n)) == len(n) and last and dict(st).get(last[1]) == str(max(n)),
+          f'{len(n)} streams, the last {max(n)}')
+    keys = open(os.path.join(ROOT, 'src', 'gmkeys_data.h')).read()
+    # (the alto recorder plays by the recorder's row, calibName in src/instruments.cc: a row of its own would not be read)
+    names = re.findall(r'^\s+\{"([^"]+)"', keys, re.M)
+    check('gmkeys_data.h: the recorder and the alto recorder, one instrument, one row', 'recorder' in names and 'alto-recorder' not in names)
+
 def fuzz():
     for seed in (1, 2, 3):
         r = run(['-fuzz', '60', str(seed)])
@@ -1004,7 +1062,7 @@ def tails():
             mid = os.path.join(d, 't.mid')
             midi(mid, notes)
             r = run(['-room', 'dry', '-play', mid, '-o', os.path.join(d, 't.wav')], env=dict(PJ_TAILS_LOG='1'))
-        return [(int(m.group(1)), float(m.group(2))) for m in re.finditer(r'\(tail +[\d.]+ s ch \d+: (\d+) v\d+ .*-> ([-+][\d.]+) dB\)', r.stderr)]
+        return [(int(m.group(1)), float(m.group(2))) for m in re.finditer(r'\(tail +[\d.]+ s ch \d+: (\d+) v\d+ .*-> ([-+][\d.]+) dB asked', r.stderr)]
     line = [72, 74, 76, 77, 79, 77, 76, 74, 72, 71, 72, 74, 72, 71, 69, 71]
     moves = plan([(2 * i, 2, k, 70) for i, k in enumerate(line)])
     eased = [m for k, m in moves if m < 0]
@@ -1135,9 +1193,12 @@ def voicing_all():
         check('voicing: four parts struck together, balanced across', said and 1.2 <= s_ <= 3 and max(a, t) <= -0.4 and abs(b) <= 1,
               f'soprano {s_:+.1f} dB, alto {a:+.1f}, tenor {t:+.1f}, bass {b:+.1f}' + ('' if said else '; not said'))
         midi(mid, [68] * 4, False)
-        r = run(['-room', 'dry', '-reinstrument', '*=shawm', '-play', mid, '-o', wav])
-        said = 'the voicing' in r.stdout + r.stderr
-        check('voicing: none on the shawms', not said, 'voiced' if said else 'none')
+        # (the harpsichord: its velocity is not its loudness. Until 2026-12-20 the shawms: they have a velocity curve since, and are voiced)
+        got = []
+        for nm in ('harpsichord', 'shawm'):
+            r = run(['-room', 'dry', '-reinstrument', '*=' + nm, '-play', mid, '-o', wav])
+            got.append('the voicing' in r.stdout + r.stderr)
+        check('voicing: none on the harpsichord, the shawms balanced', got == [False, True], f'harpsichord {"voiced" if got[0] else "none"}, shawms {"voiced" if got[1] else "none"}')
 
 def synth_lines():
     """The held synthesizers on the volume lines (Phrasing.md 3.1 item 3; src/midifile.cc synthHolds, PJ_LINE_SYNTHS 1):
@@ -2345,7 +2406,7 @@ MODAL_PITCHED = {'sitar': (50, 62, 74), 'banjo': (55, 64, 76), 'shamisen': (52, 
                  'tinkle-bell': (55, 72, 84), 'vibraphone': (55, 72, 84), 'vibraphone-25r': (55, 72, 84)}
 
 
-def struck_cents(inst, midi, harmonics=8):
+def struck_cents(inst, midi, harmonics=8, env=None):
     """A plucked or struck note's tuning (cents): rendered, its first 0.4 s
     (a banjo's note is nearly gone by the time -note listens), the best fit of
     a harmonic series within +-100 c of the target (a sum of log magnitudes
@@ -2354,7 +2415,7 @@ def struck_cents(inst, midi, harmonics=8):
     from scipy.io import wavfile
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, 'n.wav')
-        run(['-inst', inst, '-note', str(midi), '-secs', '1', '-o', path])
+        run(['-inst', inst, '-note', str(midi), '-secs', '1', '-o', path], env=env)
         fs, x = wavfile.read(path)
     x = x.astype(float)
     if x.ndim > 1:
@@ -3420,11 +3481,17 @@ def harpsichord():
     stops a note, no blow-up, real time."""
     import numpy as np
     from scipy.io import wavfile
-    out = [struck_cents('harpsichord-8', m, 4) for m in (36, 48, 60, 72, 84)]
+    # (The strings themselves, without a temperament: PJ_HPSI_TUNING=tet12. By default the
+    # harpsichord is in Werckmeister III, as the owner chose it by ear 2026-12-14 — C +11.7 c,
+    # E +2.0, G +7.8 against equal (src/organ.cc temperamentOf): checked as it stands below.)
+    out = [struck_cents('harpsichord-8', m, 4, {'PJ_HPSI_TUNING': 'tet12'}) for m in (36, 48, 60, 72, 84)]
     bad = [c for c in out if c is None or abs(c) > 8]
     check('harpsichord: the 8\' in tune', not bad, ' '.join('silent' if c is None else f'{c:+d} c' for c in out))
-    # Tuned just on C (alone): the third 14 cents under equal temperament's, the fifth 2 over.
-    third, fifth = struck_cents('harpsichord-8', 64, 4), struck_cents('harpsichord-8', 67, 4)
+    w3 = [struck_cents('harpsichord-8', m, 4) for m in (60, 64, 67)]
+    check('harpsichord: Werckmeister III by default', all(c is not None for c in w3) and abs(w3[0] - 12) <= 4 and abs(w3[1] - 2) <= 4 and abs(w3[2] - 8) <= 4,
+          ' '.join('silent' if c is None else f'{c:+d} c' for c in w3) + ' (C E G; the table: +12 +2 +8)')
+    # Tuned just on C (PJ_HPSI_TUNING=just, alone: C): the third 14 cents under equal temperament's, the fifth 2 over.
+    third, fifth = struck_cents('harpsichord-8', 64, 4, {'PJ_HPSI_TUNING': 'just'}), struck_cents('harpsichord-8', 67, 4, {'PJ_HPSI_TUNING': 'just'})
     check('harpsichord: just intonation on C', third is not None and fifth is not None and abs(third + 14) <= 3 and abs(fifth - 2) <= 3,
           f'E4 {third:+d} c, G4 {fifth:+d} c against equal temperament')
     def strongest(stops, lo, hi):
@@ -4234,7 +4301,7 @@ def guitar_tunings():
         run(['-play', mid, '-o', b])
         same = open(a, 'rb').read() == open(b, 'rb').read()
     def share(s):
-        m = re.search(r'(\d+) % of the notes on open strings(?:, was (\d+) %)?', s)
+        m = re.search(r'(\d+) % of the sound on open strings(?:, was (\d+) %)?', s)
         return (int(m.group(1)), int(m.group(2) or m.group(1))) if m else (0, 0)
     fo, fw = share(said['folk'])
     check('guitar tunings: the folk piece in E-flat gets a capo, its open strings\' share up', said['folk'].startswith('capo') and fo > fw + 10, said['folk'])
@@ -4616,7 +4683,7 @@ def electric_bass_amp():
     import numpy as np
     from scipy.io import wavfile
     exe = os.path.join(ROOT, 'tools', '.bassamp')
-    b = subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-std=c++17', '-Isrc', 'tools/bassamp.cc', 'src/guitaramp.cc', 'src/bassspeaker.cc', 'src/heard.cc', '-o', exe],
+    b = subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-fno-finite-math-only', '-std=c++17', '-Isrc', 'tools/bassamp.cc', 'src/guitaramp.cc', 'src/bassspeaker.cc', 'src/heard.cc', '-o', exe],
                        capture_output=True, text=True, cwd=ROOT)
     if b.returncode:
         check('bass amp: tools/bassamp.cc builds', False, b.stderr.strip()[-300:])
@@ -4747,7 +4814,7 @@ def pick_bass():
     hfl = lambda x, fs, t1: 10 * math.log10(np.mean(sosfiltfilt(butter(4, 2000, 'high', fs=fs, output='sos'), x)[:int(t1 * fs)] ** 2) + 1e-30)
     # The held pick on its own: the open E of the P, the coil's EMF.
     exe = os.path.join(ROOT, 'tools', '.pickcontact')
-    b = subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-std=c++17', '-Isrc', 'tools/pickcontact.cc', 'src/guitar.cc', 'src/bassspec.cc', 'src/maqam.cc', '-o', exe],
+    b = subprocess.run(['g++', '-O3', '-march=native', '-ffast-math', '-fno-finite-math-only', '-std=c++17', '-Isrc', 'tools/pickcontact.cc', 'src/guitar.cc', 'src/bassspec.cc', 'src/maqam.cc', '-o', exe],
                        capture_output=True, text=True, cwd=ROOT)
     if b.returncode:
         check('pick-bass: tools/pickcontact.cc builds', False, b.stderr.strip()[-300:])
@@ -5619,7 +5686,7 @@ def fretless_bass():
     kept = '0:60~' in at(1.82)
     fell = re.search(r'0:60~\(([\d.]+)\)', at(1.82))
     gone = '0:60' not in at(2.1) and '0:64' not in at(3.1) and '1:67' in at(3.9) and '1:67' not in at(4.1)
-    check('fretless: the band\'s registry', kept and fell and float(fell.group(1)) < 0.3 and gone,
+    check('fretless: the band\'s registry', kept and fell and float(fell.group(1)) < 0.4 and gone,  # (0.21 by the family's fall, 0.30 by the grand's own measured one since 2026-12-20, PJ_BAND_DECAY; banked 2026-12-22: the measured fall is the honest one (the rendered C4 itself rings at 0.27 of its strike level 1.8 s in), and 0.4 is headroom over the 0.30 reading, not a loosening to hide a miss)
           f'a piano C4 let go under the pedal: {"kept" if kept else "gone"} (level {fell.group(1) if fell else "?"} at 1.8 s, 0.70 when struck); '
           f'gone when the pedal lifts, a note let go without it gone at once, an organ\'s too: {"yes" if gone else "no"}')
     # 14. The jazz-band rule.
@@ -9024,6 +9091,16 @@ def timpani():
     held, short = after('on 50 90 wait 1 off 50 wait 1.5'), after('on 50 90 wait 0.1 off 50 wait 2.4')
     check('timpani: a held note damped at its release (> 30 dB under a ringing one 0.6 s on)', short[16] - held[16] > 30,
           f'{short[16] - held[16]:.0f} dB')
+    # A roll let go is damped as a single note is, a written one and the wheel's; the wheel raised under a held key
+    # begins a roll and, lowered, ends it (until 2026-12-22 a roll rang on, and the wheel was read at the stroke alone).
+    level = lambda x, a, b: 20 * math.log10(np.sqrt(np.mean(x[int(a * fs):int(b * fs)] ** 2)) + 1e-12)
+    fs, w = render('on 45 80 wait 0.09 off 45 ' * 10 + 'on 45 90 wait 0.5 off 45 wait 1.5')
+    fs, m = render('wheel 0.6 on 45 80 wait 1.4 off 45 wheel 0 wait 1.5')
+    fs, late = render('on 45 80 wait 0.5 wheel 0.8 wait 1 wheel 0 wait 1.5 off 45 wait 0.2')
+    dw, dm = level(w, 1.2, 1.4) - level(w, 2.2, 2.4), level(m, 1.2, 1.4) - level(m, 2.2, 2.4)
+    up, down = level(late, 1.2, 1.5) - level(late, 0.4, 0.5), level(late, 1.2, 1.5) - level(late, 2.6, 2.9)
+    check('timpani: a roll let go is damped (> 30 dB in 0.8 s), the wheel begins and ends one under a held key', dw > 30 and dm > 30 and up > 0 and down > 6,
+          f'written {dw:.0f} dB, wheel {dm:.0f} dB; raised {up:+.1f} dB, lowered {-down:+.1f} dB')
     # Tonic and dominant in one drum's keys (C2, G2: both the 32 in.'s): the second goes to the
     # 29 in., so the first rings on under it (one drum retuned took the C2 away at once).
     fs, x = render('on 36 100 wait 0.1 off 36 wait 0.4 on 43 100 wait 0.1 off 43 wait 1')
@@ -9252,7 +9329,7 @@ def harp():
         fs, x = wavfile.read(wav)
         os.remove(wav)
         x = x.astype(float)
-        return fs, (x.mean(1) if x.ndim > 1 else x), r.stdout
+        return fs, (x.mean(1) if x.ndim > 1 else x), r.stdout + r.stderr
     def band(fs, x, f, step=0.05, bw=0.03):
         y = sosfiltfilt(butter(2, [f * (1 - bw), f * (1 + bw)], btype='band', fs=fs, output='sos'), x)
         n = int(step * fs)
@@ -9284,7 +9361,7 @@ def harp():
     # the strings' plane 4-8 s after the pluck: 10.2 s (Le Carrou).
     def energy(m, s, secs, env=None):
         r = run(['-inst', 'harp', '-room', 'dry', '-seq', f'on {m} 90 wait {secs} off {m}', '-o', wav], env=dict(env or {}, PJ_HARP_ENERGY=str(s)))
-        p = np.array([(float(l.split()[1]), float(l.split()[3]), float(l.split()[8])) for l in r.stdout.splitlines()
+        p = np.array([(float(l.split()[1]), float(l.split()[3]), float(l.split()[8])) for l in (r.stdout + r.stderr).splitlines()
                       if l.strip().startswith('energy')])
         return p
     def slope(p, col, t0, t1):
@@ -10296,6 +10373,18 @@ def brass_stability():
             info(goal, 'met: make it a check (STAB_BASE goal)' if met else 'not yet')
 
 
+def brass_played():
+    """The solo brass played with what their calibration learned (Performer::setCalibration), not the calibration's own
+    report (-cal, the brass group's): a middle note of each within 15 c. Until 2026-12-22 a learned 0 (the lips' loud
+    contact or inward mode off) was loaded as 1, and the trumpet played 30 .. 45 c sharp with every -cal check passing."""
+    got = {}
+    for ins, note in (('trumpet', 65), ('horn', 60), ('trombone', 53), ('tuba', 41)):
+        r = run(['-inst', ins, '-note', str(note), '-secs', '2'])
+        m = re.search(r'\(([+-]\d+) cents\)', r.stdout + r.stderr)
+        got[ins] = int(m.group(1)) if m else None
+    check('brass: played in tune (within 15 c) by the learned lips', all(c is not None and abs(c) <= 15 for c in got.values()),
+          ', '.join(f'{k} {v:+d} c' if v is not None else f'{k} silent' for k, v in got.items()))
+
 def brass_section():
     """The brass section (-inst brass-section, GM 62; src/brasssect.cc; research/brass_section.md
     11.5): the voicer (no crossing, every note in its seat's range, no mud under the low interval
@@ -11132,7 +11221,7 @@ def singer_never_vibrato():
 def singer_turn():
     """The singer's turn and nod (SingerDesign.md 11.5, line row 24; 17 step 7): its ring's and air's beams turn with
     it in the room, phrase by phrase. In a Lied (the classical school, 0.6 as far) the poses go both ways, within 12
-    degrees across and 15 up or down, and the hall's sound differs from the singer's standing still (PJ_SINGER_TURN=0),
+    degrees across and 15 up or down, and the hall's sound differs from the singer's standing still (PJ_SINGER_POSE=0),
     which says no pose."""
     import re
     import numpy as np
@@ -11147,7 +11236,7 @@ def singer_turn():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, 'lied.musicxml')
         open(path, 'w').write(xml)
-        for name, extra in (('turn', {'PJ_SINGER_TURN_LOG': '1'}), ('still', {'PJ_SINGER_TURN': '0', 'PJ_SINGER_TURN_LOG': '1'})):
+        for name, extra in (('turn', {'PJ_SINGER_POSE_LOG': '1'}), ('still', {'PJ_SINGER_POSE': '0', 'PJ_SINGER_POSE_LOG': '1'})):
             wav = os.path.join(d, name + '.wav')
             r = run(['-play', path, '-room', 'hall', '-o', wav], env={'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_STYLE': 'romantic', **extra})
             poses = [(float(m.group(1)), float(m.group(2))) for m in re.finditer(r'singer turn [\d.]+ s: down ([-+\d.]+), side ([-+\d.]+)', r.stderr)]
@@ -13485,8 +13574,8 @@ def hindustani():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, nan_recovery, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+    GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

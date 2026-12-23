@@ -57,6 +57,9 @@ GuitarSpec splitCoilBass();
 // The spec retuned (src/basstune.h; src/bassspec.cc): drop D's slack E, the five-string's B; stretch: the strings' tension
 // modulated by their swing (GuitarSpec::stretch).
 // tuneMm: the fundamental's swing (mm, at the middle) the player's own v80 stroke leaves, its attack over, which he tunes by.
+GuitarSpec bassAtStart(const Instrument& inst, const GuitarSpec& spec, BassTuning* tuning);  // (spec, or retuned: its tuning to *tuning)
+// The outer winding's ridges of a roundwound bass string (m apart): string -1 the low B, 0 E .. 3 G (src/bassspec.cc).
+double bassWindingPitch(int string);
 GuitarSpec bassRetuned(const GuitarSpec& spec, const BassTuning& t, bool stretch, double tuneMm);
 double bassTuneMm(const Instrument& inst);
 // Whether a bass so tuned has its strings' stretch (PJ_EBASS_STRETCH: -1, the default, on a retuned bass only, so a piece in
@@ -83,8 +86,8 @@ class ElectricBassModel : public Tube {
  private:
   void controlStep() override {}
   float sample() override;
+  BassTuning tuning_;  // (before the strings, which are built by it)
   Guitar g_;
-  BassTuning tuning_;
   unsigned voice_ = 0;
   int nanSeen_ = 0;  // g_.nanResets() already answered with a resetAir()
   float strings();   // g_.sample(), with the tests' kick in and a caught NaN answered
@@ -143,7 +146,7 @@ class BassLinePlayer : public Performer, public SlurringBass {
   virtual void retuned() {}  // (after setBassTuning: what the player keeps on the new strings)
   // keyDb: the key's row (voiceKey), the hand's pull on that key (keyPull); the stroke's manner (where, how sharp, how
   // fast) stays the velocity's.
-  struct Asked { int midi, velocity; BassStroke plan; double keyDb; };
+  struct Asked { int midi, velocity; BassStroke plan; double keyDb; bool off = false; };  // (off: its key let go already)
   static double keyPull(double keyDb, int velocity, const double slope[3]);
   double keyDb_ = 0;   // (voiceKey: the next key's level, dB, for the key keyFor_)
   int keyFor_ = -1;
@@ -164,6 +167,8 @@ class BassLinePlayer : public Performer, public SlurringBass {
   struct Glide { bool on = false, hammer = false; double from = 0, to = 0, secs = 0.1, t = 0, last = -1e9, v = 0; } glide_[kStrings];
   ElectricBassModel& m_;
   double sinceNote_ = 10;  // s since the last notes were struck
+  double clock_ = 0, bentAt_ = -1e9;  // s played; when the file last bent a note
+  long unplayed_ = 0;                 // (double stops' notes no string was left for)
   bool ringOn_ = false;    // the notes let ring into each other (drones, chords): no one-voice rule
   double offDamp_ = 40;    // a released note's damping (1/s)
   int noteOn_[kStrings] = {-1, -1, -1, -1, -1};
@@ -243,6 +248,8 @@ class PickBassPlayer : public BassLinePlayer {
 // make them late, as on a bass.
 class SlapBassPlayer : public BassLinePlayer {
  public:
+  bool voicesKeys() const override { return false; }  // (its key rows are gains, as its velocity's: velocityAsGain)
+  void seed(unsigned s) override { BassLinePlayer::seed(s); leftRng_.reseed(streamSeed(Stream::kSlapLeft, s)); }
   SlapBassPlayer(ElectricBassModel& m, int program);
   ~SlapBassPlayer() override;
   void noteOn(int midi, int velocity) override;
@@ -266,7 +273,7 @@ class SlapBassPlayer : public BassLinePlayer {
   double cost(int s, int fret, const Asked& a) override;
   void strike(int s, int fret, const Asked& a) override;
   void decide(size_t i);
-  double ur2();
+  Rng leftRng_{streamSeed(Stream::kSlapLeft)};  // (the fretting hand's slap: when, how hard, where; seed())
   int prog_;
   double wait_ = 0, now_ = 0;
   std::vector<Pend> pend_;

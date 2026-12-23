@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <map>
 
+#include "drumkit.h"
 #include "knob.h"
 #include "rng.h"
 
@@ -65,10 +66,25 @@ double median(std::vector<double> v) {
 }  // namespace
 
 std::vector<SonMove> planSon(const std::vector<SonNote>& notes, double barBeats, double depth, std::string* said) {
-  if (std::fabs(barBeats - 4) > 1e-6 || notes.size() < 64) return {};
-  const double lastBeat = notes.back().beat;
+  auto none = [&](const std::string& why) {
+    if (said) *said = "the son's lanes: none, " + why;
+    return std::vector<SonMove>();
+  };
+  if (!std::isfinite(barBeats) || std::fabs(barBeats - 4) > 1e-6) return none("not in four");
+  if (!std::isfinite(depth) || depth < 0) return none("invalid depth");
+  if (notes.size() < 64) return none("under 64 notes");
+  double lastBeat = 0;  // (the last one's, in whatever order they come)
+  for (const SonNote& x : notes) {
+    if (!std::isfinite(x.beat) || !(x.beat > -kMaxPlanBeats && x.beat < kMaxPlanBeats)) {
+      char b[160];
+      std::snprintf(b, sizeof b, "key %d at %.0f s stands on beat %.0f: outside +-%.0f, a length no song has", x.key, x.t, x.beat, double(kMaxPlanBeats));
+      return none(b);
+    }
+    if (!std::isfinite(x.len) || !(x.len > 0)) return none("non-positive or non-finite beat length");
+    lastBeat = std::max(lastBeat, x.beat);
+  }
   auto grid = [](double b) { return std::round(b * 2) / 2; };  // (the eighths)
-  auto eighth = [&](double b) { return int(std::lround(grid(b) * 2)) % 8; };
+  auto eighth = [&](double b) { return ((int(std::lround(grid(b) * 2)) % 8) + 8) % 8; };  // (a pickup lies before 0)
   // Who stands on the grid: 85 % of the role's strokes within 9 ms of a sixteenth.
   int n[kRoles] = {}, on[kRoles] = {};
   for (const SonNote& x : notes)
@@ -80,39 +96,63 @@ std::vector<SonMove> planSon(const std::vector<SonNote>& notes, double barBeats,
   bool rigid[kRoles] = {};
   int moved = 0;
   for (int r = 1; r < kRoles; ++r) moved += rigid[r] = n[r] >= 16 && on[r] >= 0.85 * n[r];
-  if (moved < 2) return {};
+  if (moved < 2) {
+    std::string why = "fewer than two of the hands stand on the grid:";
+    bool any = false;
+    for (int r = 1; r < kRoles; ++r)
+      if (n[r] > 0) {
+        char b[120];
+        if (n[r] < 16) std::snprintf(b, sizeof b, " %s too few strokes (%d of 16),", kName[r], n[r]);
+        else std::snprintf(b, sizeof b, " %s %s (%d %% of its strokes there),", kName[r], rigid[r] ? "does" : "played already", 100 * on[r] / n[r]);
+        why += b;
+        any = true;
+      }
+    if (any) why.pop_back();
+    else why += " none plays";
+    return none(why);
+  }
   // The band's level, by the bar: driving into a rise (less behind, the bass further ahead), laid back after it.
   const int bars = int(lastBeat / 4) + 2;
   std::vector<double> sum(bars, 0.0), relax(bars, 0.0);
-  for (const SonNote& x : notes) sum[size_t(std::max(0.0, x.beat) / 4)] += x.velocity * x.velocity / 16129.0;
+  for (const SonNote& x : notes) {
+    const double v = std::clamp(double(x.velocity), 0.0, 127.0);
+    sum[size_t(std::max(0.0, x.beat) / 4)] += v * v / 16129.0;
+  }
   for (int b = 0; b < bars; ++b) {
     // (steady within a phrase of four bars, changing between phrases)
     const int p = b / 4 * 4;
     double past = 1e-9, next = 1e-9;
     for (int k = 1; k <= 4; ++k) past += p - k >= 0 ? sum[size_t(p - k)] : 0;
-    for (int k = 0; k < 4; ++k) next += p + k < bars ? sum[size_t(p + k)] : 0;
+    // (a last phrase cut short: by the bars it has, not read as the band dropping)
+    const int have = std::clamp(int(lastBeat / 4) + 1 - p, 1, 4);
+    for (int k = 0; k < 4; ++k) next += p + k < bars ? sum[size_t(p + k)] * 4 / have : 0;
     relax[size_t(b)] = p == 0 ? 0 : std::clamp(-std::log2(next / past), -1.0, 1.0);
   }
   for (int b = bars - 1; b > 0; --b) relax[size_t(b)] = 0.5 * (relax[size_t(b)] + relax[size_t(b - 1)]);  // (over a bar, not a jump)
-  // The bass: its own mean place on the anticipations (the and of 2, 4 and what follows) and on the rest.
+  // The bass: its own mean place on the anticipations (the and of 2, 4 and what follows) and on the rest, by the notes
+  // within 35 ms of an eighth: a triplet's or a sixteenth's distance from it is its figure, not the player's time (until 2026-12-20
+  // a bass in triplets was read as 80 ms late and pulled ahead by as much as the lane's bound let it).
   std::vector<double> ant, rest;
   auto anticipates = [](int e) { return e == 3 || e >= 5; };
   for (const SonNote& x : notes)
-    if (x.bass) (anticipates(eighth(x.beat)) ? ant : rest).push_back((x.beat - grid(x.beat)) * x.len * 1000);
-  const double antMs = median(ant), restMs = median(rest);
-  // Each hand wanders a little, slowly (an AR(1), 2 ms).
-  Rng rng(20251201u);
+    if (const double ms = (x.beat - grid(x.beat)) * x.len * 1000; x.bass && std::fabs(ms) <= 35) (anticipates(eighth(x.beat)) ? ant : rest).push_back(ms);
+  const double antMs = ant.size() < 4 ? 0 : median(ant), restMs = rest.size() < 4 ? 0 : median(rest);
+  // Each hand wanders a little, slowly (an AR(1), 2 ms), by its own strokes alone.
+  std::vector<Rng> rngs;
+  for (int r = 0; r <= kRoles; ++r) rngs.emplace_back(streamSeed(Stream::kSonHand, unsigned(r)));
   double wander[kRoles + 1] = {}, heft[kRoles + 1] = {};
   auto step = [&](int r, double sd) {
+    Rng& rng = rngs[size_t(r)];
     wander[r] = 0.85 * wander[r] + std::sqrt(1 - 0.85 * 0.85) * sd * 1.73 * rng.sym();
     heft[r] = 0.6 * heft[r] + 0.8 * 0.05 * 1.73 * rng.sym();
   };
   std::vector<SonMove> out(notes.size());
   double shown[2] = {};
   int count[2] = {};
+  const double depthCap = std::min(depth, 4.0);
   for (size_t i = 0; i < notes.size(); ++i) {
     const SonNote& x = notes[i];
-    const double most = 0.055 * x.len * 1000 * std::max(1.0, depth), re = relax[size_t(std::max(0.0, x.beat) / 4)];
+    const double most = 0.055 * x.len * 1000 * std::max(1.0, depthCap), re = relax[size_t(std::max(0.0, x.beat) / 4)];
     const double tempo = std::clamp(x.len / 0.36, 0.6, 1.6);  // (the lanes as shares of the beat, within reason)
     const int e = eighth(x.beat);
     if (x.bass) {
@@ -121,21 +161,21 @@ std::vector<SonMove> planSon(const std::vector<SonNote>& notes, double barBeats,
       static const double kBass = knob("PJ_SON_BASS", 1);
       const double to = anticipates(e) ? -6.0 * kBass : 0.0;
       // (a bass already earlier than its lane keeps its player's time: the lane never holds it back)
-      const double lane = depth * tempo * to * (1 - 0.35 * re) - std::min(1.0, depth) * (anticipates(e) ? antMs : restMs);
-      const double ms = lane > 0 ? 0.0 : lane + depth * wander[kRoles];
+      const double lane = depthCap * tempo * to * (1 - 0.35 * re) - std::min(1.0, depthCap) * (anticipates(e) ? antMs : restMs);
+      const double ms = lane > 0 ? 0.0 : lane + depthCap * wander[kRoles];
       out[i].dt = std::clamp(ms, -1.6 * most, 1.6 * most) / 1000;
-      shown[0] += ms;
+      shown[0] += out[i].dt * 1000;
       ++count[0];
     } else if (x.drum) {
       const Role r = roleOf(x.key);
       if (!rigid[r]) continue;
       step(r, r == kClaves ? 0.8 : 2.0);
       const Lane l = laneOf(r, e);
-      const double ms = depth * (tempo * l.ms * (l.ms > 0 ? 1 + 0.35 * re : 1 - 0.35 * re) + wander[r]);
+      const double ms = depthCap * (tempo * l.ms * (l.ms > 0 ? 1 + 0.35 * re : 1 - 0.35 * re) + wander[r]);
       out[i].dt = std::clamp(ms, -most, most) / 1000;
-      const double d = std::min(1.0, depth);
-      out[i].weight = r == kBell ? 1 : 1 + d * (l.weight * (1 + heft[r]) - 1);  // (the cowbell's player has its own)
-      shown[1] += ms;
+      const double d = std::min(1.0, depthCap);
+      out[i].weight = r == kBell ? 1 : std::max(0.0, 1 + d * (l.weight * (1 + heft[r]) - 1));  // (the cowbell's player has its own)
+      shown[1] += out[i].dt * 1000;
       ++count[1];
     }
   }
@@ -150,7 +190,8 @@ std::vector<SonMove> planSon(const std::vector<SonNote>& notes, double barBeats,
     *said += " kept:";
     bool any = false;
     for (int r = 1; r < kRoles; ++r)
-      if (n[r] >= 16 && !rigid[r]) { *said += std::string(" ") + kName[r] + ","; any = true; }
+      if (n[r] > 0 && !rigid[r]) { *said += std::string(" ") + kName[r] + (n[r] < 16 ? " (" + std::to_string(n[r]) + " strokes: too few)," : ","); any = true; }
+    if (n[kNone] > 0) *said += " the other drums (" + std::to_string(n[kNone]) + " strokes),", any = true;
     if (any) said->pop_back();
     else *said += " none";
   }

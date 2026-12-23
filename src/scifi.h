@@ -47,6 +47,7 @@ class SciFiModel : public Tube {
   }
 
   struct Note {
+    double steal = -1;  // given way to a new note: what is left of its 10 ms fade (-1: not)
     int midi = 0;
     bool down = true;
     double f0 = 0;             // the note's frequency (Hz)
@@ -69,6 +70,10 @@ class SciFiModel : public Tube {
     int quiet = 0, age = 0;
   };
 
+ public:
+  // (the player's or voice's number, its own draws; 0: as it was built)
+  void seed(unsigned s) { rng_.reseed(streamSeed(Stream::kSciFi, s)); }
+
  private:
   void controlStep() override {}
   float sample() override;
@@ -90,7 +95,7 @@ class SciFiPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { m_.seed(s); }
   bool setKnob(int k, double x) override;
 
  private:

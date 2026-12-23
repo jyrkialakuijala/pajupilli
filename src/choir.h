@@ -14,8 +14,8 @@
 //   mezzo-soprano  A3-A5 (57-81)   B3-E5        15.0 cm    female
 //   soprano        C4-C6 (60-84)   E4-A5        14.5 cm    female
 //
-// A key is its sounding note (C2-C7; below E2 the basses sing it an octave up, above C6 the sopranos
-// an octave down). How the keys are sung (Ensemble::choirAssign, src/choir.cc):
+// A key is its sounding note (G1-C7). G1 .. D#2 are the basses' who reach them, the others resting in a line and
+// doubling an octave up in a chord; below G1 a key is moved up by octaves, above C6 down. How the keys are sung (Ensemble::choirAssign, src/choir.cc):
 //   - One key alone: a unison of the parts at ease on it (C3: basses and baritones; C4: baritones,
 //     tenors, altos, mezzos; A4: altos, mezzos, sopranos); if none is, those whose range has it.
 //   - A chord: spread over the parts by pitch, as a choir sings it: the basses on its lowest key,
@@ -28,7 +28,7 @@
 //     sings C6): the part thins out at its top.
 //   - No two start together: each singer comes in ~25 ms after the key give or take 20 (0-80 ms),
 //     with a habit of its own (+-10 ms) and the part's own moment (+-8 ms); they stop by breath,
-//     1.5 x as scattered.
+//     1.5 x as scattered. A key let go and struck again is let go and begun anew by its singers.
 //
 // No two singers are alike (SingerPlayer::vary, fixed for the seat): its tract's length (+-4 %),
 // its own vowel (the tongue hump's place and the areas: R1 +-8 %, R2 +-6 %), a pitch a few cents
@@ -67,6 +67,11 @@
 //     more), as one maker's "dooh"; hum 0 .. 1: the lips closed into a hum (src/hum.h);
 //   - gainDb: its level against the aahs (the levels table trims each instrument after).
 // The knobs (SingerPlayer::setKnob; live's K2 and K3, -seq's "knob 2 X", "knob 3 X") are the same
+// The style (ChoirStyle: the piece's, src/midifile.cc, or PJ_CHOIR_STYLE) is over the variant, in
+// SingerPlayer::render and Ensemble::choirTune: Baroque a brighter [a], a quicker onset, less vibrato; Gospel more
+// pressure, an open [a], a ring at 2-4 kHz; Bulgarian the same, more so, not in just intonation; Georgian the
+// seven-step scale. It leaves a rounded vowel (the oohs) and one set by K2; K3 works about its openness.
+// The knobs are the same
 // for every variant: K2 the vowel's colour from dark to bright (u ʊ ɔ ɑ e i), K3 the openness
 // (closed and breathy .. the jaw open, clear); until turned, the variant's vowel and openness.
 #pragma once
@@ -81,6 +86,8 @@
 #include "tube.h"
 
 namespace pajupilli {
+
+enum ChoirStyle { kChoirPlain, kChoirBaroque, kChoirGospel, kChoirBulgarian, kChoirGeorgian };
 
 class Ensemble;
 
@@ -168,6 +175,8 @@ class SingerPlayer : public Performer {
   // This singer's own (its voicing, vibrato, level): the seat's in a choir, else a pool's voice's.
   void voice(unsigned seat, uint64_t own, uint64_t noise);
   bool seated_ = false;
+  void onsetMissed(const char* why);
+  bool ringOn_ = false;  // (a style's narrowing of the tract is on)
   double rnd() { return rng_.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }
   SingerModel& m_;

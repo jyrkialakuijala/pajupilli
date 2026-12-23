@@ -2,7 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <map>
+#include <mutex>
+#include <string>
 
 #include "knob.h"
 #include "vmath.h"
@@ -121,10 +126,7 @@ void computedModes(BarKey* k, const barshape::Bar& b, double zeta, double lossRi
 // (The computed bars' sound against the formula's, so that the instrument's mean level stays where its level
 // table has it: measured on every key alone, tools/keytrend.py's probe, PJ_NOGMKEYS.)
 constexpr double kMarimbaComputedSound = 1.22, kXyloComputedSound = 1.19, kGlockComputedSound = 1.64;  // (+1.7, +1.5, +4.3 dB)
-bool barsComputed() {
-  static const bool on = knob("PJ_BARS_COMPUTED", 1) > 0;
-  return on;
-}
+bool barsComputed() { return knob("PJ_BARS_COMPUTED", 1) > 0; }
 }  // namespace
 
 // --- The celesta (research/celesta.md; fitted to a recording, section 12).
@@ -136,11 +138,20 @@ BarDesign celestaDesign() {
   d.lowMidi = 48;
   d.dampers = true;
   d.speedLo = 0.4; d.speedHi = 3.0;
-  const double a4 = knob("PJ_CEL_A4", 440), feltLoss = knob("PJ_CEL_FELTLOSS", 35), steel = knob("PJ_CEL_STEELLOSS", 1e-4);
-  const double boxLoss = knob("PJ_CEL_BOXLOSS", 0.02), boxDetune = knob("PJ_CEL_BOXDETUNE", 0.003), ringK = knob("PJ_CEL_RING", 1.0);
-  const double hard = knob("PJ_CEL_HARD", 1.0), off = knob("PJ_CEL_OFFCENTRE", 2e-3), plate = knob("PJ_CEL_PLATE", 11.0);
-  const double restrikeLeft = std::clamp(knob("PJ_CEL_RESTRIKE", 0.5), 0.01, 1.0), restrikeTime = knob("PJ_CEL_RESTRIKE_TIME", 1.5e-3);
-  const double damper = knob("PJ_CEL_DAMPER", 46), boxTilt = knob("PJ_CEL_BOXTILT", 0.5), flat = knob("PJ_CEL_OVERTONEFLAT", 0.99);
+  const double a4 = knobFrom("PJ_CEL_A4", 440, 0, true, "a concert pitch (Hz)");
+  const double feltLoss = knobFrom("PJ_CEL_FELTLOSS", 35, 0, false, "a felt loss (1/s)");
+  const double steel = knobFrom("PJ_CEL_STEELLOSS", 1e-4, 0, false, "a steel loss");
+  const double boxLoss = knobFrom("PJ_CEL_BOXLOSS", 0.02, 0, true, "a box air loss");
+  const double boxDetune = knob("PJ_CEL_BOXDETUNE", 0.003);
+  const double ringK = knobFrom("PJ_CEL_RING", 1.0, 0, true, "a ring time scale");
+  const double hard = knobFrom("PJ_CEL_HARD", 1.0, 0, true, "a hammer hardness scale");
+  const double off = knob("PJ_CEL_OFFCENTRE", 2e-3);
+  const double plate = knobFrom("PJ_CEL_PLATE", 11.0, 0, true, "a plate radiation scale");
+  const double restrikeLeft = std::clamp(knob("PJ_CEL_RESTRIKE", 0.5), 0.01, 1.0);
+  const double restrikeTime = knobFrom("PJ_CEL_RESTRIKE_TIME", 1.5e-3, 0, false, "a restrike contact time (s)");
+  const double damper = knobFrom("PJ_CEL_DAMPER", 46, 0, false, "a damper loss (1/s)");
+  const double boxTilt = knob("PJ_CEL_BOXTILT", 0.5);
+  const double flat = knobFrom("PJ_CEL_OVERTONEFLAT", 0.99, 0, true, "an overtone ratio scale");
   // (PJ_CEL_VOICING, 1: the box voiced to research/celesta.md's 8 / 5 / 3 / 1.5 s at C4..C7 by
   // stronger plate-to-box coupling kappa (kappa / zeta_r <= 0.39 across the compass), and the felt's
   // stiffness rising gently with velocity so the 5.35x plate overtone opens smoothly across pp..ff
@@ -230,7 +241,9 @@ BarDesign glockenspielDesign() {
   d.lowMidi = 79;
   d.speedLo = 0.3; d.speedHi = 3.5;
   const double E = 206e9, rho = 7850, nu = 0.29, cb = std::sqrt(E / rho), ct = std::sqrt(E / (2 * (1 + nu)) / rho);
-  const double zeta = knob("PJ_GLOCK_LOSS", 2e-4), rail = knob("PJ_GLOCK_RAIL", 3.0), hard = knob("PJ_GLOCK_HARD", 1.0);
+  const double zeta = knobFrom("PJ_GLOCK_LOSS", 2e-4, 0, false, "a bar loss");
+  const double rail = knobFrom("PJ_GLOCK_RAIL", 3.0, 0, false, "a rail support loss");
+  const double hard = knobFrom("PJ_GLOCK_HARD", 1.0, 0, true, "a mallet hardness scale");
   // (PJ_GLOCK_VELHARD, 1: a phenolic/hard-plastic head compressing onto its core so the contact time
   // tracks 1/f1 up to C8, taming the 5.28x strike partial (+20 dB at G5 with the rigid brass K) and
   // opening brightness across pp..ff; PJ_GLOCK_MALLET: 0 default, >0 brass x4 K, <0 rubber x0.25 K.
@@ -326,7 +339,7 @@ static BarDesign woodBars(const char* name, int lowMidi, int keys, const double*
     // (PJ_MARIMBA_TUBE_EVEN=1, OrchestraReview World p.2563: marimba tube air damping zetaAir 0.022
     // instead of 0.012 keeps bar-tube coupling kappa / (zetaAir - zetaOwn) = 0.64 < 1 while preserving
     // identical target ringLoss, eliminating the 4 Hz C4 doublet pitch swing; 0 restores 0.012.)
-    static const bool kMarimbaTubeEven = knob("PJ_MARIMBA_TUBE_EVEN", 1) > 0;
+    const bool kMarimbaTubeEven = knob("PJ_MARIMBA_TUBE_EVEN", 1) > 0;
     const double zetaAir = kMarimbaTubeEven && std::strcmp(name, "marimba") == 0 ? 0.022 : 0.012;
     const double rad = 0.027 - 0.012 * t, area = kPi * rad * rad, tube = kC / (4 * k.f1);
     resonator(&k, 0.004 * (2 * urand(rng) - 1), zetaAir, k.loss[0] * ringShorter, area, kRho * area * tube / 2, d.micDist,
@@ -364,27 +377,29 @@ BarDesign marimbaDesign() {
     kr[i][2] = untuned ? fall(midi, r[2], 61, 6.0) : r[2];
     kr[i][3] = kr[i][2] * r[3] / r[2];
   }
-  const double hard = knob("PJ_MARIMBA_HARD", 1.0);
-  BarDesign d = woodBars("marimba", 36, 61, r, 0.60, 0.19, 0.068, 0.040, 0.022, knob("PJ_MARIMBA_LOSS", 0.0025),
-                  knob("PJ_MARIMBA_TUBE", 1.7), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0), kr,
+  const double hard = knobFrom("PJ_MARIMBA_HARD", 1.0, 0, true, "a mallet hardness scale");
+  BarDesign d = woodBars("marimba", 36, 61, r, 0.60, 0.19, 0.068, 0.040, 0.022,
+                  knobFrom("PJ_MARIMBA_LOSS", 0.0025, 0, false, "a bar loss"),
+                  knobFrom("PJ_MARIMBA_TUBE", 1.7, 0, true, "a tube shortening ratio"), 0.030, hard * 3e6, hard * 4e7, 0.38, 0.05, 2.4, 1.4, knob("PJ_MARIMBA_OVERTONE", 1.0), kr,
                   // (PJ_MARIMBA_COMPUTED, 0: the computed bars measured 2026-12-05 sound their top octave 7 dB
                   // under the drawn ones (C7 -27 -> -34 dB alone), the approved key row then at its +-10 limit and
                   // 2.6 dB off the fonts' trend (0.99 as it is); the partials against the fonts no better: kept off)
                   barsComputed() && knob("PJ_MARIMBA_COMPUTED", 0) > 0 ? barshape::kMarimba : nullptr, kMarimbaComputedSound);
   // (Yarn over a rubber core: the hard strokes go through to it; see BarsPlayer::noteOn.)
-  d.velHard = knob("PJ_MARIMBA_VELHARD", 1.0);
+  d.velHard = knobFrom("PJ_MARIMBA_VELHARD", 1.0, 0, false, "a wound mallet hardness scale");
   return d;
 }
 
 BarDesign xylophoneDesign() {
   // Tuned 1 : 3 : 6; hard mallets; the notes short.
   const double r[4] = {1, 3.0, 6.1, 9.9};
-  const double hard = knob("PJ_XYLO_HARD", 1.0);
+  const double hard = knobFrom("PJ_XYLO_HARD", 1.0, 0, true, "a mallet hardness scale");
   // (PJ_XYLO_VELHARD, 1: hard-plastic/rubber mallet compression with velocity so pp stays woody and
   // ff cracks bright instead of holding a flat centroid across velocity. 0: fixed 3e8..8e8 K.)
   const bool velHard = knob("PJ_XYLO_VELHARD", 1) > 0;
-  BarDesign d = woodBars("xylophone", 65, 44, r, 0.38, 0.13, 0.040, 0.036, 0.019, knob("PJ_XYLO_LOSS", 0.0045),
-                  knob("PJ_XYLO_TUBE", 1.3), 0.020, hard * 3e8, hard * (velHard ? 2.0e9 : 8e8), 0.36, 0.04, 1.4, 1.1, knob("PJ_XYLO_OVERTONE", 1.0), nullptr,
+  BarDesign d = woodBars("xylophone", 65, 44, r, 0.38, 0.13, 0.040, 0.036, 0.019,
+                  knobFrom("PJ_XYLO_LOSS", 0.0045, 0, false, "a bar loss"),
+                  knobFrom("PJ_XYLO_TUBE", 1.3, 0, true, "a tube shortening ratio"), 0.020, hard * 3e8, hard * (velHard ? 2.0e9 : 8e8), 0.36, 0.04, 1.4, 1.1, knob("PJ_XYLO_OVERTONE", 1.0), nullptr,
                   barsComputed() ? barshape::kXylophone : nullptr, kXyloComputedSound);
   if (velHard) { d.velStiffLo = 0.025; d.velStiffHi = 2.0; d.velStiffPow = 1.35; }
   return d;
@@ -406,16 +421,35 @@ constexpr int kTubeLow = 60, kTubeHigh = 79;  // C4, G5
 // (at, nAt: points down from the top (m), where each mode's displacement is written too, into
 // phiAt[m * nAt + i], signed as the top's: the damper's felt.)
 // (A template: the shapes' instance its own code, the plain one's rounding as it always was.)
-template <bool kShapes>
+template <bool kShapes, bool kVecs = true>
 void tubeModesT(double L, double D, double wall, double plug, double plugLen, int want, double* f, double* top,
                 const double* at, int nAt, double* phiAt) {
   constexpr int ne = 40, n = 2 * (ne + 1);
+  auto zeroOut = [&]() {
+    for (int m = 0; m < want; ++m) {
+      f[m] = 0;
+      if (top) top[m] = 0;
+      if constexpr (kShapes)
+        for (int i = 0; i < nAt; ++i) phiAt[m * nAt + i] = 0;
+    }
+  };
   const double E = 105e9, rho = 8500, nu = 0.34, G = E / (2 * (1 + nu)), kap = 0.53;
-  const double Di = D - 2 * wall, A = kPi / 4 * (D * D - Di * Di), I = kPi / 64 * (D * D * D * D - Di * Di * Di * Di);
+  const double Di = D - 2 * wall;
+  if (!(L > 0) || !(D > 0) || !(wall > 0) || !(Di > 0) || !(plug >= 0) || !(plugLen >= 0) ||
+      !std::isfinite(L) || !std::isfinite(D) || !std::isfinite(wall) || !std::isfinite(plug) || !std::isfinite(plugLen)) {
+    zeroOut();
+    return;
+  }
+  const double A = kPi / 4 * (D * D - Di * Di), I = kPi / 64 * (D * D * D * D - Di * Di * Di * Di);
   const double h = L / ne, ph = 12 * E * I / (kap * G * A * h * h), c = E * I / (h * h * h * (1 + ph));
-  static thread_local double K[n][n], M[n][n], V[n][n];
-  for (int i = 0; i < n; ++i)
-    for (int j = 0; j < n; ++j) K[i][j] = M[i][j] = 0;
+  if (!(h > 0) || !std::isfinite(h) || !std::isfinite(ph) || !std::isfinite(c)) {
+    zeroOut();
+    return;
+  }
+  std::vector<double> K(n * n, 0.0), M(n * n, 0.0), V(kVecs ? n * n : 0, 0.0);
+  auto Ka = [&](int r, int col) -> double& { return K[size_t(r) * n + size_t(col)]; };
+  auto Ma = [&](int r, int col) -> double& { return M[size_t(r) * n + size_t(col)]; };
+  auto Va = [&](int r, int col) -> double& { return V[size_t(r) * n + size_t(col)]; };
   const double ke[4][4] = {{12, 6 * h, -12, 6 * h}, {6 * h, (4 + ph) * h * h, -6 * h, (2 - ph) * h * h},
                            {-12, -6 * h, 12, -6 * h}, {6 * h, (2 - ph) * h * h, -6 * h, (4 + ph) * h * h}};
   const double mt[4][4] = {{156, 22 * h, 54, -13 * h}, {22 * h, 4 * h * h, 13 * h, -3 * h * h},
@@ -426,94 +460,111 @@ void tubeModesT(double L, double D, double wall, double plug, double plugLen, in
   for (int e = 0; e < ne; ++e)
     for (int i = 0; i < 4; ++i)
       for (int j = 0; j < 4; ++j) {
-        K[2 * e + i][2 * e + j] += c * ke[i][j];
-        M[2 * e + i][2 * e + j] += ct * mt[i][j] + cr * mr[i][j];
+        Ka(2 * e + i, 2 * e + j) += c * ke[i][j];
+        Ma(2 * e + i, 2 * e + j) += ct * mt[i][j] + cr * mr[i][j];
       }
-  M[0][0] += plug;
-  M[1][1] += plug * (D * D / 16 + plugLen * plugLen / 12);
+  Ma(0, 0) += plug;
+  Ma(1, 1) += plug * (D * D / 16 + plugLen * plugLen / 12);
   // M = R R^T (R lower), C = R^-1 K R^-T, into K.
   for (int j = 0; j < n; ++j) {
-    double d = M[j][j];
-    for (int k = 0; k < j; ++k) d -= M[j][k] * M[j][k];
-    M[j][j] = std::sqrt(d);
+    double d = Ma(j, j);
+    for (int k = 0; k < j; ++k) d -= Ma(j, k) * Ma(j, k);
+    if (!(d > 0) || !std::isfinite(d)) {
+      zeroOut();
+      return;
+    }
+    Ma(j, j) = std::sqrt(d);
     for (int i = j + 1; i < n; ++i) {
-      double s = M[i][j];
-      for (int k = 0; k < j; ++k) s -= M[i][k] * M[j][k];
-      M[i][j] = s / M[j][j];
+      double s = Ma(i, j);
+      for (int k = 0; k < j; ++k) s -= Ma(i, k) * Ma(j, k);
+      Ma(i, j) = s / Ma(j, j);
     }
   }
   for (int col = 0; col < n; ++col)  // K <- R^-1 K (columns)
     for (int i = 0; i < n; ++i) {
-      double s = K[i][col];
-      for (int k = 0; k < i; ++k) s -= M[i][k] * K[k][col];
-      K[i][col] = s / M[i][i];
+      double s = Ka(i, col);
+      for (int k = 0; k < i; ++k) s -= Ma(i, k) * Ka(k, col);
+      Ka(i, col) = s / Ma(i, i);
     }
   for (int row = 0; row < n; ++row)  // K <- K R^-T (rows)
     for (int i = 0; i < n; ++i) {
-      double s = K[row][i];
-      for (int k = 0; k < i; ++k) s -= M[i][k] * K[row][k];
-      K[row][i] = s / M[i][i];
+      double s = Ka(row, i);
+      for (int k = 0; k < i; ++k) s -= Ma(i, k) * Ka(row, k);
+      Ka(row, i) = s / Ma(i, i);
     }
-  for (int i = 0; i < n; ++i)
-    for (int j = 0; j < n; ++j) V[i][j] = i == j;
+  if constexpr (kVecs)
+    for (int i = 0; i < n; ++i) Va(i, i) = 1.0;
   for (int sweep = 0; sweep < 30; ++sweep) {
     double off = 0, diag = 0;
     for (int i = 0; i < n; ++i) {
-      diag += K[i][i] * K[i][i];
-      for (int j = i + 1; j < n; ++j) off += K[i][j] * K[i][j];
+      diag += Ka(i, i) * Ka(i, i);
+      for (int j = i + 1; j < n; ++j) off += Ka(i, j) * Ka(i, j);
     }
     if (off < 1e-26 * diag) break;
     for (int p = 0; p < n; ++p)
       for (int q = p + 1; q < n; ++q) {
-        if (std::fabs(K[p][q]) < 1e-300) continue;
-        const double th = (K[q][q] - K[p][p]) / (2 * K[p][q]);
+        if (std::fabs(Ka(p, q)) < 1e-300) continue;
+        const double th = (Ka(q, q) - Ka(p, p)) / (2 * Ka(p, q));
         const double t = (th >= 0 ? 1 : -1) / (std::fabs(th) + std::sqrt(th * th + 1));
         const double cs = 1 / std::sqrt(t * t + 1), sn = t * cs;
         for (int k = 0; k < n; ++k) {
-          const double kp = K[k][p], kq = K[k][q];
-          K[k][p] = cs * kp - sn * kq;
-          K[k][q] = sn * kp + cs * kq;
+          const double kp = Ka(k, p), kq = Ka(k, q);
+          Ka(k, p) = cs * kp - sn * kq;
+          Ka(k, q) = sn * kp + cs * kq;
         }
         for (int k = 0; k < n; ++k) {
-          const double pk = K[p][k], qk = K[q][k];
-          K[p][k] = cs * pk - sn * qk;
-          K[q][k] = sn * pk + cs * qk;
+          const double pk = Ka(p, k), qk = Ka(q, k);
+          Ka(p, k) = cs * pk - sn * qk;
+          Ka(q, k) = sn * pk + cs * qk;
         }
-        for (int k = 0; k < n; ++k) {
-          const double vp = V[k][p], vq = V[k][q];
-          V[k][p] = cs * vp - sn * vq;
-          V[k][q] = sn * vp + cs * vq;
+        if constexpr (kVecs) {
+          for (int k = 0; k < n; ++k) {
+            const double vp = Va(k, p), vq = Va(k, q);
+            Va(k, p) = cs * vp - sn * vq;
+            Va(k, q) = sn * vp + cs * vq;
+          }
         }
       }
   }
   int idx[n];
   for (int i = 0; i < n; ++i) idx[i] = i;
-  std::sort(idx, idx + n, [&](int a, int b) { return K[a][a] < K[b][b]; });
+  std::sort(idx, idx + n, [&](int a, int b) {
+    const double ka = Ka(a, a), kb = Ka(b, b);
+    const bool af = std::isfinite(ka), bf = std::isfinite(kb);
+    if (af != bf) return af;
+    return af && ka < kb;
+  });
   // (The two rigid motions first.) The mode's shape x = R^-T y: its top displacement x[0].
   for (int m = 0; m < want; ++m) {
     const int e = idx[m + 2];
-    f[m] = std::sqrt(std::max(K[e][e], 0.0)) / (2 * kPi);
-    double x[n];
-    for (int i = n - 1; i >= 0; --i) {
-      double s = V[i][e];
-      for (int k = i + 1; k < n; ++k) s -= M[k][i] * x[k];
-      x[i] = s / M[i][i];
-    }
-    top[m] = std::fabs(x[0]);
-    // (Between two nodes, the element's own cubic: its ends' displacements and slopes.)
-    if constexpr (kShapes)
-    for (int i = 0; i < nAt; ++i) {
-      const double s = std::clamp(at[i] / h, 0.0, ne - 1e-9);
-      const int e0 = int(s);
-      const double u = s - e0, u2 = u * u, u3 = u2 * u;
-      const double w = (1 - 3 * u2 + 2 * u3) * x[2 * e0] + h * (u - 2 * u2 + u3) * x[2 * e0 + 1] +
-                       (3 * u2 - 2 * u3) * x[2 * e0 + 2] + h * (u3 - u2) * x[2 * e0 + 3];
-      phiAt[m * nAt + i] = x[0] < 0 ? -w : w;
+    const double lam = Ka(e, e);
+    f[m] = std::isfinite(lam) ? std::sqrt(std::max(lam, 0.0)) / (2 * kPi) : 0.0;
+    if constexpr (kVecs) {
+      double x[n];
+      for (int i = n - 1; i >= 0; --i) {
+        double s = Va(i, e);
+        for (int k = i + 1; k < n; ++k) s -= Ma(k, i) * x[k];
+        x[i] = s / Ma(i, i);
+      }
+      top[m] = std::fabs(x[0]);
+      // (Between two nodes, the element's own cubic: its ends' displacements and slopes.)
+      if constexpr (kShapes)
+        for (int i = 0; i < nAt; ++i) {
+          const double s = std::isfinite(at[i]) ? std::clamp(at[i] / h, 0.0, ne - 1e-9) : 0.0;
+          const int e0 = std::clamp(int(s), 0, ne - 1);
+          const double u = s - e0, u2 = u * u, u3 = u2 * u;
+          const double w = (1 - 3 * u2 + 2 * u3) * x[2 * e0] + h * (u - 2 * u2 + u3) * x[2 * e0 + 1] +
+                           (3 * u2 - 2 * u3) * x[2 * e0 + 2] + h * (u3 - u2) * x[2 * e0 + 3];
+          phiAt[m * nAt + i] = x[0] < 0 ? -w : w;
+        }
     }
   }
 }
 void tubeModes(double L, double D, double wall, double plug, double plugLen, int want, double* f, double* top) {
-  tubeModesT<false>(L, D, wall, plug, plugLen, want, f, top, nullptr, 0, nullptr);
+  tubeModesT<false, true>(L, D, wall, plug, plugLen, want, f, top, nullptr, 0, nullptr);
+}
+void tubeModesFreqOnly(double L, double D, double wall, double plug, double plugLen, int want, double* f) {
+  tubeModesT<false, false>(L, D, wall, plug, plugLen, want, f, nullptr, nullptr, 0, nullptr);
 }
 
 // A tube: brass, hung by a cord near its top, struck on the cap at its top. Its bending modes
@@ -528,10 +579,13 @@ struct TubeBody { double L = 0, M = 0, zc = 0, Ic = 0, Iz = 0, r = 0; };
 constexpr int kFeltAt = 6;
 constexpr double kFeltPos[kFeltAt] = {0.025, 0.035, 0.045, 0.12, 0.13, 0.14};
 void tubeKey(BarKey& k, double fs, double D, Rng& rng, TubeBody* body) {
-  static const double lossA = knob("PJ_BELLS_LOSS", 0.11), lossC = knob("PJ_BELLS_LOSSCUBE", 0.025);
-  static const double split = knob("PJ_BELLS_SPLIT", 1.0), axial = knob("PJ_BELLS_AXIAL", 0.1);
-  static const double rawK = knob("PJ_BELLS_RAWHIDE", 2e8), woodK = knob("PJ_BELLS_WOOD", 1.2e9);
-  static const double level = knob("PJ_BELLS_TUBELEVEL", 1.6), plugK = knob("PJ_BELLS_PLUG", 1.0);
+  const double lossA = knobFrom("PJ_BELLS_LOSS", 0.11, 0, false, "a tube loss (1/s)");
+  const double lossC = knobFrom("PJ_BELLS_LOSSCUBE", 0.025, 0, false, "a cubic tube loss (1/s)");
+  const double split = knob("PJ_BELLS_SPLIT", 1.0), axial = knob("PJ_BELLS_AXIAL", 0.1);
+  const double rawK = knobFrom("PJ_BELLS_RAWHIDE", 2e8, 0, true, "a rawhide stiffness (N/m^p)");
+  const double woodK = knobFrom("PJ_BELLS_WOOD", 1.2e9, 0, true, "a wood stiffness (N/m^p)");
+  const double level = knob("PJ_BELLS_TUBELEVEL", 1.6);
+  const double plugK = knobFrom("PJ_BELLS_PLUG", 1.0, 0, false, "a plug mass scale");
   const double E = 105e9, rho = 8500, nu = 0.34, G = E / (2 * (1 + nu)), kap = 0.53;
   const double wall = 0.05 * D, Di = D - 2 * wall, r2 = (D * D + Di * Di) / 16;
   const double A = kPi / 4 * (D * D - Di * Di), I = kPi / 64 * (D * D * D * D - Di * Di * Di * Di);
@@ -548,14 +602,14 @@ void tubeKey(BarKey& k, double fs, double D, Rng& rng, TubeBody* body) {
   for (int it = 0; it < 8; ++it) L *= std::sqrt(f4(L) / (2 * fs));
   double f[12], top[12];
   for (int it = 0; it < 2; ++it) {
-    tubeModes(L, D, wall, plug, plugLen, 12, f, top);
-    L *= std::sqrt(f[3] / (2 * fs));
+    tubeModesFreqOnly(L, D, wall, plug, plugLen, 12, f);
+    if (f[3] > 0) L *= std::sqrt(f[3] / (2 * fs));
   }
   // (The felt's shapes under it from the same solution, when the felt is built: PJ_BELLS_FELT or
   // PJ_BELLS_FELT_TOUCH; the plain solution otherwise, its rounding as before.)
-  static const bool shapes = knob("PJ_BELLS_FELT", 1) > 0 || knob("PJ_BELLS_FELT_TOUCH", 1) > 0;
+  const bool shapes = knob("PJ_BELLS_FELT", 1) > 0 || knob("PJ_BELLS_FELT_TOUCH", 1) > 0;
   double phi[12 * kFeltAt] = {};
-  if (shapes) tubeModesT<true>(L, D, wall, plug, plugLen, 12, f, top, kFeltPos, kFeltAt, phi);
+  if (shapes) tubeModesT<true, true>(L, D, wall, plug, plugLen, 12, f, top, kFeltPos, kFeltAt, phi);
   else tubeModes(L, D, wall, plug, plugLen, 12, f, top);
   const double M = rho * A * L + plug, mh = 0.15, tune = 2 * fs / f[3];
   {  // (its body as a rigid thing, for the swing: the plug a disc at the top)
@@ -625,9 +679,11 @@ void tubeKey(BarKey& k, double fs, double D, Rng& rng, TubeBody* body) {
 // (the small bells are thick). The hammer: a padded face and an iron one, heavier for a bigger
 // bell. Old-style tuning (PJ_BELLS_OLDSTYLE): the hum a little sharp, the prime flat.
 void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
-  static const double oldStyle = knob("PJ_BELLS_OLDSTYLE", 0), level = knob("PJ_BELLS_BELLLEVEL", 0.45);
-  static const double ring = knob("PJ_BELLS_BELLRING", 1.0), split = knob("PJ_BELLS_SPLIT", 1.0);
-  static const double padK = knob("PJ_BELLS_PADDED", 4e8), ironK = knob("PJ_BELLS_IRON", 1e10);
+  const double oldStyle = knob("PJ_BELLS_OLDSTYLE", 0), level = knob("PJ_BELLS_BELLLEVEL", 0.45);
+  const double ring = knobFrom("PJ_BELLS_BELLRING", 1.0, 0, true, "a bell ring time scale");
+  const double split = knob("PJ_BELLS_SPLIT", 1.0);
+  const double padK = knobFrom("PJ_BELLS_PADDED", 4e8, 0, true, "a padded stiffness (N/m^p)");
+  const double ironK = knobFrom("PJ_BELLS_IRON", 1e10, 0, true, "an iron stiffness (N/m^p)");
   double r[9] = {0.5, 1, 1.205, 1.5, 2, 3.008, 4.174, 5.472, 6.832};
   if (oldStyle > 0) { r[0] *= std::exp2(oldStyle * 150 / 1200.0); r[1] *= std::exp2(-oldStyle * 120 / 1200.0); }
   static const double lv[9] = {-10, -6, -6, -22, 0, -5, -8, -12, -16};
@@ -636,20 +692,13 @@ void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
   // (PJ_BELLS_CARILLON_CLAPPER, 1: above G5 a treble carillon clapper ball is 40-180 g of bare iron,
   // not 273 g; the old heavy clapper's 0.36 ms contact low-passed the nominal (2 f_s) and superquint
   // so small bells struck like a sine an octave low. 0: the old clapper mass and 3e9 stiffness.)
-  static const bool kCarClapper = knob("PJ_BELLS_CARILLON_CLAPPER", 1) > 0;
+  const bool kCarClapper = knob("PJ_BELLS_CARILLON_CLAPPER", 1) > 0;
   const double M = std::max(12.0, 2000 * std::pow(fs / 261.6, -3.0)), nrm = 1.5 / std::sqrt(0.25 * M);
   const double mh = carillon && kCarClapper
                         ? std::clamp(0.18 * std::pow(830.6 / fs, 1.2), 0.035, 0.25)
                         : std::clamp(1.5 * std::cbrt(M / 2000), 0.25, 6.0);
   const double size = std::pow(261.6 / fs, 0.8);
-  // (PJ_BELLS_ORDERS, 1: each partial's doublet heard by its own order round the bell, m = 2, 2, 3, 3, 4, 4,
-  // 5, 6, 7 nodal meridians (hum, prime, tierce, quint, nominal, superquint, octave nominal and above:
-  // Rossing & Perrin): struck at th from the bell's axes, heard from psi, the two directions cos and sin of
-  // m th and m psi, x sqrt 2 (the mean over the angles as before). Until 2026-12-05 every partial was heard
-  // as cos th + sin th, alike: a bell struck at -45 degrees to the listener had every partial in its null
-  // at once, its first 0.4 s 20-25 dB under its ring a second on (C2, D#2, E2, G#2), the doublets' slow
-  // beat bringing it up.)
-  static const bool orders = knob("PJ_BELLS_ORDERS", 1) > 0;
+  const bool orders = knob("PJ_BELLS_ORDERS", 1) > 0;
   static const int kOrder[9] = {2, 2, 3, 3, 4, 4, 5, 6, 7};
   Rng lr(streamSeed(Stream::kBellListenAngle, uint32_t(std::lround(12 * std::log2(fs / 8.1758)))));
   const double psi = 2 * kPi * lr.unit();
@@ -677,7 +726,7 @@ void castBellKey(BarKey& k, double fs, bool carillon, Rng& rng) {
   // or take 2 degrees (a hung bell's hammer or clapper meets it where it always does): +-0.035 rad.)
   k.thetaVary = orders ? 0.035 : 0.2;
   // (A carillon's clappers are bare iron: the soft face there a lighter touch of it.)
-  static const double carK = knob("PJ_BELLS_CARILLON", kCarClapper ? 1.5e10 : 3e9);
+  const double carK = knobFrom("PJ_BELLS_CARILLON", kCarClapper ? 1.5e10 : 3e9, 0, true, "a carillon clapper stiffness (N/m^p)");
   k.mallet = mh; k.K = carillon ? carK : padK; k.p = 1.5; k.hyst = carillon ? (kCarClapper ? 0.02 : 0.05) : 0.3;
   k.mallet2 = mh; k.K2 = ironK; k.p2 = 1.5; k.hyst2 = 0.02;
   k.knock[0] = k.knock[1] = 0;
@@ -702,10 +751,10 @@ BarDesign tubularBellsDesign() {
   // Dampers: a key's note-off brings the felt down unless the pedal (CC 64) holds them all off
   // (BarsPlayer::noteOff, setHold).
   d.dampers = true;
-  d.damperTime = knob("PJ_BELLS_DAMPER_TIME", 0.04);
-  const double damper = knob("PJ_BELLS_DAMPER", 20);
+  d.damperTime = knobFrom("PJ_BELLS_DAMPER_TIME", 0.04, 0, true, "a damper time (s)");
+  const double damper = knobFrom("PJ_BELLS_DAMPER", 20, 0, true, "a damper loss (1/s)");
   // The tubes' diameter (mm): 19.05 (3/4", as the recorded sets and the user's video), 31.8 or 38.1.
-  const double D = knob("PJ_BELLS_DIAMETER", 19.05) * 1e-3;
+  const double D = std::min(100.0, knobFrom("PJ_BELLS_DIAMETER", 19.05, 1.0, false, "a tube diameter (mm)")) * 1e-3;
   // The felt on a tube as it is (PJ_BELLS_FELT 1; 0: one law for every mode, as before): each mode
   // taken by how much it moves under the felt's strip (its mean square displacement there, from the
   // tube's own shapes), the felt's loss rising with frequency as before (sqrt(f / 500), 0.7 .. 2.5);
@@ -714,17 +763,17 @@ BarDesign tubularBellsDesign() {
   // longitudinal mode by the grip alone. Scaled so that the strike-note group (the 4th to the 6th
   // modes) of all the tubes is taken on the mean (of the log) as the old law took it.
   const bool feltShape = knob("PJ_BELLS_FELT", 1) > 0;
-  const double mu = knob("PJ_BELLS_FELT_MU", 0.4);
+  const double mu = knobFrom("PJ_BELLS_FELT_MU", 0.4, 0, true, "a felt friction share");
   // The felt's own sound as it meets a ringing tube (PJ_BELLS_FELT_TOUCH, 1; 0: silent): the bar
   // thrown onto the tubes by its spring (its share for one tube ~30 g at 0.4 m/s: 12 mN s, a soft
   // 5 ms half-sine through the felt) and the felt's fibres rubbing on the moving tube (a friction
   // force fluctuating by ~0.5 N rms at the full press: 2 N x 0.5 x 0.5) [est].
-  const double touch = knob("PJ_BELLS_FELT_TOUCH", 1.0);
+  const double touch = knobFrom("PJ_BELLS_FELT_TOUCH", 1.0, 0, false, "a felt touch scale");
   d.feltPush = 0.012 * touch;
   d.feltPulseT = 0.005;
   d.feltRub = 0.5 * touch;
   // The swing (PJ_BELLS_SWING, 1: as computed; 0: none).
-  const double swing = knob("PJ_BELLS_SWING", 1.0);
+  const double swing = knobFrom("PJ_BELLS_SWING", 1.0, 0, false, "a swing scale");
   d.feltHold = 4.0;  // (the felt pressed on holds the tube: its swing and twist gone in ~1.7 s) [est]
   Rng rng(streamSeed(Stream::kTubularBellsBuild));  // (a bare 1515 until 2026-12-05)
   TubeBody body[BarDesign::kMaxKeys];
@@ -749,18 +798,24 @@ BarDesign tubularBellsDesign() {
   if (feltShape) {
     double lnOld = 0, lnNew = 0;
     int n = 0;
-    for (int pass = 0; pass < 2; ++pass)
+    for (int pass = 0; pass < 2; ++pass) {
+      if (pass && n == 0) break;
+      const double scale = pass ? std::exp((lnOld - lnNew) / n) : 1.0;
       for (int i = kTubeLow - d.lowMidi; i <= kTubeHigh - d.lowMidi; ++i) {
         BarKey& k = d.key[i];
         const double c = std::cos(k.theta0), sn = std::sin(k.theta0);
-        const double scale = pass ? std::exp((lnOld - lnNew) / n) : 1.0;
         for (int m = 0; m < k.modes; ++m) {
           const double share = k.dir[m] == 0 ? c * c + mu * sn * sn : k.dir[m] == 1 ? sn * sn + mu * c * c : mu;
           const double law = std::clamp(std::sqrt(k.f1 * k.ratio[m] / 500), 0.7, 2.5), r = law * k.feltPhi2[m] * share;
-          if (pass) k.damp[m] = scale * r;
-          else if (m >= 6 && m < 12) { lnOld += std::log(damper * law); lnNew += std::log(r); ++n; }
+          if (pass) k.damp[m] = std::isfinite(scale * r) ? scale * r : k.damp[m];
+          else if (m >= 6 && m < 12 && r > 0 && std::isfinite(r)) {
+            lnOld += std::log(damper * law);
+            lnNew += std::log(r);
+            ++n;
+          }
         }
       }
+    }
   }
   // The swing (research/tubular_bells.md 5, 11 item 7). A tube hangs by a cord looped through a
   // hole 20 mm under its top and over a peg 40 mm above it; the blow at its top swings it as a
@@ -818,11 +873,13 @@ BarDesign musicBoxDesign() {
   d.micDist = 0.5;
   d.micApart = 0.2;
   d.speedLo = 0.5; d.speedHi = 1.5;  // (a pin bends every tooth much alike)
-  const double zeta = knob("PJ_MUSICBOX_LOSS", 8e-4), boxCorner = knob("PJ_MUSICBOX_BOX", 300), slip = knob("PJ_MUSICBOX_SLIP", 0.5e-3);
+  const double zeta = knobFrom("PJ_MUSICBOX_LOSS", 8e-4, 0, false, "a tooth loss");
+  const double boxCorner = knobFrom("PJ_MUSICBOX_BOX", 300, 0, true, "a box corner frequency (Hz)");
+  const double slip = knobFrom("PJ_MUSICBOX_SLIP", 0.5e-3, 0, false, "a pin slip time (s)");
   // A tooth clamped at its root: uniform 1 : 6.267 : 17.55 : 34.39; leaded bass teeth carry a tip
   // mass (mu ~ 0.25 at C4 tapering to 0 in the treble), lowering the fundamental more than the
   // overtones so their ratios rise to 1 : 7.208 : 21.41 : 43.42 (PJ_MUSICBOX_LEAD=1; 0: uniform).
-  static const bool kLead = knob("PJ_MUSICBOX_LEAD", 1) > 0;
+  const bool kLead = knob("PJ_MUSICBOX_LEAD", 1) > 0;
   for (int i = 0; i < d.keys; ++i) {
     BarKey& k = d.key[i];
     const double t = i / (d.keys - 1.0);
@@ -869,6 +926,75 @@ bool barDesignFor(const char* name, BarDesign* d) {
   return true;
 }
 
+namespace {
+std::string barEnvFingerprint(const char* name) {
+  static const char* const kCel[] = {"PJ_CEL_A4", "PJ_CEL_FELTLOSS", "PJ_CEL_STEELLOSS", "PJ_CEL_BOXLOSS",
+                                     "PJ_CEL_BOXDETUNE", "PJ_CEL_RING", "PJ_CEL_HARD", "PJ_CEL_OFFCENTRE",
+                                     "PJ_CEL_PLATE", "PJ_CEL_RESTRIKE", "PJ_CEL_RESTRIKE_TIME", "PJ_CEL_DAMPER",
+                                     "PJ_CEL_BOXTILT", "PJ_CEL_OVERTONEFLAT", "PJ_CEL_VOICING", "PJ_CEL_KNOCK", nullptr};
+  static const char* const kGlock[] = {"PJ_BARS_COMPUTED", "PJ_GLOCK_LOSS", "PJ_GLOCK_RAIL", "PJ_GLOCK_HARD",
+                                       "PJ_GLOCK_VELHARD", "PJ_GLOCK_MALLET", "PJ_GLOCK_TIMO", nullptr};
+  static const char* const kMar[] = {"PJ_BARS_COMPUTED", "PJ_MARIMBA_UNTUNED", "PJ_MARIMBA_HARD", "PJ_MARIMBA_LOSS",
+                                     "PJ_MARIMBA_TUBE", "PJ_MARIMBA_OVERTONE", "PJ_MARIMBA_COMPUTED",
+                                     "PJ_MARIMBA_VELHARD", "PJ_MARIMBA_TUBE_EVEN", nullptr};
+  static const char* const kXylo[] = {"PJ_BARS_COMPUTED", "PJ_XYLO_HARD", "PJ_XYLO_VELHARD", "PJ_XYLO_LOSS",
+                                      "PJ_XYLO_TUBE", "PJ_XYLO_OVERTONE", nullptr};
+  static const char* const kBells[] = {"PJ_BELLS_DYN", "PJ_BELLS_DAMPER_TIME", "PJ_BELLS_DAMPER", "PJ_BELLS_DIAMETER",
+                                       "PJ_BELLS_FELT", "PJ_BELLS_FELT_MU", "PJ_BELLS_FELT_TOUCH", "PJ_BELLS_SWING",
+                                       "PJ_BELLS_TWIST", "PJ_BELLS_CLICK", "PJ_BELLS_LOSS", "PJ_BELLS_LOSSCUBE",
+                                       "PJ_BELLS_SPLIT", "PJ_BELLS_AXIAL", "PJ_BELLS_RAWHIDE", "PJ_BELLS_WOOD",
+                                       "PJ_BELLS_TUBELEVEL", "PJ_BELLS_PLUG", "PJ_BELLS_OLDSTYLE", "PJ_BELLS_BELLLEVEL",
+                                       "PJ_BELLS_BELLRING", "PJ_BELLS_PADDED", "PJ_BELLS_IRON",
+                                       "PJ_BELLS_CARILLON_CLAPPER", "PJ_BELLS_ORDERS", "PJ_BELLS_CARILLON", nullptr};
+  static const char* const kMb[] = {"PJ_MUSICBOX_LOSS", "PJ_MUSICBOX_BOX", "PJ_MUSICBOX_SLIP", "PJ_MUSICBOX_LEAD",
+                                    "PJ_MUSICBOX_TICK", nullptr};
+  const char* const* vars = nullptr;
+  if (!std::strcmp(name, "celesta")) vars = kCel;
+  else if (!std::strcmp(name, "glockenspiel")) vars = kGlock;
+  else if (!std::strcmp(name, "marimba")) vars = kMar;
+  else if (!std::strcmp(name, "xylophone")) vars = kXylo;
+  else if (!std::strcmp(name, "tubular-bells")) vars = kBells;
+  else if (!std::strcmp(name, "music-box")) vars = kMb;
+  char buf[96];
+  std::snprintf(buf, sizeof buf, "%s|%.9g|%d|", name, concertPitchCents(), tunedToMaqam() ? 1 : 0);
+  std::string key(buf);
+  if (vars) {
+    for (int i = 0; vars[i]; ++i) {
+      const char* v = std::getenv(vars[i]);
+      if (v) {
+        key.append(vars[i]);
+        key.push_back('=');
+        key.append(v);
+        key.push_back(';');
+      }
+    }
+  }
+  return key;
+}
+}  // namespace
+
+std::shared_ptr<const BarDesign> barDesignShared(const char* name) {
+  if (!name) return nullptr;
+  if (std::strcmp(name, "celesta") != 0 && std::strcmp(name, "glockenspiel") != 0 &&
+      std::strcmp(name, "marimba") != 0 && std::strcmp(name, "xylophone") != 0 &&
+      std::strcmp(name, "tubular-bells") != 0 && std::strcmp(name, "music-box") != 0)
+    return nullptr;
+  const std::string key = barEnvFingerprint(name);
+  static std::mutex mu;
+  static std::map<std::string, std::shared_ptr<const BarDesign>> cache;
+  {
+    std::lock_guard<std::mutex> lock(mu);
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+  }
+  auto built = std::make_shared<BarDesign>();
+  if (!barDesignFor(name, built.get())) return nullptr;
+  std::lock_guard<std::mutex> lock(mu);
+  auto& slot = cache[key];
+  if (!slot) slot = built;
+  return slot;
+}
+
 // --- The engine.
 
 namespace {
@@ -888,7 +1014,10 @@ bool& charleoPlays() {
   return on;
 }
 
-Bars::Bars(double fs, const BarDesign& design) : d_(design), fs_(fs), dt_(1 / fs) {
+Bars::Bars(double fs, const BarDesign& design) : Bars(fs, std::make_shared<BarDesign>(design)) {}
+
+Bars::Bars(double fs, std::shared_ptr<const BarDesign> design)
+    : dPtr_(std::move(design)), d_(*dPtr_), fs_(fs), dt_(1 / fs) {
   n_ = std::min(d_.keys, kMaxKeys);
   // The charleo (the marimba de tecomates' and the Guatemalan and Chiapas marimba's voice): a membrane (pig gut,
   // once a spider's egg-sac silk) over a small hole at the foot of each resonator, waxed round its rim. The air
@@ -897,12 +1026,13 @@ Bars::Bars(double fs, const BarDesign& design) : d_(design), fs_(fs), dt_(1 / fs
   // note's own pitch, gone from a soft stroke and as the note dies. PJ_CHARLEO: 1 always, 0 never, -1 by the
   // piece (charleoPlays); PJ_CHARLEO_RIM: the air mode's swing at the rim; PJ_CHARLEO_OUT: its share of the sound.
   if (std::strcmp(d_.name, "marimba") == 0) {
-    static const double kOn = knob("PJ_CHARLEO", -1);
+    const double kOn = knob("PJ_CHARLEO", -1);
     charleo_ = kOn > 0 || (kOn < 0 && charleoPlays());
-    cRim_ = float(knob("PJ_CHARLEO_RIM", 1.2e-5));  // (at G4: a v30 stroke under it at C3 and nearly at G4, mezzo forte over it; a tube's own: x (f / 392)^-0.8, the bass's air swinging wider)
+    cRim_ = float(knobFrom("PJ_CHARLEO_RIM", 1.2e-5, 0, true, "a charleo rim amplitude"));
     cOut_ = float(knob("PJ_CHARLEO_OUT", 0.11));
-    cHard_ = float(knob("PJ_CHARLEO_HARD", 0.5));
-    cTune_ = float(knob("PJ_CHARLEO_TUNE", 1.35));
+    cHard_ = float(knobFrom("PJ_CHARLEO_HARD", 0.5, 0, false, "a charleo hardening"));
+    cTune_ = float(knobFrom("PJ_CHARLEO_TUNE", 1.35, 0, true, "a charleo tuning ratio"));
+    charleoPeak_ = charleo_ && knob("PJ_CHARLEO_PEAK", 0) > 0;
   }
   for (int i = 0; i < 4; ++i) {
     if (d_.knockF[i] <= 0) continue;
@@ -982,29 +1112,55 @@ void Bars::coefs(Key& k, const BarKey& b) {
   if (b.swing) swingCoefs(k, b);
 }
 
+void Bars::seed(unsigned s) {
+  seed_ = s;
+  rng_.reseed(s == 0 ? 2024ull : streamSeed(Stream::kBarsStrike, s));
+  feltRng_.reseed(s == 0 ? 2025ull : streamSeed(Stream::kBarsFelt, s));
+}
+
+void Bars::resetKey(int i) {
+  Key& k = key_[i];
+  const BarKey& b = d_.key[i];
+  std::fill(k.q, k.q + kModes + 1, 0.0f);
+  std::fill(k.v, k.v + kModes + 1, 0.0f);
+  k.hammerOn = false;
+  k.active = false;
+  k.quiet = 0;
+  k.tick = 0;
+  k.touchT = -1;
+  k.sx = k.sv = k.tq = k.tv = 0;
+  k.mx = k.mv = 0;
+  k.rub = k.dPrev = 0;
+  k.gA = k.gB = 1;
+  k.dgA = k.dgB = 0;
+  std::fill(k.line, k.line + 8, 0.0f);
+  k.linePos = 0;
+  k.at = clk_;
+  coefs(k, b);
+}
+
 void Bars::reset() {
+  clk_ = 0;
   for (int i = 0; i < n_; ++i) {
     Key& k = key_[i];
-    std::fill(k.q, k.q + kModes + 1, 0.0f);
-    std::fill(k.v, k.v + kModes + 1, 0.0f);
-    k.hammerOn = false;
-    k.active = false;
+    const BarKey& b = d_.key[i];
+    k.cents = 0;
+    for (int m = 0; m < k.nm; ++m) {
+      const double wr = 2 * kPi * b.f1 * b.ratio[m];
+      k.w2[m] = float(wr * wr);
+    }
+    k.damperWant = d_.dampers ? 1.0f : 0.0f;
     k.engage = k.damperWant;
-    k.touchT = -1;
-    k.sx = k.sv = k.tq = k.tv = 0;
-    k.mx = k.mv = 0;
-    k.rub = k.dPrev = 0;
-    k.gA = k.gB = 1;
-    k.dgA = k.dgB = 0;
-    std::fill(k.line, k.line + 8, 0.0f);
-    k.at = clk_;
-    coefs(k, d_.key[i]);
+    resetKey(i);
   }
   nActive_ = 0;
   prevL_ = prevR_ = side_ = 0;
   knockIn_ = 0;
   knockOn_ = false;
   for (Case& c : case_) c.x = c.v = 0;
+  charleoPk_ = 0;
+  charleoTk_ = 0;
+  seed(seed_);
 }
 
 void Bars::retune(int key, double cents) {
@@ -1021,13 +1177,16 @@ void Bars::retune(int key, double cents) {
 }
 
 void Bars::strike(int key, double speed, int face, double hardness) {
-  if (key < 0 || key >= n_) return;
+  if (key < 0 || key >= n_ || !(speed > 0) || !std::isfinite(speed)) return;
   Key& k = key_[key];
   const BarKey& b = d_.key[key];
   // The face that meets it.
   const bool second = face == 1 && b.mallet2 > 0;
-  k.mMass = float(second ? b.mallet2 : b.mallet);
-  k.mK = float((second ? b.K2 : b.K) * hardness);
+  const double mMass = second ? b.mallet2 : b.mallet;
+  const double mK = (second ? b.K2 : b.K) * hardness;
+  if (!b.pluck && (!(mK > 0) || !std::isfinite(mK) || !(mMass > 0) || !std::isfinite(mMass))) return;
+  k.mMass = float(mMass);
+  k.mK = float(mK);
   k.mP = float(second ? b.p2 : b.p);
   k.mHyst = float(second ? b.hyst2 : b.hyst);
   k.knockGain = float(b.knock[second ? 1 : 0]);
@@ -1045,14 +1204,23 @@ void Bars::strike(int key, double speed, int face, double hardness) {
     }
   for (int m = 0; m < k.nm; ++m) g += double(k.hit[m]) * k.hit[m];
   // (Still ringing: the mallet's felt, pressed into the moving piece, takes part of each mode's
-  // swing where that mode moves, before its own blow goes in.)
-  if (k.active && !b.pluck)
+  // swing where that mode moves, before its own blow goes in. Adjust prevL_/prevR_ by the instantaneous
+  // velocity jump so the output backward-difference differentiator does not emit an fs-scaled click.)
+  if (k.active && !b.pluck) {
+    float deltaY = 0;
     for (int m = 0; m < k.nm; ++m)
       if (b.restrikeLn[m] < 0) {
         const float left = float(std::exp(b.restrikeLn[m]));
+        const float oldV = k.v[m];
         k.q[m] *= left;
         k.v[m] *= left;
+        deltaY += k.rad[m] * (k.v[m] - oldV);
       }
+    if (!b.swing && deltaY != 0.0f) {
+      prevL_ += k.gainL * deltaY;
+      prevR_ += k.gainR * deltaY;
+    }
+  }
   k.rub = 0;
   if (b.swing) {
     // (its swing and twist caught up if it slept; this blow's miss of the axis: the twist's grip)
@@ -1069,8 +1237,19 @@ void Bars::strike(int key, double speed, int face, double hardness) {
     // Bent by the pin and let go: when a ringing tooth is caught again, the pin/damper absorbs
     // half its existing energy before snapping off (PJ_MUSICBOX_REPLUCK=1; 0: pure additive).
     static const bool kMbRepluck = knob("PJ_MUSICBOX_REPLUCK", 1) > 0;
-    if (kMbRepluck && wasActive)
-      for (int m = 0; m < k.nm; ++m) { k.q[m] *= 0.7f; k.v[m] *= 0.7f; }
+    if (kMbRepluck && wasActive) {
+      float deltaY = 0;
+      for (int m = 0; m < k.nm; ++m) {
+        const float oldV = k.v[m];
+        k.q[m] *= 0.7f;
+        k.v[m] *= 0.7f;
+        deltaY += k.rad[m] * (k.v[m] - oldV);
+      }
+      if (!b.swing && deltaY != 0.0f) {
+        prevL_ += k.gainL * deltaY;
+        prevR_ += k.gainR * deltaY;
+      }
+    }
     const double force = b.K * speed;
     for (int m = 0; m < k.nm; ++m) k.q[m] += float(k.hit[m] * force / k.w2[m]);
     knockIn_ += float(force * fs_ * 0.02);
@@ -1089,16 +1268,14 @@ void Bars::damper(int key, float depth) {
   if (key < 0 || key >= n_ || !d_.dampers) return;
   Key& k = key_[key];
   k.damperWant = std::clamp(depth, 0.0f, 1.0f);
-  if (!k.active && k.engage != k.damperWant) { k.engage = k.damperWant; coefs(k, d_.key[key]); }
-}
-
-static bool charleoPeak() {
-  static const bool k = knob("PJ_CHARLEO_PEAK", 0) > 0;  // (tests: the air modes' peak, to set PJ_CHARLEO_RIM by)
-  return k;
+  if (!k.active && k.engage != k.damperWant) {
+    if (d_.key[key].swing) catchUp(k, d_.key[key]);  // (its sleep so far by the felt as it was)
+    k.engage = k.damperWant; coefs(k, d_.key[key]); }
 }
 
 float Bars::sample() {
   float l = 0, r = 0;
+  float maxCharleoAir = 0;
   const float dt = float(dt_);
   for (int a = 0; a < nActive_; ++a) {
     const int ki = active_[a];
@@ -1115,21 +1292,42 @@ float Bars::sample() {
     }
     float f[kModes + 1] = {};
     // The mallet: what is between it and the piece (felt, yarn, a hard
-    // head), its force found for the end of the sample.
+    // head), its force found for the end of the sample by safeguarded Newton-Raphson.
     if (k.hammerOn) {
       float h = 0, hv = 0;
       for (int m = 0; m < k.nm; ++m) { h += k.hit[m] * k.q[m]; hv += k.hit[m] * k.v[m]; }
       const double free = (h - k.hz) + dt_ * (hv - k.hv);
       double force = 0, d = 0;
       if (free > 0) {
-        double lo = 0, hi = free;
         const double hyst = 1 + k.mHyst * std::clamp((free - k.dPrev) / dt_, -2.0, 6.0);
-        const double K = k.mK, P = k.mP;
-        for (int it = 0; it < 34; ++it) {
-          d = 0.5 * (lo + hi);
-          if (d + k.G * K * fastPow(d, P) * hyst > free) hi = d; else lo = d;
+        const double K = k.mK, P = k.mP, c = k.G * K * hyst;
+        if (c > 0 && std::isfinite(c)) {
+          const bool p15 = P == 1.5, p25 = P == 2.5;
+          auto powP = [&](double x) {
+            if (p15) return x * std::sqrt(x);
+            if (p25) return x * x * std::sqrt(x);
+            return fastPow(x, P);
+          };
+          auto powPm1 = [&](double x) {
+            if (p15) return std::sqrt(x);
+            if (p25) return x * std::sqrt(x);
+            return fastPow(x, P - 1.0);
+          };
+          double lo = 0.0, hi = free;
+          d = (k.dPrev > 0.0f && double(k.dPrev) < free) ? double(k.dPrev) : 0.5 * free;
+          const double tol = 1e-11 * free;
+          for (int it = 0; it < 24; ++it) {
+            const double dp = powP(d);
+            const double fval = d + c * dp - free;
+            if (fval > 0.0) hi = d;
+            else lo = d;
+            if (hi - lo <= tol || std::fabs(fval) <= tol) break;
+            const double df = 1.0 + c * P * powPm1(d);
+            const double next = df > 0.0 ? d - fval / df : 0.5 * (lo + hi);
+            d = (next > lo && next < hi) ? next : 0.5 * (lo + hi);
+          }
+          force = std::max(0.0, K * powP(d) * hyst);
         }
-        force = std::max(0.0, K * fastPow(d, P) * hyst);
       }
       k.dPrev = float(d);
       knockIn_ += float(force) * k.knockGain;
@@ -1201,8 +1399,8 @@ float Bars::sample() {
         yd[2] += k.radD[2][m] * k.v[m];
       }
       double x = k.sx, v = k.sv;
-      k.sx = k.s11 * x + k.s12 * v;
-      k.sv = k.s21 * x + k.s22 * v;
+      k.sx = std::clamp(k.s11 * x + k.s12 * v, -0.5, 0.5);
+      k.sv = std::clamp(k.s21 * x + k.s22 * v, -10.0, 10.0);
       x = k.tq; v = k.tv;
       k.tq = k.t11 * x + k.t12 * v;
       k.tv = k.t21 * x + k.t22 * v;
@@ -1217,7 +1415,7 @@ float Bars::sample() {
         k.gB += k.dgB;
       }
       const float ys = yd[2] + k.gA * yd[0] + k.gB * yd[1];
-      // (the way: 2.5 samples and the swing's, read by a 6-point Lagrange; the strength by the distance)
+      // (the way: 2.5 samples and the swing's, read by a 6-point Lagrange; the strength by the distance, clamped away from pole)
       const double near = b.swToward * b.swCm * k.sx;  // (m towards the listener)
       const double D = 2.5 + std::clamp(-near / 343.0 * fs_, -1.5, 1.5);
       k.linePos = (k.linePos + 1) & 7;
@@ -1231,7 +1429,8 @@ float Bars::sample() {
         acc += pre[j] * post * kDen[j] * k.line[(k.linePos - j) & 7];
         post *= D - j;
       }
-      y = float(acc / (1 - near / d_.micDist));
+      const double nearRatio = std::clamp(near / d_.micDist, -0.5, 0.5);
+      y = float(acc / (1.0 - nearRatio));
     }
     if (b.resonator) {
       const int m = kModes;
@@ -1240,25 +1439,27 @@ float Bars::sample() {
       k.v[m] = k.a21[m] * q + k.a22[m] * v;
       y += k.rad[m] * k.v[m];
       if (charleo_) {
-        // (two half steps a sample, semi-implicit; the rim a stiff one-sided spring, its stiffness held
-        // under the step's limit; x in the air mode's units, the rim at -cRim_)
+        // (two half steps a sample, semi-implicit; the rim a stiff one-sided spring, both cubic and rim
+        // stiffnesses held under the semi-implicit Euler stability limit 0.8 / h^2)
         const float w = float(2 * kPi * b.resF) * cTune_, w2 = w * w, R = k.cRim, h = 0.5f * dt;
-        const float wc2 = std::min(25 * w2, float(0.8 / (h * h)));
+        const float kMax = 0.8f / (h * h);
+        const float wc2 = std::min(25 * w2, kMax);
         for (int s2 = 0; s2 < 2; ++s2) {
           const float x = k.mx, xr = x / R;
-          float acc = w2 * (k.q[m] - x - cHard_ * x * xr * xr) - 2 * cZeta_ * w * k.mv;
+          const float kEff = std::min(w2 * (1.0f + cHard_ * xr * xr), kMax);
+          float acc = w2 * k.q[m] - kEff * x - 2 * cZeta_ * w * k.mv;
           if (x < -R) acc += wc2 * (-R - x) - 0.3f * std::sqrt(wc2) * std::min(0.0f, k.mv);
           k.mv += h * acc;
           k.mx += h * k.mv;
         }
         y += cOut_ * k.rad[m] * k.mv;
-        if (charleoPeak()) {
-          static thread_local float pk = 0;
-          static thread_local long long tk = 0;
-          pk = std::max(pk, std::fabs(k.q[m]));
-          if (++tk > (long long)(0.25 * fs_)) { std::fprintf(stderr, "charleo air peak %.4g\n", pk); pk = 0; tk = 0; }
-        }
+        if (charleoPeak_) maxCharleoAir = std::max(maxCharleoAir, std::fabs(k.q[m]) / k.cRim);
       }
+    }
+    if (!std::isfinite(y)) {
+      resetKey(ki);
+      active_[a--] = active_[--nActive_];
+      continue;
     }
     l += k.gainL * y;
     r += k.gainR * y;
@@ -1273,6 +1474,14 @@ float Bars::sample() {
         std::fill(k.line, k.line + 8, 0.0f);
       }
       active_[a--] = active_[--nActive_];
+    }
+  }
+  if (charleoPeak_) {
+    charleoPk_ = std::max(charleoPk_, maxCharleoAir);
+    if (++charleoTk_ > (long long)(0.25 * fs_)) {
+      std::fprintf(stderr, "charleo air peak/rim %.4g\n", charleoPk_);
+      charleoPk_ = 0;
+      charleoTk_ = 0;
     }
   }
   ++clk_;
@@ -1294,7 +1503,11 @@ float Bars::sample() {
   prevL_ = l; prevR_ = r;
   side_ = 0.5f * (outL - outR);
   const float mono = 0.5f * (outL + outR);
-  if (!std::isfinite(mono)) { reset(); return 0; }
+  if (!std::isfinite(mono)) {
+    std::fprintf(stderr, "%s: Bars::sample() non-finite output: resetting voice\n", d_.name);
+    reset();
+    return 0;
+  }
   return mono;
 }
 

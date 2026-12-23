@@ -2,6 +2,7 @@
 // research/harp.md): the model (harp.h) behind the Tube and Performer interfaces, and the harpist.
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include "harp.h"
@@ -78,21 +79,21 @@ class HarpPlayer : public Performer {
   void noteOff(int midi) override;
   void render(float* out, int n) override;
   void setHold(bool h) override;
-  void seed(unsigned s) override { rng_.reseed((uint64_t(4703) << 32) | s); }
+  void seed(unsigned s) override { rng_.reseed((std::uint64_t(4703) << 32) | s); }
 
   // For tests: which string a key went to and its pedal; whether the last gesture was a gliss.
-  int stringOf(int midi) const { return keyString_[midi]; }
+  int stringOf(int midi) const { return midi >= 0 && midi < 128 ? keyString_[midi] : -1; }
 
  private:
   double ur();
   void play();
   int choose(int midi, const std::vector<int>& taken, int* pos);
-  double setPedal(int letter, int pos, int except);
+  double setPedal(int letter, int pos, int except, double targetAt);
   int target(int letter) const { return tgt_[letter]; }
   int soundsAs(int s) const { return Harp::natural(s) + (Harp::hasDiscs(s) ? tgt_[s % 7] : 0); }
   void dampStrings(int below, double rate, double minEnergy, int except = -1);
   HarpModel& m_;
-  Rng rng_{4703};
+  Rng rng_{std::uint64_t(4703) << 32};
   double now_ = 0;
   struct Asked { int midi, velocity; };
   std::vector<Asked> asked_;
@@ -103,12 +104,14 @@ class HarpPlayer : public Performer {
   // (-play: the keys come early by the harp's lead (noteLead, PJ_HARP_LEAD): the plucks, the keys let go and the left
   // hand's stopping of the old bass wait it out, a rolled chord less; live none)
   double lead() const;
-  struct Off { double at; int midi; };
+  struct Off { double at; int midi; std::uint64_t gen; };
   std::vector<Off> offs_;
   struct Stop { double at; int string; double plucked; };
   std::vector<Stop> stops_;  // (the old bass stopped as the new chord sounds; not if plucked again since)
-  void keyUp(int midi);
+  void keyUp(int midi, std::uint64_t gen = 0);
   int keyString_[128];
+  std::uint64_t keyGen_[128] = {};
+  std::uint64_t nextGen_ = 1;
   int heldBy_[Harp::kStrings];       // the key holding each string (-1: none)
   double pluckedAt_[Harp::kStrings];
   int pluckedPitch_[Harp::kStrings];
@@ -143,6 +146,11 @@ class HarpPlayer : public Performer {
   bool stopShort() const;
   bool keyed_ = false;   // the pedals set to the song's key
   bool verbose_ = false;
+  bool paper_ = false;   // PJ_HARP_PAPER: paper woven through strings (preserved across lifts & sustain)
+  bool feet_ = true, spell_ = true;
+  double foot_ = 0.25, footMin_ = 0.12, footLate_ = 0.05;
+  int energyStr_ = -1;   // validated PJ_HARP_ENERGY string index (-1: off)
+  double energyNext_ = 0.1;
   int lastStr_ = -1;     // most recently plucked disc-equipped string (for pedal glissando)
 };
 

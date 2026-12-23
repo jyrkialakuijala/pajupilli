@@ -1,0 +1,62 @@
+# The lens reviews still to do, one a family of close variants, in order: FAMILY: its instruments (tools/lensmarathon.py --family; +FILE: a source
+# over the size limit, or that does not name them, read too).
+bass: bass
+bass-clarinet: bass-clarinet clarinet clarinet-a eb-clarinet oehler-clarinet classical-clarinet
+bass-ocarina: bass-ocarina ocarina soprano-ocarina
+bassoon: bassoon french-bassoon contrabassoon
+bass-recorder: bass-recorder recorder soprano-recorder tenor-recorder +flute.cc
+bell-tree: bell-tree jingle-bell tinkle-bell
+bongo: bongo conga timbale darbuka
+bottle: bottle panflute shakuhachi +flute.cc +tube.cc
+brass-section: brass-section
+bright-piano: bright-piano grand-piano upright-piano honky-tonk electric-grand +piano.cc
+brush-snare: brush-snare concert-snare stick-snare
+cabasa: cabasa caxixi maracas shaker tambourine guiro charrasca vibraslap
+celesta: celesta glockenspiel music-box
+cello: cello viola classical-viola violin fiddle kontra fiddle-waveguide +bassinst.cc
+choir: choir choir-pad voice-oohs synth-voice
+voice-lead: voice-lead +jazzsinger.cc
+claves: claves hand-clap wood-blocks woodblock cuica surdo
+clavi: clavi clavi-early clavi-late
+concert-bass-drum: concert-bass-drum jazz-kick jazz-kick-16 jazz-kick-20 jazz-kick-22 studio-kick
+contrabass: contrabass double-bass +bassinst.cc
+cowbell: cowbell triangle small-triangle large-triangle
+crash-cymbal: crash-cymbal crash-cymbal-2 china-cymbal splash-cymbal suspended-cymbal clash-cymbals ride-cymbal ride-cymbal-2 reverse-cymbal tam-tam
+drawbar-organ: drawbar-organ percussive-organ rock-organ tonewheel-upper-manual tonewheel-lower-manual tonewheel-pedal
+duduk: duduk
+dulcimer: dulcimer
+electric-bass: electric-bass pick-bass fretless-bass slap-bass-1 slap-bass-2 +ebass.cc
+electric-piano-1: electric-piano-1 electric-piano-2 electric-piano-reed
+electronic-kit: electronic-kit tr-909 synth-drum
+english-horn: english-horn oboe wiener-oboe
+flute: flute flute-c piccolo +tube.cc
+fx-atmosphere: fx-atmosphere fx-brightness fx-crystal fx-echoes fx-goblins fx-rain fx-sci-fi fx-soundtrack
+guitar: nylon-guitar steel-guitar flamenco-guitar guitar-harmonics fret-noise
+electric-guitar: clean-guitar jazz-guitar muted-guitar overdriven-guitar distortion-guitar slide-guitar
+harmonica: harmonica blues-harmonica reed-organ
+harp: harp
+harpsichord: harpsichord harpsichord-8 harpsichord-full
+hi-hat: hi-hat +rideplan.cc
+horn: horn double-horn wiener-horn
+kalimba: kalimba mbira +modalinst.cc
+koto: koto shamisen sitar +modalinst.cc
+lead: lead-calliope lead-charang lead-chiff lead-fifths lead-fusion lead-fusion-hot lead-saw lead-square lead-voice +lead.cc
+marimba: marimba xylophone vibraphone vibraphone-25r
+orchestra-hit: orchestra-hit
+organ: organ organ-88 organ-crescendo principal-8 gedackt-8 rohrgedackt-8 gedackt-rohrgedackt +organ.cc
+pad: pad-bowed pad-choir pad-halo pad-metallic pad-new-age pad-polysynth pad-sweep pad-warm +lead.cc
+sax: soprano-sax tenor-sax +reed.cc +saxwall.cc
+shawm: shawm shehnai
+sound-effects: bird-tweet breath-noise gunshot helicopter seashore telephone +modalinst.cc +sfx.cc
+steel-drums: steel-drums +modalinst.cc
+strings: slow-strings strings tremolo-strings pizzicato-strings synth-strings-1 synth-strings-2
+synth-bass: synth-bass-1 synth-bass-1-clean synth-bass-2 synth-bass-2-clean +lead.cc
+synth-brass: synth-brass-1 synth-brass-2 +lead.cc
+taiko: taiko +modalinst.cc
+timpani: timpani
+tom: tom-10 tom-12 tom-13 tom-14 tom-16 tom-16-low melodic-tom melodic-tom-circuit
+trombone: trombone german-trombone
+trumpet: trumpet muted-trumpet rotary-trumpet rotary-trumpet-c
+tuba: tuba f-tuba
+tubular-bells: tubular-bells
+whistle: whistle whistle-c low-whistle pea-whistle +flute.cc

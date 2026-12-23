@@ -53,9 +53,10 @@ class ModalModel : public Tube {
 
   // The instrument's own data (set by its builder, used by its player).
   struct Str {
-    double f0 = 110, L = 0.65, T = 60, mu = 1e-3;  // open frequency, length (m), tension (N), mass/length (kg/m)
-    double pluckAt = 0.15;                          // share of the length from the bridge
-    int vib = 0;                                    // its vibrator
+    double f0 = 110, fNom = 0, L = 0.65, T = 60, mu = 1e-3;  // physical open freq, nominal open freq (if pre-compensated), length (m), tension (N), mass/length (kg/m)
+    double pluckAt = 0.15;                                   // share of the length from the bridge
+    int vib = 0;                                             // its vibrator
+    int openMidi = -1;                                       // open MIDI key (for koto/banjo; avoids f0/440 reverse-computation)
     // How it was made (to make it again, stopped shorter): inharmonicity,
     // modes, losses, the two directions' split, y only; its obstacles (from
     // the bridge: x, width, height, stiffness).
@@ -112,6 +113,7 @@ class ModalModel : public Tube {
     double vel = 0, velTo = 0, press = 0, pressTo = 0;  // bow speed (STK units) and pressure 0..1
     float lp = 0, damp = 0.995f;                         // the bridge's reflection filter; the reflections' loss
     bool active = false;
+    int quiet = 0;                                       // quiet samples since bow lifted (for asleep() recovery)
     float step(float* bridgeForce);
   };
   Bowed bowed[4];
@@ -139,8 +141,12 @@ class ModalModel : public Tube {
   double dezeA_[2][2] = {{0, 0}, {0, 0}};
   double dezeZ_[2][2] = {{0, 0}, {0, 0}};
   double mbiraCents_[12] = {};
+  bool hasMbiraTuning_ = false;
+  double mbiraPk_ = 0, mbiraTk_ = 0;
  public:
   double mbiraCents(int midi) const { return mbiraCents_[((midi % 12) + 12) % 12]; }
+  bool hasMbiraTuning() const { return hasMbiraTuning_; }
+  bool hasRattle() const { return rattle_ != nullptr; }
  private:
   std::vector<float> side_, sideOut_;
   std::vector<float> partPlace_;
@@ -159,6 +165,7 @@ class ModalPlayer : public Performer {
   // file's velocity alone chooses: the row's +-10 dB would have changed the swell's colour.)
   bool voicesKeys() const override { return m_.type() == ModalModel::kRevCymbal && m_.revLayers > 1; }
   void voiceKey(int midi, double db) override { revKeyDb_[midi & 127] = db; }
+  void rawVelocity(int vel) override { revRawVel_ = vel; }
   void render(float* out, int n) override;
   void setHold(bool h) override;
   // The vibraphone's damper bar by the pedal's depth (half pedalling: the bar resting lightly on
@@ -177,7 +184,7 @@ class ModalPlayer : public Performer {
   // (s, the song's clock), the swell's length to its peak (s), so that it peaks and is cut on the downbeat or the
   // note's end it leads into. A note not in the plan swells as before (2.2 s, faster for higher keys).
   struct RevSwell { double on, swell; };
-  void setRevPlan(const std::vector<RevSwell>& plan) { revPlan_ = plan; }
+  void setRevPlan(const std::vector<RevSwell>& plan) { revPlan_ = plan; revPlanAt_ = 0; }
   // (-play) The koto's ji through the piece (src/kotoplan.h): each string moved to its planned
   // pitch when next plucked. Empty: the hirajoshi on D (live).
   void setKotoPlan(const KotoPlan& plan);
@@ -190,6 +197,10 @@ class ModalPlayer : public Performer {
 
  private:
   double revKeyDb_[128] = {};         // (the reverse cymbal: each key's level, dB)
+  int revRawVel_ = -1;                // (unremapped file velocity for next reverse-cymbal noteOn)
+  std::size_t revPlanAt_ = 0;
+  double glideUntil_[ModalSet::kMaxVib] = {};  // active timed-glide deadline (clock_ s) so bend/vibrato does not abort it
+  double wheelHoldCents() const;      // held pitch-wheel cents for sitar/koto/banjo/shamisen
   int pickString(int midi) const;    // fretted/stopped strings: the string for a key
   int nextInPool();                  // struck things: the next vibrator
   ModalModel& m_;
@@ -227,6 +238,7 @@ class ModalPlayer : public Performer {
   double tookAt_[ModalSet::kMaxVib] = {};  // (when nextInPool() gave it, 1 s on: 0 never)
   bool hold_ = false;
   bool held_[128] = {};
+  bool pendingOff_[128] = {};  // deferred noteOff while hold_ is active (covers sfx and reverse-cymbal too)
   double bend_ = 0, clock_ = 0;
   VibWheel vib_;  // the fiddle's vibrato (vibwheel.h)
   double fanPh_ = 0;  // the vibraphone's fan shaft (rad)
@@ -239,7 +251,7 @@ class ModalPlayer : public Performer {
   double barDamp() const;
   static constexpr double kMotorGlide = 1.0;
   std::vector<MotorStep> motor_;
-  std::vector<double> motorTh_, motorCorr_;
+  std::vector<double> motorTh_, motorCorr_, motorFrom_;
   size_t motorAt_ = 0;
   double motorAngle(double t);
   // The koto (research/koto_expressive.md): the plan and where in it; each string's open pitch now

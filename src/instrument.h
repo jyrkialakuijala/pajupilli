@@ -1,6 +1,7 @@
-// The instruments: the flute family (resized concert flutes, src/flute.cc) and
-// instruments described by a Design (src/designs.cc): a bore profile, tone holes,
-// fingerings and an excitation (a jet from a duct or the lips, or a reed).
+// The instruments. The winds: the flute family (resized concert flutes, src/flute.cc) and those described by a Design
+// (src/designs.cc): a bore profile, tone holes, fingerings and an excitation (a jet from a duct or the lips, or a reed).
+// The rest (strings, drums, keyboards, circuits, voices) by name alone: their models are their own files'
+// (Voice::makeModel chooses). And what -play asks of any of them: levels, velocities, how early they start.
 #pragma once
 
 #include <string>
@@ -16,13 +17,16 @@ enum class Kind {
   kDoubleReed, // a double reed: oboe, bassoon, duduk, shawm
   kLip,        // the lips buzzing in a cup mouthpiece: horn (src/brass.cc)
   kCircuit,    // an analog circuit: the synth leads (src/lead.cc)
-  kString,     // plucked strings on a body: the double bass (src/bass.cc)
+  kString,     // a model of its own with one voice for all its keys, chosen by name: strings first (src/bass.cc), and pianos,
+               // organs, drums, choirs, sections, effects
   kModal       // modes of strings, tines, bells, heads: the ethnic and percussive families (src/modal.cc)
 };
 
 struct NoteInfo {
-  const char* holes;  // hole 1 .. n, 'o' open, 'x' closed, 'h' half-holed, '1'..'9' tenths open; left out: open
-  int harmonic;       // which resonance of the fingering sounds (1, 2, 3, ...)
+  const char* holes;  // exact length nHoles (Boehm flute: +1 optional 17th B-foot C hole on C4..C7), 'o' open, 'x' closed, 'h' half-holed, '1'..'9' tenths open
+  int harmonic;       // which resonance of the fingering sounds (1..9 woodwinds; 1..16 brass). Where a fingering is shaded or vented its
+                      // resonances do not count off so plainly, and the top rows' numbers are the register's: the player reads
+                      // them only for the first or a higher one, and whether one note's is higher than another's
   // An instrument's own note (the shakuhachi's open fingerings and their
   // overblown octaves): played with the lips at rest and the breath as it
   // comes, at the pitch the bore gives, not lipped to equal temperament.
@@ -49,6 +53,8 @@ struct HoleDef { double x, d, t, padH, cup; int flags; };
 // none) over the body; len from the top to the closed end (mm).
 struct PipeDef { int midi; double len, d, neck = 0, neckD = 0; };
 
+// (ReedParams, JetParams and LipParams are filled by position, src/designs.cc and src/brass.cc: a new field goes at the end, with
+// a default, never between two; checkDesignRanges holds each of a reed's and a jet's to what it may be.)
 // A reed: Bernoulli flow through the slit, the reed a damped mass-spring.
 struct ReedParams {
   double width;   // slit width (m)
@@ -57,7 +63,8 @@ struct ReedParams {
   double fr, qr;  // resonance (Hz) and damping (1 / Q) with the lips on it
   double sr;      // area the reed sweeps (m^2): flow from its motion
   double psi;     // double reed: head loss in the reed's duct, in units of its
-  double sd;      //   area sd (m^2) (0: a single reed)
+  double sd;      //   area sd (m^2) (0: a single reed). (psi is 0 in every design: the duct's loss is off, PJ_REEDPSI
+                  //   tries it, and sd then only marks the double reeds)
   double press;   // mezzo-forte mouth pressure at the lowest note (Pa)
   double pressHi; // ... at the top of the range (Pa)
   double vib;     // vibrato: from the breath (oboe, bassoon), or the jaw (sax): 0..1; -1: played straight (the
@@ -99,6 +106,12 @@ struct ReedParams {
   // 1; src/reed.cc). The soprano's 0, driven whole: scaled, its D#6 and E6 found softer lips and fell an octave in 6
   // and 9 of 28 ways (re-tongued, slurred into); whole, 1 each.
   double voiceHiss = -1;
+  // The player's mouth behind the reed, x the usual volume: a small instrument's player holds the tongue higher. The
+  // E flat clarinet's 0.56, as its bore's area to the B flat's: with the usual mouth ten of its top twelve notes did not speak.
+  double mouth = 1;
+  // The voiced notes' softest breath, a share of the dynamics (0: the family's, PJ_REED_VOICEFLOOR, PJ_CLAR_VOICEFLOOR;
+  // ReedPlayer::voicedLo). The E flat clarinet's 0.85: at the family's 0.6 its written E6 and F#6 fell to a third of the note.
+  double voiceFloor = 0;
 };
 
 // A duct or the lips at an open end: the jet and the window it crosses.
@@ -175,7 +188,9 @@ struct Design {
   const HoleDef* holes;
   int nHoles;
   const NoteInfo* notes;  // written lo..hi
-  double excite;          // the window centre or the reed, mm from the top
+  double excite;          // the window centre or the reed, mm from the top. A reed's and a duct's: half a cell of the model's line at
+                          // the rate the instrument was made at, c / (2 fs), where the exciter couples (a scaled size's its parent's
+                          // x its factor, whatever its rate): not a measure of the instrument. The Baroque flute's is one.
   double end;             // the open (or stopped) end, mm from the top
   bool closedEnd;         // stopped pipe / vessel
   const PipeDef* pipes;   // a pan flute: one pipe per note (holes unused)
@@ -245,22 +260,27 @@ bool silentBeforeKey(const Instrument& in);
 
 // By name; nullptr if unknown.
 const Instrument* findInstrument(const std::string& name);
-// The name whose measured rows (levels, velocity and key curves, slurs) an instrument takes: its
-// own, or another's of the same construction until its own are measured (the fiddle the violin's).
+// The name whose measured rows (levels, velocity and key curves, slurs) an instrument takes: its own; another's of the same
+// construction under another name (the fiddle the violin's); or, until its own are measured, a near one's of another bore
+// (the rotary C trumpet the trumpet's, the F tuba the tuba's), for which those rows were never measured. Not its
+// fingerings, which go by its design.
 const char* calibName(const char* inst);
 // The same instrument for a brass section's seat: plainLips set (one copy each, kept for the run).
 const Instrument& plainLips(const Instrument& inst);
 double levelTrim(const Instrument& inst);  // the factor that brings it to the common loudness
 double gmLevelDb(const char* inst);       // -play: its GM program's level against the piano, over that (dB)
 // (-play) A MIDI file's velocity as loudness: the gain (dB, 0 at velocity 90,
-// where the levels are trimmed) that puts this instrument's own response to
+// where the levels are trimmed, but the saxes', the English horn's, the clarinet's and the bassoon's rows, 0.6 to 2.4 dB
+// under it there: velgain_data.h) that puts this instrument's own response to
 // velocity on General MIDI's curve (tools/velcurve.py).
-// key: the note's (-1: none), for its place on the keyboard: each key at the SoundFonts' level
-// against the instrument's others (gmKeyDb).
+// key: the note's (-1: none), for its place on the keyboard: gmKeyDb's is added. Not given whole: the two together
+// are held at +6 dB; the GM synth basses 1 and 2, lead-square and lead-saw get 0.35 of the velocity's (the rest is
+// their filter's); a bagpipe's is its velocity 100's, whatever the key's (PJ_BAGPIPE_FLAT_VEL).
 double velocityGainDb(const Instrument& inst, int velocity, int key = -1);
 int velocityByDb(int velocity, double db);  // (the velocity db louder on General MIDI's curve, 1..127)
-// (-play) Each key's level against the instrument's others where the SoundFonts have it (dB,
-// src/gmkeys_data.h: tools/gmcompare.py keys --emit). PJ_NOGMKEYS=1: none.
+// (-play) What the player asks of a key against the instrument's others (dB, src/gmkeys_data.h, whose header tells the
+// kinds of rows: the SoundFonts' shape, a correction of the model toward it, a piano's evening). Edited by hand: do
+// not emit it again over the file. PJ_NOGMKEYS=1: none.
 double gmKeyDb(const Instrument& inst, int key);
 // Whether that is a gain on the voice (a voice a note: winds, synths; a
 // one-line bowed string) or, for one voice sounding every key (a piano's,
@@ -273,9 +293,17 @@ bool velocityAsGain(const Instrument& inst);
 // PJ_PIZZ_FILE, the fretless and slap basses, the brass section, the tambourine,
 // the harp: each by its own knob, told there). A file player that sends such notes that much early sets
 // noteLeadsApplied() = true; the player then lands its sound that much after
-// the note it gets. Live: 0, nothing early.
+// the note it gets. The same answer live, when nothing comes early: ask noteLeadsApplied() too.
 double noteLead(const Instrument& inst);
-bool& noteLeadsApplied();
+bool noteLeadsApplied();
+void setNoteLeadsApplied(bool on);
+struct ScopedNoteLeads {
+  bool prev;
+  explicit ScopedNoteLeads(bool on) : prev(noteLeadsApplied()) { setNoteLeadsApplied(on); }
+  ~ScopedNoteLeads() { setNoteLeadsApplied(prev); }
+  ScopedNoteLeads(const ScopedNoteLeads&) = delete;
+  ScopedNoteLeads& operator=(const ScopedNoteLeads&) = delete;
+};
 // (-play) A bowed key let go quickly is a short stroke, a staccato or a spiccato, as a file means it
 // (General MIDI has its own pizzicato, program 46, and the switch, CC 80: Performer::setPizzicato).
 // PJ_PIZZ_FILE=1: a file's short keys plucked, every key PJ_PIZZ_MS late for it, as before 2026-12-03.
@@ -289,7 +317,7 @@ bool liveBowsShortKeys();
 bool bowsShortKeys();
 // (-play) How long before its note an instrument's player plays key at velocity, its sound early too
 // (s), so that it is heard on the beat: the basses (each its own equation: a double bassist 33 .. 19 ms,
-// an electric one 8 .. 0) and the pianos (not the electric grand: E1 26 ms at the softest, a half at 64, a
+// an electric one 8 .. 0, with a pick 13 .. 0; the bass drums 6) and the pianos (not the electric grand: E1 26 ms at the softest, a half at 64, a
 // quarter at 127, halving an octave). Unlike noteLead, nothing waits it out.
 double noteAhead(const Instrument& inst, int key, int velocity);
 // (of which the finger's pull before it lets the string go (s): a plucked double bass's 15 ms)
@@ -321,7 +349,8 @@ const NoteInfo* noteInfo(int midi);
 // A sounding note on an instrument: its fingering, or nullptr outside its range.
 const NoteInfo* noteInfo(const Instrument& inst, int midi);
 // Fingering k of a sounding note (0: the standard one, 1: the alternate);
-// nullptr if there is none.
+// nullptr if there is none. A key whose standard fingering is not the design's table's (PJ_TRYFINGER's, or one mended
+// in noteInfo) has that for both: the design's alternate belongs to the other.
 const NoteInfo* noteInfo(const Instrument& inst, int midi, int k);
 double noteFrequency(int midi, double a4 = 440.0);
 

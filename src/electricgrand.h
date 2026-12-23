@@ -74,6 +74,7 @@ class ElectricGrandModel : public Tube {
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override;
   void resetAir() override;
+  void seed(unsigned s) override { Tube::seed(s); piano_.seedVoice(s); }  // (voice 0: as built)
 
  private:
   void controlStep() override {}
@@ -98,7 +99,7 @@ class ElectricGrandPlayer : public Performer {
   // The sustain pedal as the grand's, its half pedal included (PianoPlayer::halfPedal; PJ_CP_HALFPEDAL, 1; 0: a
   // switch at 64, as before): the same grand action's dampers on a rail, lifted by the pedal's rod.
   void sustainPedal(int cc) override;
-  void seed(unsigned) override {}
+  void seed(unsigned) override {}  // (its draws are the model's: ElectricGrandModel::seed)
 
  private:
   ElectricGrandModel& m_;

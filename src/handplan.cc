@@ -33,8 +33,8 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   static const bool kDebug = knob("PJ_GUITAR_HANDSDEBUG", 0) > 0;
   if (notes.empty() || knob("PJ_GUITAR_HANDS", 1) <= 0) return plan;
   const std::string in = instrument;
-  const bool nylon = in == "nylon-guitar", steel = in == "steel-guitar", clean = in == "clean-guitar", muted = in == "muted-guitar";
-  const bool driven = !nylon && !steel && !clean && !muted;
+  const bool nylon = in == "nylon-guitar" || in == "flamenco-guitar", steel = in == "steel-guitar" || in == "slide-guitar", clean = in == "clean-guitar", muted = in == "muted-guitar";
+  const bool driven = in == "overdriven-guitar" || in == "distortion-guitar";  // (a power chord's hand)
   const double q = std::clamp(quarter, 0.2, 2.0), bb = std::max(1.0, barBeats);
 
   // What comes together: each onset within 25 ms of the one before and 70 ms in all (a chord written spread).
@@ -106,26 +106,21 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   for (size_t k = 0; k < std::max<size_t>(1, (byLevel.size() + 2) / 3) && k < byLevel.size(); ++k) hot.insert(byLevel[k].second);
   auto blockPhrase = [&](int bar) { return kBlock >= 2 || hot.count(bar / 4) > 0; };
   if (kBlock > 0 && nylon) {
-    // Bossa/choro fingerstyle block pinch across all phrases (PJ_GUITAR_BOSSA_PINCH=1,
-    // OrchestraReview Guitars #3): when >= 40 % of a nylon part's 3-4 note chords sit over
-    // a thumb bass (bossa/fingerstyle texture), pinch i-m-a together throughout instead of
-    // strumming the quieter 2/3 of phrases (0: loudest-third phrases only, as before).
-    static const bool kBossaAll = knob("PJ_GUITAR_BOSSA_PINCH", 1) > 0;
-    int candChords = 0, thumbChords = 0;
+    // (From 2026-12-17 to 2026-12-20 a second knob plucked every phrase where 40 % of the chords lie over a thumb bass, which is
+    // every bossa, over the owner's rule above: PJ_GUITAR_BLOCK=2 is that.)
     std::vector<char> hasThumb(G, 0);
     for (size_t i = 0; i < G; ++i) {
       const std::vector<size_t>& v = g[i].n;
       if (!g[i].strum || v.size() < 3 || v.size() > 4 || notes[v.back()].key - notes[v.front()].key > 12 || notes[v.front()].key < 52) continue;
-      ++candChords;
       int thumb = 0;
-      for (size_t j = 0; j < G; ++j)
-        if (std::fabs(g[j].beat - g[i].beat) <= 4 && g[j].n.size() == 1 && notes[g[j].n[0]].key < notes[v.front()].key - 4) ++thumb;
-      if (thumb >= 2) hasThumb[i] = 1, ++thumbChords;
+      auto bass = [&](size_t j) { return g[j].n.size() == 1 && notes[g[j].n[0]].key < notes[v.front()].key - 4; };
+      for (size_t j = i; j-- > 0 && thumb < 2 && g[i].beat - g[j].beat <= 4;) thumb += bass(j);
+      for (size_t j = i + 1; j < G && thumb < 2 && g[j].beat - g[i].beat <= 4; ++j) thumb += bass(j);
+      if (thumb >= 2) hasThumb[i] = 1;
     }
-    const bool bossaAll = kBossaAll && candChords >= 4 && thumbChords * 5 >= candChords * 2;
     for (size_t i = 0; i < G; ++i) {
       if (!hasThumb[i]) continue;
-      if (bossaAll || blockPhrase(g[i].bar)) g[i].strum = false;
+      if (blockPhrase(g[i].bar)) g[i].strum = false;
     }
   }
 
@@ -178,12 +173,13 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
   std::map<int, int> kinds;
   std::vector<int> unitOf(B, 2), kindOf(B, kPlain);
   const bool three = std::fabs(bb - 3) < 0.1, compound = std::fabs(bb - 6) < 0.1 || std::fabs(bb - 1.5) < 0.1 || std::fabs(bb - 4.5) < 0.1;
+  size_t from = 0;  // (the window's first group: they lie in the bars' order)
   for (int w = 0; w < B; w += 4) {
     const int e = std::min(B, w + 4);
     int n = 0, on = 0, half = 0, quarterOff = 0, trip = 0, back = 0, lowSingles = 0, bars = 0, prev = -1;
-    for (size_t i = 0; i < G; ++i) {
+    while (from < G && g[from].bar - b0 < w) ++from;
+    for (size_t i = from; i < G && g[i].bar - b0 < e; ++i) {
       const int b = g[i].bar - b0;
-      if (b < w || b >= e) continue;
       const bool str = g[i].strum || (driven && g[i].n.size() >= 2);
       const double f = g[i].beat + 0.06 - std::floor(g[i].beat + 0.06) - 0.06;
       if (!str) {
@@ -308,6 +304,7 @@ HandPlan planHand(const std::vector<HandNote>& notes, const std::vector<RiffBand
           s.speed = 2.2;
           s.weight = (onBeat ? 0.6 : -0.3) + 0.2 * r.sym();
         }
+        s.weight *= kPattern;  // (the flick's speed is the technique's own; the weight whole, the rasgueado's accents whatever the part's own dynamics)
         s.late = 0;
         s.skip = 0;
         s.chop = false;

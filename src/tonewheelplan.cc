@@ -13,30 +13,75 @@
 
 namespace pajupilli {
 
+namespace {
+constexpr int kPedalTop = 48, kManualLow = 36;  // (the pedals' highest key, the manuals' lowest: src/tonewheel.cc press())
+}
+
 TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, double bpm, const std::string& instrument,
-                        bool fileRotary, bool fileExpr, std::function<double(long)> secondsAt) {
+                        bool fileRotary, bool fileExpr, std::function<double(long)> secondsAt,
+                        std::vector<std::pair<long, long>> meters) {
   TonewheelPlan plan;
   plan.reg = tonewheelPreset(instrument);
   if (notes.empty()) {
     plan.summary = "tonewheel: no notes\n";
     return plan;
   }
+  if (tpq <= 0) {  // (every window and pause below is counted in quarters)
+    plan.summary = "tonewheel: no ticks to a quarter note in the file: played as registered, unplanned\n";
+    return plan;
+  }
+  const long together = std::max(1, tpq / 24);  // (begun "together": within a 96th)
+  // The bars, by the file's meters (tick, a bar's ticks; none: 4/4 from the start), numbered from the file's first.
+  std::sort(meters.begin(), meters.end());
+  if (meters.empty() || meters.front().first > 0) meters.insert(meters.begin(), {0, meters.empty() ? 4L * tpq : meters.front().second});
+  for (auto& m : meters) m.second = std::max<long>(m.second, 1);
+  // (the bar a tick lies in: its number from 1, its first tick, its length)
+  struct Bar { long number, start, len; };
+  auto barOf = [&meters](long t) {
+    long number = 1;
+    size_t k = 0;
+    for (; k + 1 < meters.size() && meters[k + 1].first <= t; ++k)
+      number += (meters[k + 1].first - meters[k].first + meters[k].second - 1) / meters[k].second;
+    const long in = std::max(0L, t - meters[k].first) / meters[k].second;
+    return Bar{number + in, meters[k].first + in * meters[k].second, meters[k].second};
+  };
   // The lines and their character.
-  struct Line { int n = 0; double pitch = 0; int onsets = 0; long last = -1; };
+  // (a line's moments: its notes begun together counted once, in the order they begin: until 2026-12-20 by the
+  // very tick, in the order they end: a chord played by hand counted as single notes. PJ_TONEWHEEL_SPREADCHORDS=0: so)
+  static const bool kSpread = knob("PJ_TONEWHEEL_SPREADCHORDS", 1) > 0;
+  struct Line { int n = 0; double pitch = 0; int onsets = 0; int above = 0, below = 0; };
   std::map<int, Line> lines;
-  for (const TonewheelNote& n : notes) {
-    Line& l = lines[n.line];
-    ++l.n;
-    l.pitch += n.pitch;
-    if (n.on != l.last) { ++l.onsets; l.last = n.on; }
+  {
+    std::map<int, std::vector<long>> begins;
+    for (const TonewheelNote& n : notes) {
+      Line& l = lines[n.line];
+      ++l.n;
+      l.pitch += n.pitch;
+      l.above += n.pitch > kPedalTop;
+      l.below += n.pitch < kManualLow;
+      begins[n.line].push_back(n.on);
+    }
+    for (auto& [id, b] : begins) {
+      if (kSpread) std::sort(b.begin(), b.end());
+      long at = 0;
+      for (size_t i = 0; i < b.size(); ++i) {
+        if (i == 0 || (kSpread ? b[i] - at > together : b[i] != b[i - 1])) { ++lines[id].onsets; at = b[i]; }
+      }
+    }
   }
   for (auto& [id, l] : lines) l.pitch /= l.n;
+  // (the pedals only for a line that lies on them: its notes over their top are played an octave down, which breaks a
+  // bass line where it climbs past C3, as those under the manuals' lowest key are an octave up. One in ten may, or as
+  // many as the lower manual would move; else the lower manual has it, the left hand's bass.
+  // PJ_TONEWHEEL_PEDALREACH=0: by the mean pitch alone, as before 2026-12-20)
+  static const bool kReach = knob("PJ_TONEWHEEL_PEDALREACH", 1) > 0;
+  auto onPedals = [&](int above, int below, int n) { return !kReach || above <= std::max(n / 10, below); };
   int pedalLine = -1, upperLine = -1;
   if (lines.size() >= 2) {
     double lowest = 1e9, highest = -1e9;
     for (auto& [id, l] : lines) {
       const double poly = double(l.n) / std::max(l.onsets, 1);
-      if (l.pitch < 50 && poly < 1.3 && l.n >= 8 && l.pitch < lowest) { lowest = l.pitch; pedalLine = id; }
+      if (l.pitch < 50 && poly < 1.3 && l.n >= 8 && l.pitch < lowest && onPedals(l.above, l.below, l.n)) { lowest = l.pitch; pedalLine = id; }
     }
     // Three (or more) lines: an organist's three staves, the lowest the pedals (a bass line
     // within the pedals' reach, mostly one note at a time), the others the two manuals.
@@ -45,13 +90,12 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       for (auto& [id, l] : lines)
         if (low < 0 || l.pitch < lines[low].pitch) low = id;
       const Line& l = lines[low];
-      if (l.pitch < 57 && double(l.n) / std::max(l.onsets, 1) < 1.6) pedalLine = low;
+      if (l.pitch < 57 && double(l.n) / std::max(l.onsets, 1) < 1.6 && onPedals(l.above, l.below, l.n)) pedalLine = low;
     }
     for (auto& [id, l] : lines)
       if (id != pedalLine && l.pitch > highest) { highest = l.pitch; upperLine = id; }
   }
   // Per line: a whole-line division, or the hands split moment by moment.
-  const long together = std::max(1, tpq / 24);  // (begun "together": within a 96th)
   std::map<int, std::vector<const TonewheelNote*>> byLine;
   for (const TonewheelNote& n : notes) byLine[n.line].push_back(&n);
   int counts[3] = {};
@@ -78,11 +122,14 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     for (size_t i = 1; i < v.size() && !chords; ++i) chords = v[i]->on - v[i - 1]->on <= together;
     const bool mayPedal = pedalLine < 0 && chords;
     // Keep a walking/root-fifth bass line on one division (pedals or lower manual) by its range
-    // and continuity, rather than splitting individual notes at C3 / F#2.
+    // and continuity, rather than splitting individual notes at C3 / F#2. The bass: the lowest note, at
+    // or under G3, a fifth or more under the rest of its moment, or alone; on the pedals when its mean
+    // and its lowest note lie under C3 and it stays in their reach (onPedals), else all of it on the
+    // lower manual.
     int bassDiv = TonewheelModel::kLower;
     if (mayPedal) {
       double bSum = 0;
-      int bN = 0, bMin = 128;
+      int bN = 0, bMin = 128, above = 0, below = 0;
       for (size_t i = 0; i < v.size();) {
         size_t j = i;
         while (j < v.size() && v[j]->on - v[i]->on <= together) ++j;
@@ -93,10 +140,12 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
           bSum += g[0]->pitch;
           ++bN;
           bMin = std::min(bMin, g[0]->pitch);
+          above += g[0]->pitch > kPedalTop;
+          below += g[0]->pitch < kManualLow;
         }
         i = j;
       }
-      if (bN > 0 && bMin < 48 && (bSum / bN) < 48.0) bassDiv = TonewheelModel::kPedal;
+      if (bN > 0 && bMin < 48 && (bSum / bN) < 48.0 && onPedals(above, below, bN)) bassDiv = TonewheelModel::kPedal;
     }
     int lastSingle = -1, lastDiv = TonewheelModel::kUpper;
     for (size_t i = 0; i < v.size();) {
@@ -111,9 +160,15 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
         lo = 1;
       }
       if (mode == 'L') {
+        // (a bass note alone stays on the bass's division, as in the split hands below: until 2026-12-20 it
+        // went to the lower manual, the bass changing division with every chord over it.
+        // PJ_TONEWHEEL_LONEBASS=0: so)
+        static const bool kLone = knob("PJ_TONEWHEEL_LONEBASS", 1) > 0;
+        const bool lone = kLone && mayPedal && g.size() == 1 && g[0]->pitch <= 55;
         for (size_t k = lo; k < g.size(); ++k) {
-          plan.division[{g[k]->ch * 128 + g[k]->pitch, g[k]->on}] = TonewheelModel::kLower;
-          ++counts[TonewheelModel::kLower];
+          const int div = lone ? bassDiv : TonewheelModel::kLower;
+          plan.division[{g[k]->ch * 128 + g[k]->pitch, g[k]->on}] = div;
+          ++counts[div];
         }
       } else if (g.size() - lo == 1) {
         // A single note: the tune keeps its manual while it moves by steps; a leap down into
@@ -123,9 +178,14 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
         static const bool kBassCont = knob("PJ_TONEWHEEL_BASS_CONT", 1) > 0;
         const TonewheelNote* n = g[lo];
         int div;
+        // (its bass already on the pedals, the note left is the hand's, not a second bass note: until 2026-12-20 one
+        // at or under G3 followed it there. PJ_TONEWHEEL_LONEBASS=0: so)
+        static const bool kLone = knob("PJ_TONEWHEEL_LONEBASS", 1) > 0;
+        const bool bassTaken = kLone && lo > 0;
         if (!chords && mode == 'S') div = TonewheelModel::kUpper;
-        else if (mayPedal && n->pitch <= 55) div = bassDiv;
-        else if (kBassCont && mayPedal && lastDiv == bassDiv && lastSingle >= 0 && n->pitch <= 58 && std::abs(n->pitch - lastSingle) <= 4) div = bassDiv;
+        else if (mayPedal && !bassTaken && n->pitch <= 55) div = bassDiv;
+        else if (bassTaken && lastDiv == TonewheelModel::kPedal) div = n->pitch < 55 ? TonewheelModel::kLower : TonewheelModel::kUpper;
+        else if (kBassCont && !bassTaken && mayPedal && lastDiv == bassDiv && lastSingle >= 0 && n->pitch <= 58 && std::abs(n->pitch - lastSingle) <= 4) div = bassDiv;
         else if (lastSingle >= 0 && std::abs(n->pitch - lastSingle) <= 5) div = lastDiv;
         else div = n->pitch < 55 ? TonewheelModel::kLower : TonewheelModel::kUpper;
         if (kBassCont || div != TonewheelModel::kPedal) { lastSingle = n->pitch; lastDiv = div; }
@@ -171,6 +231,15 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       ++perOnset[n.on];
       if (plan.division[{n.ch * 128 + n.pitch, n.on}] == TonewheelModel::kUpper) ++upperOnsets;
     }
+    if (kSpread) {
+      std::map<long, int> moments;
+      long at = 0;
+      for (auto& [t, c] : perOnset) {
+        if (moments.empty() || t - at > together) at = t;
+        moments[at] += c;
+      }
+      perOnset.swap(moments);
+    }
     for (auto& [t, c] : perOnset) { ++allOnsets; if (c >= 3) ++chordOnsets; }
   }
   // (The piece's mean tempo over the organ's notes, by the file's tempo map, where it was the file's first
@@ -196,7 +265,6 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   } else if (bpm < 90 && busy < 3) {
     style = "ballad";
     r.upper = {8, 3, 8, 0, 0, 0, 0, 0, 0};
-    r.lower = {8, 0, 8, 0, 0, 0, 0, 0, 0};
     r.vibrato = 4;  // (C1: the ballad clean, a slight movement that blurs neither line nor attack)
   } else {
     style = "jazz";
@@ -208,11 +276,12 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   // foundation, the 8' (008000000, with a little 4'), or nearly. Measured at every onset over what
   // sounds then: the pitch classes beyond a triad, a semitone or tritone among them, a second or
   // third under C4; 0..1 (Bach's chorales ~0.2, jazz standards 0.3-0.45). From 0.25 the 16' and
-// 5 1/3' fade, from 0.4 a single drawbar
+  // 5 1/3' fade, from 0.4 a single drawbar
   // (PJ_TONEWHEEL_COMPLEX scales the measure). (Not the rock organ: its grit is the point.)
   std::string complexText;
   double harmonyCx = 0;
-  if (instrument != "rock-organ" && !std::getenv("PJ_TONEWHEEL_UPPER")) {
+  const bool handUpper = tonewheelByHand("PJ_TONEWHEEL_UPPER");  // (the drawbars set by hand: no rule below moves them)
+  if (instrument != "rock-organ") {
     std::vector<long> ons;
     for (const TonewheelNote& n : notes) ons.push_back(n.on);
     std::sort(ons.begin(), ons.end());
@@ -242,7 +311,9 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     static const double kComplex = knob("PJ_TONEWHEEL_COMPLEX", 1.0);
     const double cx = m ? kComplex * sum / m : 0;
     harmonyCx = cx;
-    if (cx >= 0.4) {
+    if (handUpper) {
+      // (measured for the clarity, the vibrato and the glissandos alone)
+    } else if (cx >= 0.4) {
       r.upper = {0, 0, 8, std::min(r.upper[3], 3), 0, 0, 0, 0, 0};
       char b7[96];
       std::snprintf(b7, sizeof b7, "; a single foundation (harmonically complex, %.2f)", cx);
@@ -260,13 +331,15 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       complexText = b7;
     }
   }
-  // Played low, the registration moves up: a low line on the 888 is mud, so organists take the
-  // drawbars an octave (or two) higher, the 8' alone becoming the 4' alone (000800000): each
-  // drawbar to the one an octave above (16' > 8', 5 1/3' > 2 2/3', 8' > 4', 4' > 2', 2 2/3' >
-  // 1 1/3', 2' > 1'; the 1 3/5', 1 1/3', 1' having none, gone). By the upper manual's mean pitch:
-  // under E3 (52) an octave, under F#2 (42) two; a little of the sub-octave kept.
+  // Played low, the registration moves up: a low line on the 888 is mud. By the upper manual's mean
+  // pitch: under E3 (52), or no more than a fourth over its accompaniment, a 4' melody (302800000) in
+  // place of whatever was chosen above, the harmony's thinning too; under F#2 (42) each drawbar to the
+  // one two octaves above (16' > 4', 8' > 2' ...), a little of the foundation kept. Not where the
+  // drawbars are set by hand, and not the rock organ, as for the harmony: its 688600000 growls low
+  // (PJ_TONEWHEEL_ROCKLOW=1: it too, as before 2026-12-20).
   std::string shiftText, balanceText_;
-  {
+  static const bool kRockLow = knob("PJ_TONEWHEEL_ROCKLOW", 0) > 0;
+  if (!handUpper && (instrument != "rock-organ" || kRockLow)) {
     double sum = 0;
     int n = 0;
     for (const TonewheelNote& nt : notes)
@@ -280,35 +353,36 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     // with a little 16' and 8' under it for weight, 302800000; very low, the whole registration
     // two octaves up instead)
     const bool under = ln > 0 && mean <= lsum / ln + 5;  // (within a fourth above it: in its range)
-    int shift = mean < 42 ? 2 : mean < 52 ? 1 : 0;
-    if (shift < 2 && (under || shift == 1)) {
+    const bool veryLow = mean < 42;
+    if (!veryLow && (under || mean < 52)) {
       r.upper = {3, 0, 2, 8, 0, 0, 0, 0, 0};
-      shift = 0;
+      if (harmonyCx > 0) complexText = "; harmony " + std::to_string(harmonyCx).substr(0, 4);  // (its thinning replaced)
       char b6[96];
       std::snprintf(b6, sizeof b6, "; a 4' melody (its tune %s, mean MIDI %.0f)", under ? "in its accompaniment's range" : "low", mean);
       shiftText = b6;
     }
     static const int kUp[9] = {2, 4, 3, 5, 7, 8, -1, -1, -1};  // (each drawbar's octave above; -1 none)
     const std::array<int, 9> orig = r.upper;
-    for (int s_ = 0; s_ < shift; ++s_) {
+    for (int s_ = 0; s_ < (veryLow ? 2 : 0); ++s_) {
       std::array<int, 9> up{};
       for (int d = 0; d < 9; ++d)
         if (kUp[d] >= 0) up[kUp[d]] = std::max(up[kUp[d]], r.upper[d]);
       r.upper = up;
     }
-    // (a low line may be low for its weight: a little of the sub-octave stays, a third of the 16'
-    // an octave up; two octaves up, a third of the 8' and a fifth of the 16')
-    if (shift == 1) r.upper[0] = std::max(r.upper[0], int(std::lround(orig[0] / 3.0)));
-    if (shift == 2) {
+    // (a low line may be low for its weight: a third of the 8' and a fifth of the 16' stay)
+    if (veryLow) {
       r.upper[2] = std::max(r.upper[2], int(std::lround(orig[2] / 3.0)));
       r.upper[0] = std::max(r.upper[0], int(std::lround(orig[0] / 5.0)));
     }
-    if (shift) {
+    if (veryLow) {
       char b4[96];
-      std::snprintf(b4, sizeof b4, "; registered %s up (its tune low, mean MIDI %.0f)", shift == 1 ? "an octave" : "two octaves", mean);
+      std::snprintf(b4, sizeof b4, "; registered two octaves up (its tune low, mean MIDI %.0f)", mean);
       shiftText = b4;
     }
   }
+  // What is set by hand (PJ_TONEWHEEL_*) is in force from here, so that what follows from it follows it: the lower
+  // manual and the pedals the upper, the detached accents the percussion; set again over the rest of the plan below.
+  tonewheelOverrides(r);
   // The lower manual: the upper's accompaniment, softer and darker (tonewheelLowerFor).
   bool lowerDry = false;  // (its vibrato off: set apart from the tune)
   {
@@ -484,11 +558,24 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       }
     }
     percText = global ? onText : "off";
-    if (!gm18 && riffs) {
-      // Eight-bar stretches (4/4 assumed when the file says nothing finer).
-      const long window = 32L * tpq;
+    const bool handPerc = tonewheelByHand("PJ_TONEWHEEL_PERC");
+    if (handPerc) {  // (by hand: that choice for the whole piece)
+      tonewheelOverrides(r);
+      global = r.perc;
+      percText = global ? "on (by hand)" : "off (by hand)";
+    }
+    if (!gm18 && riffs && !handPerc) {
+      // Eight-bar stretches, from the bar of the first note.
       std::vector<int> w;
-      for (long t = first; t <= last; t += window) w.push_back(suits(t, t + window));
+      std::vector<long> from;  // (each stretch's first tick, and the end's)
+      for (long t = barOf(first).start; t <= last;) {
+        long end = t;
+        for (int b = 0; b < 8; ++b) { const Bar bar = barOf(end); end = bar.start + bar.len; }
+        from.push_back(t);
+        w.push_back(suits(t, end));
+        t = end;
+      }
+      from.push_back(last + 1);
       for (size_t i = 0; i < w.size(); ++i)
         if (w[i] < 0) w[i] = i ? w[i - 1] : int(global);
       // The longest run against the piece's choice.
@@ -506,12 +593,12 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
             if (n->on >= t) return n->on;
           return t;
         };
-        const long t0 = at(first + long(bestA) * window), t1 = first + long(bestA + bestLen) * window;
+        const long t0 = at(from[bestA]), t1 = from[bestA + bestLen];
         plan.percussion.push_back({t0, !global});
         if (t1 <= last) plan.percussion.push_back({at(t1), global});
         char b3[128];
         std::snprintf(b3, sizeof b3, "%s, %s for bars %ld-%ld", global ? onText.c_str() : "off", global ? "off" : "on",
-                      long(bestA) * 8 + 1, long(bestA + bestLen) * 8);
+                      barOf(from[bestA]).number, barOf(t1 - 1).number);
         percText = b3;
       }
     }
@@ -521,7 +608,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     if (!gm18 && style == "jazz" && (global || !plan.percussion.empty())) r.upper[8] = 8;
     // Where the percussion is on, the player chooses which notes ping by the touch: single-trigger,
     // it strikes only after every upper key has been up (~35 ms to charge again). So in a legato
-    // stretch the accented notes (a bar's first, 4/4 assumed, or played clearly louder than the
+    // stretch the accented notes (a bar's first, or played clearly louder than the
     // line; 1.5 s apart at least) are detached: the note before let go ~45 ms early. The rest stay
     // legato, without the ping, as written.
     auto percAt = [&](long t) {
@@ -546,7 +633,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
         if (i > 0 && a->on - up[i - 1]->on <= together) continue;
         if (i + 2 < up.size() && up[i + 2]->on - b->on <= together) continue;
         if (a->off <= b->on - gap || !percAt(b->on)) continue;  // (already detached; or no percussion there)
-        const bool accent = b->on % (4L * tpq) == 0 || b->vel >= medVel + 12;
+        const bool accent = b->on == barOf(b->on).start || b->vel >= medVel + 12;
         if (!accent || (b->on - a->on) * secsPerTick < 0.12 || (b->on - lastDetach) * secsPerTick < 1.5) continue;
         // (no other upper key held through the lift: it would keep the percussion from charging)
         bool other = false;
@@ -581,7 +668,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     for (auto& [t, c] : at) chords += c >= 2;
     const bool comping = at.size() >= 8 && chords >= 0.5 * at.size();
     const bool aboveBass = counts[TonewheelModel::kPedal] > 8 || (n && sum / n >= 55);
-    if (kLowerPerc > 0 && r.perc && r.percThird && r.percFast && plan.percussion.empty() && comping && aboveBass) {
+    if (kLowerPerc > 0 && plan.lowerShape == 0 && r.perc && r.percThird && r.percFast && plan.percussion.empty() && comping && aboveBass) {
       std::array<double, 9> low{};
       for (int d = 0; d < 9; ++d) low[d] = r.lower[d];
       low = tonewheelLowerShaped(low, 1);
@@ -596,12 +683,13 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   // (the 4', the 2', the 2 2/3', the 1', the 1 1/3', the 1 3/5'), to 8 (the top ones to 6). A
   // dramatic arc: at most four, and with more pauses than that the later ones (the piece growing
   // toward its end: the pauses nearest 35, 55, 75 and 90 % of it). The lower manual and pedals
-  // follow each.
+  // follow each. (Not on harmony thinned to a single foundation above, as the final chord's drawbars are not:
+  // until 2026-12-20 the pauses pulled them all the same, PJ_TONEWHEEL_PAUSECX=0.)
   std::string regText;
   std::array<int, 9> finalUpper = r.upper;  // (the upper's registration at the end, after the pauses)
   std::vector<long> resumes;                // (the re-registering pauses: the music resuming after each)
-  const bool handUpper = std::getenv("PJ_TONEWHEEL_UPPER") != nullptr;
-  if (!handUpper) {
+  static const bool kPauseCx = knob("PJ_TONEWHEEL_PAUSECX", 1) > 0;
+  if (!handUpper && !(kPauseCx && harmonyCx >= 0.4)) {
     std::vector<const TonewheelNote*> byOn;
     for (const TonewheelNote& nt : notes) byOn.push_back(&nt);
     std::sort(byOn.begin(), byOn.end(), [](const TonewheelNote* a, const TonewheelNote* b) { return a->on < b->on; });
@@ -662,6 +750,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   // a turn, not a trill). Played with a rising touch: from about half the
   // trill's own velocity to 1.3 x it (127 at most), so the key clicks sharpen as it goes, the
   // contacts struck ever harder (PJ_TONEWHEEL_TRILL scales the rise; 0 off).
+  std::vector<std::pair<long, long>> thinned;  // (the trills' spans)
   {
     static const double kTrill = knob("PJ_TONEWHEEL_TRILL", 1.0);
     const double spt = 60 / std::max(bpm, 20.0) / tpq;
@@ -698,13 +787,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
             plan.velocity[{v[k]->ch * 128 + v[k]->pitch, v[k]->on}] = std::clamp(int(std::lround(base * f)), 1, 127);
           }
           ++plan.trills;
-          {
-            static const double kThin = knob("PJ_TONEWHEEL_TRILLTHIN", 1.0);
-            if (kThin > 0) {
-              plan.thin.push_back({v[i]->on, kThin});
-              plan.thin.push_back({v[j - 1]->off, 0.0});
-            }
-          }
+          thinned.push_back({v[i]->on, v[j - 1]->off});
           if (plan.trills == 1) {
             plan.trillFrom = plan.velocity[{v[i]->ch * 128 + v[i]->pitch, v[i]->on}];
             plan.trillTo = plan.velocity[{v[j - 1]->ch * 128 + v[j - 1]->pitch, v[j - 1]->on}];
@@ -716,7 +799,17 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       }
     }
   }
-  std::sort(plan.thin.begin(), plan.thin.end());
+  // (thinned from the first trill's start to the end of the last that overlaps it: one's end is not another's)
+  std::sort(thinned.begin(), thinned.end());
+  static const double kThin = knob("PJ_TONEWHEEL_TRILLTHIN", 1.0);
+  for (size_t i = 0; kThin > 0 && i < thinned.size();) {
+    long end = thinned[i].second;
+    size_t j = i + 1;
+    for (; j < thinned.size() && thinned[j].first <= end; ++j) end = std::max(end, thinned[j].second);
+    plan.thin.push_back({thinned[i].first, kThin});
+    plan.thin.push_back({end, 0.0});
+    i = j;
+  }
   // The expression pedal follows the tune: the channels whose notes are mostly on the upper manual.
   {
     std::map<int, std::pair<int, int>> byCh;  // channel -> (upper notes, all)
@@ -728,8 +821,9 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     for (auto& [ch, c] : byCh)
       if (2 * c.first >= c.second) plan.exprChannels.insert(ch);
   }
-  // The Rotary: the file's own (CC1, CC64, CC82) if it has any; else planned. Most pieces stay on
-  // the slow rotors (chorale) throughout; about one in four (one in two on the rock organ) goes
+  // The Rotary: the file's own (CC1, CC82) if it has any; else planned. The slow rotors (chorale) are the
+  // piece's home, with gestures: below, a swell or a flick to fast on held chords, nudges on long notes, the
+  // ending's; and about one in four (one in two on the rock organ) goes
   // fast where it builds most: the phrase (between the band's rests) with the most, loudest notes
   // a second, and perhaps a second one nearly as strong; fast from its start, slow again at its
   // end. The choice is drawn from the notes themselves: the same file, the same plan.
@@ -765,7 +859,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
   std::vector<long> climaxes;  // (the planned fast phrases' starts)
   long rotaryEnd = -1;         // (the ending's Rotary from here: no flicks or nudges after it)
   std::string rotaryText;
-  if (fileRotary || std::getenv("PJ_TONEWHEEL_ROTARY")) {
+  if (fileRotary || tonewheelByHand("PJ_TONEWHEEL_ROTARY")) {
     rotaryText = fileRotary ? "the file's" : "set by hand";
   } else {
     uint64_t f = 1;  // (the notes folded into a seed, as above)
@@ -819,7 +913,7 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
       rotaryText = b2;
       if (!plan.lowerVib.empty()) rotaryText += " (the lower's vibrato off in it)";
     } else {
-      rotaryText = "planned: slow throughout";
+      rotaryText = "planned: slow, no fast phrase";
     }
     // The ending, on most pieces (four in five, PJ_TONEWHEEL_ENDROTARY) with a final chord of 2 s or more: the Rotary
     // switched up as the chord is struck and back to slow at four fifths of it, so the rotors are
@@ -887,7 +981,8 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
           const bool swell = struck >= 1;
           long at, len;
           if (swell) {
-            at = t0 - long((0.1 + 0.2 * draw()) / secsPerTick);
+            // (not before the plan's own start: the piece's first chord's swell was put out by it)
+            at = std::max(first, t0 - long((0.1 + 0.2 * draw()) / secsPerTick));
             len = t0 + long((0.4 + 0.2 * draw()) * (t1 - t0)) - at;
           } else {
             at = t0 + long((0.15 + 0.3 * draw()) * (t1 - t0));
@@ -1037,6 +1132,48 @@ TonewheelPlan planTonewheel(const std::vector<TonewheelNote>& notes, int tpq, do
     if (n < kGliss && endAt >= 0 && (style == "rock" || style == "full (chordal)") && draw2() < 0.6 && gliss(endAt)) ++n;
     if (n) glissText = "; " + std::string(n > 1 ? "two glissandos" : "a glissando") + " up the white keys";
     std::sort(plan.extra.begin(), plan.extra.end(), [](const TonewheelPlan::Extra& a, const TonewheelPlan::Extra& b) { return a.on < b.on; });
+  }
+  // PJ_TONEWHEEL_GESTURES=0: the manuals, the pedals and the opening registration planned, and nothing else: the notes
+  // and their touch as written, no drawbar, percussion or Rotary moved on the way, no shaped ending. (Each gesture has
+  // its own knob too.)
+  static const bool kGestures = knob("PJ_TONEWHEEL_GESTURES", 1) > 0;
+  if (!kGestures) {
+    plan.velocity.clear();
+    plan.trills = 0;
+    plan.thin.clear();
+    plan.release.clear();
+    plan.percussion.clear();
+    plan.upperChanges.clear();
+    plan.upperInstant.clear();
+    plan.lowerVib.clear();
+    plan.rotaryBoost.clear();
+    plan.swell.clear();
+    plan.run.clear();
+    plan.extra.clear();
+    endParts.clear();
+    if (!plan.rotary.empty()) { plan.rotary = {{first, false}}; rotaryText = "slow"; }
+    percText = r.perc ? "on" : "off";
+    detachText = regText = glissText = "";
+  }
+  // PJ_TONEWHEEL_LOG=1: when each of the plan's gestures comes (s).
+  static const bool kLog = knob("PJ_TONEWHEEL_LOG", 0) > 0;
+  if (kLog) {
+    auto say = [&](long t, const char* what) { std::fprintf(stderr, "  tonewheel plan %8.2f s, bar %ld: %s\n", secOf(t), barOf(t).number, what); };
+    for (auto& [t, f] : plan.rotary) say(t, f ? "the Rotary fast" : "the Rotary slow");
+    for (auto& [t, b] : plan.rotaryBoost) say(t, b > 1 ? "the slow Rotary nudged" : "the nudge over");
+    for (auto& [t, on] : plan.percussion) say(t, on ? "the percussion on" : "the percussion off");
+    for (auto& [t, bars] : plan.upperChanges) {
+      std::string s = "the upper to ";
+      for (int v : bars) s += char('0' + v);
+      say(t, s.c_str());
+    }
+    for (auto& [t, x] : plan.thin) say(t, x > 0 ? "thinned for a trill" : "full again after it");
+    for (auto& [t, on] : plan.run) say(t, on ? "the run switch on" : "the run switch off");
+    long lastX = -1000000000;
+    for (const TonewheelPlan::Extra& x : plan.extra) {
+      if (x.on - lastX > tpq) say(x.on, "a glissando");
+      lastX = x.on;
+    }
   }
   std::string endText;
   for (size_t i = 0; i < endParts.size(); ++i) endText += (i ? ", " : "; the ending: ") + endParts[i];

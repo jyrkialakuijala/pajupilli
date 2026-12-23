@@ -26,6 +26,8 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
+#include <cstdio>
 #include <memory>
 
 #include "parallel.h"
@@ -179,7 +181,7 @@ class OrganModel : public Tube {
     struct PitchLog {
       double x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0, b0 = 0, a1 = 0, a2 = 0;  // (two band-passes in cascade)
       double prev = 0, lastCross = -1, sum = 0, sum2 = 0, lo = 1e9, hi = -1e9;
-      long n = 0, since = 0, sounding = 0;
+      int64_t n = 0, since = 0, sounding = 0;
     } log;
     Vec3 at;
     float hear = 1;  // how strongly its jet hears the field at its mouth
@@ -235,20 +237,23 @@ class OrganModel : public Tube {
   void pedalUpdate();
   void refreshKeys();
   bool pitchLog_ = false;
+  std::string pitchLogPath_;
+  FILE* windTrace_ = nullptr;
+  bool windTraceErr_ = false;
   // The pajupilli intonation (PJ_ORGAN_JI, on by default): the held keys'
   // offsets solved towards just intervals (the flutes' rules, src/ensemble.cc's),
   // each key's pipes gliding to its offset (+-30 c; a pedal key's +-15, the
   // highest key's +-10).
   bool ji_ = true;
-  long now_ = 0;                  // samples
+  int64_t now_ = 0;               // samples
   double jiTarget_[128] = {}, jiNow_[128] = {};
   double jiRate_[128] = {}, jiGoal_[128] = {};  // (each key's glide: c a ms, towards the goal it was set for)
   int jiAhead_[64] = {}, jiAheadN_ = 0;
-  long jiAheadAt_ = -1000000;
+  int64_t jiAheadAt_ = -1000000;
   double jiPlan_[128] = {};
-  long jiPlanAt_[128];  // (set to long ago in the constructor)
-  long jiSince_[128] = {};        // when each key went down (samples; -1 up)
-  long jiSolved_ = 0;
+  int64_t jiPlanAt_[128];  // (set to long ago in the constructor)
+  int64_t jiSince_[128] = {};     // when each key went down (samples; -1 up)
+  int64_t jiSolved_ = 0;
   unsigned long long jiSig_ = 0;  // (unsigned: the hash wraps)
   void justSolve();
   void justGlide();
@@ -279,12 +284,13 @@ class OrganModel : public Tube {
   std::vector<AirEvent> air_;
   Rng airRng_{0xA1E7u};
   double airNext_ = -1;
-  double encAir_[16] = {};      // (each enclosure's air: degrees off)
-  double lineAir_[64] = {};     // (each nave line's static offset, samples)
+  double encAir_[16] = {};         // (each enclosure's air: degrees off)
+  double encAirApplied_[16] = {};  // (last applied encAir_ for 0.02 c hysteresis, T6032b5e2)
+  double kWarmupReed_ = -0.1;      // (PJ_ORGAN_WARMUP_REED, shared by climateStep and climateOf)
+  double lineAir_[64] = {};        // (each nave line's static offset, samples)
   void airStep(double t);
   double climateOf(const Pipe& pp) const {
-    static const double kReed = -0.1;
-    return climate_[pp.p.reed ? 1 : 0] + 2.95 * encAir_[pp.enc] * (pp.p.reed ? kReed : 1.0);
+    return climate_[pp.p.reed ? 1 : 0] + 2.95 * encAir_[pp.enc] * (pp.p.reed ? kWarmupReed_ : 1.0);
   }
   void writePitchLog() const;
   double moveSecs_ = 0;  // (> 0 while a registration changes: the sliders' time)
@@ -305,12 +311,12 @@ class OrganModel : public Tube {
   // high notes (their mean and spread), the quieter the playing, the softer.
   double liveTouch(int midi);
   void noteReleased(int midi);
-  std::vector<std::pair<long, int>> recent_;  // (presses in the last 7 s: when, which key)
-  long longAt_ = -1;   // (the last long melody note's release, or -1)
-  int prevHigh_ = -1;  // (the register's previous onset's top note)
-  int groupTop_ = -1;  // (this onset's top so far: a chord's keys within 20 ms one onset)
-  long groupAt_ = -1;
-  long pressAt_[128] = {};   // (when each key went down: a long-held high note released softly)
+  std::vector<std::pair<int64_t, int>> recent_;  // (presses in the last 7 s: when, which key)
+  int64_t longAt_ = -1;   // (the last long melody note's release, or -1)
+  int prevHigh_ = -1;     // (the register's previous onset's top note)
+  int groupTop_ = -1;     // (this onset's top so far: a chord's keys within 20 ms one onset)
+  int64_t groupAt_ = -1;
+  int64_t pressAt_[128] = {};   // (when each key went down: a long-held high note released softly)
   Rng palletRng_{0x9A11E7};
   void drawPallet(int div, int key, bool opening);
   void headStart(Pipe& pp);
@@ -332,7 +338,7 @@ class OrganModel : public Tube {
   bool keyOnChest(int div, int k) const;
   // (-inst organ: the Pedal on the bass line's key, PJ_ORGAN_BASSLINE; the key it plays now, -1 none)
   int bassKey_ = -1;
-  long bassAt_ = 0;
+  int64_t bassAt_ = 0;
   int bassKey(int lowest);
   bool byManual_ = false, autoPedal_ = false, zones_ = false;    // ("all": playing by manuals, the registration set by setRegistration)
   bool manualRanks_ = false;
@@ -427,7 +433,13 @@ class OrganPlayer : public Performer {
   explicit OrganPlayer(OrganModel& m);
   // A part played by manuals (a MIDI file's organ part: src/organplan.h):
   // a key on a division; a registration; the swell's opening.
-  void noteOnManual(int division, int midi, double touch = 0) { m_.openOn(division, midi, touch); }
+  void noteOnManual(int division, int midi, double touch = 0) {
+    if (division >= 0 && division < 4 && midi >= 0 && midi <= 127) {
+      note_ = midi;
+      blowing_ = true;
+    }
+    m_.openOn(division, midi, touch);
+  }
   void lookAhead(const int* keys, int n) { m_.setLookAhead(keys, n); }
   void noteOffManual(int division, int midi) { m_.closeOn(division, midi); }
   void setRegistration(const std::string& stops) { m_.setRegistration(stops); }
@@ -460,6 +472,7 @@ class OrganPlayer : public Performer {
   double clock_ = 0;
   int zoneOf(int midi);
   int level_ = -2;
+  int rightHand_ = -1;
   const char* lastLevel_ = nullptr;
 };
 

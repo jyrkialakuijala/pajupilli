@@ -35,6 +35,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "rng.h"
@@ -128,14 +129,19 @@ BarDesign tubularBellsDesign();
 BarDesign musicBoxDesign();
 // By the instrument's name; false if it is none of these.
 bool barDesignFor(const char* name, BarDesign* d);
+// Shared immutable cached design by name (invalidated automatically when knobs or concert pitch change).
+std::shared_ptr<const BarDesign> barDesignShared(const char* name);
 
 class Bars {
  public:
   static constexpr int kMaxKeys = BarDesign::kMaxKeys, kModes = BarKey::kModes;
   Bars(double fs, const BarDesign& design);
+  Bars(double fs, std::shared_ptr<const BarDesign> design);
   int keys() const { return n_; }
   int lowMidi() const { return d_.lowMidi; }
   const BarDesign& design() const { return d_; }
+  // Per-voice RNG seed (0 keeps legacy seeds 2024/2025 for reference parity; s > 0 uses streamSeed).
+  void seed(unsigned s);
   // Key 0 .. keys() - 1. The mallet arrives at `speed` (m/s), with its face 0 or 1 (BarKey's
   // mallet2: the second face, where the key has one).
   void strike(int key, double speed, int face = 0, double hardness = 1);
@@ -194,7 +200,9 @@ class Bars {
   void coefs(Key& k, const BarKey& b);
   void swingCoefs(Key& k, const BarKey& b);
   void catchUp(Key& k, const BarKey& b);
-  BarDesign d_;
+  void resetKey(int idx);
+  std::shared_ptr<const BarDesign> dPtr_;
+  const BarDesign& d_;
   double fs_, dt_;
   int n_ = 0;
   Key key_[kMaxKeys];
@@ -204,6 +212,7 @@ class Bars {
   std::vector<Case> case_;
   float knockIn_ = 0;
   bool knockOn_ = false;
+  unsigned seed_ = 0;
   Rng rng_{2024};
   Rng feltRng_{2025};  // (the felt's rubbing; the swing's misses: rng_'s strokes stay as they were)
   long long clk_ = 0;  // (samples rendered)
@@ -212,6 +221,9 @@ class Bars {
   // sound and its tuning over the tube.
   bool charleo_ = false;
   float cRim_ = 1, cHard_ = 0.5f, cZeta_ = 0.08f, cOut_ = 0.11f, cTune_ = 1.35f;
+  bool charleoPeak_ = false;
+  float charleoPk_ = 0;
+  long long charleoTk_ = 0;
 };
 
 }  // namespace pajupilli

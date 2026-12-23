@@ -37,7 +37,7 @@ struct HeadSpec {
   double airMass = 1.0;     // the outside air on the m = 0 modes (x the piston's 8/3 rho R^3 by their volume)
   double split = 0.004;     // a pair's two members this far apart (a share of the frequency, at random up to it)
   double stretch = 0;       // E h / (1 - nu^2) of the film (N/m; 0: no glide)
-  uint32_t seed = 1;
+  uint64_t seed = 1;  // (the whole of streamSeed: its low half alone is the instance, one head's the same as another's)
 };
 
 class Membrane : public Surface {

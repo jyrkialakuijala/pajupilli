@@ -23,6 +23,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -346,7 +347,7 @@ struct BandBeat {
   std::vector<double> off;      // s, by the beat
   double place[4] = {0, 0, 0, 0};  // s, a player's own place after it (the ride's 0)
   double at(double beat) const {
-    if (off.empty()) return 0;
+    if (off.empty() || !std::isfinite(beat)) return 0;
     const double q = std::clamp(beat, 0.0, double(off.size() - 1));
     const size_t k = std::min(off.size() - 1, size_t(q)), k1 = std::min(k + 1, off.size() - 1);
     return off[k] + (q - k) * (off[k1] - off[k]);

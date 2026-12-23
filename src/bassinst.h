@@ -1,4 +1,5 @@
-// The double bass as an instrument of the program (-inst double-bass): the
+// The double bass, and the whole bowed family on the same model (the violin, viola, cello, contrabass,
+// fiddle, kontra: BassSpec holds what is each one's), as instruments of the program (-inst double-bass): the
 // model (bass.h) behind the Tube and Performer interfaces, as the synth leads
 // are (lead.h). One voice is one bass: its player takes up to four keys, one
 // per string (the ensemble's pool is one voice).
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "bass.h"
@@ -307,17 +309,18 @@ class BowPlayer : public BassPlayer {
   // away: every key bowed.)
   void setPizzicatoOnly(bool on);
   bool pizzicatoOnly() const { return pizzOnly_; }
+  bool plucking() const { return pizzOnly_ || pizzSwitch_; }  // (every key now a pluck)
   // The player's pizzicato switch (Performer::setPizzicato, CC 80): the keys from now on plucked at once
   // (pizzKey) as the pizzicato section's, or bowed again; a key let go the way it began.
-  void setPizzicato(double x) override { pizzSwitch_ = x >= 0.5; }
+  void setPizzicato(double x) override;
   // Col legno (CC 81, Performer::setColLegno): 1 tratto (the wood drawn: light, airy), 2 battuto (the wood struck).
   void setColLegno(double x) override { legno_ = int(std::lround(x)); }
-  // The file's ride (Performer::setLevelRide; PJ_BOW_RIDE, the share of it the bow plays, 1; 0: the fader alone, as before
+  // The file's ride (Performer::setLevelRide; PJ_BOW_RIDE, the share of it the bow plays, 0.6 by ear; 0: the fader alone, as before
   // 2026-12-10). A file that writes its dynamics as expression at one velocity (a sequenced symphony: CC 11 27 .. 122 at
   // velocity ~110) had the bow play every pianissimo as a forte, turned down: near the bridge, the hard key's bite, no soft
   // landing (the owner, 2026-12-10: "in pianissimo and piano ... too much pressure on the string and the bow of violins is
   // too close to the bridge", "may sound a bit 'scratchy'"). The ride is played: each key at its velocity x the ride's
-  // ratio (and a held note's bow follows the ride as it moves), and the bow's own change of level given back by the
+  // ratio, 0.1 .. 1.3 (and a held note's bow follows the ride as it moves), and the bow's own change of level given back by the
   // model's gain (PJ_BOW_RIDE_COMP, 1), measured per instrument (rideDrop).
   void setLevelRide(double db) override;
   void sforzandoBite(double hard) override { sfzBite_ = hard; }
@@ -355,7 +358,14 @@ class BowPlayer : public BassPlayer {
  private:
   // (setLevelRide: the ride as a ratio of the velocity now; each string's at its note's start; the bow's own fall of level
   // for a ride, measured: rideDrop)
-  double rideR_ = 1, rideV0_[4] = {1, 1, 1, 1};
+  double rideR_ = 1, rideV0_[4] = {1, 1, 1, 1}, rideDb_ = 0;  // (rideDb_: the ride as last set, dB)
+  void bowOff(int s, double secs);
+  void pluckTook(int st, int midi, int semis, int velocity);
+  void turnBow();
+  void keptClash(int s, int midi);
+  void keptJudge(int s, int midi, bool shaken);
+  double ringHold() const;
+  std::string who() const;
   double sfzBite_ = -1;  // (sforzandoBite: the next stroke's bite's hardness, 0 .. 1; -1: none)
   // (sulNext: the planned keys waiting, by age in s; a slide under way on string slideS_: its time and length)
   struct Sul { int key = -1, s = -1; float slide = 0; double age = 1e9; };
@@ -452,7 +462,7 @@ class BowPlayer : public BassPlayer {
     unsigned lastR = 0, anchorR = 0;
     double clk = 0, phi = 0, anchorT = 0, anchorPhi = 0;
     float zr[2 * kModes] = {}, zi[2 * kModes] = {};
-    double c[2 * kModes] = {}, p[2 * kModes] = {}, heardC = 0, span = 0;
+    double c[2 * kModes] = {}, p[2 * kModes] = {}, heardC = 0, span = 0, ownT = 0;
     double bow = 0, forcePk = 0, ease = 0, drift = 0, own = 0, stiff = 0, ringTone = 0, ringBend = 0, ringRise = 0.02;
     double rest = 0;  // (the roll's target past its reach, cents: PJ_RELEASE_BIASREST)
     double e0 = 0;  // (the first modes' energy as the bow left: the ring's level against it, PJ_RELEASE_VIBNARROW)
@@ -462,6 +472,9 @@ class BowPlayer : public BassPlayer {
   double ringOwn_[128] = {};  // (how the bridge and the body pulled each key's ring the last time it was let go, cents)
   bool ringSeen_[128] = {};  // (and whether it has been heard yet: PJ_RELEASE_GUESS)
   void releaseTrack(int s);
+  void beginRelease(int s, double rise);  // (the bow leaves string s over `rise` s, on_[s] still set)
+  double slurT_[4] = {1e9, 1e9, 1e9, 1e9};  // (since the string's key last changed under the finger, in the same stroke)
+  double keyAge(int s) const { return std::min(since_[s], slurT_[s]); }
   void releaseHear(int s, double bdt);
   void releaseEase(int s, double force, double bdt);
   double releaseRing(int s, double own, double amp, double bdt);

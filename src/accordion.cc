@@ -967,6 +967,12 @@ void AccordionPlayer::turnBellows() {
   static const bool kTrace = knob("PJ_ACC_TRACE", 0) > 0;
   if (kTrace) std::fprintf(stderr, "bellows %.3f s: %s at %.2f, held %d\n", now_, m_.direction() < 0 ? "opening->closing" : "closing->opening", pos_, held_);
   m_.reverse();
+  // (the arm turned: it drives the pressure through zero at its own pace, not the note's
+  // (PJ_ACC_TURNTAU, s; 0: the tau the last key set). 0.012: the gap under a held chord
+  // 49 ms under -10 dB (was 97 with the note's 25 ms: the pressure took its time through
+  // zero and the other reeds of each pair spoke late); 0.006: 39 ms, 0.02: 81.)
+  static const double kTurnTau = knob("PJ_ACC_TURNTAU", 0.012);
+  if (kTurnTau > 0) m_.setArm(pressure(vel_) * armX_, kTurnTau);
   turnAt_ = 0.75 + 0.2 * urand();  // (the player turns short of the end, where the phrase lets him)
 }
 

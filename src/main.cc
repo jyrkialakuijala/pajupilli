@@ -323,7 +323,20 @@ int nanTest() {
   // A4 (written) on the flutes; mid-range elsewhere.
   pl.noteOn((gInst->design ? (gInst->lo + gInst->hi) / 2 : 69) + gInst->transpose, 80);
   std::vector<float> x(kFs / 2);
+  // (its openings apart, as an aimed wind sends them to the room: each must come back too, not the sum alone)
+  const bool aims = !gInst->modal() && !gInst->plucked();
+  if (aims) fl.aimOn(-1);
+  const int parts = aims ? fl.parts() : 0;
+  auto heard = [&] {
+    std::vector<double> r(size_t(std::max(parts, 0)));
+    for (int j = 0; j < parts; ++j) fl.takePart(64, j);
+    std::vector<float> y(512);
+    v.render(y.data(), 512);
+    for (int j = 0; j < parts; ++j) r[size_t(j)] = rms(fl.takePart(512, j), 512);
+    return r;
+  };
   v.render(x.data(), int(x.size()));
+  const std::vector<double> before = heard();
   fl.testDrive(NAN);
   // (A plucked or struck note does not come back after the reset clears it:
   // the key again.)
@@ -342,9 +355,16 @@ int nanTest() {
   }
   bool finite = true;
   for (float v : x) finite &= std::isfinite(v);
-  std::printf("nan recovery: resets %d, finite %d, rms after %.4f: %s\n", fl.resets(), finite, r,
-              fl.resets() == 1 && finite && r > 1e-3 ? "ok" : "FAIL");
-  return fl.resets() == 1 && finite && r > 1e-3 ? 0 : 1;
+  const std::vector<double> after = heard();
+  // (those that sounded: a hole closed since the note's grace holds 1e-12 of it, and nothing after the reset)
+  double most = 0;
+  for (double b : before) most = std::max(most, b);
+  int lost = 0;
+  for (int j = 0; j < parts; ++j) lost += !(after[size_t(j)] > 0.1 * before[size_t(j)]) && before[size_t(j)] > 1e-6 * most;
+  const bool ok = fl.resets() == 1 && finite && r > 1e-3 && lost == 0;
+  std::printf("nan recovery: resets %d, finite %d, rms after %.4f, %d of %d parts to the room lost: %s\n", fl.resets(), finite, r, lost,
+              parts, ok ? "ok" : "FAIL");
+  return ok ? 0 : 1;
 }
 
 // Slur from `from` into `to` (as on the keyboard: overlap, then release) and

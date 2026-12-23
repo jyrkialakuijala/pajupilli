@@ -13,7 +13,10 @@
 //     piece's sounding pitch classes (clashes counted against), and the part's own playing: notes folded under the lowest
 //     string, notes on open strings, the hand's reach and shifts, the slurs within a position.
 //   PJ_GTR_TUNING=auto|standard|halfdown|dropd|dropcs|dadgad|openg|opend|opene; PJ_GTR_CAPO=auto|0..7;
-//   PJ_GTR_RULE=both|spectral|heuristic (which of the two decides; both: the sum).
+//   PJ_GTR_RULE=both|spectral|heuristic. heuristic: the priors and the folded notes; spectral: the spectral fit, the part's own
+//   playing, the folded notes and the bare effort of retuning (so no ablation of the priors alone); both: all of it, the effort
+//   once. The playing is estimated by a fingering of this file's own, kinder to open strings than the one that plays the part
+//   (src/jazzplan.cc, src/guitarinst.cc). The harmonics' guitar (GM 32) is always in standard tuning, no capo.
 #pragma once
 
 #include <string>
@@ -70,14 +73,15 @@ struct TuneInput {
 struct TuneScore {
   GuitarTuning t;
   double total = 0, prior = 0, spectral = 0, play = 0;  // (lower is better: costs)
-  double openShare = 0, foldShare = 0, slurShare = 0;
-  std::string why;              // the main reasons
+  double openShare = 0, foldShare = 0;  // (of the part's sound, each note's length x its velocity: on open strings; moved by octaves, from under the lowest string or over the top fret)
+  double slurShare = 0;         // (of the pairs close enough to join, those that lie under the hand; less where they are few)
+  std::string why;              // what speaks for it (the prior's; none under the spectral rule)
 };
 struct TuneChoice {
   GuitarTuning t;               // the one played
   TuneScore chosen, standard;   // its score and standard's
-  GuitarTuning spectral, heuristic;  // what each rule alone would choose
-  std::string rule;             // "both", "spectral", "heuristic", or "PJ_GTR_TUNING" when forced
+  GuitarTuning spectral, heuristic;  // what each rule alone would choose, nothing forced
+  std::string rule;             // "both", "spectral", "heuristic", or "PJ_GTR_TUNING/CAPO" when forced
   std::string summary;          // to print
 };
 TuneChoice chooseGuitarTuning(const TuneInput& in);
