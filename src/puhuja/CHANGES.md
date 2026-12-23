@@ -408,6 +408,23 @@ A change with no entry here is a mistake.
   choir, choir_pad): all pass but finnic_singing's Finlandia vibrato (5.7 cents, asks > 12), the fragile check
   noted above. Motivation as before: the author wants upstream's speech model under the singers. The singers'
   practised tables predate it; not heard on a song.
+- Brought up to date 2026-12-23, evening (the author: "merge ~/puhuja improvements to pajupilli's version of puhuja"):
+  upstream's main from `1aabb01` to `f330668`: the learned word melody (EN_MELODY 1, melody_model.inc) and word lengths
+  (EN_TIMING 1, timing_model.inc) of read English, no d in nd before a consonant (EN_ND_ELIDE 2), lead, bass, minute,
+  content and read by their context, a fill of the weak hiss of f, v and z with a ceiling (LINE_F_FILL 10, LINE_V_FILL
+  100, LINE_Z_FILL 4, LINE_HISS_FILL_MAX 4000; VocalTractLine::setHissFill), the female source's shelf (LARYNX_SRC_SHELF_F_DB
+  7.46 at 1875 Hz, kFemaleGain 3.2507 -> 2.9308) and RED_FULL@f 0.5 (050432a, b112ffc, f330668). Files: english.cc,
+  larynx.cc, line.cc/.h, puhuja.cc/.h, tuned_defaults.h, each merged three ways (base 1aabb01), and the two new .inc
+  files as they are upstream. One conflict, the include list of english.cc: both sides' kept. This copy's own:
+  english.cc's gTraceTiming is thread_local (several singers read at once; upstream's plain static would be a data
+  race). Not taken: the Makefile, tests and tools, and upstream's uncommitted LINE_VQF_*_LEN / _LLIP / _WC (all 0).
+  Motivation as before: the author wants upstream's speech model under the singers.
+  Judged by: one English line of 27 notes, before against after: the mezzo +5 dB at 2-4 kHz, +3 dB at 4-8 kHz, +1.3 dB
+  in all; the baritone within 0.1 dB in every band. Singer groups (lead_singer, sing_line,
+  singer_styles, singer_chest, singers_together, voice_oohs, singer_turn, finnic_singing, iberian_lyrics, choir,
+  choir_pad): all pass but finnic_singing's Finlandia vibrato (6.2 cents, asks > 12), which failed before the merge as
+  well (5.7 cents). The singers' practised tables (intonation, dynamics,
+  evenness) predate it, the women's most of all. Not yet heard.
 - Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
   `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
   multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`

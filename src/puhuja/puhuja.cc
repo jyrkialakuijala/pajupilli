@@ -2104,7 +2104,7 @@ const Voice kMaleVoice = {param("kMaleF0", 105.3114) /* cost 1814 run1-phon_err 
 // bandwidths x1.15/1.1/1.05, no gap, breathiness 1.1, micro 3: HNR ~18,
 // H1-H2 1.7 (goog 2.0), H1-A1 -2.5, H1-A3 15.4, jitter 0.8 % (goog 1.2),
 // F0 207; female word error rate on 60 statements 10.4 -> 7.6 %.
-const Voice kFemaleVoice = {param("kFemaleF0", 215) /* cost 0.0298241432933307 n14-stringline-w30-c */, {1.12f, 1.15f, 1.06f}, 1.15f, 0.92f, 1.8f, 1.1f, param("kFemaleGain", 3.2507f) /* 3.92624 until 2026-12-22; STRING_SHEAR@f 3.5 made her 1.64 dB louder on Kennedy */ /* cost 0.0322859615827058 n13-speaker-w30 */, param("VOICE_TREBLE_F", 0.0f) /* the output treble shelf (dB) */, 1.0f,
+const Voice kFemaleVoice = {param("kFemaleF0", 215) /* cost 0.0298241432933307 n14-stringline-w30-c */, {1.12f, 1.15f, 1.06f}, 1.15f, 0.92f, 1.8f, 1.1f, param("kFemaleGain", 2.9308f) /* 3.2507 until 2026-12-23, her source shelf + 0.90 dB; 3.92624 until 2026-12-22; STRING_SHEAR@f 3.5 made her 1.64 dB louder on Kennedy */ /* cost 0.0322859615827058 n13-speaker-w30 */, param("VOICE_TREBLE_F", 0.0f) /* the output treble shelf (dB) */, 1.0f,
                                 {1.15f, 1.1f, 1.05f}, 1.12f, 1.41f, 0.0f,
                                 // F4, F5: goog and the female voice-over have F4 at ~3.98 kHz (LPC of
                                 // the vowel middles). F3 x1.15 (2960 Hz vs 2770-2840) with F4 3850
@@ -3546,6 +3546,7 @@ static uint64_t eventFields(const Event& e) {
   bit(e.lineSublingual >= 0);
   bit(e.shFall >= 0);
   bit(e.hissDip >= 0);
+  bit(e.hissFill >= 0);
   return m;
 }
 
@@ -5370,8 +5371,7 @@ void Synth::emit(const Token& tok, const Ph* next) {
         if (xi == 0 && kFJetD >= 0) e.lineJetD = kFJetD;
         if (xi == 0 && kFLpr >= 0) e.lineFricLpr = kFLpr;
       }
-      const float fill = tract_ == Tract::Line ? weakFricGain(tok.ph) : 1.0f;
-      if (fill != 1.0f && e.lineFricMul != 0) e.lineFricMul = (e.lineFricMul < 0 ? 1.0f : e.lineFricMul) * fill;
+      if (tract_ == Tract::Line) e.hissFill = weakFricGain(tok.ph);
     }
     // A pause leaves the groove as it is: snapping ʃ's 2.5 cm groove to a
     // 1 cm one while the hiss still ran put a +14 dB blip at the end of
@@ -9927,11 +9927,17 @@ void Synth::planHissDip(float dip, double from, double end) {
   addEventAt(r);
 }
 
-// The hiss gain of f, v and connected th on top of their own (1: off), per voice. The dipole noise source (LINE_NOISE_DIPOLE,
+// The hiss gain of f, v and connected th and z on top of their own (1: off), per voice (f v z by ear, 2026-12-23). The dipole noise source (LINE_NOISE_DIPOLE,
 // 2026-12-17) left them 20-40 dB weaker than the gains were tuned for.
+// A gain on the weak hiss only (TransmissionLine::setHissFill): the jets of these sounds vary by 30 dB with their neighbours,
+// and a plain gain that made a weak v audible blew up the first 5 ms of the s after it ("of science", +20 dB over the vowels).
+float Synth::hissFillMax() const {
+  static const VoiceKnob kMax("LINE_HISS_FILL_MAX", 4000.0f);
+  return kMax(female_);
+}
 float Synth::weakFricGain(Ph ph) const {
-  static const VoiceKnob kF("LINE_F_FILL", 1.0f), kV("LINE_V_FILL", 1.0f), kTh("LINE_TH_FILL", 1.0f);
-  return ph == Ph::F ? kF(female_) : ph == Ph::VV ? kV(female_) : ph == Ph::TH && csSpeech_ ? kTh(female_) : 1.0f;
+  static const VoiceKnob kF("LINE_F_FILL", 10.0f), kV("LINE_V_FILL", 100.0f), kTh("LINE_TH_FILL", 1.0f), kZ("LINE_Z_FILL", 4.0f);
+  return ph == Ph::F ? kF(female_) : ph == Ph::VV ? kV(female_) : ph == Ph::TH && csSpeech_ ? kTh(female_) : ph == Ph::Z && csSpeech_ ? kZ(female_) : 1.0f;
 }
 
 void Synth::emitAffricateAt(const Token& tok, const Ph* next) {
@@ -11517,8 +11523,7 @@ void Synth::emitPlosive(const Token& tok, const Ph* next) {
       if (kLineThFricR != 1.0f) rel.lineFricMul = kLineThFricR;
     }
     if (tract_ == Tract::Line) {
-      const float fill = weakFricGain(*next);
-      if (fill != 1.0f && rel.lineFricMul > 0) rel.lineFricMul *= fill;
+      rel.hissFill = weakFricGain(*next);
     }
     {
       static const float kSNoiseLpR = param("LINE_S_NOISE_LP", 8000.0f), kShNoiseLpR = param("LINE_SH_NOISE_LP", 7000.0f);
@@ -13296,6 +13301,7 @@ float Synth::tick() {
     if (e.lineLevel > 0) lineLevelTarget_ = e.lineLevel;
     if (e.lineAspMul >= 0) lineAspMul_ = e.lineAspMul;
     if (e.lineFricMul >= 0) lineFricMul_ = e.lineFricMul;
+    if (e.hissFill >= 0) line_.setHissFill(e.hissFill, hissFillMax());
     if (e.hissDip >= 0) {
       hissDipTo_ = e.hissDip;
       hissDipStep_ = std::fabs(hissDipTo_ - hissDip_) / std::max(1.0f, msToSamples(e.hissDipMs, fs_));
