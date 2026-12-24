@@ -18,6 +18,7 @@
 #include "songclock.h"
 #include "vmath.h"
 #include "maqam.h"
+#include "movers.h"
 #include "room.h"
 
 namespace pajupilli {
@@ -379,6 +380,9 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   const bool cello = std::strcmp(inst.name, "cello") == 0;
   tr_ = chin ? TurnRange{3.5, 1.5, 1.5, 2.5, 3.0, 3.0, 0.6} : cello ? TurnRange{1.5, 2.5, 0.6, 3.0, 1.2, 1.0, 0.3} : TurnRange{1.2, 3.0, 0.5, 3.5, 1.0, 0.7, 0.25};
   turnScale_ = knob("PJ_STRINGS_MOVE", 1.0);  // (heard on the Sarabande and a quartet: "moving sounds better than still", 2026-12-06)
+  // (the violin and the viola on the shoulder 5 cm to a side, a fiddle 6; the cello on its spike 2.5, the bass 2: estimates)
+  if (turnScale_ > 0 && bodiesMove())
+    reach_ = std::clamp(knob("PJ_AIM", 1), 0.0, 3.0) * (std::strcmp(inst.name, "fiddle") == 0 ? 0.06 : chin ? 0.05 : cello ? 0.025 : 0.02);
   // The top's highs beam forward (the owner's review, 2026-12-06: above ~1-2 kHz on the violin, ~400 Hz on the bass, the
   // top's small patches send the sound out ahead of it, within some +-15 .. 30 degrees, the back damped by the player
   // and behind the air; turning the instrument from a microphone dulls it): the bands' crossovers by the body's size
@@ -539,10 +543,17 @@ void BassModel::turnStep() {
     x += (x1 - x) * dt / t;
     return x * std::sqrt(2.0);
   };
-  const double sway = tr_.sway * smooth(sway1_, sway_, tr_.swayT), nod = tr_.nod * smooth(nod1_, nod_, tr_.nodT);
+  const double sway1 = smooth(sway1_, sway_, tr_.swayT), nod1 = smooth(nod1_, nod_, tr_.nodT);
+  const double sway = tr_.sway * sway1, nod = tr_.nod * nod1;
   roll_ += (tr_.roll * (tStr_ - 1.5) - roll_) * std::min(1.0, dt / 0.25);
   lift_ += (tr_.lift * std::max(0.0, 2 * tLoud_ - 1) - lift_) * std::min(1.0, dt / 0.6);
   push_ += (tr_.push * tBow_ - push_) * std::min(1.0, dt / 0.12);
+  if (reach_ > 0) {  // (the sways' sd is 1: twice that three quarters of the way, never past the reach)
+    const double up = lift_ / std::max(1e-9, tr_.lift);
+    went_[0] = float(reach_ * std::tanh(0.5 * sway1));
+    went_[1] = float(0.6 * reach_ * std::tanh(0.5 * nod1));
+    went_[2] = float(0.3 * reach_ * up);
+  }
   const double deg = turnScale_ * 3.14159265358979 / 180;
   const double yaw = deg * (sway + push_), pitch = deg * (nod + lift_), roll = deg * roll_;
   // Rb = Rx(pitch) Ry(roll), body frame (x across, y along, z out of the top)

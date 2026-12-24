@@ -525,8 +525,34 @@ void Ensemble::placeParts() {
   for (int c = 0; c < 3; ++c) {
     if (!rooms_[c]) continue;
     for (size_t k = 0; k < roomSlots_[c].size(); ++k)
-      if (const int np = f_[roomSlots_[c][k]].v->parts())
+      if (const int np = f_[roomSlots_[c][k]].v->parts()) {
+        if (f_[roomSlots_[c][k]].v->model().goesFar()) rooms_[c]->setFar(int(k));
         rooms_[c]->setParts(int(k), np, f_[roomSlots_[c][k]].v->partPlaces(), f_[roomSlots_[c][k]].v->partLobes());
+      }
+  }
+}
+
+void Ensemble::carryParts(int slot) {
+  Voice& v = *f_[slot].v;
+  const int np = v.parts();
+  const float *pl = v.partPlaces(), *lo = v.partLobes();
+  carryPlace_.assign(pl, pl + 3 * np);
+  carryLobe_.clear();
+  if (lo) carryLobe_.assign(lo, lo + 4 * np);
+  // (tilted to a side about y, bowed about x, turned about z: the way setBellPose turns the axis towards the listener)
+  const double cn = std::cos(bodySet_.neck), sn = std::sin(bodySet_.neck), cb = std::cos(bodySet_.bow), sb = std::sin(bodySet_.bow),
+               ct = std::cos(bodySet_.turn), st = std::sin(bodySet_.turn);
+  auto turned = [&](float* p) {
+    const double x = p[0] * cn + p[2] * sn, z0 = p[2] * cn - p[0] * sn, y0 = p[1];
+    const double y = y0 * cb + z0 * sb, z = z0 * cb - y0 * sb;
+    p[0] = float(x * ct + y * st), p[1] = float(y * ct - x * st), p[2] = float(z);
+  };
+  const double at[3] = {bodySet_.side, bodySet_.ahead, bodySet_.lift};
+  for (int j = 0; j < np; ++j) {
+    if (mover_->place(j, np, &carryPlace_[size_t(3 * j)], lo ? &carryLobe_[size_t(4 * j)] : nullptr)) continue;
+    turned(&carryPlace_[size_t(3 * j)]);
+    for (int k = 0; k < 3; ++k) carryPlace_[size_t(3 * j + k)] += float(at[k]);
+    if (lo) turned(&carryLobe_[size_t(4 * j)]);
   }
 }
 
@@ -1361,6 +1387,20 @@ void Ensemble::block(float* left, float* right, int n) {
     for (int i : go)
       if (silentBeforeKey(f_[i].v->instrument())) std::fill(buf_[i].begin(), buf_[i].begin() + n, 0.0f);
   for (int i : go) playing += f_[i].v->player().busy();
+  if (room_ && mover_) {
+    double e = 0;
+    for (int i : go)
+      for (int j = 0; j < n; ++j) e += double(buf_[i][j]) * buf_[i][j];
+    const LapPose& p = mover_->step(n / 48000.0, e / n, false, false);
+    if (std::fabs(p.side - bodySet_.side) + std::fabs(p.ahead - bodySet_.ahead) + std::fabs(p.lift - bodySet_.lift) > 0.0005 ||
+        std::fabs(p.turn - bodySet_.turn) + std::fabs(p.bow - bodySet_.bow) + std::fabs(p.neck - bodySet_.neck) > 0.0025) {
+      bodySet_ = p;
+      const double at[3] = {p.side, p.ahead, p.lift};
+      ++bodySeq_;
+      for (Slot& s : f_)
+        if (s.v->model().beamBands() > 0) s.v->model().setBellPose(bodyRest_ + p.bow, p.turn, at);
+    }
+  }
   if (room_) {
     // To pressure at 1 m (Pa) for the room; the listener's microphones keep
     // each instrument's balance (its gain).
@@ -1456,6 +1496,12 @@ void Ensemble::block(float* left, float* right, int n) {
         for (int d = 0; d < kDP; ++d) dc.push_back(dipSrc[size_t(kDP) * i + d]);
         // (the top's beam where the player has turned it now: Tube::dipoleBeam)
         if (const float* bm = f_[i].v->dipoleBeam()) rooms_[c]->setBeamAxis(int(gc.size()) - 1, bm + 2);
+        // (where its player has gone with it: Tube::wentTo, a millimetre at a time)
+        if (const float* w = f_[i].v->dipoleAxes() ? f_[i].v->model().wentTo() : nullptr) {
+          float* had = f_[i].went;
+          if (std::fabs(w[0] - had[0]) + std::fabs(w[1] - had[1]) + std::fabs(w[2] - had[2]) > 0.001f && rooms_[c]->moveSource(int(gc.size()) - 1, w))
+            std::copy(w, w + 3, had);
+        }
       }
       // (the parts' sound, to the dipoles' scale)
       pc_.assign(size_t(rooms_[c]->partCount()), nullptr);
@@ -1470,7 +1516,13 @@ void Ensemble::block(float* left, float* right, int n) {
         static const bool kSway = knob("PJ_CYM_SWAYREV", 1) > 0;
         int nw = 0;
         if (const float* w = kSway ? f_[i].v->model().sway(&nw) : nullptr) rooms_[c]->setSway(int(q), w, nw);
-        if (const int mv = f_[i].v->partsMoved(); mv != f_[i].moved) {  // (aimed anew: the parts' new places)
+        if (mover_ && f_[i].v->model().beamBands() <= 0) {
+          if (f_[i].carried != bodySeq_) {
+            f_[i].carried = bodySeq_;
+            carryParts(i);
+            rooms_[c]->moveParts(int(q), carryPlace_.data(), carryLobe_.empty() ? nullptr : carryLobe_.data());
+          }
+        } else if (const int mv = f_[i].v->partsMoved(); mv != f_[i].moved) {  // (aimed anew: the parts' new places)
           f_[i].moved = mv;
           rooms_[c]->moveParts(int(q), f_[i].v->partPlaces(), f_[i].v->partLobes());
         }

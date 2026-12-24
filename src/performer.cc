@@ -268,9 +268,10 @@ void Performer::listen(const float* x, int m, double& corr, double cents, double
 //     little low between phrases;
 //   - drifts slowly within a phrase (+-2 degrees, ~0.1 Hz): never quite still.
 // The pose follows as a body moves (0.35 s twice over; the turn 0.8 s twice). PJ_LEAD_PROJECT scales the motion.
-void Performer::projectOn(std::uint64_t seed) {
+void Performer::projectOn(std::uint64_t seed, double reach) {
   constexpr double deg = kPi / 180;
   project_ = true;
+  projReach_ = reach * std::clamp(knob("PJ_AIM", 1), 0.0, 3.0);
   projRng_.reseed(seed);
   projSeed_ = seed;
   projDrift_ = 2 * kPi * projRng_.unit();
@@ -296,7 +297,7 @@ void Performer::project(const float* out, int n) {
         std::fabs(p.turn - lapSet_.turn) + std::fabs(p.bow - lapSet_.bow) > 0.0025) {
       lapSet_ = p;
       const double at[3] = {p.side, p.ahead, p.lift};
-      tube_.setBellPose(kLapRest + p.bow, p.turn, at);
+      tube_.setBellPose(lapRest_ + p.bow, p.turn, at);
     }
     tube_.feedBeam(out, n);
     return;
@@ -369,7 +370,9 @@ void Performer::project(const float* out, int n) {
       (std::abs(projDown_[1] - projPosed_[0]) > 0.15 * deg || std::abs(projSideS_[1] - projPosed_[1]) > 0.15 * deg)) {
     projPosed_[0] = projDown_[1];
     projPosed_[1] = projSideS_[1];
-    tube_.setBellPose(projDown_[1], projSideS_[1]);
+    // (the body leans the way it turns, and a little towards the listener as it bows)
+    const double lean = projReach_ / (14 * deg), at[3] = {lean * projSideS_[1], 0.4 * lean * (projDown_[1] - 5 * deg), 0};
+    tube_.setBellPose(projDown_[1], projSideS_[1], projReach_ > 0 ? at : nullptr);
     static const bool kLog = knob("PJ_PROJECT_LOG", 0) > 0;
     if (kLog)
       std::fprintf(stderr, "  (project %s %012llx note %d %.3f: down %+.1f, side %+.1f degrees%s)\n", inst_.name, static_cast<unsigned long long>(projSeed_ & 0xffffffffffffull), note_, now_,

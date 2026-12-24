@@ -150,6 +150,10 @@ class Sfx {
   // (its flight, PJ_HELI_FLY: circling 60 m round a point 100 m off, 30 m up, at 35 m/s; the angle
   // round the circle, and the circle's centre's bearing)
   double orbAng_ = 0, orbDir_ = 1, orbBear_ = 0;
+ public:
+  bool flightAt(double* x, double* z) const;  // (the helicopter's place, m across and ahead; false: on the ground)
+ private:
+
   // applause
   // applause: an audience (rows x seats), each clapper a phase oscillator
   // (its own rate, this beat's jitter); the ones who seek the beat pulled

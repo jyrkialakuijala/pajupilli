@@ -201,6 +201,16 @@ class Ensemble {
     for (Slot& s : f_) f(s.v->player());
     for (Section& k : kids_) k.ens->eachPlayer(f);
   }
+  // Every ensemble of players, a section's own too: its models can take on parts (then placeParts).
+  template <class F> void eachEnsemble(F&& f) {
+    f(*this);
+    for (Section& k : kids_) k.ens->eachEnsemble(f);
+  }
+  // One instrument of several voices (a bagpipe: a key's voice and the last one's tail) moved as one body, by their sound together
+  // (src/movers.h), each block between the voices' renders and the rooms: their beams fed at the output's rate (Tube::beamOn's
+  // fsFeed), rest their axis below the horizontal at rest. A drum's or a cymbal's parts, at places of their own, are carried and turned
+  // together with it (src/drummoves.h).
+  void moveTogether(std::unique_ptr<Mover> m, double rest) { mover_ = std::move(m), bodySet_ = {}, bodyRest_ = rest; }
   Performer& player(int i) { return f_[i].v->player(); }
   Tube& model(int i) { return f_[i].v->model(); }
   void placeParts();  // (the rooms take the parts a model has taken on since: Tube::spreadOn)  // (an organ's plan talks to its player)
@@ -237,6 +247,8 @@ class Ensemble {
     int earSelf = -2;        // (... and the part it plays for, the band's channel; -2: the ensemble's)
     std::vector<float> room; // the room's pressure here, next block
     float roomMake = 1;      // (a bass + lead's gain in the room with its send: leadBassSend)
+    float went[3] = {0, 0, 0};  // (where the room has it: Tube::wentTo)
+    int carried = 0;         // (the body's pose its parts have: bodySeq_)
     int moved = 0;           // (its parts' pose the room has: Tube::partsMoved)
     // The band's pull (the winds by ear): the note it is for; now, where it goes, how firmly (the
     // weight); when it was last heard, the band's version then; what the section's solve last
@@ -501,6 +513,12 @@ class Ensemble {
   int sacc_[128] = {};   // (... their accents over their bodies: bodyNext; 0: none)
   Rng srng_{streamSeed(Stream::kEnsembleSpread)};
   std::vector<Section> kids_;
+  std::unique_ptr<Mover> mover_;  // (moveTogether)
+  LapPose bodySet_;
+  double bodyRest_ = 0;
+  int bodySeq_ = 0;  // (how often it has gone on: Slot::carried)
+  std::vector<float> carryPlace_, carryLobe_;
+  void carryParts(int slot);  // (a voice's parts' places and lobes as the body has them now, into the two)
   std::vector<std::unique_ptr<Calibration>> kidCals_;
   std::vector<Hit> hits_;
   std::unique_ptr<HitTracker> hitTrack_;

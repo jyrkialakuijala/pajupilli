@@ -14,13 +14,23 @@ namespace {
 class HarpTile : public StruckTile {
  public:
   HarpTile(StruckPart part, float x, float y, float w, float h) : StruckTile(std::move(part)), n_(part_.shape.pieces) {
-    fit(x, y, w, h, -165, -1760, 860, 235);
+    fit(x, y, w, h, -165, -1760, 940, 235);
+    leans_ = std::any_of(part_.frames.begin(), part_.frames.end(), [](const StruckFrame& f) { return f.leans; });
+    if (leans_) makeSprite(x, y, w, h);
     for (const StruckFrame& f : part_.frames)
       for (const StruckTouch& q : f.touches)
         if (q.piece >= 0 && q.piece < n_) plucks_.push_back({f.t, q.piece, q.force, q.hand});
   }
 
   void drawStill(Canvas& cv) const override {
+    if (!leans_) { drawBody(cv); return; }
+    const P a = place(-150, 172), b = place(330, 172);  // (its shadow on the floor)
+    Veil v(cv);
+    v.segment(a, b, 16 * scale_, [&](float d2, float) { return std::exp(-d2 / (60 * scale_ * scale_)); });
+    v.apply([&](float* p, float m) { Canvas::blend(p, c8(0, 0, 0), 0.4f * m); });
+  }
+
+  void drawBody(Canvas& cv) const {
     const Rgb wood = c8(150, 88, 46), gold = c8(212, 168, 92), dark = c8(92, 52, 30);
     // Their shadow, the sound box behind the board, the base.
     const P b0 = board(-1.5f), b1 = board(float(n_) + 0.5f);
@@ -55,7 +65,17 @@ class HarpTile : public StruckTile {
 
   void draw(Canvas& cv, double t) const override {
     if (part_.frames.empty()) return;
-    const StruckFrame& f = part_.frames[frameAt(t)];
+    const size_t at = frameAt(t);
+    const StruckFrame& f = part_.frames[at];
+    Turn turn;
+    if (leans_) {
+      const StruckFrame& g = part_.frames[std::min(at + 1, part_.frames.size() - 1)];
+      const float u = g.t > f.t ? std::clamp(float((t - f.t) / (g.t - f.t)), 0.0f, 1.0f) : 0.0f;
+      const float a = kRest + lerp(f.lean, g.lean, u);
+      turn = {std::cos(a), std::sin(a)};
+      drawSprite(cv, turn);
+    }
+    auto pt = [&](P p) { const P q = turn(p); return place(q.x, q.y); };
     for (int s = 0; s < n_; ++s) {
       const P a = pt(board(float(s))), b = pt(top(float(s)));
       // (the Cs red, the Fs blue; the low ones wound with metal)
@@ -77,7 +97,7 @@ class HarpTile : public StruckTile {
     }
     for (int k = 0; k < 7; ++k) {
       const float y = 115 + 28 * std::clamp(f.tune[k], -1.0f, 1.0f), x = pedalX(k);
-      quad(cv, smoothOutline(std::vector<P>{{x - 14, y - 7}, {x + 14, y - 7}, {x + 14, y + 7}, {x - 14, y + 7}}, 3), c8(226, 184, 104), 0.5f);
+      quad(cv, smoothOutline(std::vector<P>{turn({x - 14, y - 7}), turn({x + 14, y - 7}), turn({x + 14, y + 7}), turn({x - 14, y + 7})}, 3), c8(226, 184, 104), 0.5f);
     }
     // The fingers, there a moment before their string sounds, going in behind it as it is let go.
     const auto from = std::lower_bound(plucks_.begin(), plucks_.end(), t - 0.5, [](const Pluck& p, double v) { return p.t < v; });
@@ -87,7 +107,7 @@ class HarpTile : public StruckTile {
       const P b = board(float(it->string));
       const float x = b.x + (since > 0 ? 26 * ease(since / 0.2f) : 0), y = b.y - 0.42f * size(it->string), r = 8.5f * scale_;
       const bool left = it->hand == 0;
-      const P tip = place(x, y), base = place(x + 125, y + (left ? 34.0f : -30.0f));
+      const P tip = pt({x, y}), base = pt({x + 125, y + (left ? 34.0f : -30.0f)});
       const float lit = since < 0 ? 0 : std::exp(-since / 0.13f);
       if (lit > 0.03f) cv.halo(tip.x, tip.y, 5 * r, 5 * r, c8(255, 206, 128), 0.38f * lit);
       Veil v(cv);
@@ -114,10 +134,58 @@ class HarpTile : public StruckTile {
     if (s < 2) { const P u = top(2), v = top(6); return {b.x, u.y + (v.y - u.y) / 4 * (s - 2)}; }
     return {b.x, board(q).y - len};
   }
-  P pt(P p) const { return place(p.x, p.y); }
+  // Turned about its hind feet, the player's side of the base (clockwise: towards the player).
+  static constexpr float kFeetX = 300, kFeetY = 172, kRest = 4.5f * float(M_PI) / 180;
+  struct Turn {
+    float c = 1, s = 0;
+    P operator()(P p) const { const float x = p.x - kFeetX, y = p.y - kFeetY; return {kFeetX + c * x - s * y, kFeetY + s * x + c * y}; }
+    P back(P p) const { const float x = p.x - kFeetX, y = p.y - kFeetY; return {kFeetX + c * x + s * y, kFeetY - s * x + c * y}; }
+  };
+  // The body drawn once at twice the size, on black and on white: what differs is what shows through.
+  void makeSprite(float x, float y, float w, float h) {
+    sx_ = int(x) - 8, sy_ = int(y) - 8, sw_ = int(w) + 16, sh_ = int(h) + 16;
+    const float scale0 = scale_, ox0 = ox_, oy0 = oy_;
+    scale_ *= 2, ox_ = 2 * (ox_ - float(sx_)), oy_ = 2 * (oy_ - float(sy_));
+    Canvas dark(2 * sw_, 2 * sh_), pale(2 * sw_, 2 * sh_);
+    std::fill(pale.data().begin(), pale.data().end(), 255.0f);
+    drawBody(dark), drawBody(pale);
+    scale_ = scale0, ox_ = ox0, oy_ = oy0;
+    sprite_.resize(size_t(4) * dark.data().size() / 3);
+    for (size_t i = 0; i < sprite_.size() / 4; ++i) {
+      const float *a = &dark.data()[3 * i], *b = &pale.data()[3 * i];
+      for (size_t c = 0; c < 3; ++c) sprite_[4 * i + c] = a[c];
+      sprite_[4 * i + 3] = std::clamp(1 - (b[0] - a[0] + b[1] - a[1] + b[2] - a[2]) / 765, 0.0f, 1.0f);
+    }
+  }
+  void drawSprite(Canvas& cv, const Turn& turn) const {
+    const float bx = 2 * (ox_ - float(sx_)), by = 2 * (oy_ - float(sy_));
+    const int W = 2 * sw_, H = 2 * sh_;
+    for (int y = std::max(0, sy_); y < std::min(cv.height(), sy_ + sh_); ++y)
+      for (int x = std::max(0, sx_); x < std::min(cv.width(), sx_ + sw_); ++x) {
+        const P q = turn.back({(float(x) + 0.5f - ox_) / scale_, (float(y) + 0.5f - oy_) / scale_});
+        const float u = bx + 2 * scale_ * q.x - 0.5f, v = by + 2 * scale_ * q.y - 0.5f;
+        if (!(u > 1 && v > 1 && u < float(W - 3) && v < float(H - 3))) continue;
+        // (a tent one of the picture's pixels wide each way, two of its own: 3 x 3)
+        const int iu = int(u + 0.5f), iv = int(v + 0.5f);
+        const float fu = u - float(iu), fv = v - float(iv);
+        const float wu[3] = {0.5f * (0.5f - fu), 0.5f, 0.5f * (0.5f + fu)}, wv[3] = {0.5f * (0.5f - fv), 0.5f, 0.5f * (0.5f + fv)};
+        float s[4] = {0, 0, 0, 0};
+        for (int j = 0; j < 3; ++j) {
+          const float* r = &sprite_[4 * (size_t(iv + j - 1) * size_t(W) + size_t(iu - 1))];
+          for (int i = 0; i < 3; ++i)
+            for (int c = 0; c < 4; ++c) s[c] += wu[i] * wv[j] * r[4 * i + c];
+        }
+        if (s[3] <= 0.002f) continue;
+        float* p = cv.px(x, y);
+        for (int c = 0; c < 3; ++c) p[c] = p[c] * (1 - s[3]) + s[c];
+      }
+  }
   static float pedalX(int k) { return -62 + 46 * float(k) + (k > 2 ? 34 : 0); }  // (D C B, E F G A)
   int n_;
   std::vector<Pluck> plucks_;
+  bool leans_ = false;
+  std::vector<float> sprite_;  // (r, g, b laid on, how much covers)
+  int sx_ = 0, sy_ = 0, sw_ = 0, sh_ = 0;
 };
 
 }  // namespace

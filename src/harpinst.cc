@@ -584,13 +584,31 @@ bool HarpPlayer::struckShape(StruckShape* s) const {
 
 void HarpPlayer::struckNow(StruckFrame* f) const {
   const Harp& h = m_.harp();
+  if (lean_) f->leans = true, f->lean = float(lean_->angle());
   f->ring.resize(size_t(Harp::kStrings));
   for (int s = 0; s < Harp::kStrings; ++s) f->ring[size_t(s)] = float(std::sqrt(std::max(0.0, h.energy(s))));
   static constexpr int kFeet[7] = {1, 0, 6, 2, 3, 4, 5};  // (the pedals from the left: D C B, E F G A)
   for (int k = 0; k < 7; ++k) f->tune[k] = float(h.pedalOf(kFeet[k]));
 }
 
+void HarpPlayer::leanOn(std::vector<HarpLean::Phrase> phrases, std::uint64_t seed) {
+  // (a large board: nearly all round under 500 Hz, its highs broadly forwards; at rest as loud ahead as the point it was)
+  m_.beamOn(2, 500, 0.7, 2000, 1.6, 0.15, HarpLean::rest(), 48000);
+  if (m_.beamBands() <= 0) return;
+  m_.keepSide();
+  lean_ = std::make_unique<HarpLean>(std::move(phrases), seed);
+}
+
 void HarpPlayer::render(float* out, int n) {
+  if (lean_) {
+    const double at = lean_->step(SongClock::get().now, n / fs_);
+    if (std::fabs(at - leanSet_) > 0.0005) {
+      leanSet_ = at;
+      double down, side, place[3];
+      lean_->pose(&down, &side, place);
+      m_.setBellPose(down, side, place);
+    }
+  }
   constexpr int kBlock = 16;
   Harp& h = m_.harp();
   if (!asked_.empty()) play();

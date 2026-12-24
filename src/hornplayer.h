@@ -80,6 +80,16 @@ class HornPlayer : public WindPlayer {
   HeldAim sway_;
   double swayAt_[2] = {0, 0}, swaySet_[2] = {1, 1}, swayRest_ = 1;  // (sideways and down; as last posed; s since a note)
   static constexpr double kSwayRest = 0.209, kSwayArm = 0.6;        // (the bell's axis at rest, 12 degrees down; m to the shoulders)
+  // The others' place in the room, with the sway (the owner, 2026-12-24: "make ... all brass ... movable"): how far (m; 0: turned
+  // only, as before): the trumpets 7 cm, the horn 4, the tuba 3 (src/midifile.cc).
+ public:
+  // posed: no player turns its bell (the tuba, the muted trumpet), which then goes with the sway from (down, side), radians.
+  void standOn(double reach, bool posed = false, double down = 0, double side = 0) {
+    stand_ = horn_.hasSlide() ? 0 : reach, standPosed_ = posed, standRest_[0] = down, standRest_[1] = side;
+  }
+ private:
+  double stand_ = 0, standRest_[2] = {0, 0};
+  bool standPosed_ = false;
   bool swaying() const { return horn_.hasSlide() && horn_.beamBands() > 0; }
   double kTpBeam_ = 6, aimAng_[2] = {0.26, 0.26}, aimDrift_ = 0, aimDb_ = 0, aimPosed_ = -1;
   float aimLp_ = 0, aimK_ = 0.18f;

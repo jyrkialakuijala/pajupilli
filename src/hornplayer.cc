@@ -898,6 +898,20 @@ void HornPlayer::render(float* out, int n) {
       if (reseatT_ > kReseatDur) reseatT_ = -1;
     }
     reseatNow_ = reseatT_ >= 0 ? reseatDir_ * kReseat * std::pow(std::sin(M_PI * reseatT_ / kReseatDur), 2) : 0;
+    double at[3] = {0, 0, 0}, turned = 0;  // (standOn: gone this far, turned with it)
+    bool went = false;
+    if (stand_ > 0 && horn_.beamBands() > 0) {
+      const bool on = note_ >= 0;
+      if (on && swayRest_ >= 0.3) sway_.newPhrase();
+      swayRest_ = on ? 0 : swayRest_ + bdt;
+      sway_.stepSeated(bdt, on, std::clamp(dyn_ + breathCtl_ + bellVel_, 0.0, 1.0), 0, cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0,
+                       cued_ && cue_.v[kCuePhraseEnd] > 0.5f, sinceOn_, sinceOff_, &swayAt_[0], &swayAt_[1]);
+      const double k = stand_ / 0.10;  // (HeldAim's reach)
+      at[0] = k * swayAt_[0], at[1] = 0.5 * k * swayAt_[1], at[2] = -0.5 * k * swayAt_[1], turned = at[0] / kSwayArm;
+      went = k * (std::fabs(swayAt_[0] - swaySet_[0]) + std::fabs(swayAt_[1] - swaySet_[1])) > 0.0005;
+      if (went) swaySet_[0] = swayAt_[0], swaySet_[1] = swayAt_[1];
+      if (went && standPosed_) horn_.setBellPose(standRest_[0], standRest_[1] + turned, at);
+    }
     if (kBellAim_) {  // (after the ear, as the horn's: the player hears the trumpet, not the hall)
       // Raised towards the hall as the playing grows loud, on an accent, in the high register;
       // lowered into a phrase's end, and between phrases, resting (src/heldaim.h's lift).
@@ -921,9 +935,9 @@ void HornPlayer::render(float* out, int n) {
       // In a room the bell beams its highs into it (Tube::beamOn: every path, the floor's and the
       // ceiling's too, by its own angle; the sound handed over below); played dry, a shelf.
       if (horn_.beamBands() > 0) {
-        if (std::abs(aimAng_[1] - aimPosed_) > 0.15 * deg) {
+        if (went || std::abs(aimAng_[1] - aimPosed_) > 0.15 * deg) {
           aimPosed_ = aimAng_[1];
-          horn_.setBellPose(aimAng_[1], 0);
+          horn_.setBellPose(aimAng_[1], turned, stand_ > 0 ? at : nullptr);
         }
       } else {
         const double off = aimAng_[1] / (30 * deg), off0 = 0.5;
@@ -954,9 +968,9 @@ void HornPlayer::render(float* out, int n) {
       const double to = want < 0.5 ? ref + 60 * deg * (0.5 - want) : ref - 50 * deg * (want - 0.5);
       hornAng_ += (1 - std::exp(-bdt / 0.15)) * (to - hornAng_);
       if (horn_.beamBands() > 0) {
-        if (std::abs(hornAng_ - hornPosed_) > 0.15 * deg) {
+        if (went || std::abs(hornAng_ - hornPosed_) > 0.15 * deg) {
           hornPosed_ = hornAng_;
-          horn_.setBellPose(hornAng_, 0);
+          horn_.setBellPose(hornAng_, turned, stand_ > 0 ? at : nullptr);
         }
       } else {
         // (dry: each band's lobe toward the listener over its lobe at the reference pose)

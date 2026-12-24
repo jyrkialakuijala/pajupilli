@@ -52,6 +52,7 @@ class BassModel : public Tube {
   int dipoleParts() const override { return beam_[0] > 0 ? kDirParts : bass_.dipoleParts(); }  // (8 with the body's lobes: Bass::setLobes; 10 with the top's beam)
   const float* dipoleBeam() const override { return beam_[0] > 0 ? beam_ : nullptr; }
   bool faces() const override { return true; }
+  const float* wentTo() const override { return reach_ > 0 ? went_ : nullptr; }
   void face(double yaw) override {  // (the rest axes and the beam's normal turned about the vertical: Tube::face)
     const float c = float(std::cos(yaw)), sn = float(std::sin(yaw));
     for (int k = 0; k < 3; ++k) {
@@ -94,6 +95,10 @@ class BassModel : public Tube {
   void turnStep();
   static constexpr int kTurnStep = 16;
   double turnScale_ = 0;  // (PJ_STRINGS_MOVE; 0: none)
+  // (the body's place in the room with the player's sway, m: the owner, 2026-12-24, "make ... acoustic double bass, upright bass,
+  // cello, all strings ... movable"; reach_: how far at the most to a side; PJ_BODY_MOVE=0: it only turns, as before)
+  double reach_ = 0;
+  float went_[3] = {0, 0, 0};
   struct TurnRange { double sway, swayT, nod, nodT, roll, lift, push; } tr_{};  // (degrees, s)
   Rng turnRng_{streamSeed(Stream::kStringsTurn)};  // (seed gives each voice its own)
   double sway1_ = 0, sway_ = 0, nod1_ = 0, nod_ = 0;  // (the body's slow sway, about the vertical, and nod, about across)

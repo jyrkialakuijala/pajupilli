@@ -559,6 +559,12 @@ void Sfx::noteOff(int midi) {
       if (c.on) c.stopAt = clock_ + 1.5 * u01();
 }
 
+bool Sfx::flightAt(double* x, double* z) const {
+  if (t_ != kHeli || spin_ < 1e-4) return false;
+  *x = 100 * std::sin(orbBear_) + 60 * std::cos(orbAng_), *z = 100 * std::cos(orbBear_) + 60 * std::sin(orbAng_);  // (its D and R below)
+  return true;
+}
+
 float Sfx::sample(float* side) {
   clock_ += dt_;
   float y = 0, sd = 0;

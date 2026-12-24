@@ -138,6 +138,12 @@ class Room {
   // its player): every path takes its new length and gain over the next process(), the gain
   // ramped and a path whose delay changed crossfaded from the old delay into the new one.
   void moveParts(int s, const float* places, const float* lobes = nullptr);
+  // Source s, one without parts (a bowed string's body with its directional parts), gone to `at` (m from its place, as places)
+  // with its player: every path from it, the scattered ones with their mirror's, takes its new length, crossfaded over the next
+  // process(). Its directions stay (a few centimetres in metres). False: not yet (before the first process()).
+  bool moveSource(int s, const float* at);
+  // Source s's parts go metres, not centimetres: their paths' lengths from where they are (partPaths).
+  void setFar(int s);
   // The parts' sound for the next process() ([partFrom(s) + j], n samples each; null: none).
   void setPartSignals(const float* const* p) { part_ = p; }
   int partFrom(int s) const { return partFrom_.empty() ? 0 : partFrom_[s]; }
@@ -259,6 +265,12 @@ class Room {
   void partRev(int s, const float* lobes, bool first);
   void partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl, std::vector<float>& gn) const;
   size_t partTapAt(int s) const;
+  std::vector<char> far_;       // [source] (setFar)
+  // (moveSource: [source] 0 never moved, 1 standing where it went, 2 moved since the last process(), 3 moving in this one; [tap]
+  // its delay and its gain's factor now, and at the start of the call)
+  std::vector<char> went_;
+  std::vector<int> wDelay_, wDelayFrom_;
+  std::vector<float> wGain_, wGainFrom_;
   std::vector<char> hasDip_;    // [source]: its directional parts (0: none, 3, 8, 10)
   std::vector<float> beamOrd_;  // [2 * source + b]: its beam parts' orders (setAxes)
   std::vector<char> beamMove_;  // [source]: 1 its beam turned since the last process(), 2 turning in this one

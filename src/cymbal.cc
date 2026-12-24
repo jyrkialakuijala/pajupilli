@@ -167,6 +167,15 @@ CymbalSpec cymbalSpec(int which) {
       std::copy(f, f + 6, s.bellF);
       break;
     }
+    case 9: {  // the pair's other plate, in the right hand: a matched pair is two cymbals, not one twice. A little heavier and
+               // flatter hammered, so its modes lie elsewhere, its bell ~4 % higher, its losses its own (the sizes estimated).
+      p.radius = 0.2286; p.thickness = 1.54e-3; p.domeRadius = sphere(p.radius, 0.0265);
+      p.lossA = 0.0045; p.lossB = 0.30; p.split = 0.014; p.seed = 30;
+      s.ride = false; s.bellR = 0.060; s.bellGain = 0.55; s.wood = 0.0;
+      const double f[6] = {957, 1483, 1998, 2597, 3246, 4035};
+      std::copy(f, f + 6, s.bellF);
+      break;
+    }
   }
   // The bloom (PlateSpec::bloomRate): the edge-struck cymbals' cascade on a hard stroke.
   // Its threshold each plate's core energy at a velocity ~70 stroke on the edge (75: crashes
@@ -670,11 +679,15 @@ float Cymbal::clickSound(int mic, float x) {
 
 CymbalModel::CymbalModel(const Instrument& inst)
     : Tube(inst), which_(std::max(0, whichOf(inst))), cym_(inst.fs, cymbalSpec(which_), 31u + which_) {
+  // (the pair of clash cymbals; PJ_CLASH_PAIR=0: one plate standing for both, as before)
+  if (which_ == 8 && knob("PJ_CLASH_PAIR", 1) > 0) other_ = std::make_unique<Cymbal>(inst.fs, cymbalSpec(9), 31u + 9);
   // (PJ_CYM_PARTS=0: the cymbal as one point in the room)
   if (knob("PJ_CYM_PARTS", 1) == 0) return;
   cym_.keepGroups(true);
-  const double R = cym_.plate().radius();
-  Rng h(streamSeed(Stream::kCymbalParts, uint32_t(which_)));
+  if (other_) other_->keepGroups(true);
+  for (int plate = 0; plate < (other_ ? 2 : 1); ++plate) {
+  const double R = (plate ? *other_ : cym_).plate().radius();
+  Rng h(streamSeed(Stream::kCymbalParts, uint32_t(plate ? 9 : which_)));
   h.alike();  // (each voice of one cymbal built alike)
   auto rnd = [&h]() { return h.sym(); };
   for (int j = 0; j < Cymbal::kGroups; ++j) {
@@ -699,9 +712,10 @@ CymbalModel::CymbalModel(const Instrument& inst)
   }
   partPlace_.insert(partPlace_.end(), {0.0f, 0.0f, 0.0f});
   partLobe_.insert(partLobe_.end(), {0.0f, 0.0f, 1.0f, 0.0f});
-  part_.resize(Cymbal::kGroups + 1);
-  std::fill(aimW_, aimW_ + Cymbal::kGroups, 1.0f);
-  std::fill(aimTo_, aimTo_ + Cymbal::kGroups, 1.0f);
+  }
+  part_.resize(partPlace_.size() / 3);
+  std::fill(aimW_, aimW_ + 2 * kPer, 1.0f);
+  std::fill(aimTo_, aimTo_ + 2 * kPer, 1.0f);
 }
 
 const float* CymbalModel::takePart(int n, int j) {
@@ -718,8 +732,9 @@ const float* CymbalModel::takePart(int n, int j) {
 void CymbalModel::resetAir() {
   Tube::resetAir();
   cym_.reset();
-  shelfM_ = shelfS_ = 0;
-  std::fill(gShelf_, gShelf_ + Cymbal::kGroups, 0.0f);
+  if (other_) other_->reset();
+  shelfM_ = shelfS_ = shelfO_ = 0;
+  std::fill(gShelf_, gShelf_ + 2 * kPer, 0.0f);
   last_ = 0;
   side_.clear();
   for (auto& p : part_) p.clear();
@@ -735,7 +750,9 @@ float CymbalModel::sample() {
   // from a little further off, not from over the drummer's shoulder (by ear, the user's).
   static const float kHi = float(fastPow(10.0, knob("PJ_CYM_HIGHS", -4.3) / 20) - 1);
   static const float kA = float(1 - std::exp(-2 * M_PI * 3000 / fs_));
-  const float x = cym_.sample(), sd = cym_.side();
+  // (two plates, each struck as the one was: 3 dB down, as loud together as it)
+  const float two = other_ ? float(M_SQRT1_2) : 1.0f, xo = other_ ? two * other_->sample() : 0.0f;
+  const float x = two * cym_.sample() + xo, sd = two * cym_.side() + (other_ ? two * other_->side() : 0.0f);
   shelfM_ += kA * (x - shelfM_);
   shelfS_ += kA * (sd - shelfS_);
   last_ = g * (x + kHi * (x - shelfM_));
@@ -752,11 +769,18 @@ float CymbalModel::sample() {
     // leaves the plate from another side, and each wall gets another share of it.
     // (PJ_CYM_SWIRLAIM: how much, 0: none; PJ_CYM_SWIRLBEAM: how narrowly.)
     static const float kAim = float(knob("PJ_CYM_SWIRLAIM", 0.65)), kBeam = float(knob("PJ_CYM_SWIRLBEAM", 2.0));
-    if (--aimAge_ <= 0) {
-      aimAge_ = 64;
-      const Brush& br = cym_.brush();
+    const bool aim = --aimAge_ <= 0;
+    if (aim) aimAge_ = 64;
+    shelfO_ += kA * (xo - shelfO_);
+    const float whole = g * float(outScale()) * (xo + kHi * (xo - shelfO_));
+    float left = out;  // (the pair's first plate's middle: what no other part has)
+    for (int plate = 0; plate < (other_ ? 2 : 1); ++plate) {
+    Cymbal& cym = plate ? *other_ : cym_;
+    const int at = plate * kPer;
+    if (aim) {
+      const Brush& br = cym.brush();
       const double bx = br.x(), by = br.y(), rr = std::hypot(bx, by);
-      const double d = kAim > 0 && br.load() > 0 ? kAim * std::min(1.0, 1.4 * rr / cym_.plate().radius()) : 0;
+      const double d = kAim > 0 && br.load() > 0 ? kAim * std::min(1.0, 1.4 * rr / cym.plate().radius()) : 0;
       // The cymbal rocks on its tilter after each stroke (~1.5 Hz, dying over ~15 s, longer than
       // it sounds): its highs leave the plate in narrow lobes (a few degrees wide at 10 kHz on a
       // plate this size), so even its small sway sweeps them across the room. Each group's highs
@@ -765,14 +789,14 @@ float CymbalModel::sample() {
       // plate's own at 10 kHz, ~3 degrees, so that the model's small sway, ~0.1 degree under a
       // ride pattern, carries the shine round the room as a real cymbal's wider one does).
       static const double kRock = knob("PJ_CYM_ROCK", 0.6), kLobe = 2 * M_PI / (knobFrom("PJ_CYM_ROCKDEG", 0.5, 0, true, "the lobes' spacing, degrees") * M_PI / 180);
-      const double tx = cym_.tilt(0), ty = cym_.tilt(1);
+      const double tx = cym.tilt(0), ty = cym.tilt(1);
       double w[Cymbal::kGroups], p2 = 0;
       for (int j = 0; j < Cymbal::kGroups; ++j) {
         const double a = 2 * M_PI * j / Cymbal::kGroups;
         const double c = rr > 0 ? (bx * std::cos(a) + by * std::sin(a)) / rr : 0;
         w[j] = 1 - d + d * std::exp(kBeam * (c - 1));
         if (kRock > 0) {
-          Rng hs(streamSeed(Stream::kCymbalGroup, uint32_t(which_), uint32_t(j)));  // (the group's own, fixed)
+          Rng hs(streamSeed(Stream::kCymbalGroup, uint32_t(plate ? 9 : which_), uint32_t(j)));  // (the group's own, fixed)
           const double ua = hs.unit(), ub = hs.unit(), uc = hs.unit();
           const double dir = 2 * M_PI * ua, k = kLobe * (0.7 + 0.6 * ub);
           w[j] *= 1 + kRock * std::sin(k * (std::cos(dir) * tx + std::sin(dir) * ty) + 2 * M_PI * uc);
@@ -780,19 +804,23 @@ float CymbalModel::sample() {
         p2 += w[j] * w[j];
       }
       const double nrm = std::sqrt(Cymbal::kGroups / p2);
-      for (int j = 0; j < Cymbal::kGroups; ++j) aimTo_[j] = float(w[j] * nrm);
+      for (int j = 0; j < Cymbal::kGroups; ++j) aimTo_[at + j] = float(w[j] * nrm);
     }
     float sum = 0;
     for (int j = 0; j < Cymbal::kGroups; ++j) {
-      const float gx = cym_.group(j);
-      gShelf_[j] += kA * (gx - gShelf_[j]);
-      aimW_[j] += 0.002f * (aimTo_[j] - aimW_[j]);  // (~10 ms)
-      const float hi = g * float(outScale()) * (1 + kHi) * (gx - gShelf_[j]);
-      const float b = g * float(outScale()) * (gx + kHi * (gx - gShelf_[j]));
-      part_[j].push_back(b + (aimW_[j] - 1) * hi);
+      const float gx = two * cym.group(j);
+      const int q = at + j;
+      gShelf_[q] += kA * (gx - gShelf_[q]);
+      aimW_[q] += 0.002f * (aimTo_[q] - aimW_[q]);  // (~10 ms)
+      const float hi = g * float(outScale()) * (1 + kHi) * (gx - gShelf_[q]);
+      const float b = g * float(outScale()) * (gx + kHi * (gx - gShelf_[q]));
+      part_[q].push_back(b + (aimW_[q] - 1) * hi);
       sum += b;
     }
-    part_[Cymbal::kGroups].push_back(out - sum);
+    if (plate) part_[at + Cymbal::kGroups].push_back(whole - sum), left -= whole;
+    else left -= sum;
+    }
+    part_[Cymbal::kGroups].push_back(left);
   }
   return out;
 }
@@ -986,8 +1014,20 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
       noteChoke_ = 1;
     } else {
       c.mallet(1.05 * speed, (0.92 + 0.03 * ur()) * R, th, 0.045, 2.0e8);
-      pending_.push_back({0.004 + 0.003 * ur(), 0.72 * speed, (0.88 + 0.05 * ur()) * R, th + 0.7 + 0.5 * ur(), 0.035, 1.8e8});
-      pending_.push_back({0.010 + 0.005 * ur(), 0.48 * speed, (0.84 + 0.06 * ur()) * R, th - 0.9 - 0.5 * ur(), 0.028, 1.5e8});
+      pending_.push_back({0.004 + 0.003 * ur(), 0.72 * speed, (0.88 + 0.05 * ur()) * R, th + 0.7 + 0.5 * ur(), 0.035, 1.8e8, &c});
+      pending_.push_back({0.010 + 0.005 * ur(), 0.48 * speed, (0.84 + 0.06 * ur()) * R, th - 0.9 - 0.5 * ur(), 0.028, 1.5e8, &c});
+      if (Cymbal* o = m_.other()) {
+        // The other plate takes each of the same blows, at the same moments and speeds, on a place of its own: the pair meets a
+        // little askew, one edge further in than the other.
+        const double Ro = o->plate().radius(), tho = th + 0.25 * (ur() - 0.5);
+        o->mallet(1.05 * speed, (0.86 + 0.04 * ur()) * Ro, tho, 0.045, 2.0e8);
+        const size_t n = pending_.size();
+        for (size_t i = n - 2; i < n; ++i) {
+          PendingHit h = pending_[i];
+          h.r = (0.90 + 0.06 * ur()) * Ro, h.th += 0.25 * (ur() - 0.5), h.on = o;
+          pending_.push_back(h);
+        }
+      }
     }
   } else {
     if (k == 53) c.stick(speed, 0.5 * s.bellR, th, false);
@@ -1101,7 +1141,7 @@ void CymbalPlayer::rollStep(double dt) {
     pending_[i].left -= dt;
     if (pending_[i].left <= 0) {
       const PendingHit& h = pending_[i];
-      c.mallet(h.speed, h.r, h.th, h.mass, h.K);
+      h.on->mallet(h.speed, h.r, h.th, h.mass, h.K);
       pending_.erase(pending_.begin() + long(i));
     } else {
       ++i;
@@ -1133,11 +1173,12 @@ void CymbalPlayer::render(float* out, int n) {
     const double want = std::max(pressChoke, noteChoke_ > 0 ? 1.0 : 0.0);
     choked_ += (want - choked_) * (1 - std::exp(-m / fs_ / 0.01));
     c.choke(choked_ > 1e-3 ? choked_ : 0.0);
+    if (Cymbal* o = m_.other()) o->choke(choked_ > 1e-3 ? choked_ : 0.0);  // (both to the chest)
     swirl(m / fs_);
     rollStep(m / fs_);
     m_.process(out + i, m);
   }
-  blowing_ = rolling_ || !pending_.empty() || !c.asleep();
+  blowing_ = rolling_ || !pending_.empty() || !c.asleep() || (m_.other() && !m_.other()->asleep());
 }
 
 }  // namespace pajupilli

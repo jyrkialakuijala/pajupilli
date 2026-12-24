@@ -20,6 +20,8 @@ struct StruckFrame {
   float tune[7] = {};                // the drums' pitches (MIDI, cents in); the harp's pedals (D C B E F G A: -1 flat .. 1 sharp)
   bool hand[7] = {};                 // a hand lies on the drum
   float felt = 0, fan = 1;           // the vibraphone's damper bar (1 on the bars) and its discs (1 open .. 0 closed)
+  bool leans = false;                // a harp moved by its player (src/harplean.h) ...
+  float lean = 0;                    // ... its turn about its hind feet (radians, + towards the player)
   std::vector<StruckTouch> touches;  // since the frame before
 };
 

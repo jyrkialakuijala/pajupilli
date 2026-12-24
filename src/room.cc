@@ -641,7 +641,8 @@ void Room::partPaths(int s, int np, const float* places, const float* lobes, std
       if (tp.src != s) continue;
       const double r = tp.delay * kC / fs_;  // (the path's length)
       const double along = tp.n[0] * o[0] + tp.n[1] * o[1] + tp.n[2] * o[2];  // (shorter by this)
-      const double rp = std::max(0.3, r - along);
+      double rp = std::max(0.3, r - along);
+      if (size_t(s) < far_.size() && far_[size_t(s)]) rp = std::max(0.3, std::sqrt(std::max(0.0, r * r - 2 * r * along + o[0] * o[0] + o[1] * o[1] + o[2] * o[2])));
       dl.push_back(std::clamp(int(std::lround(rp / kC * fs_)), 1, kRing - kBlock - 1));
       double lobe = 1;
       if (lobes) {
@@ -766,6 +767,32 @@ void Room::moveParts(int s, const float* places, const float* lobes) {
   partRev(s, lobes, false);
 }
 
+void Room::setFar(int s) {
+  far_.resize(x_.size(), 0);
+  far_[size_t(s)] = 1;
+}
+
+bool Room::moveSource(int s, const float* at) {
+  if (tapFrom_.empty() || int(tapFrom_.size()) != int(x_.size()) + 1) return false;
+  if (went_.empty()) {
+    went_.assign(x_.size(), 0);
+    wGain_.assign(early_.size(), 1.0f);
+    for (const Tap& tp : early_) wDelay_.push_back(tp.delay);
+    wDelayFrom_ = wDelay_, wGainFrom_ = wGain_;
+  }
+  for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
+    const Tap& tp = early_[size_t(k)];
+    if (went_[s] != 2) wDelayFrom_[size_t(k)] = wDelay_[size_t(k)], wGainFrom_[size_t(k)] = wGain_[size_t(k)];
+    const double r = (tp.delay + lead_) * kC / fs_, along = double(tp.n[0]) * at[0] + double(tp.n[1]) * at[1] + double(tp.n[2]) * at[2];
+    const double off2 = double(at[0]) * at[0] + double(at[1]) * at[1] + double(at[2]) * at[2];
+    const double rp = std::max(0.3, std::sqrt(std::max(0.0, r * r - 2 * r * along + off2)));
+    wDelay_[size_t(k)] = std::clamp(tp.delay + int(std::lround((rp - r) / kC * fs_)), 0, kRing - kBlock - 1);
+    wGain_[size_t(k)] = float(std::max(r, 0.5) / std::max(rp, 0.5));
+  }
+  went_[s] = 2;
+  return true;
+}
+
 std::string Room::lateral(int s) const {
   std::string out;
   for (int u : {-1, 1}) {
@@ -808,11 +835,13 @@ void Room::process(const float* const* src, int n, float* const* atSource, float
     }
   }
   for (char& m : beamMove_) if (m == 1) m = 2;
+  for (char& m : went_) if (m == 2) m = 3;
   rampN_ = n;
   for (int o = 0; o < n; o += step)
     if (nl_ == kLines) block<kLines>(src, o, std::min(step, n - o), atSource, left, right, listenGain);
     else block<kLines / 2>(src, o, std::min(step, n - o), atSource, left, right, listenGain);
   for (char& m : pMove_) if (m == 2) m = 0;
+  for (char& m : went_) if (m == 3) m = 1;
   for (size_t s = 0; s < beamMove_.size(); ++s)
     if (beamMove_[s] == 2) {
       beamMove_[s] = 0;
@@ -1441,6 +1470,20 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       // by that ratio, not the twelve rings weighted again; four in five of a hall's paths are such. The highs
       // by the angle (up) are the mirror path's alone.)
       __m512 base0 = _mm512_setzero_ps(), base1 = _mm512_setzero_ps();
+      // (a path's sound to its microphone, by where the source has gone: moveSource)
+      const int gone = went_.empty() ? 0 : went_[s];
+      auto send = [&](int k, const Tap& t, __m512 v0, __m512 v1) __attribute__((always_inline)) {
+        if (!gone) return put(t.mic, t.delay, v0, v1);
+        const int d1 = wDelay_[size_t(k)], d0 = gone == 3 ? wDelayFrom_[size_t(k)] : d1;
+        const float b = wGain_[size_t(k)], a = gone == 3 ? wGainFrom_[size_t(k)] : b;
+        if (d0 == d1) {
+          const float ga = a + (b - a) * kRo0, gb = a + (b - a) * kRo1;
+          put(t.mic, d1, _mm512_mul_ps(ramp0(ga, gb), v0), _mm512_mul_ps(ramp1(ga, gb), v1));
+        } else {  // (its old delay fading into its new one)
+          put(t.mic, d0, _mm512_mul_ps(ramp0(a * (1 - kRo0), a * (1 - kRo1)), v0), _mm512_mul_ps(ramp1(a * (1 - kRo0), a * (1 - kRo1)), v1));
+          put(t.mic, d1, _mm512_mul_ps(ramp0(b * kRo0, b * kRo1), v0), _mm512_mul_ps(ramp1(b * kRo0, b * kRo1), v1));
+        }
+      };
       const Tap* baseTap = nullptr;
       for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
         const Tap& tp = early_[k];
@@ -1451,7 +1494,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
         if (tp.scattered && baseTap && tp.mic == baseTap->mic && tp.u == baseTap->u && tp.w == baseTap->w && tp.z == baseTap->z &&
             tp.up == 0) {
           const __m512 rho = _mm512_set1_ps(tp.gain / baseTap->gain);
-          put(tp.mic, tp.delay, _mm512_mul_ps(rho, base0), _mm512_mul_ps(rho, base1));
+          send(k, tp, _mm512_mul_ps(rho, base0), _mm512_mul_ps(rho, base1));
           continue;
         }
         const float g = gl * tp.gain;
@@ -1504,7 +1547,7 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
           base1 = a1;
           baseTap = tp.gain != 0 ? &tp : nullptr;
         }
-        put(tp.mic, tp.delay, _mm512_add_ps(a0, u0), _mm512_add_ps(a1, u1));
+        send(k, tp, _mm512_add_ps(a0, u0), _mm512_add_ps(a1, u1));
       }
     }
 #else
@@ -1555,19 +1598,28 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
       const float* dr = nd ? &dring_[size_t(kDirParts * s) * kSpan] + r0e : nullptr;
       const float* ur = hasUp ? &upRing_[size_t(s) * kSpan] + r0e : nullptr;
       const bool turning = nd == kDirParts && beamMove_[s] == 2;
+      const int gone = went_.empty() ? 0 : went_[s];
+      auto send = [&](int k, const Tap& t, const float* x, float g0, float g1) {
+        if (!gone) return put(t.mic, t.delay, x, g0, g1);
+        const int d1 = wDelay_[size_t(k)], d0 = gone == 3 ? wDelayFrom_[size_t(k)] : d1;
+        const float b = wGain_[size_t(k)], a = gone == 3 ? wGainFrom_[size_t(k)] : b;
+        if (d0 == d1) return put(t.mic, d1, x, g0 * (a + (b - a) * kRo0), g1 * (a + (b - a) * kRo1));
+        put(t.mic, d0, x, g0 * a * (1 - kRo0), g1 * a * (1 - kRo1));
+        put(t.mic, d1, x, g0 * b * kRo0, g1 * b * kRo1);
+      };
       for (int k = tapFrom_[s]; k < tapFrom_[s + 1]; ++k) {
         const Tap& tp = early_[k];
         if (!pass(tp)) continue;
         const float g = gl * tp.gain;
-        put(tp.mic, tp.delay, ring, g, g);
-        if (tp.up != 0 && ur) put(tp.mic, tp.delay, ur, g * tp.up, g * tp.up);
+        send(k, tp, ring, g, g);
+        if (tp.up != 0 && ur) send(k, tp, ur, g * tp.up, g * tp.up);
         for (int c = 0; c < nd; ++c) {
           const float t = gl * tp.dg[c];
           if (c >= 8 && turning) {
             const float f = gl * tp.dgFrom[c - 8];
-            put(tp.mic, tp.delay, dr + size_t(c) * kSpan, f + (t - f) * kRo0, f + (t - f) * kRo1);
+            send(k, tp, dr + size_t(c) * kSpan, f + (t - f) * kRo0, f + (t - f) * kRo1);
           } else {
-            put(tp.mic, tp.delay, dr + size_t(c) * kSpan, t, t);
+            send(k, tp, dr + size_t(c) * kSpan, t, t);
           }
         }
       }

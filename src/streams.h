@@ -308,7 +308,10 @@ enum class Stream : uint16_t {
   kBarsRoll = 294,  // barsinst.h / barsinst.cc BarsPlayer::rng_ roll timing/velocity jitter (by the voice; s == 0 kept 0xba7501)
   kTromboneAim = 295,  // hornplayer.cc HornPlayer::seed: the trombone's sway into the room (heldaim.h kSeated), by the voice
   kLapSway = 296,  // midifile.cc: an acoustic guitar's or a banjo's movement in its player's lap (lapsway.h), by the part and voice
-  kLastStream = kLapSway,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kHarpLean = 303,  // midifile.cc: a harp's leaning with its player (harplean.h), by the part and voice
+  kBodyMove = 304,  // midifile.cc: an instrument moving in the room with its player (movers.h), by the part and voice
+  kDrumMove = 305,  // midifile.cc: a drum or hand percussion moving in the room (drummoves.h), by the part
+  kLastStream = kDrumMove,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");

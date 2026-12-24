@@ -1782,7 +1782,7 @@ def shakuhachi_aim():
     check('shakuhachi: aimed, no clicks from the moving paths', bursts['aimed'] <= bursts['still'] + 3,
           f"bursts {bursts['aimed']} aimed, {bursts['still']} held still")
 
-def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=()):
+def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=(), drums=False):
     """A wind whose model runs at another rate than the room, moved by its player (Voice::partsUp): each opening its own
     place, its sound taken to 48 kHz by itself (Voice::givenPart). Three renders, a point (knob = 0, as before), held still
     (PJ_AIM=0), moving:
@@ -1791,7 +1791,7 @@ def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=()):
     in a hundred changes by `heard` dB or more (a whole note's average hides it); (3) no clicks (10 ms over
     14 kHz standing 6 dB out, over -90 dBFS and less than 60 dB under the sound just then, and 3 dB over what the same instrument
     held still has within 30 ms: its attacks' own noise. The moving paths' ripple lies 63 dB and more under a bass flute); (4) no pitch
-    change: the spectrum's strongest line within 3 cents."""
+    change: the spectrum's strongest line within 3 cents. drums: channel 10's keys, struck twice a second; no pitch asked."""
     import struct, tempfile
     import numpy as np
     from scipy.signal import butter, sosfilt, stft
@@ -1799,8 +1799,12 @@ def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=()):
     step = 2.0
     def vlq(n):
         return bytes([0x80 | n >> 7, n & 0x7f]) if n > 127 else bytes([n])
-    trk = b'\x00\xff\x51\x03\x07\xa1\x20\x00\xc0' + bytes([prog])  # (120 bpm)
+    trk = b'\x00\xff\x51\x03\x07\xa1\x20\x00' + bytes([0xc9 if drums else 0xc0, prog])  # (120 bpm)
     for i, k in enumerate(keys):
+        if drums:
+            for j in range(4):
+                trk += vlq(480 if i == j == 0 else 40) + bytes([0x99, k, 60 + 20 * (j % 3)]) + vlq(440) + bytes([0x89, k, 0])
+            continue
         trk += vlq(480 if i == 0 else 40) + bytes([0x90, k, 60 + 40 * (i % 2)]) + vlq(int(step * 960) - 40) + bytes([0x80, k, 0])
     trk += b'\x00\xff\x2f\x00'
     x = {}
@@ -1848,6 +1852,8 @@ def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=()):
     def line(v):
         m = np.abs(np.fft.rfft(np.sum(v, axis=1) * np.hanning(len(v)), 1 << 20))
         return np.argmax(m) * fs / (1 << 20)
+    if drums:
+        return
     off = []
     for i in range(len(keys)):
         a, b = line(part(x['still'], i)), line(part(x['moving'], i))
@@ -1875,6 +1881,12 @@ def flutes_move():
     moves_in_room('bass flute', 73, ['-reinstrument', 'flute=bass'], (50, 55, 60, 64, 67, 72), 'PJ_FLUTE_MOVE', rooms=('booth', 'studio', 'smallhall', 'hall', 'concert', 'church'))
 
 
+def harp_moves():
+    """The harp tipping on its player's shoulder with the phrases (src/harplean.h; the owner, 2026-12-24: "it can move +- 7 cm or
+    so with the player"): moves_in_room."""
+    moves_in_room('harp', 46, [], (36, 43, 52, 60, 67, 74, 81), 'PJ_HARP_MOVE', heard=0.5, rooms=('studio', 'smallhall', 'hall', 'concert'))
+
+
 def guitars_move():
     """The nylon and the steel guitar and the banjo moving in their players' laps (src/lapsway.h; the owner, 2026-12-24: "can all
     the acoustic guitars (nylon + steel) and banjo move in space"): moves_in_room."""
@@ -1882,6 +1894,46 @@ def guitars_move():
     moves_in_room('nylon guitar', 24, [], (40, 47, 52, 57, 62, 67, 72), 'PJ_GUITAR_MOVE', rooms=some)
     moves_in_room('steel guitar', 25, [], (40, 47, 52, 57, 62, 67, 72), 'PJ_GUITAR_MOVE', rooms=some)
     moves_in_room('banjo', 105, [], (50, 55, 59, 62, 67, 71, 74), 'PJ_GUITAR_MOVE', rooms=some)
+
+
+# (who, GM program, keys, the least change heard in one band of a hundred, dB)
+BODIES = {
+    'held': [('music box', 10, (60, 67, 72, 79, 84), 0.5), ('sitar', 104, (48, 55, 60, 64, 67), 0.5), ('shamisen', 106, (52, 57, 62, 67, 72), 0.5),
+             ('kalimba', 108, (60, 64, 67, 72, 76), 0.5), ('tinkle bell', 112, (60, 67, 72, 79, 84), 0.5), ('agogo', 113, (60, 65, 72, 77, 84), 0.5),
+             ('woodblock', 115, (60, 65, 72, 77, 84), 0.5)],
+    'reeds': [('accordion', 21, (55, 60, 64, 67, 72), 0.5), ('harmonica', 22, (60, 64, 67, 72, 76), 0.5), ('bandoneon', 23, (55, 60, 64, 67, 72), 0.5),
+              ('bagpipe', 109, (67, 69, 71, 74, 76), 0.5), ('shehnai', 111, (62, 67, 69, 72, 76), 0.5), ('alto sax', 65, (55, 60, 64, 67, 72), 0.5)],
+    'bowed': [('violin', 40, (57, 62, 67, 74, 81), 0.5), ('cello', 42, (40, 45, 52, 57, 62), 0.3), ('contrabass', 43, (31, 36, 40, 45, 50), 0.2),
+              ('double bass', 32, (31, 36, 40, 45, 50), 0.2), ('fiddle', 110, (57, 62, 67, 74, 81), 0.5), ('strings', 48, (48, 55, 60, 67, 72), 0.3)],
+    'brass': [('trumpet', 56, (58, 62, 65, 70, 74), 0.5), ('muted trumpet', 59, (58, 62, 65, 70, 74), 0.5), ('horn', 60, (48, 53, 58, 62, 65), 0.3),
+              ('tuba', 58, (36, 41, 46, 50, 53), 0.2), ('brass section', 61, (55, 60, 64, 67, 72), 0.3), ('synth brass', 62, (48, 55, 60, 67, 72), 0.5)],
+    'voices': [('choir', 52, (48, 55, 60, 67, 72), 0.3), ('voice oohs', 53, (55, 60, 64, 67, 72), 0.3), ('synth voice', 54, (55, 60, 64, 67, 72), 0.5),
+               ('pan flute', 75, (67, 72, 76, 79, 84), 0.5), ('ocarina', 79, (69, 72, 76, 79, 84), 0.5), ('synth strings', 50, (48, 55, 60, 67, 72), 0.5)],
+}
+
+
+def bodies_move(which):
+    """The other instruments moving in the room with their players (src/movers.h, BassModel::wentTo, HornPlayer::standOn; the owner,
+    2026-12-24: "make music box, accordion, harmonica, ... movable"): moves_in_room, a family at a time."""
+    for who, prog, keys, heard in BODIES[which]:
+        moves_in_room(who, prog, [], keys, 'PJ_BODY_MOVE', heard=heard, rooms=('studio', 'hall'))
+
+
+def drums_move():
+    """The drums that move (src/drummoves.h; the owner, 2026-12-24: "some of the drums are movable"): moves_in_room, those in the
+    hands and those on their stands; what stands on the floor the same bits with PJ_DRUM_MOVE 0 and 1."""
+    rooms = ('studio', 'hall')
+    moves_in_room('hand percussion', 0, [], (39, 54, 56, 82, 70, 75), 'PJ_DRUM_MOVE', heard=0.5, rooms=rooms, drums=True)
+    moves_in_room('cymbals and triangle', 0, [], (49, 57, 55, 51, 81), 'PJ_DRUM_MOVE', heard=0.5, rooms=rooms, drums=True)
+    # (the Orchestra kit's pair, clashed in the hands and opened 0.8 m each to the audience: ClashPair)
+    moves_in_room('clash cymbals', 48, [], (57, 59, 57), 'PJ_DRUM_MOVE', heard=1.0, rooms=rooms, drums=True)
+
+
+def held_move(): bodies_move('held')
+def freereeds_move(): bodies_move('reeds')
+def bowed_move(): bodies_move('bowed')
+def horns_move(): bodies_move('brass')
+def voices_move(): bodies_move('voices')
 
 
 # The brass (src/brass.cc): the share of the written range that must sound in
@@ -13716,7 +13768,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, held_move, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

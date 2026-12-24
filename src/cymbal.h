@@ -90,7 +90,8 @@ struct CymbalSpec {
   double click = 0;
 };
 // The six: 0 ride 22", 1 ride 20", 2 crash 16", 3 crash 18", 4 splash 10", 5 china 18",
-// plus orchestral (OrchestraReview Percussion #6): 6 tam-tam 36", 7 suspended-cymbal 18", 8 clash-cymbals 18".
+// plus orchestral (OrchestraReview Percussion #6): 6 tam-tam 36", 7 suspended-cymbal 18", 8 clash-cymbals 18" (the left hand's), 9 the
+// right hand's, a plate of its own.
 CymbalSpec cymbalSpec(int which);
 
 class Cymbal {
@@ -189,6 +190,8 @@ class CymbalModel : public Tube {
  public:
   explicit CymbalModel(const Instrument& inst);
   Cymbal& cymbal() { return cym_; }
+  // The other cymbal of a pair (the clash cymbals: one in each hand, each its own plate and simulation), or nullptr.
+  Cymbal* other() { return other_.get(); }
   int which() const { return which_; }
   double testResponse() const override { return last_; }
   const float* takeSide(int n) override {
@@ -207,16 +210,19 @@ class CymbalModel : public Tube {
   const float* partPlaces() const override { return partPlace_.empty() ? Tube::partPlaces() : partPlace_.data(); }
   const float* partLobes() const override { return partLobe_.empty() ? Tube::partLobes() : partLobe_.data(); }
   const float* takePart(int n, int j) override;
-  const float* sway(int* np) const override { *np = Cymbal::kGroups; return part_.empty() ? nullptr : aimW_; }
+  const float* sway(int* np) const override { *np = int(part_.size()) - 1; return part_.empty() ? nullptr : aimW_; }
 
  private:
   std::vector<float> partPlace_, partLobe_, partOut_;
   std::vector<std::vector<float>> part_;
-  float gShelf_[Cymbal::kGroups] = {};
+  // (each plate's groups and then its middle: kPer parts a plate)
+  static constexpr int kPer = Cymbal::kGroups + 1;
+  float gShelf_[2 * kPer] = {};
   // (the brush lying on the plate: the groups' highs dealt towards its side, sample())
-  float aimW_[Cymbal::kGroups], aimTo_[Cymbal::kGroups];
+  float aimW_[2 * kPer], aimTo_[2 * kPer];
   int aimAge_ = 0;
   float shelfM_ = 0, shelfS_ = 0;  // (the highs' shelf)
+  float shelfO_ = 0;               // (... of the pair's other plate alone)
  public:
   void process(float* out, int n) override;
  private:
@@ -224,6 +230,7 @@ class CymbalModel : public Tube {
   float sample() override;
   int which_;
   Cymbal cym_;
+  std::unique_ptr<Cymbal> other_;
   float last_ = 0;
   std::vector<float> side_, sideOut_;
 };
@@ -296,7 +303,7 @@ class CymbalPlayer : public Performer {
   bool rolling_ = false, swelled_ = false;  // (swelled_: the pressure is still the last roll's swell)
   int rollVel_ = 80, rollHand_ = 0;
   double rollNext_ = 0, rollTh_ = 0.6;
-  struct PendingHit { double left, speed, r, th, mass, K; };
+  struct PendingHit { double left, speed, r, th, mass, K; Cymbal* on; };
   std::vector<PendingHit> pending_;
 };
 

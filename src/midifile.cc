@@ -9,6 +9,9 @@
 #include "tonewheel.h"
 #include "tonewheelplan.h"
 #include "handdrum.h"
+#include "harpinst.h"
+#include "movers.h"
+#include "drummoves.h"
 #include "harpsichord.h"
 #include "accordion.h"
 #include "harmonium.h"
@@ -9752,7 +9755,30 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         t.spreadOn(radius, streamSeed(Stream::kDrumSpread, uint32_t(id), uint32_t(q)), upDb >= 0 ? 0 : has("kick") || has("darbuka") ? 2 : flat ? 1 : 0,
                    std::pow(10.0, upDb / 20));
       }
+      static const bool kDrumMoves = knob("PJ_DRUM_MOVE", 1) > 0;
+      const bool pair = kDrumMoves && std::strcmp(p.inst->name, "clash-cymbals") == 0 && p.ens->mainRoom();
+      if (pair)
+        for (int q = 0; q < p.ens->size(); ++q) p.ens->model(q).setFar();
       p.ens->placeParts();
+      if (pair && p.ens->size() > 0 && p.ens->model(0).parts() == 18) {  // (an orchestra's cymbals, clashed and opened to the audience)
+        std::vector<double> strokes;
+        int pr = 0;
+        for (const Event& e : song.ev) {
+          if ((e.status & 15) != 9 || e.status >= 0xf0) continue;
+          if ((e.status & 0xf0) == 0xc0) pr = e.a;
+          if ((e.status & 0xf0) != 0x90 || e.b == 0 || e.skip) continue;
+          const Drum d = drumFor(e.a, kitOf(pr), song.gs, kitProg(pr));
+          if (d.inst && std::strcmp(d.inst, p.inst->name) == 0) strokes.push_back(e.t);
+        }
+        if (knob("PJ_MOVE_LOG", 0) > 0) std::fprintf(stderr, "  (clash-cymbals: %zu clashes, each opened to the audience)\n", strokes.size());
+        p.ens->moveTogether(std::make_unique<ClashPair>(std::move(strokes)), 0);
+      }
+      // (the hung ones swinging after each stroke, those in the hands moving with the beat: src/drummoves.h. PJ_DRUM_MOVE=0: in place)
+      const DrumMove* dm = kDrumMoves && p.ens->mainRoom() ? drumMove(p.inst->name) : nullptr;
+      if (dm && p.ens->size() > 0 && p.ens->model(0).parts() > 0) {
+        p.ens->moveTogether(std::make_unique<DrumBody>(*dm, streamSeed(Stream::kDrumMove, uint32_t(id))), 0);
+        if (knob("PJ_MOVE_LOG", 0) > 0) std::fprintf(stderr, "  (%s: %s)\n", p.inst->name, dm->reach > 0 ? "moving in the hands" : "swinging on its stand");
+      }
     }
   // The shakuhachi held in the hands (Tube::aimOn): each opening its own place in the room, as
   // the player aims the instrument (src/player.cc, src/reedplayer.cc). PJ_SHAKU_AIM=0: a point, as before.
@@ -9847,6 +9873,106 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       if (n) p.ens->placeParts();
     }
+  // The harp tipping on its player's shoulder with the phrases (src/harplean.h; the owner, 2026-12-24). PJ_HARP_MOVE=0: a point,
+  // as before.
+  if (knob("PJ_HARP_MOVE", 1) > 0)
+    for (auto& [id, p] : parts) {
+      if (id / 128 == 9 || std::strcmp(p.inst->name, "harp") != 0 || !p.ens->mainRoom()) continue;
+      std::vector<HarpLean::Note> notes;
+      int pg = 0;
+      size_t open[128];
+      std::fill(open, open + 128, size_t(-1));
+      for (const Event& e : song.ev) {
+        const int kind = e.status & 0xf0;
+        if (e.status >= 0xf0 || (e.status & 15) != id / 128) continue;
+        if (kind == 0xc0) pg = e.a;
+        if (kind == 0x90 && e.b > 0) {
+          if (pg != id % 128 || e.skip) continue;
+          const Cue* c = e.cue >= 0 && size_t(e.cue) < dir.cues.size() ? &dir.cues[size_t(e.cue)] : nullptr;
+          open[e.a & 127] = notes.size();
+          notes.push_back({e.t, e.t + 0.1, c && c->v[kCuePhraseStart] > 0.5f, c && c->v[kCuePhraseEnd] > 0.5f});
+        } else if ((kind == 0x80 || kind == 0x90) && open[e.a & 127] != size_t(-1)) {
+          notes[open[e.a & 127]].off = std::max(e.t, notes[open[e.a & 127]].on);
+          open[e.a & 127] = size_t(-1);
+        }
+      }
+      const auto phrases = HarpLean::phrases(std::move(notes));
+      int n = 0;
+      for (int q = 0; q < p.ens->size(); ++q)
+        if (auto* hp = dynamic_cast<HarpPlayer*>(&p.ens->player(q)); hp && p.ens->model(q).parts() == 0 && !p.ens->model(q).dipoleAxes())
+          hp->leanOn(phrases, streamSeed(Stream::kHarpLean, uint32_t(id), uint32_t(q))), ++n;
+      if (n) {
+        p.ens->placeParts();
+        std::fprintf(stderr, "  (harp %d: tipping with its player over %zu phrases)\n", id / 128 + 1, phrases.size());
+      }
+    }
+  // The other instruments that move with their players, the bird, the helicopter and the gun (src/movers.h; the owner,
+  // 2026-12-24). PJ_BODY_MOVE=0: as before.
+  static const bool kMoveLog = knob("PJ_MOVE_LOG", 0) > 0;
+  if (bodiesMove())
+    for (auto& [id, p] : parts) {
+      if (id / 128 == 9) continue;
+      const std::string nm = p.inst->name;
+      const PlayerMove* w = playerMove(p.inst->name);
+      const bool bird = nm == "bird-tweet", heli = nm == "helicopter", gun = nm == "gunshot";
+      int n = 0;
+      if (p.ens->mainRoom() && (w || bird || heli || gun)) {
+        // (one instrument whatever its voices: moved as one, not each on its own; a synth's strings or brass a section of players)
+        const bool one = p.ens->size() > 1 && w && nm.compare(0, 6, "synth-") != 0;
+        if (one) p.ens->moveTogether(std::make_unique<LapSway>(w->way, streamSeed(Stream::kBodyMove, uint32_t(id), 0)), 0);
+        for (int q = 0; q < p.ens->size(); ++q) {
+          Tube& m = p.ens->model(q);
+          if (m.parts() > 0 || m.dipoleAxes()) continue;
+          const double feed = one || std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0;
+          const uint64_t seed = streamSeed(Stream::kBodyMove, uint32_t(id), uint32_t(q));
+          if (w) m.beamOn(2, w->fc1, w->n1, w->fc2, w->n2, w->low, 0, feed);
+          else if (bird) m.beamOn(2, 2500, 1, 5000, 2, 0, 0, feed);
+          else if (heli) m.beamOn(1, 300, 0.5, 0, 0, 0, 0, feed);  // (nearly round: it is far)
+          else m.beamOn(2, 600, 1, 2500, 2.5, 0.2, 0, feed);
+          if (m.beamBands() <= 0) continue;
+          m.keepSide();
+          if (one) { ++n; continue; }
+          std::unique_ptr<Mover> how;
+          if (w) how = std::make_unique<LapSway>(w->way, seed);
+          else if (bird) how = std::make_unique<BirdHops>(seed);
+          else if (gun) how = std::make_unique<GunStance>(seed);
+          else if (auto* mm = dynamic_cast<ModalModel*>(&m); mm && mm->sfx) how = std::make_unique<HelicopterFlight>([fx = mm->sfx.get()](double* x, double* z) { return fx->flightAt(x, z); });
+          if (!how) continue;
+          if (!w) m.setFar();
+          p.ens->player(q).moveWith(std::move(how), 0);
+          ++n;
+        }
+        if (n) p.ens->placeParts();
+      }
+      // (the brass, a section's own players too: the bell already beamed above is only given its sway; the rest beamed so)
+      int horns = 0;
+      p.ens->eachEnsemble([&](Ensemble& e) {
+        if (!e.mainRoom()) return;
+        bool more = false;
+        for (int q = 0; q < e.size(); ++q) {
+          auto* hp = dynamic_cast<HornPlayer*>(&e.player(q));
+          if (!hp) continue;
+          Tube& m = e.model(q);
+          const std::string who = m.instrument().name, kin = m.instrument().family;
+          const bool tuba = who == "tuba", trumpet = kin == "trumpet" || who.find("trumpet") != std::string::npos, trombone = kin == "trombone", horn = kin == "horn";
+          if (!(tuba || trumpet || trombone || horn)) continue;
+          const bool muted = who == "muted-trumpet";
+          const double feed = std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0, deg = M_PI / 180;
+          if (m.beamBands() <= 0 && m.parts() == 0) {
+            if (trombone) m.beamOn(2, 520, 4, 1440, 12, 0.3, 12 * deg, feed);
+            else if (horn) m.beamOn(2, 480, 4, 1380, 12, 0.3, 30 * deg, feed);
+            else if (tuba) m.beamOn(2, 250, 2, 900, 4.5, 0.3, 0, feed), m.setBellPose(-75 * deg, -15 * deg);
+            else m.beamOn(2, 900, muted ? 2 : 4, 2500, muted ? 6 : 12, 0.3, 15 * deg, feed);  // (a mute's gap a smaller, wider source)
+            more = m.beamBands() > 0 || more;
+          }
+          if (m.beamBands() <= 0) continue;
+          hp->standOn(horn ? 0.04 : tuba ? 0.03 : 0.07, tuba || muted, tuba ? -75 * deg : 15 * deg, tuba ? -15 * deg : 0);
+          ++horns;
+        }
+        if (more) e.placeParts();
+      });
+      if (n + horns > 0) std::fprintf(stderr, "  (%s %d: moving in the room; %d voices)\n", p.inst->name, id / 128 + 1, n + horns);
+    }
   // The synth leads (GM 81-87, and the bass and lead, 88, where it plays a lead: its median key C4 or higher) turned into the room as singers turn, phrase by phrase (the
   // owner, 2026-12-05: "make the saw-lead and similar like singers who change their orientation slightly and project
   // differently into the space they are in with 'phrasing'"; Performer::projectOn; PJ_LEAD_PROJECT, 1; 0: a point,
@@ -9861,10 +9987,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // lead saw tooth etc.": a choir's or a voice's single line (GM 53-55), the saxophones (65-68), the pan flute,
       // the blown bottle, the whistle and the ocarina (76, 77, 79, 80); the flutes, recorders, oboe, clarinet and
       // trumpet move and beam by their own players already)
-      const bool voiceLine = prog >= 52 && prog <= 54 && partIsLine(song, id / 128, prog);
+      const bool voiceLine = prog >= 52 && prog <= 54 && (bodiesMove() || partIsLine(song, id / 128, prog));
       const bool sax = prog >= 64 && prog <= 67, pipe = prog == 75 || prog == 76 || prog == 78 || prog == 79;
       if (const int women = id / 128 == 9 ? 0 : p.ens->projectChoir(uint32_t(id)); women > 0) {
-        std::fprintf(stderr, "  (%s %d: the choir's %d women turned into the room by their phrases, each on her own)\n", p.inst->name, id / 128 + 1, women);
+        std::fprintf(stderr, "  (%s %d: the choir's %d singers turned into the room by their phrases, each on their own)\n", p.inst->name, id / 128 + 1, women);
         continue;
       }
       if (id / 128 == 9 || !(leadLike || voiceLine || sax || pipe) || !p.ens->mainRoom()) continue;
@@ -9880,7 +10006,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         else if (pipe) m.beamOn(2, 2000, 1, 5000, 2, 0.3, 0, feed);
         else m.beamOn(2, 1500, 1.5, 4000, 4, 0.15, 0, feed);
         if (m.beamBands() <= 0) continue;
-        p.ens->player(q).projectOn(streamSeed(Stream::kLeadProject, uint32_t(id), uint32_t(q)));
+        p.ens->player(q).projectOn(streamSeed(Stream::kLeadProject, uint32_t(id), uint32_t(q)),
+                                 !bodiesMove() ? 0 : sax ? 0.07 : pipe ? 0.05 : voiceLine ? 0.04 : 0);
         ++n;
       }
       if (n) {
@@ -9888,6 +10015,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         std::fprintf(stderr, "  (%s %d: turned into the room by its phrases, as a singer; %d voices)\n", p.inst->name, id / 128 + 1, n);
       }
     }
+  if (kMoveLog)  // (PJ_MOVE_LOG=1: how each part's players stand in the room)
+    for (auto& [id, p] : parts)
+      p.ens->eachEnsemble([&, id = id](Ensemble& e) {
+        for (int q = 0; q < e.size(); ++q) {
+          Tube& m = e.model(q);
+          std::fprintf(stderr, "  move %d %s: %d/%d %s fs %.0f parts %d beams %d axes %d goes %d room %d\n", id % 128, p.inst->name, q, e.size(), m.instrument().name, m.fs(), m.parts(),
+                       m.beamBands(), m.dipoleAxes() != nullptr, m.wentTo() != nullptr, e.mainRoom() != nullptr);
+        }
+      });
   // The koto's ji, set for the piece as a player sets them (src/kotoplan.h): its part's notes read
   // first (its channel's, while the channel's program is the koto's).
   for (auto& [id, p] : parts) {

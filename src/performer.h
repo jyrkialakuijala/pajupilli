@@ -156,10 +156,13 @@ class Performer {
   // singers who change their orientation slightly and project differently into the space they are in with
   // 'phrasing'"; src/performer.cc project): its model beams its highs (Tube::beamOn), and the player turns that beam
   // with the phrases. projectOn: from now on, its draws on `seed`; project: each block, after render, on its sound.
-  void projectOn(std::uint64_t seed);
+  // reach (m): the player's place moves with the turning too, this far to a side at the most usual turn (0: turns only).
+  void projectOn(std::uint64_t seed, double reach = 0);
   // An acoustic guitar or a banjo moving in its player's lap (src/lapsway.h): its model beams its highs from its top
   // (Tube::beamOn first), project() moves it by its own sound. swaying: where it is now, or null.
-  void swayOn(LapSway::Kind k, std::uint64_t seed) { lap_ = std::make_unique<LapSway>(k, seed), lapSet_ = {}; }
+  void swayOn(LapSway::Kind k, std::uint64_t seed) { moveWith(std::make_unique<LapSway>(k, seed), kLapRest); }
+  // ... any other so (src/movers.h); rest: its axis below the horizontal at rest (radians), as beamOn's reference.
+  void moveWith(std::unique_ptr<Mover> m, double rest) { lap_ = std::move(m), lapSet_ = {}, lapRest_ = rest; }
   const LapPose* swaying() const { return lap_ ? &lap_->pose() : nullptr; }
   static constexpr double kLapRest = -8 * 3.14159265358979 / 180;  // (the top leaned back a little: its axis over the horizontal)
   void project(const float* out, int n);
@@ -397,7 +400,8 @@ class Performer {
   // The tongue's stop at a staccato release: multiplies the tongue's opening.
   double tongueStop() const { return stopping_ ? std::max(0.0, 1 - stopClock_ / 0.004) : 1; }
 
-  std::unique_ptr<LapSway> lap_;
+  std::unique_ptr<Mover> lap_;
+  double lapRest_ = kLapRest, projReach_ = 0;
   LapPose lapSet_;  // (as last given to the model)
   // (projectOn: the pose's state)
   bool project_ = false;

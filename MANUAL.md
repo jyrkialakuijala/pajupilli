@@ -1815,6 +1815,35 @@ The nylon, flamenco, steel and slide guitars and the banjo move in the player's 
 alike: swaying a few centimetres, the top turning, the neck rising as they grow loud; their highs go out in a beam from the top.
 `PJ_GUITAR_MOVE=0`: at one point, as before; `PJ_AIM` scales the movement.
 
+**The harp leans** (2026-12-24; `src/harplean.h`; `PJ_HARP_MOVE`, 1; 0: a point, as before). It stands on its base's hind feet and
+leans on the player's shoulder, tipping about the feet with the phrases, in the room and in the picture: more upright as a phrase
+begins and ends, lowest somewhere in its middle; how far, where the lowest point lies and how much the player moves besides are each
+player's own. The shoulder's point goes up to `PJ_HARP_REACH` (0.07 m) either way; `PJ_AIM=0` holds it still.
+
+**The others that move** (2026-12-24; `src/movers.h`; `PJ_BODY_MOVE`, 1; 0: as before). How far to a side at the most, by how each is
+held (estimates, not measured): the music box and the sitar 3 cm; the harmonica 4; the accordion, the bandoneon, the shamisen, the
+bagpipe, the synth strings and brass 5; the kalimba, the tinkle bell, the woodblock 6; the agogo 8; the shehnai 9; the fret noise as a
+nylon guitar. The bowed strings, which already turned (`PJ_STRINGS_MOVE`), change place too (`Room::moveSource`): the violin and the
+viola 5 cm, a fiddle 6, the cello 2.5, the basses 2, each player of a section by themselves. The trumpets 7 cm, the horn 4, the tuba 3,
+the players of the brass section each by themselves. The singers of a choir (the men turn now as the women did) and the other voices
+4 cm, the saxophones 7, the pan flute, the bottle, the whistle and the ocarina 5, all with their turning. An applauding crowd 10 cm. The
+bird hops to another perch, within a metre, when it has been silent 0.3 s; the gun kicks, and before the next shot the shooter has
+stepped up to 30 cm and aims elsewhere; the helicopter's place in the room follows the circle it flew already. One instrument of
+several voices moves as one body (`Ensemble::moveTogether`). `PJ_AIM` scales all of it (0: held still); `PJ_MOVE_LOG=1` lists how each
+player stands in the room.
+
+**The drums that move** (2026-12-24; `src/drummoves.h`; `PJ_DRUM_MOVE`, 1; 0: in place, as before). Hung or on a stand: each stroke
+sets it swinging by how hard it is, and it comes to rest: the cymbals about their middle, which the stand holds: the crashes and the china 10 degrees at the most, dying in ~4 s, the splash
+12 in 2.5, the rides 3, the hi-hat 1.5 in 0.6, the tam-tam 5 and 4 cm in 9, the bell tree 3 cm, the triangle turning up to 30 degrees on
+its loop. In the hands: the player sways with the bar, wider and higher as the playing grows, and each stroke throws the hand and it
+comes back: the clap 6 cm, the tambourine 7 and a throw of 6, the cowbell 5 (its turns are its player's already), the shaker, the
+maracas, the caxixi, the jingle bell 6, the cabasa, the agogo, the vibraslap 5, the claves, the guiro, the charrasca,
+the whistle 4, the cuica and the surdo 3, the darbuka 2. The kick, the snares, the toms, the bongos, the congas, the timbales and the wood
+blocks stay. The sizes are estimates. An orchestra's pair of cymbals (the Orchestra kit's 57 and 59) comes together edge-on to the
+audience for each clash, then each plate goes `PJ_CLASH_OPEN` (0.8 m) out and up, turning 90 degrees to face the audience: half the way
+left every `PJ_CLASH_HALF` (0.5 s), ever slower for as long as it sounds. They are two cymbals, one in each hand, each its own plate and
+simulation (`PJ_CLASH_PAIR=0`: one plate standing for both, held still).
+
 **-out_mp4, the bowed strings** (2026-12-24; `src/stringtile.h`; `PJ_NOTES_STRINGS=0`: none). The violin, the fiddle, the
 viola, the cello and the bowed double bass (`contrabass`) have tiles beside the winds': the instrument from the front, to
 scale, still, as its sound stands still in the room. The bow is where the model's hair touches the string, as far from the

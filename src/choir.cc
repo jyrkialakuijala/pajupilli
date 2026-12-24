@@ -2,6 +2,7 @@
 // The choir (General MIDI 53 "Choir Aahs"): the parts, the singers and the dealing of the keys.
 // See src/choir.h.
 #include "choir.h"
+#include "movers.h"
 #include "heard.h"
 
 #include <algorithm>
@@ -750,12 +751,12 @@ int Ensemble::projectChoir(uint32_t part) {
   if (!e.mainRoom()) return 0;
   int n = 0;
   for (size_t i = 0; i < e.f_.size() && i < choir_->seats.size(); ++i) {
-    if (!kChoirPart[choir_->seats[i].part].female) continue;
+    if (!bodiesMove() && !kChoirPart[choir_->seats[i].part].female) continue;  // (the men too since 2026-12-24: "make ... choirs ... movable")
     Tube& m = e.f_[i].v->model();
     if (m.aimed() || m.beamBands() > 0) continue;
     m.beamOn(2, 1500, 1.5, 4000, 4, 0.15, 0, std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0);
     if (m.beamBands() <= 0) continue;
-    e.f_[i].v->player().projectOn(streamSeed(Stream::kChoirProject, part, uint32_t(i)));
+    e.f_[i].v->player().projectOn(streamSeed(Stream::kChoirProject, part, uint32_t(i)), bodiesMove() ? 0.04 : 0.0);
     ++n;
   }
   if (n) e.placeParts();

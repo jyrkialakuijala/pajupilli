@@ -3,11 +3,13 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "harp.h"
 #include "performer.h"
 #include "rng.h"
+#include "harplean.h"
 #include "struckhands.h"
 #include "tube.h"
 
@@ -84,6 +86,8 @@ class HarpPlayer : public Performer, public StrikingHands {
 
   bool struckShape(StruckShape* s) const override;
   void struckNow(StruckFrame* f) const override;
+  // Tipping on the player's shoulder with the part's phrases (src/harplean.h), its board beamed: before it plays, in a room.
+  void leanOn(std::vector<HarpLean::Phrase> phrases, std::uint64_t seed);
 
   // For tests: which string a key went to and its pedal; whether the last gesture was a gliss.
   int stringOf(int midi) const { return midi >= 0 && midi < 128 ? keyString_[midi] : -1; }
@@ -97,6 +101,8 @@ class HarpPlayer : public Performer, public StrikingHands {
   int soundsAs(int s) const { return Harp::natural(s) + (Harp::hasDiscs(s) ? tgt_[s % 7] : 0); }
   void dampStrings(int below, double rate, double minEnergy, int except = -1);
   HarpModel& m_;
+  std::unique_ptr<HarpLean> lean_;
+  double leanSet_ = 1e9;  // (as last given to the room, m)
   Rng rng_{std::uint64_t(4703) << 32};
   double now_ = 0;
   struct Asked { int midi, velocity; };
