@@ -9898,6 +9898,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         // down, the bass drum's, whose head stands, ahead and back; the hand-held things as before)
         const double upDb = knob("PJ_DRUM_UPDOWN", -10);
         const bool flat = has("tom") || has("conga") || has("bongo") || has("timbale") || has("surdo") || has("taiko") || has("tabla") || has("snare") || has("hat") || has("cymbal");
+        // (the castanets' two shells send their highs from their faces, ahead and back as they are held, and less from their edges:
+        // they turn, CastanetTurn. PJ_CAST_EDGE: the edges against the faces, dB; 0: alike all round)
+        static const double castEdge = std::clamp(knob("PJ_CAST_EDGE", -10), -40.0, 0.0);
+        if (nm == "castanets" && castEdge < 0) {
+          t.spreadOn(0.035, streamSeed(Stream::kDrumSpread, uint32_t(id), uint32_t(q)), 2, std::pow(10.0, castEdge / 20));
+          continue;
+        }
         t.spreadOn(radius, streamSeed(Stream::kDrumSpread, uint32_t(id), uint32_t(q)), upDb >= 0 ? 0 : has("kick") || has("darbuka") ? 2 : flat ? 1 : 0,
                    std::pow(10.0, upDb / 20));
       }
@@ -9926,7 +9933,19 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       // (the hung ones swinging after each stroke, those in the hands moving with the beat: src/drummoves.h. PJ_DRUM_MOVE=0: in place)
       const DrumMove* dm = kDrumMoves && p.ens->mainRoom() ? drumMove(p.inst->name) : nullptr;
-      if (dm && p.ens->size() > 0 && p.ens->model(0).parts() > 0) {
+      if (dm && std::strcmp(p.inst->name, "castanets") == 0 && p.ens->size() > 0 && p.ens->model(0).parts() > 0) {
+        std::vector<CastanetTurn::Stroke> strokes;
+        int pr = 0;
+        for (const Event& e : song.ev) {
+          if ((e.status & 15) != 9 || e.status >= 0xf0) continue;
+          if ((e.status & 0xf0) == 0xc0) pr = e.a;
+          if ((e.status & 0xf0) != 0x90 || e.b == 0 || e.skip) continue;
+          const Drum d = drumFor(e.a, kitOf(pr), song.gs, kitProg(pr));
+          if (d.inst && std::strcmp(d.inst, "castanets") == 0) strokes.push_back({e.t, e.b / 127.0});
+        }
+        p.ens->moveTogether(std::make_unique<CastanetTurn>(*dm, std::move(strokes), streamSeed(Stream::kDrumMove, uint32_t(id)),
+                                                           streamSeed(Stream::kCastanetTurn, uint32_t(id))), 0);
+      } else if (dm && p.ens->size() > 0 && p.ens->model(0).parts() > 0) {
         p.ens->moveTogether(std::make_unique<DrumBody>(*dm, streamSeed(Stream::kDrumMove, uint32_t(id))), 0);
         if (knob("PJ_MOVE_LOG", 0) > 0) std::fprintf(stderr, "  (%s: %s)\n", p.inst->name, dm->reach > 0 ? "moving in the hands" : "swinging on its stand");
       }

@@ -54,7 +54,7 @@ inline const DrumMove* drumMove(const char* name) {
       {"claves", 0, 0, 0, 0, 0, 0.04, 0.02, 6},         {"guiro", 0, 0, 0, 0, 0, 0.04, 0.02, 6},
       {"charrasca", 0, 0, 0, 0, 0, 0.04, 0.02, 6},      {"vibraslap", 0, 0, 0, 0, 0, 0.05, 0.05, 8},
       {"pea-whistle", 0, 0, 0, 0, 0, 0.04, 0, 8},       {"cuica", 0, 0, 0, 0, 0, 0.05, 0.02, 8},
-      {"castanets", 0, 0, 0, 0, 0, 0.06, 0.03, 20},     {"finger-snap", 0, 0, 0, 0, 0, 0.06, 0.03, 10},
+      {"castanets", 0, 0, 0, 0, 0, 0.03, 0.02, 5},     {"finger-snap", 0, 0, 0, 0, 0, 0.06, 0.03, 10},
       {"slapstick", 0, 0, 0, 0, 0, 0.10, 0.05, 15},     {"stick-click", 0, 0, 0, 0, 0, 0.08, 0.03, 10},
       // (in the lap, between the knees, on a strap)
       {"darbuka", 0, 0, 0, 0, 0, 0.04, 0.01, 10},       {"bongo", 0, 0, 0, 0, 0, 0.03, 0.01, 6},
@@ -148,6 +148,73 @@ class DrumBody : public Mover {
 // the movement could be about 500 ms", "exponentially slowing down towards the end so that it would 'never' stop (until the sound has
 // attenuated)"): a leaky integrator, the hands' start smoothed by kStart; lowered when the sound is 50 dB down. The parts: each plate's
 // groups of modes and then its middle, plate after plate.
+// The castanets (the owner, 2026-12-24: "castanets could rotate more than move, perhaps also some moving, but rotating from the
+// surfaces being towards the audience to the surfaces being 90 degrees (left or right), progressively turning during a sequence
+// perhaps for most fun -- depends if the piece is joyful and playful (turning) or furious/serious (less turning)"). Each run of
+// strokes (no gap over kGap) sets out from facing the audience and turns to a side, ending there; a long one swings over to the
+// other side and back, a way of about kWay at a time, each wider than the last (from 0.6 of the full turn); after it they come
+// back to face the audience. How far: PJ_CAST_TURN (90 degrees; 0: not) x (0.25 + 0.75 x the play in the piece), 0 .. 1: more in
+// major, at a lively tempo; less in minor, struck hard (furious; a hot file's
+// velocities are brought to a median of 96, 0.76, before this), slow (serious). PJ_CAST_PLAY sets it (0 .. 1; under 0: by the piece).
+class CastanetTurn : public DrumBody {
+ public:
+  struct Stroke { double t, hard; };  // (s, velocity 0 .. 1)
+  CastanetTurn(const DrumMove& m, std::vector<Stroke> strokes, uint64_t seed, uint64_t turnSeed) : DrumBody(m, seed) {
+    std::sort(strokes.begin(), strokes.end(), [](const Stroke& a, const Stroke& b) { return a.t < b.t; });
+    Rng rng(turnSeed);
+    double side = rng.next() & 1 ? 1 : -1;
+    for (size_t i = 0; i < strokes.size();) {
+      size_t j = i + 1;
+      double hard = strokes[i].hard;
+      while (j < strokes.size() && strokes[j].t - strokes[j - 1].t < kGap) hard += strokes[j++].hard;
+      const double t0 = strokes[i].t, t1 = strokes[j - 1].t;
+      // (quarter periods of a sine, an odd number: from the front to the full turn at a side)
+      const int ways = 2 * int(std::floor(0.5 * (t1 - t0) / kWay)) + 1;
+      runs_.push_back({t0, t1, hard / double(j - i), side * (0.93 + 0.07 * rng.sym()), ways});
+      side = -side;
+      i = j;
+    }
+    most_ = std::clamp(knob("PJ_CAST_TURN", 90), 0.0, 180.0) * M_PI / 180 * std::clamp(knob("PJ_AIM", 1), 0.0, 1.5);
+    play_ = knob("PJ_CAST_PLAY", -1);
+  }
+
+  static double play(bool minor, double bpm, double hard) {
+    const double lively = std::clamp((bpm - 85) / 35, -1.0, 1.0);
+    return std::clamp(0.55 + (minor ? -0.25 : 0.2) + 0.25 * lively - 0.5 * std::clamp((hard - 0.6) / 0.15, 0.0, 1.0), 0.0, 1.0);
+  }
+
+  const LapPose& step(double dt, double power, bool a, bool b) override {
+    DrumBody::step(dt, power, a, b);
+    if (!(dt > 0) || most_ <= 0) return pose_;
+    const SongClock& clock = SongClock::get();
+    while (at_ < runs_.size() && clock.now > runs_[at_].t1 + kLinger) ++at_;
+    double want = 0;
+    if (at_ < runs_.size() && clock.now >= runs_[at_].t0) {
+      const Run& r = runs_[at_];
+      if (at_ != read_) {
+        read_ = at_;
+        const double p = play_ >= 0 ? std::min(play_, 1.0) : play(clock.minor, clock.valid && clock.beatLen > 0 ? 60 / clock.beatLen : 110, r.hard);
+        far_ = most_ * (0.25 + 0.75 * p);
+        if (knob("PJ_MOVE_LOG", 0) > 0) std::fprintf(stderr, "  (castanets at %.2f s: %.1f s, %d ways, play %.2f, to %.0f degrees)\n", r.t0, r.t1 - r.t0, r.ways, p, far_ * r.side * 180 / M_PI);
+      }
+      const double len = r.t1 - r.t0, u = len > 0 ? std::min(1.0, (clock.now - r.t0) / len) : 1;
+      want = far_ * r.side * std::min(1.0, len / 1.5) * (r.ways > 1 ? 0.6 + 0.4 * u : 1) * std::sin(M_PI / 2 * r.ways * u);
+    }
+    // (the wrists: two leaks, quicker while they play than coming back to the front)
+    const double tau = want != 0 ? 0.08 : 0.35, k = 1 - std::exp(-dt / tau);
+    mid_ += k * (want - mid_), turn_ += k * (mid_ - turn_);
+    pose_.turn += turn_;
+    return pose_;
+  }
+
+ private:
+  static constexpr double kGap = 1.3, kWay = 3.5, kLinger = 0.3;  // (s)
+  struct Run { double t0, t1, hard, side; int ways; };
+  std::vector<Run> runs_;
+  size_t at_ = 0, read_ = size_t(-1);
+  double most_ = 0, play_ = -1, far_ = 0, mid_ = 0, turn_ = 0;
+};
+
 class ClashPair : public Mover {
  public:
   explicit ClashPair(std::vector<double> strokes) : t_(std::move(strokes)) {

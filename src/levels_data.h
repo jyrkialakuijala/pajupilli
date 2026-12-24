@@ -192,7 +192,7 @@ constexpr LevelTrim kLevelTrims[] = {
     {"fx-echoes", -3.4f},  // (tools/levels.py's measure(): -24.8 LUFS untrimmed, the median -28.2; its echoes in the loudest second)
     {"perc-extras", 10.1f},  // (12 dB under the common level, by hand: small sounds, and their clicks peak high)
     // (the four of them held in the hands, instruments of their own since 2026-12-24: the same model, the same trim)
-    {"castanets", 10.1f},
+    {"castanets", 6.1f},  // (4 dB less: its highs beamed from its faces, 4.4 dB more towards the audience they face, CastanetTurn)
     {"finger-snap", 10.1f},
     {"slapstick", 10.1f},
     {"stick-click", 10.1f},

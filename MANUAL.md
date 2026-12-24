@@ -1848,12 +1848,16 @@ sets it swinging by how hard it is, and it comes to rest: the cymbals about thei
 its loop. In the hands: the player sways with the bar, wider and higher as the playing grows, and each stroke throws the hand and it
 comes back: the clap 6 cm, the tambourine 7 and a throw of 6, the cowbell 5 (its turns are its player's already), the shaker, the
 maracas, the caxixi, the jingle bell 6, the cabasa, the agogo, the vibraslap 5, the claves, the guiro, the charrasca,
-the whistle 4; the slapstick 10, the sticks clicked together 8, the castanets (turning 20 degrees) and the finger snap 6 (these four each
+the whistle 4; the slapstick 10, the sticks clicked together 8, the finger snap 6, the castanets 3 (these four each
 an instrument of its own for it: `castanets`, `finger-snap`, `slapstick`, `stick-click`; the clicks, the metronome and the scratches stay).
 On a strap, under the arm, in the lap or between the knees: the surdo and the cuica 5, the darbuka 4 (turning 10 degrees), the bongos 3,
 the congas 2. A steel pan swings on its cords, 4 degrees and 3 cm (`PJ_BODY_MOVE`). The kick, the snares, the toms, the timbales and the
 wood blocks stay. The sizes are estimates. Those in the hands and the lap are
-heard through delays that glide (`PJ_DRUM_GLIDE`, 1; 0: whole samples, crossfaded). An orchestra's pair of cymbals (the Orchestra kit's 57 and 59) comes together edge-on to the
+heard through delays that glide (`PJ_DRUM_GLIDE`, 1; 0: whole samples, crossfaded).
+The castanets turn more than they move: their highs go out from their faces, the edges `PJ_CAST_EDGE` (-10 dB) under them; each run of
+strokes sets out facing the audience and turns to a side, a long one over to the other and back, each swing wider, and in a pause they
+face the audience again. How far, by the piece: `PJ_CAST_TURN` (90 degrees) in a playful one (major, lively, struck lightly), down to a
+quarter of it in a furious or a serious one (minor, struck hard, slow); `PJ_CAST_PLAY` (0 .. 1) sets the play by hand. An orchestra's pair of cymbals (the Orchestra kit's 57 and 59) comes together edge-on to the
 audience for each clash, then each plate goes `PJ_CLASH_OPEN` (0.8 m) out and up, turning 90 degrees to face the audience: half the way
 left every `PJ_CLASH_HALF` (0.5 s), ever slower for as long as it sounds. They are two cymbals, one in each hand, each its own plate and
 simulation (`PJ_CLASH_PAIR=0`: one plate standing for both, held still).

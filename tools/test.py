@@ -1807,8 +1807,10 @@ def pitch_moved(still, moving, key, fs=48000):
         return np.array(cents), np.array(amp)
     (a, w), (b, _) = partials(p), partials(q)
     mean = float(np.sum(w * (b - a)) / (w.sum() + 1e-30))
-    line = 1200 * np.log2(max(1, np.argmax(q)) / max(1, np.argmax(p)))
-    return mean if abs(line) > 50 or abs(mean) <= abs(line) else float(line)  # (over 50: another partial the strongest, not a pitch)
+    top = max(1, int(np.argmax(p)))  # (looked for within 50 cents of where it was: another partial may have become the strongest)
+    a, b = int(top * 2 ** (-50 / 1200)), int(top * 2 ** (50 / 1200)) + 2
+    line = float(1200 * np.log2(max(1, a + int(np.argmax(q[a:b]))) / top))
+    return min(mean, line, key=abs)
 
 
 def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=(), drums=False, tune=3):
@@ -1954,6 +1956,27 @@ def drums_move():
     moves_in_room('castanets', 0, [], (85, 85, 85), 'PJ_DRUM_MOVE', heard=0.5, rooms=rooms, drums=True)
     # (the Orchestra kit's pair, clashed in the hands and opened 0.8 m each to the audience: ClashPair)
     moves_in_room('clash cymbals', 48, [], (57, 59, 57), 'PJ_DRUM_MOVE', heard=1.0, rooms=rooms, drums=True)
+
+
+def castanets_turn():
+    """The castanets turn from facing the audience towards 90 degrees, the further the more playful the piece (src/drummoves.h
+    CastanetTurn; the owner, 2026-12-24): a light, lively run in C major against a hard one in C minor; a long run swings over."""
+    import struct, tempfile
+    def turns(minor, tempo, vel, n):
+        t = b'\x00\xff\x59\x02' + (b'\xfd\x01' if minor else b'\x00\x00') + b'\x00\xff\x51\x03' + int(6e7 / tempo).to_bytes(3, 'big')
+        for i in range(n):
+            t += (bytes([0x81, 0x34]) if i else b'\x00') + bytes([0x99, 85, vel, 60, 0x89, 85, 0])  # (eighth notes: 60 + 180 of 480 ticks)
+        t += b'\x00\xff\x2f\x00'
+        with tempfile.TemporaryDirectory() as td:
+            mid = os.path.join(td, 'c.mid')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(t)) + t)
+            e = run(['-play', mid, '-o', os.path.join(td, 'c.wav')], env={'PJ_MOVE_LOG': '1'}).stderr
+        m = re.findall(r'castanets at [\d.]+ s: [\d.]+ s, (\d+) ways, play [\d.]+, to (-?\d+) degrees', e)
+        return [(int(a), abs(int(b))) for a, b in m]
+    playful, furious, long = turns(False, 126, 75, 12), turns(True, 140, 122, 12), turns(False, 126, 75, 48)
+    check('castanets: a playful run turns to 80 degrees or more, a furious one under 40', len(playful) == len(furious) == 1 and playful[0][1] >= 80 and furious[0][1] < 40,
+          f'(ways, degrees): playful {playful}, furious {furious}')
+    check('castanets: a long run swings from side to side', len(long) == 1 and long[0][0] >= 3, f'{long}')
 
 
 def bells_move():
@@ -6906,8 +6929,8 @@ def hand_drums():
     def spectrum(fs, x, t0=0.01, t1=0.3):
         seg = x[int(t0 * fs):int(t1 * fs)]
         return np.fft.rfftfreq(1 << 17, 1 / fs), np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 17))
-    out = []
-    for inst, key, hz in (('conga', 63, 262), ('conga', 64, 196), ('bongo', 60, 523), ('bongo', 61, 392),
+    out = []  # (the congas by their open tone, the (1,1), G4 and D4 since 2026-12-12: src/handdrum.cc)
+    for inst, key, hz in (('conga', 63, 392), ('conga', 64, 294), ('bongo', 60, 523), ('bongo', 61, 392),
                           ('timbale', 65, 330), ('timbale', 66, 247)):
         f, sp = spectrum(*render(inst, key))
         b = (f > hz / 1.15) & (f < hz * 1.15)
@@ -7010,11 +7033,17 @@ def hand_drums():
     nc = kinds.count('cascara')
     check('timbale: a Cuban piece\'s steady part played on the shell (the cascara), after a rest the head',
           len(kinds) == 41 and nc >= 30 and kinds[-1] != 'cascara', f'{nc} of {len(kinds)} on the shell, the last {kinds[-1] if kinds else "-"}')
-    f, sp = spectrum(*render('darbuka', 61))
-    dum = f[np.argmax(sp)]
-    f, sp = spectrum(*render('darbuka', 60))
-    tek = f[np.argmax(sp)]
-    check('darbuka: the dum on the neck, the tek over the (0,1)', 95 < dum < 140 and 500 < tek < 900, f'{dum:.0f} and {tek:.0f} Hz')
+    # (the dum's low peak, the goblet's neck, within 12 dB of its strongest, at every velocity; the tek has nothing there, and lies an octave
+    # or more higher: by the strongest peak alone, as until 2026-12-25, the voicing of 2026-12-12 with its longer ring did not tell)
+    def low(key, vel):
+        f, sp = spectrum(*render('darbuka', key, vel))
+        b, w = (f > 60) & (f < 200), (f > 60) & (f < 9000)
+        return f[b][np.argmax(sp[b])], 20 * math.log10(sp[b].max() / sp[w].max()), (f[w] * sp[w] ** 2).sum() / (sp[w] ** 2).sum()
+    dums, teks = [low(61, v) for v in (30, 60, 100)], [low(60, v) for v in (30, 60, 100)]
+    check('darbuka: the dum on the neck, the tek without it and over it', all(95 < d[0] < 140 and d[1] > -12 for d in dums) and
+          all(t[1] < -25 and t[2] > 2 * d[2] for d, t in zip(dums, teks)),
+          'dum ' + ', '.join(f'{d[0]:.0f} Hz {d[1]:.0f} dB' for d in dums) + '; tek ' + ', '.join(f'{t[1]:.0f} dB' for t in teks) +
+          '; centroids ' + ', '.join(f'{d[2]:.0f} / {t[2]:.0f}' for d, t in zip(dums, teks)) + ' Hz')
     for inst, seed in (('conga', '1'), ('bongo', '2'), ('timbale', '3'), ('darbuka', '4')):
         r = run(['-inst', inst, '-fuzz', '10', seed])
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
@@ -13812,7 +13841,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, bells_move, held_move, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, castanets_turn, bells_move, held_move, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())
