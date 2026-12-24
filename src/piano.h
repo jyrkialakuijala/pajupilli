@@ -51,6 +51,7 @@ struct PianoKey {
   // The hammer: mass (kg); the felt F = K x^p as it is at a gentle blow, and
   // from the force `pivot` (N a string) up an exponent higher by `colour`.
   double mh = 0, K = 0, p = 0, pivot = 2, colour = 0;
+  double mhAdd = 0;                // kg added to the hammer after the treble's scaling (PianoDesign::trebleMh)
   // The felt's nap: a loose outer layer `nap` thick (m; 0: none) lying on
   // the felt proper, a spring of napK (N/m a string) that stiffens without
   // limit as it is pressed flat. The softest blows never get through it: a

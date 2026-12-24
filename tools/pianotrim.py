@@ -10,6 +10,7 @@ piano's (src/brighttrim_data.h: the grand's felt and treble hammers on it, PJ_BR
     tools/pianotrim.py --table [-j N] [--step 6] [--out src/pianostriketable.h]
     tools/pianotrim.py --attack [--only NAME,...] [--step 6] [-j N] [--out src/pianostriketrim_data.h]
     tools/pianotrim.py --reach [-j N] [--out src/pianostriketrim_data.h]
+    tools/pianotrim.py --midadd [-j N] [--out src/pianostriketrim_data.h]
 
 With --mid: the grand's rows for its harder middle hammers (PJ_PIANO_MIDHARD 1 and 2, src/pianoinst.cc), against
 PJ_PIANO_MIDHARD 0, keys B2 .. E5 (the rest of src/pianomidtrim_data.h kept as it is). With --mid --upright: the
@@ -28,6 +29,11 @@ rest of src/pianostriketrim_data.h kept as it is; --only: those tables alone).
 With --reach: the grand's rows for its middle's harder core reached sooner (PJ_PIANO_MIDREACH 0.5 and 0.25, src/piano.cc;
 GrandPiano.md 13), keys B2 .. C5, against the grand as it plays now (every other row on: these are applied before them).
 
+With --midadd: the grand's row for its heavier hammers round C4 (PJ_PIANO_MIDADD 0.8e-3 kg at C4), F2 .. G#5, against the
+grand as it plays without them. At 48 and up the change is small and smooth over the keys: every fourth key's level
+difference over the level's slope (regularized: a flat stretch moves nothing), linearly between the keys. Under it the nap
+makes each key its own: every key, by the new levels on a grid of strokes, the level weighed against the stroke's move.
+
 With the grand's later work on them (src/pianoinst.cc uprightGrandWork) the treble hammers are half as heavy
 and (the upright's) their felt steeper, from F#4 (MIDI 66) up. Each treble key is then played by the stroke that
 gives it the A-weighted level (dry, 0-2.5 s) it had with the treble hammers as they were (PJ_UP_TREBLEMH 1,
@@ -35,8 +41,8 @@ PJ_UP_TREBLECOL 0), everything else as it is now (the top speed included): at ea
 velocities, the old level is read, and the velocity (fractional, by the new levels on a finer grid) that gives
 it. As src/pianotrim_data.h for the grand.
 """
-import argparse, os, subprocess, tempfile
-from concurrent.futures import ThreadPoolExecutor
+import argparse, os, subprocess, tempfile, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import numpy as np
 from scipy.io import wavfile
 
@@ -126,11 +132,58 @@ def main():
     ap.add_argument('--upright', action='store_true')  # (--mid: the upright's rows)
     ap.add_argument('--cp', action='store_true')
     ap.add_argument('--reach', action='store_true')
+    ap.add_argument('--midadd', action='store_true')
     ap.add_argument('--only')
     ap.add_argument('-j', '--jobs', type=int, default=os.cpu_count())  # (renders at once)
     ap.add_argument('--step', type=int, default=6)  # (--attack: the strokes' grid; 3 for a steep table, the softer graded nap's)
     a = ap.parse_args()
     tmp = tempfile.mkdtemp()
+    if a.midadd:
+        out = a.out or os.path.join(ROOT, 'src', 'pianostriketrim_data.h')
+        lo, hi = 41, 80
+        add, soft, grid = '0.8e-3', [v for v in VELS if v < 48], list(range(4, 53, 4))
+        new = {'PJ_PIANO_MIDADD': add, 'PJ_PIANO_MIDADDTRIM': '0'}
+        fit = range(44, 81, 4)
+        loud = [v for v in VELS if v >= 48]
+        t0 = time.time()
+        with ThreadPoolExecutor(a.jobs) as pool:
+            want = [(k, v, m) for k in fit for v in loud for m in (0, 1)]
+            want += [(k, v, 0) for k in range(lo, hi + 1) for v in soft] + [(k, v, 1) for k in range(lo, hi + 1) for v in grid]
+            want = sorted(set(want))
+            got, last = {}, t0
+            futures = {pool.submit(level, 'grand-piano', k, v, new if m else {'PJ_PIANO_MIDADD': '0'}, tmp): (k, v, m) for k, v, m in want}
+            for f in as_completed(futures):
+                got[futures[f]] = f.result()
+                if time.time() - last > 60:
+                    last = time.time()
+                    print(f'{len(got)} of {len(want)}, {last - t0:.0f} s, {(last - t0) * (len(want) / len(got) - 1):.0f} s left', flush=True)
+        move = {40: np.zeros(len(loud)), 81: np.zeros(len(loud))}
+        for k in fit:
+            old = np.array([got[(k, v, 0)] for v in loud])
+            d = np.array([got[(k, v, 1)] for v in loud]) - old
+            slope = np.gradient(old, loud)  # (dB a velocity step, ~0.1 .. 0.6)
+            move[k] = np.clip(-d * slope / (slope ** 2 + 0.05 ** 2), -6, 6)
+            print(k, 'dB', ' '.join(f'{x:.2f}' for x in d), '| steps', ' '.join(f'{x:.1f}' for x in move[k]), flush=True)
+        at = sorted(move)
+        fine = np.arange(grid[0], grid[-1] + 0.001, 0.05)
+        rowsOf = {}
+        for k in range(lo, hi + 1):
+            # (the level as it is, its dips kept: evened to rise only, a peak under the nap would take every stroke past it)
+            lv = np.interp(fine, grid, [got[(k, v, 1)] for v in grid])
+            row = []
+            for v in soft:  # (regularized: 5 steps of the stroke weigh as much as 1 dB; the grand's level is flat, even
+                #            falling, over 16 .. 32 on some keys, and the level alone would send the stroke anywhere there)
+                cost = (lv - got[(k, v, 0)]) ** 2 + ((fine - v) / 5) ** 2
+                row.append(float(fine[np.argmin(cost)]))
+            row += [v + float(np.interp(k, at, [move[q][i] for q in at])) for i, v in enumerate(loud)]
+            rowsOf[k] = np.maximum.accumulate(np.clip(row, 1, 127))
+        src = open(out).read()
+        head = 'constexpr float kPianoMidAddVel[kPianoMidAddHi - kPianoMidAddLo + 1][kPianoTrimN] = {\n'
+        i = src.index(head) + len(head)
+        j = src.index('};', i)
+        open(out, 'w').write(src[:i] + ''.join('    {' + ', '.join(f'{v:.2f}' for v in rowsOf[k]) + f'}},  // {k}\n' for k in rowsOf) + src[j:])
+        print('wrote', out)
+        return
     if a.reach:
         out = a.out or os.path.join(ROOT, 'src', 'pianostriketrim_data.h')
         keys = range(47, 73)

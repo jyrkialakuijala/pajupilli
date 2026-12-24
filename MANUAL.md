@@ -1617,7 +1617,8 @@ The words of a lyric track are not read: the singer scats.
   rock). The attack (each 0, off, by default; the values tried): the nap graded from its surface down (`PJ_PIANO_NAPGRADE` 8,
   `_NAPCENTRE` 0.5 (the default) or 1, `_NAPLAYERS` 6), heavier middle hammers (`PJ_PIANO_MIDMH` 1.1, 1 the default;
   the felt with them x m^`_MIDMHFELT` (5)), a key's strings met unevenly (`PJ_PIANO_UNEVEN` 1, `_UNEVENGAP` 0.1 mm,
-  `_UNEVENHARD` 0.08). Each key keeps its level by rows
+  `_UNEVENHARD` 0.08). On by default: the hammers round C4 heavier by `PJ_PIANO_MIDADD` kg (0.8e-3 at C4, 0.6e-3 at C3,
+  0.03e-3 at E5, none at E2 and below nor at A5 and above; 0: as before). Each key keeps its level by rows
   (`PJ_PIANO_ATTACKTRIM`, `tools/pianotrim.py --attack`). The concert grand only.
 - **Cost:** every string is computed while the piano sounds, the damped ones too (`PJ_PIANO_ALLSTRINGS`); a damped
   key's unisons as one and its weakest modes left out, 80 dB under (`PJ_PIANO_DOZE`): middle C alone about 30 % of a

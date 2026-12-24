@@ -537,6 +537,7 @@ void Piano::build() {
       static const double kTf = knob("PJ_PIANO_TREBLEFROM", 66);
       const double in = std::clamp((k + 21 - kTf + 1) / 12.0, 0.0, 1.0);
       if (kTm != 1 && in > 0) sc[k].mh *= 1 + (kTm - 1) * in;
+      if (sc[k].mhAdd != 0) sc[k].mh = std::max(sc[k].mh + sc[k].mhAdd, 1e-3);  // (kg as given: past the taper above)
       if (kTc > 0 && in > 0) {
         const double dRef = fastPow(kTp / sc[k].K, 1 / sc[k].p);
         sc[k].K *= fastPow(dRef, -kTc * in);

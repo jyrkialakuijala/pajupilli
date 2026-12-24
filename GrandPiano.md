@@ -589,6 +589,19 @@ within 0.001 dBA): `notes-reach{1,0.5,0.25}.wav` (D3 F3 A3 C4 E4 G#4 and a chord
 
 ## 14. The physics review (2026-12-18)
 
+**The hammers round C4 heavier by grams (2026-12-24).** The owner: "the piano could have heavier hammers around the middle
+C, perhaps 1 g heavier, make the impact fade out towards the bass, something like E2 is very good, and A5 and above doesn't
+need adjustment in weight"; heard at 1 g (the prelude BWV 846, bars 1-6, level-matched): "it is great, but make it 0.8
+grams, and make another 0.6 grams one octave below but don't touch the weights below E2", then "roughly 0.03 grams at E5,
+and smooth otherwise"; that curve against the grand without it: "B much better" (2026-12-24). `PJ_PIANO_MIDADD` (kg at C4, 0.8e-3; 0: as before, byte-identical), on top of `PJ_PIANO_MIDMH`:
++0.8 g at C4 (9.2 -> 10.0 g), 0.6 g at C3, 0.03 g at E5, none at E2 and below nor at A5 and above, a monotone cubic
+between (pianoMidAddShare), added after the treble's scaling (PianoKey::mhAdd). Each key keeps its level by its row
+(kPianoMidAddVel, `PJ_PIANO_MIDADDTRIM`; `tools/pianotrim.py --midadd`), applied before the others: within 0.3 dB of before
+from velocity 56 up. At 8-40 the level is weighed against the stroke's move (5 steps as 1 dB): the grand's level is nearly
+flat over 16-32 on C#3-F#3 and F4-F#4, and the level alone sent two velocities to one stroke; error 0.19 dB rms, at most
+1.3 dB (D#3 at 32). At C4 with 1 g, level-matched: at 64 and 100 the fundamental +0.4 dB, most partials over it 0-2 dB
+weaker; at 40 partials 2-4 +2..+6 dB, 6-7 -6 dB.
+
 A review of the model as wave physics: the string-board exchange (`in_` / `out_`) checked exact against the bridge loss
 (T / L) Re Y to 1-10 % at C4-C7, converging with the sample rate. Six corrections, each heard as an A/B pair by the
 owner, B better every time (`listen/piano-review/`), then carried to the bright piano and the upright:

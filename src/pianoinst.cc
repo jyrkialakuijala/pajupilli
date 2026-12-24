@@ -571,6 +571,11 @@ static PianoDesign designOf(const Instrument& inst) {
       if (kMidMh != 1) s.mh *= fastPow(kMidMh, share);
       if (kMidMhK != 1) s.K *= fastPow(kMidMhK, share);
     }
+    // (PJ_PIANO_MIDADD kg: the hammers heavier by this much at C4, three quarters of it at C3, 1/27 at E5, none at E2 and below nor at
+    // A5 and above; the owner 2026-12-24; pianoMidAddShare, its row kPianoMidAddVel)
+    static const double kMidAdd = knob("PJ_PIANO_MIDADD", kPianoMidAddDefault);
+    if (kMidAdd != 0)
+      for (int midi = kPianoMidAddLo; midi <= kPianoMidAddHi; ++midi) d.key[midi - 21].mhAdd = kMidAdd * pianoMidAddShare(midi);
     // (PJ_PIANO_A3C5FELT: the felt from A3 to C5 x 1.02, faded in from E3 and out by E5; no row, the level unmoved)
     // (PJ_PIANO_SUBHAMMERS "2,4,10": sub-hammers at those 1/n, an experiment, off; PJ_PIANO_SUBHAMMER_MASS 0.25 of the main
     // hammer's, _SPEED x 1, _MS 0 later; Piano::subHammers)
@@ -1271,7 +1276,12 @@ void PianoPlayer::noteOn(int midi, int velocity) {
       strikeN_[key] = 0;
     }
     strikeNext_ = 0;
-    // (the middle's harder core reached sooner, PJ_PIANO_MIDREACH: its row first, fitted against the grand with all its
+    // (the hammers round C4 heavier, PJ_PIANO_MIDADD: its row before all, fitted against the grand with every other row on;
+    // PJ_PIANO_MIDADDTRIM 0: none)
+    static const double kMidAdd = knob("PJ_PIANO_MIDADD", kPianoMidAddDefault);
+    static const bool kMidAddTrim = knob("PJ_PIANO_MIDADDTRIM", 1) != 0;
+    if (kMidAddTrim && kMidAdd != 0) vWant = pianoMidAddVelocity(midi, vWant, kMidAdd);
+    // (the middle's harder core reached sooner, PJ_PIANO_MIDREACH: its row next, fitted against the grand with all its
     // other rows on, which then play what it gives; PJ_PIANO_REACHTRIM 0: none)
     static const double kReach = knob("PJ_PIANO_MIDREACH", kPianoMidReachDefault);
     static const bool kReachTrim = knob("PJ_PIANO_REACHTRIM", 1) != 0;
