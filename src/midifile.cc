@@ -101,6 +101,7 @@
 #include "sing_russian.h"
 #include "sing_hindustani.h"
 #include "lyrics_zh.h"
+#include "singwords.h"
 #include "sing_japan.h"
 #include "musicxml.h"
 #include "knob.h"
@@ -12784,6 +12785,22 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     int waits = 0;
     static const double kTick = std::getenv("PJ_PLAY_TICK") ? std::atof(std::getenv("PJ_PLAY_TICK")) : 5.0;
     double nextTick = kTick > 0 ? (std::floor(startT / kTick + 1e-9) + 1) * kTick : 0;  // (on the song's clock)
+    // The singers' words, a line at a time (src/singwords.h), printed PJ_PLAY_WORDS s (3; 0: none) before they are heard.
+    static const double kWordsAhead = std::clamp(knob("PJ_PLAY_WORDS", 3), 0.0, 60.0);
+    std::vector<SungLine> words;
+    if (kWordsAhead > 0) {
+      std::vector<std::pair<std::string, std::vector<SungLine>>> singers;
+      for (auto& [id, p] : parts)
+        if (p.singer && p.singer->singsWords()) singers.push_back({p.singer->voiceName(), sungLines(p.singer->sung())});
+      words = joinSungLines(singers);
+    }
+    size_t wordsNext = 0;
+    auto sayWords = [&](double heard) {
+      for (; wordsNext < words.size() && heard >= words[wordsNext].on + startT - kWordsAhead; ++wordsNext) {
+        const SungLine& w = words[wordsNext];
+        std::fprintf(stderr, "  Singing%s%s%s: %s\n", w.voices.empty() ? "" : " (", w.voices.c_str(), w.voices.empty() ? "" : ")", w.text.c_str());
+      }
+    };
     for (size_t i = 0; i < frames;) {
       size_t have = ready.load(std::memory_order_acquire);
       if (have <= i) {
@@ -12797,7 +12814,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
         while ((have = ready.load(std::memory_order_acquire)) < need)
           std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        if (i == 0) std::fprintf(stderr, "playing...\n");
+        if (i == 0) std::fprintf(stderr, "playing...\n"), sayWords(startT);
       }
       const snd_pcm_uframes_t want = std::min<size_t>(2048, have - i);
       snd_pcm_sframes_t w = snd_pcm_writei(pcm, all.data() + 2 * i, want);
@@ -12815,6 +12832,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       for (; stopNext < stopChanges.size() && heard >= stopChanges[stopNext].t; ++stopNext)
         std::fprintf(stderr, "  %s  %s\n", whereAt(stopChanges[stopNext].t).c_str(), stopChanges[stopNext].text.c_str());
+      sayWords(heard);
       heardUntil(heard);
     }
     snd_pcm_drain(pcm);

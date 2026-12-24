@@ -10874,6 +10874,45 @@ def latin_manners():
     d_db = lv['bossa'][0] - lv['off'][0]
     check('latin manners: the bossa nova is sung 5 to 14 dB under the default manner', -14 <= d_db <= -5, f'{d_db:+.1f} dB')
 
+def words_ahead():
+    """The singer's words printed under -play a line at a time before they are heard (src/singwords.h, PJ_PLAY_WORDS;
+    the owner, 2026-12-23): on the null device, the syllables joined, a line ended at a comma, a full stop or a rest,
+    each PJ_PLAY_WORDS s before its first note; no word with it at 0."""
+    text = 'Fremd bin ich ein-ge-zo-gen, fremd zieh ich wie-der aus. * * * * * * * * Der Mai war mir ge-wo-gen'
+    out = ''
+    for w in text.split():
+        ps = w.split('-')
+        for i, t in enumerate(ps):
+            if t == '*':
+                out += '<note><rest/><duration>1</duration><voice>1</voice></note>'
+                continue
+            kind = 'single' if len(ps) == 1 else 'begin' if i == 0 else 'end' if i + 1 == len(ps) else 'middle'
+            out += ('<note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice>'
+                    f'<lyric number="1"><syllabic>{kind}</syllabic><text>{t}</text></lyric></note>')
+    score = ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Mezzo</part-name>'
+             '</score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>32</beats>'
+             '<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><direction><sound tempo="120"/></direction>'
+             + out + '</measure></part></score-partwise>\n')
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'words.musicxml')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(score)
+        def lines(ahead):  # [(the last tick heard, the words)]
+            r = run(['-play', path, '-dev', 'null'], env={'PJ_PLAY_WORDS': ahead, 'PJ_PLAY_TICK': '0.5', 'PJ_SINGER_LANG': 'de'})
+            got, n = [], 0
+            for l in r.stderr.splitlines():
+                n += bool(re.match(r'\s*bar \d+, \d+:\d\d$', l))
+                m = re.match(r'  Singing: (.*)$', l)
+                if m:
+                    got.append((0.5 * n, m.group(1)))
+            return got
+        near, far, none = lines('0.01'), lines('2'), lines('0')
+    want = ['Fremd bin ich eingezogen,', 'fremd zieh ich wieder aus.', 'Der Mai war mir gewogen']
+    check('words ahead: the lines', [w for _, w in far] == want and [w for _, w in near] == want, str(far))
+    check('words ahead: 2 s before they are sung', len(near) == len(far) == 3 and all(abs(a - b - 2) <= 0.5 for (a, _), (b, _) in list(zip(near, far))[1:]),
+          f'{[t for t, _ in near]} s, {[t for t, _ in far]} s')
+    check('words ahead: PJ_PLAY_WORDS=0 prints none', not none, str(none))
+
 def japanese_lyrics():
     """Japanese sung (src/lyrics_ja.h, src/sing_japan.h; the owner, 2026-12-08: Japanese singing, "the words, and the
     min'yō and enka manner with kobushi"): kana and rōmaji read mora by mora (the moraic nasal by what follows, the
@@ -13575,7 +13614,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

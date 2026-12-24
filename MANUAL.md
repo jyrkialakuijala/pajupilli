@@ -5588,7 +5588,10 @@ the place rendered (`rendering 40 % (bar 5, 0:11)`). The bar is the score's: the
 articulation's and the director's timing in it) mapped to the file's ticks by its events, counted through
 its time signatures, an upbeat written as its own shorter first bar numbered 0. An organ's registration changes are printed as
 they come, at their bar and time: the stops put in (`+`) and taken off (`-`), and the registration in force
-where the playing starts, whole (`bar 12, 0:24  organ: + subbass16; - principalbass16, posaune16`). A file is scaled to
+where the playing starts, whole (`bar 12, 0:24  organ: + subbass16; - principalbass16, posaune16`). A singer's words are
+printed a line at a time, 3 s before they are heard (`PJ_PLAY_WORDS`, s; 0: none; `src/singwords.h`): `Singing: Fremd bin ich
+eingezogen,`. A line ends at a rest, a comma or a full stop, or when it is long; where only some of the singers
+have it, it says whose it is (`Singing (soprano): ...`). A file is scaled to
 its peak, a stream passes a soft knee over 0.9. Schubert's piano (8 min) renders at about
 3× real time. The parts render side by side on up to 16 threads (`PJ_PLAY_THREADS`; the synth
 circuits together, as they share a board) and mix in their usual order, so the result is the
