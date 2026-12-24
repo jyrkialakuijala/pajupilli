@@ -87,6 +87,7 @@ SpokenCall speakCall(CallWord w, int who, double strength, std::uint64_t seed) {
   s.setVoicedHNoise(0.4f, 0.17f);
   s.setHTakesVowel(true);
   s.setPitchControl(0.3f, 3);
+  s.setPitchFlowMin(5);  // (the default flow, said so that its cycles are timed on a shallow flow too: larynx.cc, 2026-12-22)
   s.setLarynx(q.tract - 0.4f, 0.5f);  // (a shout's larynx is up)
   s.setFoldMass(q.mass, q.knee, 2, q.knee2, 1.5f);
   s.setPlainClosure(true);

@@ -1,8 +1,8 @@
 #include "english.h"
 #include "inflate.h"
 #include "params.h"
+#include "rng.h"
 
-#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
@@ -12,10 +12,8 @@
 #include <array>
 #include <functional>
 #include <initializer_list>
-#include <string>
+#include <mutex>
 #include <unordered_map>
-
-#include "rng.h"
 
 namespace puhuja {
 namespace {
@@ -617,7 +615,7 @@ constexpr float kVoicedHLength = 0.65f;  // h between voiced sounds
 const float kFLength = param("kFLength", 1.4f);
 
 #include "timing_model.inc"  // namespace timing: the learned word lengths (EN_TIMING)
-static thread_local bool gTraceTiming = false;  // only the durations that are spoken, not the breath plan's (pajupilli: several singers read at once)
+static thread_local bool gTraceTiming = false;  // (per thread: several voices read at once) only the durations that are spoken, not the breath plan's
 
 std::vector<std::vector<float>> EnglishReader::durations() const {
   std::vector<std::vector<float>> out(phrase_.size());
@@ -1541,7 +1539,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
           // ... and per phoneme: DUR_CS_P_<ARPAbet base name> (e.g. DUR_CS_P_D, DUR_CS_P_OW), on top.
           {
             static std::map<std::string, float> perPh;
-            static std::mutex perPhMutex;  // (pajupilli's copy: several singers read at once)
+            static std::mutex perPhMutex;  // (several voices at once; from pajupilli's copy, 2026-12-09)
             std::lock_guard<std::mutex> perPhLock(perPhMutex);
             const std::string b = baseName(tok[i]);
             auto it = perPh.find(b);
@@ -1597,9 +1595,9 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
             }
           }
           // (RHYTHM2 agent34, lab knobs; < 0: DUR_CS_M) the male's share per class: DUR_CS_M_V1 / V0 (stressed /
-          // unstressed vowels), NAS, VLSTOP, VDSTOP, VLFRIC, VDFRIC, H, LIQ, GLIDE; DUR_CS_M_OTHER (the rest).
+          // unstressed vowels), NAS, VLSTOP, VDSTOP, VLFRIC, VDFRIC, H, LIQ, GLIDE (slot 0: no token is left classless).
           static const float kDMcls[11] = {
-              param("DUR_CS_M_OTHER", -1.0f), param("DUR_CS_M_V1", -1.0f), param("DUR_CS_M_V0", -1.0f),
+              -1.0f, param("DUR_CS_M_V1", -1.0f), param("DUR_CS_M_V0", -1.0f),
               param("DUR_CS_M_NAS", -1.0f), param("DUR_CS_M_VLSTOP", -1.0f), param("DUR_CS_M_VDSTOP", -1.0f),
               param("DUR_CS_M_VLFRIC", -1.0f), param("DUR_CS_M_VDFRIC", -1.0f), param("DUR_CS_M_H", -1.0f),
               param("DUR_CS_M_LIQ", 0.5f), param("DUR_CS_M_GLIDE", 0.49954897f)};
@@ -4459,8 +4457,7 @@ void EnglishReader::sayPhrase(char end) {
         }
         // (PROS2 agent29, lab knob; < 0: as before) an accented stressed vowel in connected speech (2+ words), not a
         // falling one: its pitch anchor at EN_ACC_PITCH_AT of the vowel instead of its centre (the peak comes later).
-        { // (MELODY agent34: _F the female's own. Both kept and chosen by this voice: one static chosen by the first voice
-          // to come here gave every voice of a process its values, a bass the soprano's when her thread came first.)
+        { // (MELODY agent34: _F the female's own) (both kept and chosen by this voice: one static chosen by the first voice to come here gave every voice of a process its values, a dialogue's second voice the first's; from pajupilli's copy, 2026-12-09)
           static const float kAccPitchAtM = param("EN_ACC_PITCH_AT", 0.59687525f), kAccPitchAtF = param("EN_ACC_PITCH_AT_F", kAccPitchAtM);
           const float kAccPitchAt = synth_.female() ? kAccPitchAtF : kAccPitchAtM;
           if (kAccPitchAt >= 0 && vowel && phrase_.size() > 1 && phrase_[w].accent && pitchEnd == Synth::kNoPitch) {
@@ -4830,24 +4827,33 @@ void EnglishReader::push(std::string_view input) {
       out += c;
       if (c == '\r') continue;
       if ((static_cast<unsigned char>(c) & 0xc0) != 0x80) ++wrapLineChars_;
-      if (c != ' ' && c != '\t') wrapPrev_ = wrapLast_, wrapLast_ = c;
+      if (c != ' ' && c != '\t') {
+        wrapTail_[0] = wrapTail_[1];
+        wrapTail_[1] = wrapTail_[2];
+        wrapTail_[2] = wrapTail_[3];
+        wrapTail_[3] = static_cast<unsigned char>(c);
+      }
       continue;
     }
     size_t j = i + 1;
     while (j < b.size() && (b[j] == ' ' || b[j] == '\t' || b[j] == '\r')) ++j;
     if (j == b.size()) break;  // the next line has not come yet
     const unsigned char next = static_cast<unsigned char>(b[j]);
-    // ” is E2 80 9D: its last byte follows the mark
-    const bool closer = wrapLast_ == '"' || wrapLast_ == '\'' || wrapLast_ == ')' || wrapLast_ == ']' ||
-                        static_cast<unsigned char>(wrapLast_) == 0x9d;
-    const char mark = closer ? wrapPrev_ : wrapLast_;
+    if (next == 0xe2 && j + 2 >= b.size()) break;  // wait for full 3-byte UTF-8 sequence (• vs “/—/…)
+    // ” is E2 80 9D (’ is E2 80 99): check the byte before the 3-byte closer.
+    const bool curlyCloser = wrapTail_[1] == 0xe2 && wrapTail_[2] == 0x80 &&
+                             (wrapTail_[3] == 0x9d || wrapTail_[3] == 0x99);
+    const bool asciiCloser = wrapTail_[3] == '"' || wrapTail_[3] == '\'' || wrapTail_[3] == ')' || wrapTail_[3] == ']';
+    const unsigned char mark = curlyCloser ? wrapTail_[0] : asciiCloser ? wrapTail_[2] : wrapTail_[3];
     const bool closed = mark == '.' || mark == '!' || mark == '?' || mark == ':' || mark == ';';
-    const bool item = next == '-' || next == '*' || isdigit(next) || next == 0xe2;  // • is E2 80 A2
+    const bool bullet = next == 0xe2 && static_cast<unsigned char>(b[j + 1]) == 0x80 &&
+                        static_cast<unsigned char>(b[j + 2]) == 0xa2;  // • is E2 80 A2
+    const bool item = next == '-' || next == '*' || isdigit(next) || bullet;
     const bool wrap = !closed && next != '\n' && !item &&
                       ((next >= 'a' && next <= 'z' && wrapLineChars_ >= kUnwrapMin) || wrapLineChars_ >= kUnwrapLong);
     out += wrap ? ' ' : '\n';
     wrapLineChars_ = 0;
-    wrapLast_ = wrapPrev_ = 0;
+    wrapTail_[0] = wrapTail_[1] = wrapTail_[2] = wrapTail_[3] = 0;
   }
   wrapHeld_.erase(0, i);
   if (!out.empty()) pushRead(out);

@@ -99,9 +99,9 @@ struct Keyframe {
   double t;  // time in samples
   bool vowel = false;  // a vowel's target
   bool edge = false;   // a held target's edge: not a formant point (see splineAt)
+  bool sung = false;   // part of a sung note (its f0 spline kept monotone, SUNG_F0_MONOTONE: no overshoot at a long note's onset)
   float f0Mod = 1;     // micro-intonation on top of the pitch line
   Ph ph = Ph::Stop;    // the phoneme it belongs to (the sentence planner's demands)
-  bool sung = false;   // part of a sung note (monotone f0 spline: avoids long-note onset overshoot)
 };
 
 // Planning and rendering (Synth): pushText() plans; it appends keyframes (k_, the formant / pitch / voicing
@@ -148,9 +148,7 @@ struct Event {
   float aspGain = -1;  // breath-noise strength from now on (< 0: unchanged)
   float lineAspMul = -1;  // the glottal noise gain factor on the line (a stop's puff; < 0: unchanged)
   float liqShelf = -1;  // LIQ agent31: the source shelf's extra dB share from now on (an ɹ / l; < 0: unchanged)
-  float vqcs = -1;  // VQCS agent33: the connected-speech voice quality target from now on (0 / 1; < 0: unchanged)
   float lineGlotFc = -1;  // the glottal noise band's corner x this on the line (an h's breath colour, LINE_H_GFC; < 0: unchanged)
-  float lineHBreath = -1;  // an h's unthresholded breath gain on the line (x LINE_ASP; LINE_H_BREATH; < 0: unchanged)
   // LINE_EXPAND_OFF_FRIC: this closure ends into a fricative (1) or not (0); < 0: unchanged. Set at the closure, not when
   // the stop is planned: the planner runs ahead of the sound by as much as the input allows, and the flag set at plan
   // time belonged to whichever stop was planned last (fed 7 bytes at a time, other samples: chunk invariance, 2026-12-10)
@@ -167,7 +165,6 @@ struct Event {
   float hissDipMs = 10;
   float hissFill = -1;   // the gain on a weak hiss (< 0: unchanged; 1: none), up to LINE_HISS_FILL_MAX
   float lineLevel = -1;  // the prosodic level as a lung-pressure factor on the line (< 0: unchanged)
-  float lineSqueeze = -1;  // the sealed cavity squeezed: this inflow (cm^3/s) behind the closure (0: none; < 0: unchanged)
   float lineRaise = -1;  // the larynx raised by this many cm from this token on (< 0: unchanged)
   float lineSoft = -1, lineExtra = -1;  // a voiced closure's softness and extra length on the line (< 0: unchanged)
   float lineExpand = -1;  // a voiced closure's expansion flow on the line (cm^3/s; 0: the shared knobs; < 0: unchanged)
@@ -287,22 +284,23 @@ class Synth {
   // (pajupilli's copy) Sung: a vowel before a nasal consonant keeps the velum shut until this long before the nasal
   // (ms; <= 0: speech's nasalization through a share of the vowel).
   void setSungNasalLead(float ms) { sungNasalLeadMs_ = ms; }
-  // (pajupilli, singing: CHANGES.md 2026-12-14, a sung vowel's edges) A vowel asks for its own shape over a share
-  // of its length (0.3 to 0.7 of it) and leans toward the next consonant over its last third (TRANS_ANT_FROM):
-  // speech's, where a vowel is 60 to 200 ms. A sung vowel longer than `refMs` keeps the edges of one that long, in
-  // ms: its shape asked for from 0.3 x refMs after its beginning to 0.3 x refMs before its end, the lean toward the
-  // consonant over the last (1 - TRANS_ANT_FROM) x refMs. 0: speech's shares whatever the length.
-  void setSungVowelEdges(float refMs) { sungVowelRefMs_ = refMs; }
   // The corner of Expr::tilt's shelf on the folds' flow (Hz; pajupilli, 2026-12-07: the colour by the level).
   void setTiltHz(float hz) { tiltHz_ = hz; }
-  // (pajupilli, singing: CHANGES.md 2026-12-14) the folds' layers' coupling x shearX for this voice (LarynxControl::shearX).
+  // (from pajupilli's copy, singing, 2026-12-14) The folds' layers' coupling x shearX for this voice
+  // (LarynxControl::shearX): a singer's, stiffer than speech's. 1: as built.
   void setFoldShear(float shearX) { foldShear_ = shearX; }
-  // (pajupilli, singing: CHANGES.md 2026-12-19) the glottal slit's viscous drag x this for this voice
+  // (from pajupilli's copy, singing, 2026-12-19) The glottal slit's viscous drag x this for this voice
   // (LarynxControl::viscousX; 1: as speech has it).
   void setGlottalViscosity(float x) { glottalViscous_ = x; }
-  // (pajupilli, singing: CHANGES.md 2026-12-18) the per-cycle jitter and shimmer (LARYNX_CYCLE_JITTER, _SHIMMER, the
-  // voice's cycleJitter / cycleShimmer) x these for this voice: a trained singer's cycles vary far less than speech's.
+  // (from pajupilli's copy, singing, 2026-12-18) The per-cycle jitter and shimmer (the voice's cycleJitter and
+  // cycleShimmer) x these for this voice: a trained singer's cycles vary far less than speech's. 1, 1: speech's.
   void setCycleVariation(float jitterX, float shimmerX) { cycleJitterX_ = jitterX, cycleShimmerX_ = shimmerX; }
+  // (from pajupilli's copy, singing, 2026-12-14) A vowel asks for its own shape over a share of its length (0.3 to
+  // 0.7 of it) and leans toward the next consonant over its last third (TRANS_ANT_FROM): speech's, where a vowel is
+  // 60 to 200 ms. A sung vowel longer than `refMs` keeps the edges of one that long, in ms: its shape asked for from
+  // 0.3 x refMs after its beginning to 0.3 x refMs before its end, the lean toward the consonant over the last
+  // (1 - TRANS_ANT_FROM) x refMs. 0: speech's shares whatever the length.
+  void setSungVowelEdges(float refMs) { sungVowelRefMs_ = refMs; }
   // (pajupilli, singing: CHANGES.md 2026-11-25) What the singer knows of the folds' tension by pitch, so a note
   // starts near its pitch and the controller (the ear) only trims: x[i] multiplies the tension at loHz x 2^(i/12),
   // between the entries by the pitch's logarithm, the end ones beyond. Empty: nothing known (1).
@@ -413,9 +411,9 @@ class Synth {
     float fry = 0;
     // (pajupilli, singing: CHANGES.md 2026-12-12, the word-level palette) ring: the larynx tube (the epilarynx)
     // narrowed, 0 .. 1: that share of the way, in log area, from the vowel's own or the throat's to LINE_RING_AREA
-    // (0.3 cm^2, a twang's; never widened) (twang, the 2.5-4 kHz ring, on one word); nasal: the port to the nose opened this much more, cm^2 (shut as
-    // before where the mouth closes for a consonant); grit: alternate cycles strong and weak this much more
-    // (setDiplo's, at that moment): the false folds' growl at half the pitch, on one vowel.
+    // (0.3 cm^2, a twang's; never widened) (twang, the 2.5-4 kHz ring, on one word); nasal: the port to the nose
+    // opened this much more, cm^2 (shut as before where the mouth closes for a consonant); grit: alternate cycles strong
+    // and weak this much more (setDiplo's, at that moment): the false folds' growl at half the pitch, on one vowel.
     float ring = 0; float nasal = 0; float grit = 0; };
   void setExpression(std::vector<Expr> e) {
     expr_ = std::move(e);
@@ -454,20 +452,20 @@ class Synth {
   float prosodyPauseMs(int sourceWord) const;
   float baseF0() const { return baseF0_; }
 
-  // Part of the source that bypasses the formant cascade, relative to the
-  // cascade's low-frequency gain of 1. 0 is a pure cascade; 0.03 keeps the
-  // highs about 35 dB down instead of vanishing.
   // The head's resonances: six broad fixed resonances added after the voice (1.9 ... 7.2 kHz; after pajupilli's
   // singer, where the owner found them "very good" for classical singing; 2026-12-08: "sometimes we don't want to
   // use so much head resonance in singing (e.g. blues or folk)"). amount: 0 none, 1 the full ring, between and
   // above scale it linearly; negative: back to the knob HEAD_RES (0 by default, so speech has none). db: the level
   // of their sum at amount 1 (default -4.5, the singer's; below -900: the knob HEAD_RES_DB). May be called at any
   // time, per instance; a change glides over about 30 ms, so it can follow a phrase or a note without a click.
-  // (puhuja's own interface, brought here as it stands in puhuja: CHANGES.md 2026-12-08)
   void setHeadResonance(float amount, float db = -1000.0f) { headRes_ = amount; headResDb_ = db; }
   float headResonance() const { return headRes_; }
   // Gate head resonance by voiced oral openness so mask/head ring warms vowels without ringing on /s/, /t/, or inhales.
   void setHeadResonanceVoiceGate(bool on) { headVoiceGate_ = on ? 1 : 0; }
+
+  // Part of the source that bypasses the formant cascade, relative to the
+  // cascade's low-frequency gain of 1. 0 is a pure cascade; 0.03 keeps the
+  // highs about 35 dB down instead of vanishing.
   void setLeak(float leak) { leak_ = leak; }
 
   // Queue one phoneme. wordStart marks the first phoneme of a word
@@ -495,6 +493,24 @@ class Synth {
   void setIpaIberian(bool on) { ipaIberian_ = on; }
   // Strict IPA: y said with its tongue this share of the way to i's (German ü, fronter than the Finnish y; 0: y).
   void setFrontRoundedI(float mix) { frontRoundedI_ = mix; }
+  // Strict IPA: the symbols two rule languages say differently, each language's reading (its Language::setup
+  // picks it; the defaults: the first named).
+  struct IpaReadings {
+    // ɕ: the alveolo-palatal sibilant (Japanese shi, Mandarin x: LINE_ALVPAL_*); true: Russian's long, soft щ
+    // (LINE_SHCH_MS).
+    bool longShch = false;
+    // ʈ ɖ: Mandarin's (ɚ's body, LINE_RETROFLEX_*); true: Hindi's (r's curled tongue, LINE_RETRO_*).
+    bool hindiRetroflex = false;
+    // ʰ: Hindi's breath (LINE_ASP_MS); true: the Bantu languages' (LINE_BANTU_ASP_MS, LINE_BANTU_ASP_LEVEL).
+    bool bantuAspiration = false;
+    // ʲ: the tongue front raised toward i's (Estonian, LINE_PALATALIZED_MIX); true: Russian's soft consonant (j's
+    // shape, LINE_SOFT_MIX; t d released through s z, LINE_SOFT_T).
+    bool softPalatal = false;
+    // ɤ: Mandarin's e (ʌ toward the neutral vowel, LINE_BACK_UNROUNDED_MIX); true: Estonian õ (o toward it,
+    // LINE_RAMSHORN_MIX).
+    bool estonianO = false;
+  };
+  void setIpaReadings(const IpaReadings& r) { ipaReadings_ = r; }
 
   // Intonation: pitch of the next pushed phoneme (if a vowel), in semitones
   // relative to the base pitch. Overrides the built-in stress / first-syllable
@@ -577,8 +593,8 @@ class Synth {
     float affricateLen = 0.55f;
     // trill: an r whose tongue tip taps the alveolar ridge in the airflow: each tap closes the line's constriction
     // this deep (1: shut), at the trill's rate (0: the r's opening is only its voicing's amplitude modulation).
-    // tap: a single alveolar tap (ɾ), kept distinct from a full trill (r) when merging adjacent identical consonants.
     float trill = 0;
+    // tap: a trill of one contact (ɾ): the tongue tip lets go at the end of the sound itself (ms), whatever follows.
     bool tap = false;
     // (pajupilli, singing: CHANGES.md 2026-12-07) a vowel marked non-syllabic (ɪ̯ ʊ̯ ɐ̯): the glide of the syllable
     // before, not a nucleus of its own (read by ipaSounds' users; the sound itself is as before).
@@ -674,8 +690,9 @@ class Synth {
   // noise (rng_, shared) and the line's frication noise, starts from seed instead of the built-in states, so two
   // draws of the same text differ by a seed, not by a nudge to an unrelated knob (review dsp.md 3, evaluation.md).
   void seedNoise(uint64_t seed);
-  // (pajupilli, singing: CHANGES.md 2026-12-07) The nose's own draw (LINE_NTREE's uneven cells) on this seed, so that
-  // two voices sounding at once have noses of their own; 0: the fixed nose. Before the voice sounds.
+  // The nose's own draw (LINE_NTREE's uneven cells) on this seed, so that two voices, two speakers, have noses of
+  // their own; default 2 (the owner's pick, 2026-12-10), 0: the fixed nose before it. Before the voice sounds (from
+  // pajupilli's copy).
   void seedNose(uint64_t seed) { line_.setNoseSeed(seed); }
   // ... and starts over at each input line, from the seed and the line (key: a hash of its text), when the line's
   // sounds begin: a word's random numbers no longer depend on the words before it in its shard. Its waveform still
@@ -688,8 +705,8 @@ class Synth {
   // chest (pajupilli, singing: CHANGES.md 2026-12-12): where setChestApart is on, the chest's own sound for the same
   // samples (the trachea's walls radiating through the tissue: a radiator of its own, under the mouth); else zeros.
   size_t pull(float* out, size_t n, float* chest = nullptr);
-  // The folds' driving pressure at the last tick: the lung pressure as it reaches them (dyn/cm^2; 980.7 a cmH2O; 0
-  // in a pause). For measuring (the singer's PJ_SINGER_PSUB_DUMP).
+  // (pajupilli, singing: CHANGES.md 2026-12-12) The folds' driving pressure at the last tick: the lung pressure as it
+  // reaches them (dyn/cm^2; 980.7 a cmH2O; 0 in a pause). For measuring (the singer's PJ_SINGER_PSUB_DUMP).
   float lastSubglottal() const { return lastPs_; }
   // The chest apart (the line tract only): its walls' radiation x gain (0: off, as before), through the tissue's
   // low-pass at lpHz, given by pull's chest and not in the voice's own output.
@@ -730,10 +747,10 @@ class Synth {
   void recordArticulation(float frameMs) { artFrameMs_ = frameMs; }
   std::vector<ArticulationFrame> articulation() const;
 
-  // (pajupilli's copy: the per-token switches the voice keeps on its thread (puhuja.cc), this voice's own. Its
-  // outermost push(), finish() and pull() put them on the thread and take them back, and setVoice() leaves the
-  // thread's as it found them: another voice made on the same thread in the middle of this one's phrase (a practice
-  // table filled when first asked for) no longer changes this one's.)
+  // The per-token switches (puhuja.cc: the vowel rows' choice, the one-word phrase, connected speech, the reduction
+  // weights, the female switch, the cavity scales) as this voice's own. They live on the thread while the voice
+  // works: its outermost push(), finish() and pull() put them there and take them back, so several voices, on one
+  // thread or several, do not take each other's (from pajupilli's copy, 2026-12-09).
   struct Switches {
     int vowWordSel = 0;
     bool word1 = false, csNow = false, female = false;
@@ -823,8 +840,8 @@ class Synth {
   double frozenBefore() const;  // (the planner may still redraw keyframes from this time on)
   bool keysCover(double t) const;  // (pull: the keyframes splineAt reads are queued)
   double timeline_ = 0;       // where the next phoneme starts (samples)
-  // (pajupilli's copy) A pause's event that waits (after a final voiceless fricative or plosive): when it is due and
-  // when the pause began; < 0: none waiting. See emit().
+  // A pause's event that waits (after a final voiceless fricative or plosive): when it is due and when the pause
+  // began; < 0: none waiting. See emit().
   double pauseCutT_ = -1, pauseCutT0_ = -1;
 
   // Current segment as cubic polynomials in s in [0,1):
@@ -850,6 +867,7 @@ class Synth {
   bool ipaStrict_ = false;  // setIpaStrict
   bool ipaIberian_ = false;  // setIpaIberian
   float frontRoundedI_ = 0;  // setFrontRoundedI
+  IpaReadings ipaReadings_;  // setIpaReadings
   bool tieNext_ = false;  // a tie bar (U+0361) was read: the next fricative is the release of the plosive before it
   float nextPitch_ = kNoPitch;  // setPitch() value waiting for the next phoneme
   float nextPitchEnd_ = kNoPitch;  // setPitchEnd() value
@@ -1021,7 +1039,6 @@ class Synth {
   bool thPauseLpr_ = false;  // the pause after a θ is low-passed (LINE_TH_PAUSE_LPR)
   float thCarry_ = -1.0f;  // the θ's hiss gain carried into the next token / pause (LINE_TH_FRIC_CARRY; < 0: none)
   bool lineHSpec_ = false;  // an h set its own breath colour / gain / press (LINE_H_GFC, LINE_H_BREATH, LINE_H_LPR, LINE_H_PRESS): the next sound resets them
-  float lineHBreath_ = 0;
   bool lineHAsp_ = false;  // a voiceless h set lineAspMul: the next sound resets it
   float lineLevel_ = 1.0f, lineLevelTarget_ = 1.0f;  // the prosodic level (shape.level) as a lung-pressure factor on the line
   float lineLevelPowIn_ = std::numeric_limits<float>::quiet_NaN(), lineLevelPow_ = 1;  // pow(lineLevel_, kLineLevelExp), cached
@@ -1145,8 +1162,6 @@ class Synth {
   float creakTarget_ = 0, creakNow_ = 0, kCreakFollow_ = 0;  // creaky irregularity
   float liqShelfNow_ = 0, liqShelfTarget_ = 0;  // LIQ agent31: extra source shelf share in an ɹ / l (LIQ_R_SHELF ...)
   bool liqShelfSet_ = false;
-  float vqcsNow_ = 0, vqcsTarget_ = 0;  // VQCS agent33: the connected-speech voice quality amount (eased) and its target
-  float vqcsSet_ = 0;  // the last amount sent
   // Round AC CREAK agent31: the phrase-end envelope (ramps to endTarget_ by endStep_ per sample), the post-pause
   // onset envelope (1 at the resume, decaying while voicing), their shaped values, the phrase start (samples).
   float endTarget_ = 0, endNow_ = 0, endStep_ = 0, onNow_ = 0, endE_ = 0, onO_ = 0;
@@ -1185,10 +1200,9 @@ class Synth {
   double headX1_ = 0, headX2_ = 0;
   bool headResSet_ = false, headTicked_ = false;
   double headG_ = 0, headGlide_ = 0;  // the gain now, its glide per sample
-  float headRes_ = -1, headResDb_ = -1000;
-  float lastPs_ = 0;  // (lastSubglottal)
+  float headRes_ = -1, headResDb_ = -1000;  // setHeadResonance(): the amount (< 0: the knob HEAD_RES) and level (< -900: HEAD_RES_DB)
   float chestGain_ = 0, lastChest_ = 0;  // (setChestApart; the chest's sample of the last tick)
-  Biquad chestHp_;  // setHeadResonance(): the amount (< 0: the knob HEAD_RES) and level (< -900: HEAD_RES_DB)
+  Biquad chestHp_;  // (setChestApart: the chest's rumble cut)
   Biquad shelf_;  // treble shelf on the voice
   Biquad trebleShelf_;  // per-voice output treble (Voice::treble)
   Biquad polesHigh_[3];  // higher-pole correction (physical source)
@@ -1218,6 +1232,7 @@ class Synth {
   float exprCover_ = 0;  // (Expr::cover)
   float exprFry_ = 0;    // (Expr::fry)
   float exprRing_ = 0, exprNasal_ = 0, exprGrit_ = 0;  // (Expr::ring, nasal, grit)
+  float lastPs_ = 0;  // (lastSubglottal)
   ShapeProbe* shapeProbe_ = nullptr;  // (setShapeProbe)
   // Vocal-pedagogy extensions (items 1-4: organic vibrato, voiced-gated head ring, appoggio, onset style, smooth blend).
   float vibRateWander_ = -1.0f, vibDepthWander_ = -1.0f, vibPsCouple_ = -100.0f, vibTiltCoupleDb_ = -100.0f;

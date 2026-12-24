@@ -59,7 +59,7 @@ const float kZetaClosed = param("STRING_ZCLOSED", 0.07893083f) /* cost 5.3123456
 // mass, a spring to its natural frequency STRING_BULGE_HZ and the damping ratio STRING_BULGE_ZETA. The contact
 // spring feels the squeeze less STRING_BULGE q, and pushes q with STRING_BULGE times its force: the energy of
 // the impact goes into q and comes back through the same spring while the fold is leaving the midline.
-const float kBulge = param("STRING_BULGE", 1.0f);  // upstream's since 2026-11-29; this copy's since 2026-12-13 (owner: "bulge is ok")
+const float kBulge = param("STRING_BULGE", 1.0f);  // 0 until 2026-11-29 (owner: "for man and woman: new2")
 const VoiceKnob kBulgeHz("STRING_BULGE_HZ", 1200.0f);  // the male voice; the female 2400 (tuned_defaults.h): above the sung or spoken pitch; per voice
 const float kBulgeZeta = param("STRING_BULGE_ZETA", 0.2f);
 const float kCollision = param("STRING_COLLISION", 2.9585448f);  // collision stiffness / the lane's total stiffness (a knob since 2026-11-07: the closing phase)
@@ -380,7 +380,7 @@ float StringFolds::step(float h, const VocalFolds::Input& in) {
     // laminar Poiseuille viscous drag over narrow slit throat kLayer (with mucosal floor 0.001 cm^2),
     // and implicit Schur tract wave impedance (on both LHS and RHS so DC is unbiased).
     constexpr float kPoisCoeff = 12.0f * kMuAir * kLayer * kSeg * kSeg;
-    const float poisScale = kPhysFsi ? kPoiseuille * kPoisCoeff * in.viscous : 0.0f;  // (Input::viscous: pajupilli's singers)
+    const float poisScale = kPhysFsi ? kPoiseuille * kPoisCoeff * in.viscous : 0.0f;  // (Input::viscous: a singer's)
     for (int l = 0; l < N; ++l) {
       const bool moving = l >= kFirst && l <= kLast;
       const float a = aMin[l];

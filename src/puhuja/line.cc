@@ -894,8 +894,8 @@ void VocalTractLine::setFemale(bool female) {
   // the glottis, tuned to LINE_PIRIFORM_HZ (0: none; _F: the female's, < 0: the male's): its zero makes the trough that
   // real voices have between F3 / F4 and the 5 kHz region (Dang & Honda 1997). deployed156's male LTAS sat 6-9 dB over
   // the reference readings at 3-4 kHz. LINE_PIRIFORM_V: the volume (cm^3, both sides), _A the neck area, _Q the loss.
-  // (this copy: a trained singer's throat moves them to its larynx tube's top, setSingTract; at 1.5 cm, inside the
-  // singer's narrow tube, they took the singers' 2-3.5 kHz down 8-11 dB, their ring: CHANGES.md 2026-12-13.)
+  // (pajupilli's copy, CHANGES.md 2026-12-13: a trained singer's throat moves them to its larynx tube's top,
+  // setSingTract; at 1.5 cm, inside the singer's narrow tube, they took the singers' 2-3.5 kHz down 8-11 dB, their ring)
   static const float pfAt = param("LINE_PIRIFORM_AT", 1.5f);
   // ... and the oral walls' damping per voice (LINE_WALL_B x LINE_ORAL_WALL_X; _F the female's, < 0: the male's):
   // round AA's LINE_WALL_B x1.3 brought both voices' timbre closer, but for every line and both voices at once.
@@ -1628,29 +1628,8 @@ float VocalTractLine::substep(float u0) {
         n -= aspHpMore_[k];
       }
     }
-    if (csAspMix_ > 0.0f) {  // (VQCS agent33)
-      csAspLp_[0] += csAspA_ * (n - csAspLp_[0]);
-      csAspLp_[1] += csAspA_ * (csAspLp_[0] - csAspLp_[1]);
-      n += csAspMix_ * (csAspLp_[1] - n);
-    }
     aspActive_ = re > kReynoldsCrit;
     if (aspActive_) oral_.addFlowDrive(1, aspGain_ * (re * re - reC2) * invReC2 * n);
-    if (breathGain_ > 0) {  // (LINE_BREATH: no threshold; LINE_BREATH_MS smooths its envelope: Jyrki heard the instantaneous Re^2 drive as erratic)
-      static const float breathMs = param("LINE_BREATH_MS", 0.0f);
-      static const float breathA = breathMs > 0 ? 1.0f - std::exp(-1000.0f * dt_ / breathMs) : 1.0f;
-      breathEnv_ += breathA * (re * re * invReC2 - breathEnv_);
-      // LINE_BREATH_FC (Hz; 0: the aspiration's Strouhal band, whose corner moves with the flow): a fixed band, white
-      // noise through two one-pole high-passes at this corner, so the breath's colour does not change with every pulse.
-      static const float breathFc = param("LINE_BREATH_FC", 0.0f);
-      static const float breathHpA = breathFc > 0 ? 1.0f - std::exp(kM2PiL * breathFc * dt_) : 0.0f;
-      float bn = n;
-      if (breathFc > 0) {
-        bn = lpNoise2_;  // (the LINE_NOISE_LP low-passed source: white was +10 dB over the readers' at 8-10 kHz)
-        breathHp_[0] += breathHpA * (bn - breathHp_[0]); bn -= breathHp_[0];
-        breathHp_[1] += breathHpA * (bn - breathHp_[1]); bn -= breathHp_[1];
-      }
-      oral_.addFlowDrive(1, breathGain_ * breathEnv_ * bn);
-    }
   } else aspActive_ = false;
   fricActive_ = false;
   if (noiseK_ >= 0 && fricGain_ > 0) {
@@ -1938,16 +1917,6 @@ float VocalTractLine::substep(float u0) {
   // takes air only while the pressure exceeds what it already holds, so it cannot make a vacuum; M keeps it out of
   // the voice's AC (the servo's low-pass did that), the pressure rises as it fills and the voice bar decays with it.
   // Outside a closure it only gives its volume back, through R x LINE_EXPAND_RET.
-  if (squeeze_ > 0 || squeezeU_ > 0) {
-    static const float kSqCc = param("LINE_SQUEEZE_CC", 1.0f), kSqMs = param("LINE_SQUEEZE_ON_MS", 10.0f), kSqAmin = param("LINE_EXPAND_AMIN", 0.5f);
-    const float tgt = squeezeV_ < kSqCc ? squeeze_ : 0.0f;
-    squeezeU_ += (tgt - squeezeU_) * std::min(1.0f, dt_ / (0.001f * std::max(kSqMs, 0.01f)));
-    if (tgt <= 0 && squeezeU_ < 1e-3f) squeezeU_ = 0.0f;
-    squeezeV_ += dt_ * squeezeU_;
-    int k = std::max(velumK_ - 4, 1);
-    while (k > 1 && oral_.areaAt(k) < kSqAmin) --k;
-    oral_.sink(k, -squeezeU_);
-  }
   static const float kExpPhys = param("LINE_EXPAND_PHYS", 1.0f);
   bool physOn = false;
   if (kExpPhys > 0) {
@@ -1963,9 +1932,7 @@ float VocalTractLine::substep(float u0) {
       int k = std::max(velumK_ - 4, 1);
       while (k > 1 && oral_.areaAt(k) < kExpAmin) --k;  // (to the nearest open section behind it)
       const float c = kExpC * (kExpFRef > 0 && on ? expandFlow_ / kExpFRef : 1.0f);
-      // (LINE_SQUEEZE_TENSE) the wall tensed while the cavity is squeezed: its compliance x this
-      static const float kSqTense = param("LINE_SQUEEZE_TENSE", 1.0f);
-      if (on) expC_ = squeeze_ > 0 ? c * kSqTense : c;
+      if (on) expC_ = c;
       // the element comes in over LINE_EXPAND_PHYS_ON_MS (its conductance eased from zero): switched on at once into a
       // cavity already at 5000 dyn/cm^2 it took 360 cm^3/s in a step, a click at the seal ("Judge.": 0.25 re the vowel's 0.15)
       static const float kExpOnMs = param("LINE_EXPAND_PHYS_ON_MS", 8.0f);

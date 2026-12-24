@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <string>
 
 namespace puhuja {
@@ -24,7 +25,7 @@ float knob(const char* name, float def) { return param(name, def); }
 // The per-mass multipliers from the parameter file (1 when absent).
 float massMul(char kind, int f, int j, int i) {
   static float table[2][2][L][S];
-  static std::once_flag loadedOnce;  // (pajupilli's copy, CHANGES.md 2026-12-09: several voices at once)
+  static std::once_flag loadedOnce;  // (filled once, for several voices at once; from pajupilli's copy, 2026-12-09)
   std::call_once(loadedOnce, [&] {
     for (int k = 0; k < 2; ++k)
       for (int ff = 0; ff < 2; ++ff)

@@ -10,6 +10,7 @@
 #include <unordered_map>
 
 #include "inflate.h"
+#include "language.h"
 #include "params.h"
 
 namespace puhuja {
@@ -38,59 +39,7 @@ namespace {
 // ---------------------------------------------------------------------------
 // Languages
 
-struct Language {
-  const char* code;
-  const LangTables* tables;
-  // Cardinal number n as words (each pronounced as a word of the language).
-  void (*spell)(unsigned long long n, std::vector<std::string>& out);
-  const char* decimalWord;  // the decimal separator read out ("virgola")
-  char decimalSep, groupSep;  // written: 3,5 and 1.000.000 (Italian, French, German)
-  const char* const (*abbrev)[2];  // abbreviation (lower case, without its period) -> words
-  size_t abbrevCount;
-  const char* const* letterNames;  // a-z, for acronyms without vowels
-  // Elided clitics (l'anno, c'è, dov'è): the clitic is said unstressed with its host as one word, as the word it
-  // was cut from with this vowel (Italian "e": c' as in "ce", dov' as in "dove") less that vowel.
-  const char* elidedVowel;
-  bool raddoppiamento;  // Italian: a word-initial consonant after a stressed final vowel or a trigger word is long
-  const char* const* rsTriggers;  // the trigger words (besides words ending in a stressed vowel)
-  const char* const* unstressed;  // function words said without stress (articles, prepositions, clitics)
-  bool longStressed;    // a stressed vowel in an open non-final syllable is long (Italian)
-  void (*setup)(Synth& synth);
-  // French (the defaults: none of it).
-  const char* elidedIpa = nullptr;  // the elided vowel as the clitic's IPA ends in it ("ə"; nullptr: elidedVowel)
-  const char* const* clitics = nullptr;  // the clitics that elide (l' qu'); other words with ' are words of their own
-  // Liaison: word -> the consonant said before a vowel-initial next word, as that word's onset; a leading '-' drops
-  // the word's own last sound first (six: sis -> siz), '~' takes the nasality off its last vowel (bon: bɔ̃ -> bɔn).
-  const char* const (*liaison)[2] = nullptr;
-  size_t liaisonCount = 0;
-  const char* const* noLiaison = nullptr;  // vowel-initial words that take no liaison (h aspiré: héros, huit, onze)
-  const char* const (*compounds)[2] = nullptr;  // hyphenated words said as one, their IPA (est-ce -> ɛs)
-  size_t compoundCount = 0;
-  const char* const (*symbols)[2] = nullptr;  // symbol (UTF-8) -> words (% -> pour cent)
-  size_t symbolCount = 0;
-  const char* const* whWords = nullptr;  // question words: a question starting with one falls
-  void (*ordinal)(unsigned long long n, const std::string& suffix, std::vector<std::string>& out) = nullptr;  // 1er 2e
-  bool groupSpace = false;  // 1 000 000: digit groups apart by spaces
-  bool schwaDrop = false;   // a mute e after a single consonant is dropped in connected speech (French)
-  bool finalStress = false;  // phrase-final melody: a rise on each accentual phrase's last syllable (French)
-  // German (the defaults: none of it). A word the tables do not know is split into known words (compounds),
-  // the first part stressed: the known words' keys (front-coded, raw-deflate compressed, as the tables).
-  const unsigned char* known = nullptr;
-  size_t knownZ = 0, knownSize = 0;
-  bool glottalOnset = false;        // a vowel-initial word starts with ʔ (German)
-  bool stressMonosyllables = false;  // a stressed one-vowel word gets the stress mark (its accent in the melody)
-  bool fracDigits = false;           // the decimals read digit by digit (German drei Komma eins vier)
-  bool ordinalDot = false;           // "3. Mai": an ordinal (German)
-  const char* percentWords = "per cento";
-  const char* andWord = "e";
-  const char* plusWord = "più";
-  const char* const (*multiAbbrev)[2] = nullptr;  // abbreviations of several letters with periods (z. B.), keys
-  size_t multiAbbrevCount = 0;                     // without spaces, lower case
-  const char* const* whFall = nullptr;  // (German) a question that starts with one of these falls
-  void (*spellYear)(unsigned long long n, std::vector<std::string>& out) = nullptr;  // 1100-1999 written as 4 digits
-  bool risingContinuation = false;       // a comma's phrase ends rising (LANG_CONT_RISE_ST)
-  bool germanSounds = false;             // the DE_* sound choices (German)
-};
+// struct Language: language.h.
 
 namespace {
 
@@ -530,7 +479,8 @@ bool isVowelText(const char* s) {
   if (!strncmp(t, "ˈ", strlen("ˈ"))) t += strlen("ˈ");
   if (strstr(t, "̯")) return false;  // non-syllabic
   static const char* const kVowels[] = {"a", "e", "i", "o", "u", "y", "ø", "œ", "ɛ", "ɔ", "ə", "ɐ", "ɪ", "ʊ", "ʏ", "ɑ",
-                                        "æ", "ɜ", "ɒ", "ʌ", "ɨ", "ɯ", "ɶ", "ɤ", "ɵ", "ʉ"};
+                                        "æ", "ɜ", "ɒ", "ʌ", "ɨ", "ɯ", "ɶ", "ɤ", "ɵ", "ʉ",
+                                        "ɿ", "ʅ"};  // (ɿ ʅ: Mandarin's apical vowels, zi and zhi)
   for (const char* v : kVowels)
     if (!strncmp(t, v, strlen(v))) return true;
   return false;
@@ -678,8 +628,13 @@ uint32_t lowerCp(uint32_t cp) {
     if ((cp & 1) == (oddCapital ? 1u : 0u)) return cp + 1;
     return cp;
   }
+  // (the African letters: Ɔ Ɛ Ɲ; Greek, Cyrillic А-Я / Ѐ-Џ; Latin Extended Additional capitals Ẹ Ọ Ṣ Ḿ Ṭ)
+  if (cp == 0x186) return 0x254;
+  if (cp == 0x190) return 0x25b;
+  if (cp == 0x19d) return 0x272;
   if ((cp >= 0x391 && cp <= 0x3ab && cp != 0x3a2) || (cp >= 0x410 && cp <= 0x42f)) return cp + 0x20;
   if (cp >= 0x400 && cp <= 0x40f) return cp + 0x50;
+  if (cp >= 0x1e00 && cp <= 0x1eff && !(cp & 1) && (cp <= 0x1e94 || cp >= 0x1ea0)) return cp + 1;
   return cp;
 }
 std::string asciiLower(const std::string& s) {
@@ -688,8 +643,19 @@ std::string asciiLower(const std::string& s) {
   for (size_t i = 0; i < s.size();) appendUtf8(out, lowerCp(decodeUtf8(s, i)));
   return out;
 }
+// Letters of the rule languages' other scripts (lang_arabic.cc, lang_hindi.cc, lang_westafrican.cc): Arabic's letters
+// and vowel marks,
+// Devanagari's letters, matras and signs (not the danda or the digits), Latin Extended Additional (IAST's ṭ ḍ ṇ ṛ ṣ ḥ ṃ,
+// the transliterations' ḥ ṣ ẓ, Yoruba's ẹ ọ ṣ) and the ayn's and hamza's half rings ʿ ʾ.
+bool otherScriptLetter(uint32_t cp) {
+  return (cp >= 0x620 && cp <= 0x652) || cp == 0x670 || cp == 0x671 || cp == 0x67e || cp == 0x686 || cp == 0x6a4 ||
+         cp == 0x6a9 || cp == 0x6af || cp == 0x6cc || (cp >= 0x900 && cp <= 0x963) || (cp >= 0x971 && cp <= 0x97f) ||
+         (cp >= 0x1e00 && cp <= 0x1eff) || cp == 0x2be || cp == 0x2bf;
+}
 bool isLetterCp(uint32_t cp) {
-  return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= 0xc0 && cp <= 0x24f && cp != 0xd7 && cp != 0xf7);
+  return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= 0xc0 && cp <= 0x24f && cp != 0xd7 && cp != 0xf7) ||
+         (cp >= 0x400 && cp <= 0x4ff) || otherScriptLetter(cp) ||  // (Cyrillic: Russian)
+         (cp >= 0x250 && cp <= 0x2af);  // (ɛ ɔ ɲ: Bambara, Yoruba; ẹ ọ ṣ: otherScriptLetter)
 }
 // A letter the language does not have, as the nearest one it has (é -> e, ñ -> n).
 const char* foldLetter(uint32_t cp) {
@@ -913,6 +879,8 @@ std::vector<std::pair<size_t, bool>> splitCompound(const LangTables& t, const Ta
 
 // Sonority for the onset (where the stress mark goes): 1 obstruents, 2 nasals, 3 liquids, 4 glides.
 int sonority(const std::string& tok) {
+  if (tok.size() > 2 && !tok.compare(tok.size() - 2, 2, "ʲ")) return sonority(tok.substr(0, tok.size() - 2));  // (lʲ)
+  if (tok == "j̆") return 4;  // (Russian: the short j after a soft consonant)
   static const char* const kGlides[] = {"j", "w", "ɥ"};
   static const char* const kLiquids[] = {"l", "ɫ", "lˤ", "r", "ʁ", "ʎ", "ɾ", "ʀ", "ɻ", "ɽ"};
   static const char* const kNasals[] = {"m", "n", "ɲ", "ŋ", "ɱ", "ɳ"};
@@ -924,11 +892,66 @@ int sonority(const std::string& tok) {
 
 }  // namespace
 
+namespace {
+// The rule-based languages (language.h), built on first use.
+const std::vector<Language>& ruleLanguages() {
+  static const std::vector<Language> k = {
+      spanishLanguage("es", false), spanishLanguage("es-es", true),
+      portugueseLanguage("pt", false), portugueseLanguage("pt-br", false), portugueseLanguage("pt-pt", true),
+      russianLanguage("ru", false), russianLanguage("cu", true),
+      japaneseLanguage("ja"), mandarinLanguage("zh"),
+      arabicLanguage("ar", 0), arabicLanguage("ar-eg", 0), arabicLanguage("ar-fus", 1), arabicLanguage("ar-msa", 1),
+      arabicLanguage("ar-lev", 2),
+      hindiLanguage("hi"),
+      bantuLanguage("sw"), bantuLanguage("zu"), bantuLanguage("xh"), bantuLanguage("st"),
+      westAfricanLanguage("yo"), westAfricanLanguage("bm"), westAfricanLanguage("wo"),
+      estonianLanguage("et"),
+      latinLanguage("la", 0), latinLanguage("la-de", 1), latinLanguage("la-classical", 2),
+  };
+  return k;
+}
+}  // namespace
+
 const Language* findLanguage(std::string_view code) {
   for (const Language& l : kLanguages)
     if (code == l.code) return &l;
+  for (const Language& l : ruleLanguages())
+    if (code == l.code) return &l;
   return nullptr;
 }
+
+std::u32string lowerLetters(std::string_view utf8) {
+  std::u32string out;
+  for (size_t i = 0; i < utf8.size();) out.push_back(lowerCp(decodeUtf8(utf8, i)));
+  return out;
+}
+
+std::string toUtf8(std::u32string_view s) {
+  std::string out;
+  for (char32_t c : s) appendUtf8(out, c);
+  return out;
+}
+
+std::vector<std::string> splitIpa(std::string_view ipa) {
+  std::vector<std::string> out;
+  bool tie = false;
+  for (size_t i = 0; i < ipa.size();) {
+    const size_t at = i;
+    const uint32_t cp = decodeUtf8(ipa, i);
+    const bool mark = (cp >= 0x300 && cp <= 0x36f) || cp == 0x2d0 || cp == 0x2d1 || cp == 0x2b2 || cp == 0x2b0 || cp == 0x2b1 ||
+                      cp == 0x2e4;  // (ʲ: Russian; ʰ ʱ ˤ: Hindi, Arabic)
+    if (!out.empty() && (mark || tie)) {
+      out.back().append(ipa.substr(at, i - at));
+      tie = cp == 0x361 || cp == 0x35c;
+      continue;
+    }
+    out.emplace_back(ipa.substr(at, i - at));
+    tie = false;
+  }
+  return out;
+}
+
+bool ipaVowel(std::string_view sound) { return isVowelText(std::string(sound).c_str()); }
 
 void languageSetup(const Language& lang, Synth& synth) { lang.setup(synth); }
 
@@ -950,7 +973,9 @@ bool languagePlanned(std::string_view code) {
   return false;
 }
 
-std::vector<std::string> langPronounce(const Language& lang, std::string_view word, bool rulesOnly) {
+std::vector<std::string> langPronounce(const Language& lang, std::string_view word, bool rulesOnly,
+                                       std::string_view prev) {
+  if (lang.rules) return lang.rules(word, prev);
   std::vector<std::string> out;
   const LangTables& t = *lang.tables;
   if (lang.knownSize && !rulesOnly) {
@@ -1022,7 +1047,7 @@ LangReader::LangReader(Synth& synth, const Language& lang) : synth_(&synth), lan
 // sonority run before the vowel, s + consonant included, a geminate split); a stressed vowel in an open syllable
 // before the last one long (longStressed).
 std::string LangReader::wordIpa(const std::string& word, bool stressed, bool* stressFinal) {
-  std::vector<std::string> toks = langPronounce(lang_, word);
+  std::vector<std::string> toks = langPronounce(lang_, word, false, prevWord_);
   const std::string mark = "ˈ";
   int sv = -1;
   std::vector<bool> vowel(toks.size());
@@ -1049,7 +1074,7 @@ std::string LangReader::wordIpa(const std::string& word, bool stressed, bool* st
     while (j >= 0 && !vowel[j] && toks[j].find("̯") == std::string::npos) {
       const int son = sonority(toks[j]);
       const bool geminate = j + 1 < sv && toks[j] == toks[j + 1];
-      const bool sCluster = toks[j] == "s" && j + 1 < sv && son <= sonority(toks[j + 1]);
+      const bool sCluster = lang_.sOnset && toks[j] == "s" && j + 1 < sv && son <= sonority(toks[j + 1]);
       if (geminate || (son >= prevSon && !sCluster)) break;
       prevSon = son;
       onset = j--;
@@ -1057,7 +1082,7 @@ std::string LangReader::wordIpa(const std::string& word, bool stressed, bool* st
     }
   }
   const bool lengthen = stressed && lang_.longStressed && sv >= 0 && sv + 1 < static_cast<int>(toks.size()) && sv != lastV &&
-                        toks[sv].find("ː") == std::string::npos &&
+                        toks[sv].find("ː") == std::string::npos && toks[sv + 1].find("̯") == std::string::npos &&  // (Latin ai̯: not aː)
                         (sv + 1 < static_cast<int>(toks.size()) && (vowel[sv + 1] ||
                          (sv + 2 < static_cast<int>(toks.size()) && vowel[sv + 2] && sonority(toks[sv + 1]) < 4) ||
                          (sv + 2 < static_cast<int>(toks.size()) && sonority(toks[sv + 2]) == 3 && sonority(toks[sv + 1]) == 1 &&
@@ -1149,7 +1174,8 @@ void LangReader::addWord(const std::string& raw, int source) {
       from = to + 1;
     }
   } else if (ap != std::string::npos && !lang_.elidedVowel) {
-    ipa = wordIpa(raw.substr(0, ap) + raw.substr(ap + 1), true, &stressFinal);  // German geht's: one word
+    // (German geht's: one word; a rule language's rules see the apostrophe, Swahili ng'ombe)
+    ipa = wordIpa(lang_.rules ? raw : raw.substr(0, ap) + raw.substr(ap + 1), true, &stressFinal);
   } else if (ap != std::string::npos && ap > 0) {
     std::string clitic = raw.substr(0, ap), host = raw.substr(ap + 1);
     if (phrase_.empty() && lang_.whWords && asciiLower(clitic) == "qu") whPhrase_ = true;
@@ -1255,6 +1281,7 @@ void LangReader::addWord(const std::string& raw, int source) {
       if (key == lang_.liaison[l][0]) liaison_ = lang_.liaison[l][1];
   }
   phrase_.push_back({ipa, source});
+  prevWord_ = raw;
 }
 
 // Words separated by spaces ("zum beispiel"), each from the same input word.
@@ -1442,34 +1469,47 @@ template <class Items> static void halfLongLast(Items& phrase) {
   }
 }
 
+namespace {
+// Tone letters (˥ ˦ ˧ ˨ ˩, U+02E5-U+02E9; langreader.h "Tones").
+bool isToneLetter(uint32_t cp) { return cp >= 0x2e5 && cp <= 0x2e9; }
+// The tone letters of the syllable whose vowel ends at byte k of the IPA t, as levels '5' (˥) to '1' (˩): the
+// first run of them before the next syllabic vowel ("" none).
+std::string toneAfter(const std::string& t, size_t k) {
+  std::string levels;
+  while (k < t.size()) {
+    const uint32_t cp = decodeUtf8(t, k);
+    if (isToneLetter(cp)) {
+      levels += static_cast<char>('5' - (cp - 0x2e5));
+      continue;
+    }
+    if (!levels.empty()) break;
+    std::string u;
+    appendUtf8(u, cp);
+    size_t peek = k;
+    if (isVowelText(u.c_str()) && !(k < t.size() && decodeUtf8(t, peek) == 0x32f)) break;
+  }
+  return levels;
+}
+}  // namespace
+
 void LangReader::endPhrase(char mark) {
   if (phrase_.empty()) return;
   if (lang_.schwaDrop) frenchPhrase();
+  prevWord_.clear();
+  if (lang_.sandhi) {  // (the rule-based languages: the sounds across words)
+    std::vector<std::vector<std::string>> words;
+    for (const Item& it : phrase_) words.push_back(splitIpa(it.ipa));
+    lang_.sandhi(words);
+    for (size_t i = 0; i < phrase_.size(); ++i) {
+      phrase_[i].ipa.clear();
+      for (const std::string& u : words[i]) phrase_[i].ipa += u;
+    }
+  }
   static const float kDeHalfLong = param("DE_FINAL_HALF_LONG", 1.0f);
   if (kDeHalfLong > 0 && !std::strcmp(lang_.code, "de")) halfLongLast(phrase_);
   // Collapse modifier-bearing geminate consonants (<C><mod>[ˈ]<C><mod> -> [ˈ]<C><mod>ː)
   // so Synth::push lengthens the modified consonant instead of emitting two separate bursts.
   {
-    auto splitIpa = [](const std::string& t) {
-      std::vector<std::string> toks;
-      for (size_t k = 0; k < t.size();) {
-        const size_t at = k;
-        const uint32_t cp = decodeUtf8(t, k);
-        const bool stress = cp == 0x2c8 || cp == 0x2cc;
-        const bool attach = !stress && ((cp >= 0x300 && cp <= 0x36f) || (cp >= 0x2b0 && cp <= 0x2ff));
-        if (attach && !toks.empty() && toks.back() != "ˈ" && toks.back() != "ˌ") {
-          toks.back().append(t, at, k - at);
-          if ((cp == 0x361 || cp == 0x35c) && k < t.size()) {
-            const size_t b = k;
-            decodeUtf8(t, k);
-            toks.back().append(t, b, k - b);
-          }
-          continue;
-        }
-        toks.emplace_back(t, at, k - at);
-      }
-      return toks;
-    };
     auto hasModifier = [](const std::string& tok) {
       size_t k = 0;
       const uint32_t cp = decodeUtf8(tok, k);
@@ -1519,8 +1559,9 @@ void LangReader::endPhrase(char mark) {
   static const float kFinalLow = param("LANG_FINAL_LOW_ST", -5.5f), kQuestionHigh = param("LANG_QUESTION_ST", 5.0f);
   static const float kContinuation = param("LANG_CONT_ST", -1.0f);
   // The vowels: count them, find the nucleus.
-  struct V { size_t item, byte; bool stressed; };
+  struct V { size_t item, byte; bool stressed; std::string tone; };
   std::vector<V> vowels;
+  bool toned = false;  // (a tone letter in the phrase: the tone melody below)
   for (size_t i = 0; i < phrase_.size(); ++i) {
     const std::string& t = phrase_[i].ipa;
     bool mark2 = false;
@@ -1534,7 +1575,8 @@ void LangReader::endPhrase(char mark) {
       size_t peek = k;
       const bool nonSyllabic = k < t.size() && decodeUtf8(t, peek) == 0x32f;  // ɪ̯ ɐ̯: a glide, not a nucleus
       if (prev != 0x361 && isVowelText(u.c_str()) && !nonSyllabic) {
-        vowels.push_back({i, at, mark2});
+        vowels.push_back({i, at, mark2, toneAfter(t, k)});
+        toned = toned || !vowels.back().tone.empty();
         mark2 = false;
       }
       prev = cp;
@@ -1565,13 +1607,33 @@ void LangReader::endPhrase(char mark) {
     for (size_t k = 0; k < t.size();) {
       const size_t at = k;
       const uint32_t cp = decodeUtf8(t, k);
-      (void)cp;
+      if (isToneLetter(cp)) continue;  // (said as the vowel's pitch)
       if (kMelody > 0 && vi < vowels.size() && vowels[vi].item == i && vowels[vi].byte == at) {
         const float x = n > 1 ? static_cast<float>(vi) / (n - 1) : 0.0f;
         const float base = declTotal * x;
         const int v = static_cast<int>(vi);
         static const float kFrMelody = param("FR_MELODY", 1.0f);  // 0: the generic melody
-        if (lang_.finalStress && kFrMelody > 0) {
+        if (toned) {
+          // Tones (langreader.h, "Tones"): each tone letter a level LANG_TONE_STEP_ST apart, ˧ the declining
+          // baseline; a contour from its second-to-last letter (at a quarter of the vowel) to its last (at 0.9);
+          // a vowel without tone letters goes on at the level the syllable before ended on. The phrase's last
+          // vowel ends LANG_TONE_FINAL_ST lower in a statement, LANG_TONE_QUESTION_ST higher in a question; with
+          // Language::toneQuestionRise (Yoruba) level in a statement and by the stress melody's question ending
+          // (LANG_QUESTION_ST) higher in a question.
+          static const float kStep = param("LANG_TONE_STEP_ST", 3.0f);
+          static const float kToneFinal = param("LANG_TONE_FINAL_ST", -1.5f), kToneQ = param("LANG_TONE_QUESTION_ST", 3.0f);
+          const std::string& tone = vowels[vi].tone;
+          const auto level = [](char c) { return static_cast<float>(c - '3'); };
+          float from = toneLevel_, to = toneLevel_;
+          if (!tone.empty()) from = level(tone.size() >= 2 ? tone[tone.size() - 2] : tone[0]), to = level(tone.back());
+          const bool last = v + 1 == static_cast<int>(vowels.size());
+          const float close = lang_.toneQuestionRise ? (last && question ? ending : 0.0f)
+                                                     : !last || comma ? 0.0f : question ? kToneQ : kToneFinal;
+          const float end = to * kStep + close;
+          synth_->setPitch(base + from * kStep);
+          if (from != to || end != to * kStep) synth_->setPitchEnd(base + end);
+          toneLevel_ = to;
+        } else if (lang_.finalStress && kFrMelody > 0) {
           // French: each accentual phrase (a content word and the function words before it) rises to its last
           // syllable; the phrase's last full syllable carries its ending: a fall in a statement or a question that
           // starts with a question word, a rise before a comma (continuation), a higher rise in a yes/no question.
@@ -1609,14 +1671,35 @@ void LangReader::endPhrase(char mark) {
     }
   }
   synth_->pushText(mark == '?' || mark == '!' ? (mark == '?' ? "?" : "!") : comma ? "," : ".");
+  toneLevel_ = 0;
   phrase_.clear();
   doubleNext_ = false;
   if (!comma) sentenceStart_ = true;
 }
 
+// The text with the Arabic-Indic and Devanagari digits as 0-9 (Arabic's decimal and thousands separators as the
+// language's), everything else as it is.
+static void appendDigits(std::string& out, std::string_view text, const Language& lang) {
+  for (size_t i = 0; i < text.size();) {
+    const size_t at = i;
+    const unsigned char lead = static_cast<unsigned char>(text[i]);
+    const size_t need = lead < 0x80 ? 1 : (lead & 0xe0) == 0xc0 ? 2 : (lead & 0xf0) == 0xe0 ? 3 : (lead & 0xf8) == 0xf0 ? 4 : 1;
+    const uint32_t cp = decodeUtf8(text, i);
+    if (i - at != need) out.append(text.substr(at, i - at));
+    else if (cp >= 0x660 && cp <= 0x669) out += static_cast<char>('0' + (cp - 0x660));
+    else if (cp >= 0x6f0 && cp <= 0x6f9) out += static_cast<char>('0' + (cp - 0x6f0));
+    else if (cp >= 0x966 && cp <= 0x96f) out += static_cast<char>('0' + (cp - 0x966));
+    else if (cp == 0x66b) out += lang.decimalSep;
+    else if (cp == 0x66c && lang.groupSep) out += lang.groupSep;
+    else out.append(text.substr(at, i - at));
+  }
+}
+
 // Reads text up to its end; final: the last word may end there.
 void LangReader::process(std::string_view text, bool final) {
   (void)final;
+  // (a language's other script: Language::extraLetter)
+  const auto isLetterCp = [this](uint32_t c) { return puhuja::isLetterCp(c) || (lang_.extraLetter && lang_.extraLetter(c)); };
   size_t i = 0;
   const size_t n = text.size();
   while (i < n) {
@@ -1648,11 +1731,16 @@ void LangReader::process(std::string_view text, bool final) {
       size_t k = i;
       std::string word;
       int caps = 0, letters = 0;
+      uint32_t lastCp = 0;
       while (k < n) {
         size_t m = k;
         const uint32_t c = decodeUtf8(text, m);
-        if (isLetterCp(c)) {
+        if ((c == 0x301 || c == 0x300) && !word.empty() && isLetterCp(lastCp) && lastCp >= 0x400) {
+          word.append(text.substr(k, m - k));  // (a stress mark on a Cyrillic vowel: моло́ко)
+          k = m;
+        } else if (isLetterCp(c)) {
           ++letters;
+          lastCp = c;
           if (c >= 'A' && c <= 'Z') ++caps;
           word.append(text.substr(k, m - k));
           k = m;
@@ -1661,10 +1749,16 @@ void LangReader::process(std::string_view text, bool final) {
           k = m;
           size_t q = m;
           if (q >= n || !isLetterCp(decodeUtf8(text, q))) break;  // a final apostrophe (po')
+        } else if (lang_.toneDigits && c >= '1' && c <= '5' && !word.empty()) {  // pinyin's tone numbers (ni3)
+          word += static_cast<char>(c);
+          k = m;
         } else if (c == '-' && lang_.compounds && !word.empty()) {  // French: hyphenated words (est-ce, a-t-il)
           size_t q = m;
           if (q >= n || !isLetterCp(decodeUtf8(text, q))) break;
           word += '-';
+          k = m;
+        } else if (c >= 0x300 && c <= 0x36f && !word.empty()) {  // a combining mark on the letter (Yoruba ẹ́ ọ̀)
+          word.append(text.substr(k, m - k));
           k = m;
         } else {
           break;
@@ -1879,6 +1973,14 @@ void LangReader::process(std::string_view text, bool final) {
     switch (cp) {
       case ',': case ';': case ':': case '(': case ')': case 0x2013: case 0x2014: endPhrase(','); break;
       case '.': case '!': case '?': case 0x2026: endPhrase(cp == 0x2026 ? '.' : static_cast<char>(cp)); break;
+      // (Chinese and Japanese punctuation: 、，；： and 。！？, full width)
+      case 0x3001: case 0xff0c: case 0xff1b: case 0xff1a: endPhrase(','); break;
+      case 0x3002: case 0xff0e: endPhrase('.'); break;
+      case 0xff01: endPhrase('!'); break;
+      case 0xff1f: endPhrase('?'); break;
+      case 0x60c: case 0x61b: endPhrase(','); break;              // Arabic comma, semicolon
+      case 0x61f: endPhrase('?'); break;                          // Arabic question mark
+      case 0x6d4: case 0x964: case 0x965: endPhrase('.'); break;  // Arabic full stop, the danda
       case '\n': endPhrase('.'); break;
       case '%': addWords(lang_.percentWords, ++sourceWord_); break;
       case 0x20ac: addWord("euro", ++sourceWord_); break;
@@ -1891,6 +1993,11 @@ void LangReader::process(std::string_view text, bool final) {
 
 void LangReader::push(std::string_view text) {
   buffer_.append(text);
+  {  // (the other scripts' digits; a digit split between two pieces is whole by the second)
+    std::string t;
+    appendDigits(t, buffer_, lang_);
+    buffer_.swap(t);
+  }
   // Read up to the last whitespace after a sentence mark or a line end (whole sentences, as the English reader:
   // the synth plans a sentence's phrases together, so a text fed in pieces renders the same); the rest may grow.
   size_t cut = std::string::npos;

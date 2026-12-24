@@ -425,6 +425,23 @@ A change with no entry here is a mistake.
   choir_pad): all pass but finnic_singing's Finlandia vibrato (6.2 cents, asks > 12), which failed before the merge as
   well (5.7 cents). The singers' practised tables (intonation, dynamics,
   evenness) predate it, the women's most of all. Not yet heard.
+- Brought together 2026-12-24 (the author: "integrate ~/puhuja/ changes into pajupilli's copy", "bring your changes back to
+  puhuja ... so that you don't need to always merge"): the files here are now puhuja's branch `from-pajupilli-2026-12-24`
+  (`94177ed`: main `04a720b` and this copy's singing changes that were still missing there), byte for byte, but for two
+  things kept on purpose:
+  - line.h: noseSeed_ 0 (upstream 2). Every singer and caller here sets its own; the author merges the noses.
+  - english.cc/.h: the phrase's draws from rng.h (phraseRng; upstream: a hash of the words, a change of its speech).
+    Nothing in pajupilli reads sentences with it.
+  From upstream: `04a720b` (LINE_VQF_{2,4,6,10}_LEN / _LLIP / _WC, all 0), the rule languages' readers and IPA sounds (new
+  files language.h, lang_*.cc, zh_table.inc; langreader.cc/.h), a tap letting go at its own end, the line-wrap reading of
+  curly quotes and bullets. Dropped here, as upstream dropped them (the author: rejected by ear; all were off): VQCS_*,
+  LINE_BREATH*, LINE_H_BREATH, GAP_BREATH*, LINE_SQUEEZE_*, DUR_CS_M_OTHER. Changed on the way: the soft note's cycle mark
+  (2026-12-22, below) acts only for a voice that called setPitchFlowMin, as every singer does: without that it changed
+  speech; src/bandwords.cc now calls it (5, the default flow), so the band's calls stay as they were. Not taken:
+  upstream's uncommitted work (-practice, a vowel's own tract length), main.cc, the fitting programs, tests and tools.
+  Judged by: sample-identical before and after: a sung line in 16 languages (soprano; German and English also baritone)
+  and the band's 14 calls by a man and a woman. Singer groups: all pass but finnic_singing's Finlandia vibrato, as before.
+  To bring in a later puhuja: once that branch is in its main, copy its files over and keep the two differences above.
 - Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
   `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
   multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`

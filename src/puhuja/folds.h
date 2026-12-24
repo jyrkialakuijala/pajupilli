@@ -46,7 +46,7 @@ class VocalFolds {
     // thin stretched fold moving as one edge). collision: x the contact's stiffness (< 1: thick lips meeting softly
     // and deep, a long contact; > 1: a thin edge's short one). 0, 0, 1, 1, 1: as built.
     float restLow = 0, restTop = 0, depth = 1, shear = 1, collision = 1;
-    // (pajupilli, singing: CHANGES.md 2026-12-19) x the slit's Poiseuille viscous drag (STRING_POISEUILLE, the string
+    // (from pajupilli's copy, singing, 2026-12-19) x the slit's Poiseuille viscous drag (STRING_POISEUILLE, the string
     // folds under STRING_PHYS_FSI); 1: as built.
     float viscous = 1;
     bool female = false;  // the voice, for the knobs with a value per voice (VoiceKnob: STRING_BULGE_HZ)

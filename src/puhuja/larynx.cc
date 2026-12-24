@@ -78,28 +78,6 @@ const float kCycleJitterF = param("LARYNX_CYCLE_JITTER_F", 0.0f), kCycleShimmerF
 // readings (they dip there). 0 dB: none. _F_DB: the female's (< -900: the male's).
 const float kSrcDipDb = param("LARYNX_SRC_DIP_DB", 0.0f), kSrcDipHz = param("LARYNX_SRC_DIP_HZ", 3600.0f);
 const float kSrcDipQ = param("LARYNX_SRC_DIP_Q", 1.0f), kSrcDipFDb = param("LARYNX_SRC_DIP_F_DB", -999.0f);
-// Round AE (VQCS agent33, lab; 0: off): connected-speech source quality, x LarynxControl::cs (0 in single words, see
-// VQCS_ON in puhuja.cc): extra shelf dB (x shelfScale like the shelves: the vowels) VQCS_SHELF_DB / VQCS_SHELF2_DB, the
-// voicing rest gap x (1 + (VQCS_REST_X - 1) cs) (the open quotient). _F: the female's (< -900: the male's); VQCS_SHELF_HZ_F /
-// VQCS_SHELF2_HZ_F: the female's corners while her own shelves are off (0: the male's).
-const float kVqcsShelfDb = param("VQCS_SHELF_DB", 0.0f), kVqcsShelfFDb0 = param("VQCS_SHELF_F_DB", -999.0f);
-const float kVqcsShelf2Db = param("VQCS_SHELF2_DB", 0.0f), kVqcsShelf2FDb0 = param("VQCS_SHELF2_F_DB", -999.0f);
-const float kVqcsShelfFDb = kVqcsShelfFDb0 > -900 ? kVqcsShelfFDb0 : kVqcsShelfDb;
-const float kVqcsShelf2FDb = kVqcsShelf2FDb0 > -900 ? kVqcsShelf2FDb0 : kVqcsShelf2Db;
-const float kVqcsShelfFHz = param("VQCS_SHELF_HZ_F", 0.0f), kVqcsShelf2FHz = param("VQCS_SHELF2_HZ_F", 0.0f);
-// VQCS_LOW_DB / _HZ (_F): a low shelf on the source flow in connected speech, + dB below the corner (H1, a rounder pulse).
-const float kVqcsLowDb = param("VQCS_LOW_DB", 0.0f), kVqcsLowFDb0 = param("VQCS_LOW_F_DB", -999.0f);
-const float kVqcsLowFDb = kVqcsLowFDb0 > -900 ? kVqcsLowFDb0 : kVqcsLowDb;
-const float kVqcsLowHz = param("VQCS_LOW_HZ", 200.0f), kVqcsLowFHz = param("VQCS_LOW_F_HZ", 300.0f);
-// (FEMV agent34 round AF, lab; 0: off) VQCS_LOW_HP_HZ: the low shelf boosts only the band between this corner and
-// VQCS_LOW_(F_)HZ (a band boost around H1): the flow's DC and slow drift are left alone (no thumps at voicing edges).
-const float kVqcsLowHpHz = param("VQCS_LOW_HP_HZ", 0.0f);
-// (FEMV agent34, lab; 0: off) VQCS_LOW_OPEN 1: the low (band) boost x shelfScale (the open-tract gate of the source
-// shelves, LARYNX_SRC_SHELF_OPEN): not in consonants, so the flow transients of releases are not boosted; 2: also x the
-// vibration estimate vibDrive (0..1: only while the folds vibrate).
-const float kVqcsLowOpen = param("VQCS_LOW_OPEN", 0.0f);
-const float kVqcsRestX = param("VQCS_REST_X", 1.0f), kVqcsRestXF0 = param("VQCS_REST_X_F", -999.0f);
-const float kVqcsRestXF = kVqcsRestXF0 > -900 ? kVqcsRestXF0 : kVqcsRestX;
 constexpr float kMicroHz = 8;
 constexpr int kFoldOversample = 4;
 constexpr float kFoldAntiAliasHz = 18000;
@@ -220,6 +198,8 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     // (a head voice that closes; under zero a falsetto that lets more air through).
     static const float m2Mass = param("LARYNX_M2_MASS", 0.7f), m2Apart = param("LARYNX_M2_APART", 0.007f), m2Close = param("LARYNX_M2_CLOSE", 0.8f);
     static const float m2Depth = param("LARYNX_M2_DEPTH", 0.7f), m2Shear = param("LARYNX_M2_SHEAR", 1.0f), m2Coll = param("LARYNX_M2_COLL", 2.0f);
+    // (LARYNX_SQ_SHEAR 0.35 -> 0.45, from pajupilli's copy, 2026-12-18: the squeeze is singing's alone, speech
+    // unchanged; a forte baritone D4 fell out of its colliding oscillation for 350 ms with 0.35 since STRING_SHEAR 2)
     static const float sqShear = param("LARYNX_SQ_SHEAR", 0.45f), sqColl = param("LARYNX_SQ_COLL", 0.5f), sqApart = param("LARYNX_SQ_APART", 0.001f);
     const float th = std::clamp(c.thin, 0.0f, 1.0f), sq = std::clamp(c.squeeze, -1.5f, 1.2f), sqW = sq * (1.0f - 0.5f * th);
     in.mass *= std::pow(m2Mass, th);
@@ -228,13 +208,11 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     in.depth = 1.0f + (m2Depth - 1.0f) * th;
     in.restLow = in.restTop = m2Apart * th * std::clamp(1.0f - m2Close * sq, 0.1f, 1.6f) + (sq < 0 ? -sqApart * sq * (1.0f - th) : 0.0f);
   }
-  in.viscous = c.viscousX;  // (pajupilli, singing: LarynxControl::viscousX)
-  if (c.shearX != 1.0f) in.shear *= c.shearX;  // (pajupilli, singing: LarynxControl::shearX, the singers' stiffer coupling)
-  // (pajupilli, singing: after STRING_SHEAR dropped 6.508 -> 2.0, LARYNX_SQ_SHEAR=0.35 at forte squeeze
-  // pulled total shear down to ~0.88..1.02, below string.cc's ~1.0 stall cliff, stalling baritone A3..F4 at f.
-  // Flooring singing in.shear at LARYNX_SHEAR_MIN (0.62 -> total shear >= 1.24) prevents forte fold collapse;
-  // zero effect on speech. 2026-12-18: LARYNX_SQ_SHEAR 0.35 -> 0.45 (above, CHANGES.md): with it the floor acts only
-  // over a squeeze of about 0.9 on the thick fold, a safety rather than the cure.)
+  in.viscous = c.viscousX;  // (LarynxControl::viscousX)
+  if (c.shearX != 1.0f) in.shear *= c.shearX;  // (LarynxControl::shearX: a singer's stiffer coupling)
+  // (from pajupilli's copy, singing, 2026-12-17: at a forte squeeze LARYNX_SQ_SHEAR pulled the coupling under the
+  // string folds' stall, and a baritone's A3..F4 fell silent at f. The coupling of a voice with a register or a
+  // squeeze asked is floored at LARYNX_SHEAR_MIN; speech asks neither, so it is unchanged.)
   if (c.thin != 0.0f || c.squeeze != 0.0f) {
     static const float kShearMin = param("LARYNX_SHEAR_MIN", 0.62f);
     if (kShearMin > 0.0f && in.shear < kShearMin) in.shear = kShearMin;
@@ -333,14 +311,6 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
       in.gap *= k;
     }
   }
-  {  // (VQCS agent33) the connected-speech open quotient
-    const float x = c.female ? kVqcsRestXF : kVqcsRestX;
-    if (x != 1.0f && c.cs > 0.0f) {
-      const float k = 1.0f + (x - 1.0f) * c.cs * (1.0f - smoothstep(kAgBreathy, kAgOpen, ag));
-      in.rest *= k;
-      in.gap *= k;
-    }
-  }
   if (c.restX != 1.0f) {  // (pajupilli, singing: Synth::setAdduction) the voicing rest gap and the chink x restX
     const float k = 1.0f + (c.restX - 1.0f) * (1.0f - smoothstep(kAgBreathy, kAgOpen, ag));
     in.rest *= k;
@@ -385,17 +355,12 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
       const float db1Full = kSrcShelfDb + fw * (db1F - kSrcShelfDb);
       const float db2Full = kSrcShelf2Db + fw * (db2F - kSrcShelf2Db);
       const float dbDFull = kSrcDipDb + fw * (dbDF - kSrcDipDb);
-      const float cs1 = c.female ? kVqcsShelfFDb : kVqcsShelfDb, cs2 = c.female ? kVqcsShelf2FDb : kVqcsShelf2Db;
-      const float csL = c.female ? kVqcsLowFDb : kVqcsLowDb;
-      if (db1Full != 0.0f || db2Full != 0.0f || dbDFull != 0.0f || cs1 != 0.0f || cs2 != 0.0f || csL != 0.0f) {
+      if (db1Full != 0.0f || db2Full != 0.0f || dbDFull != 0.0f) {
         // (the low-passes keep running where shelfScale is 0: no stale state when the shelf fades back in)
-        float db1 = db1Full * c.shelfScale, db2 = db2Full * c.shelfScale;
-        if (cs1 != 0.0f) db1 += cs1 * c.cs * c.shelfScale;  // (VQCS agent33)
-        if (cs2 != 0.0f) db2 += cs2 * c.cs * c.shelfScale;
+        const float db1 = db1Full * c.shelfScale, db2 = db2Full * c.shelfScale;
         // y = x + (G - 1) (x - lp(x)): unity below the corner, G above it.
-        // (pajupilli's copy keeps its VQCS corner where the female's own shelf is 0)
-        const float hz1F = kSrcShelfFHz > 0 ? kSrcShelfFHz : db1Full == 0.0f && kVqcsShelfFHz > 0 ? kVqcsShelfFHz : (kFemPhys ? 2600.0f : kSrcShelfHz);
-        const float hz2F = kSrcShelf2FHz > 0 ? kSrcShelf2FHz : db2Full == 0.0f && kVqcsShelf2FHz > 0 ? kVqcsShelf2FHz : kSrcShelf2Hz;
+        const float hz1F = kSrcShelfFHz > 0 ? kSrcShelfFHz : (kFemPhys ? 2600.0f : kSrcShelfHz);
+        const float hz2F = kSrcShelf2FHz > 0 ? kSrcShelf2FHz : kSrcShelf2Hz;
         const float hz1 = kSrcShelfHz + fw * (hz1F - kSrcShelfHz);
         const float hz2 = kSrcShelf2Hz + fw * (hz2F - kSrcShelf2Hz);
         const auto memo = [](Memo& m, float x, auto f) {
@@ -424,17 +389,6 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
           dipZ2_ = b2 * y2 - a2d * o;
           y2 = o;
         }
-        if (csL != 0.0f) {  // (VQCS agent33) the low shelf: y + (G - 1) lp(y)
-          const float aL = memo(mAL_, -2.0f * 3.14159265f * (c.female ? kVqcsLowFHz : kVqcsLowHz) / (kFoldOversample * fs_), oneMinusExp);
-          srcLpL_ += aL * (y2 - srcLpL_);
-          float lowBand = srcLpL_;
-          if (kVqcsLowHpHz > 0.0f) {  // (FEMV agent34) minus the DC / drift below VQCS_LOW_HP_HZ
-            const float aH = memo(mAH_, -2.0f * 3.14159265f * kVqcsLowHpHz / (kFoldOversample * fs_), oneMinusExp);
-            srcLpLH_ += aH * (y2 - srcLpLH_);
-            lowBand -= srcLpLH_;
-          }
-          if (c.cs > 0.0f) y2 += (memo(mCsL_, csL * c.cs * (kVqcsLowOpen > 1.5f ? std::clamp(c.vibDrive, 0.0f, 1.0f) * c.shelfScale : kVqcsLowOpen > 0.0f ? c.shelfScale : 1.0f) / 20.0f, p10) - 1.0f) * lowBand;
-        }
         p1_ = line_->substep(tilt(y2));
       } else {
         p1_ = line_->substep(tilt(raw));
@@ -459,11 +413,11 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   bool cycleMark = false;
   const float uPrev = prevU_;
   prevU_ = u;
-  // (the dip that arms a mark: under half the mean, or, where the flow barely swings (a soft
-  // note's near-sinusoidal flow, which may never halve), under the mean by 0.4 of its own swing
-  // (physVib_): with the half alone a soft held note got no marks at all and the controller held
-  // whatever correction the scoop into it had left, ~+100 c sharp for good)
-  if (u < std::max(0.5f * flowMean_, flowMean_ - 0.4f * physVib_)) belowHalf_ = true;
+  // (the dip that arms a mark: under half the mean, or, where the flow barely swings (a soft note's near-sinusoidal flow,
+  // which may never halve), under the mean by 0.4 of its own swing (physVib_): with the half alone a soft held note got
+  // no marks at all and the controller held whatever correction the scoop into it had left, ~+100 c sharp for good; from
+  // pajupilli's copy, 2026-12-22. Only for a voice that asked for soft notes' timing, setPitchFlowMin: speech as before)
+  if (u < (c.pitchFlowMin >= 0 ? std::max(0.5f * flowMean_, flowMean_ - 0.4f * physVib_) : 0.5f * flowMean_)) belowHalf_ = true;
   else if (belowHalf_ && u > flowMean_ && flowMean_ > (c.pitchFlowMin >= 0 ? c.pitchFlowMin : 5.0f)) {
     belowHalf_ = false;
     cycleMark = true;
