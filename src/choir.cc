@@ -786,8 +786,10 @@ void Ensemble::initChoir(const Instrument& inst, const RoomSpec* room, int role,
   }
 }
 
+bool Ensemble::choirSings() const { return choir_ && !kids_.empty() && !choirHost_; }
+
 int Ensemble::projectChoir(uint32_t part) {
-  if (!choir_ || kids_.empty() || choirHost_) return 0;
+  if (!choirSings()) return 0;
   Ensemble& e = *kids_[0].ens;
   if (!e.mainRoom()) return 0;
   int n = 0;

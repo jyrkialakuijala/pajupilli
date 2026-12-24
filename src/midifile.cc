@@ -10204,10 +10204,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // trumpet move and beam by their own players already)
       const bool voiceLine = prog >= 52 && prog <= 54 && (bodiesMove() || partIsLine(song, id / 128, prog));
       const bool sax = prog >= 64 && prog <= 67, pipe = prog == 75 || prog == 76 || prog == 78 || prog == 79;
-      if (const int women = id / 128 == 9 ? 0 : p.ens->projectChoir(uint32_t(id)); women > 0) {
-        std::fprintf(stderr, "  (%s %d: the choir's %d singers turned into the room by their phrases, each on their own)\n", p.inst->name, id / 128 + 1, women);
-        continue;
-      }
+      if (p.ens->choirSings()) continue;  // (its singers are turned below, once the lead singer has a seat)
       if (id / 128 == 9 || !(leadLike || voiceLine || sax || pipe) || !p.ens->mainRoom()) continue;
       int n = 0;
       for (int q = 0; q < p.ens->size(); ++q) {
@@ -10230,15 +10227,6 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         std::fprintf(stderr, "  (%s %d: turned into the room by its phrases, as a singer; %d voices)\n", p.inst->name, id / 128 + 1, n);
       }
     }
-  if (kMoveLog)  // (PJ_MOVE_LOG=1: how each part's players stand in the room)
-    for (auto& [id, p] : parts)
-      p.ens->eachEnsemble([&, id = id](Ensemble& e) {
-        for (int q = 0; q < e.size(); ++q) {
-          Tube& m = e.model(q);
-          std::fprintf(stderr, "  move %d %s: %d/%d %s fs %.0f parts %d beams %d axes %d goes %d room %d\n", id % 128, p.inst->name, q, e.size(), m.instrument().name, m.fs(), m.parts(),
-                       m.beamBands(), m.dipoleAxes() != nullptr, m.wentTo() != nullptr, e.mainRoom() != nullptr);
-        }
-      });
   // The koto's ji, set for the piece as a player sets them (src/kotoplan.h): its part's notes read
   // first (its channel's, while the channel's program is the koto's).
   for (auto& [id, p] : parts) {
@@ -11929,6 +11917,22 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         say(stderr, "  (channel %d: the singer's manner: %s, by %s; %+.1f dB and %.2f of the dynamics' range, the microphone %+.0f dB nearer; %s)\n", id / 128 + 1,
             js->latam().m.name, js->latam().why.c_str(), js->latam().m.levelDb, js->latam().m.range, js->latam().m.nearDb, js->latam().said.c_str());
     }
+  // A choir's singers turned into the room, each on their own (Ensemble::projectChoir): after the lead singer has taken a seat
+  // among them (setLeadFeed), which has its own turn, ring and chest and is passed over. Before it, since every seat turns
+  // (2026-12-24), the lead's seat had a choir singer's beam and the room kept that: no turn, no ring upwards, no chest.
+  if (static const double kProject = knob("PJ_LEAD_PROJECT", 1.0); kProject > 0)
+    for (auto& [id, p] : parts)
+      if (const int n = id / 128 == 9 ? 0 : p.ens->projectChoir(uint32_t(id)); n > 0)
+        std::fprintf(stderr, "  (%s %d: the choir's %d singers turned into the room by their phrases, each on their own)\n", p.inst->name, id / 128 + 1, n);
+  if (kMoveLog)  // (PJ_MOVE_LOG=1: how each part's players stand in the room)
+    for (auto& [id, p] : parts)
+      p.ens->eachEnsemble([&, id = id](Ensemble& e) {
+        for (int q = 0; q < e.size(); ++q) {
+          Tube& m = e.model(q);
+          std::fprintf(stderr, "  move %d %s: %d/%d %s fs %.0f parts %d beams %d axes %d goes %d room %d\n", id % 128, p.inst->name, q, e.size(), m.instrument().name, m.fs(), m.parts(),
+                       m.beamBands(), m.dipoleAxes() != nullptr, m.wentTo() != nullptr, e.mainRoom() != nullptr);
+        }
+      });
   // Two lead singers' vibratos find each other on some of the notes they hold together (JazzSinger::meet,
   // VibratoWheel.md 7).
   {

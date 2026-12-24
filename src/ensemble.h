@@ -439,6 +439,7 @@ class Ensemble {
   void choirFader(float g);
  public:
   bool wholeChoir() const;
+  bool choirSings() const;  // a choir with its own singers here (projectChoir)
   void joinChoir(Ensemble& host);
   // The women of the choir (the altos, mezzos and sopranos) turned into the room by the phrases, each on her own
   // (Performer::projectOn; the owner, 2026-12-06: "females of the choir turn with their phrases even if it is a
