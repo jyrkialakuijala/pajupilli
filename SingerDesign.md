@@ -1363,6 +1363,12 @@ new [O]: a before and after renders the commit before.
      highest to all of it 3 under), so the voice below is as it was. Probed on keys 72 .. 81, five vowels,
      three pressures: all within 5 cents. The dynamics practised again with it: every key of the mezzo now in
      tune down to 23 dB and more under the usual breath (the top two keys had 4 to 6 dB).
+   - Built and heard 2026-12-24 (the owner: after is better): the same shield at the countertenor's top (`PJ_SINGER_TOP_SHIELD_CT` 0.75, none on A4,
+     all of it from C#5; 0: as before). On D5, D#5 and E5 the tract's first resonance ("ah", "eh", "oh") held the folds 30 to
+     100 cents flat or in a cycle twice as long. Notes with no pitch, over 15 c off or with the half pitch over -25 dB, five
+     vowels at p, mf, f: joined C5 to E5 18 of 60 -> 0, begun from silence C5 to E5 31 of 75 -> 2 (D5 "eh" +21 c, E5 "ee"
+     half pitch -20 dB, both at f). 0.5 left D#5 "ah" 20 c flat; 0.9, and a fold coupling of 2, were worse from silence. The
+     spike in his tension by pitch (src/singer_data.h, keys 76 to 80) is not the cause: smoothed, the same.
    - Built 2026-12-07, not yet heard: the vibrato taken away again, once in a song (the owner: "once in a song a
      vibratoed high note can go back in vibrato to no vibrato, if harmony develops during that long note from
      dissonant to 'perfect harmonic' and the next noted is not vibrated much -- you can consider such a note

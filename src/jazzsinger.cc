@@ -5706,9 +5706,14 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         // sopranos' are throughout, PJ_SINGER_TOP_SHIELD, 0.75, from nothing 7 keys under her highest to all of it
         // 3 under. Without, the mezzo's A5 on "ah" sang 109 cents flat (30 on G#5), her "ee" 82 to 160 flat from
         // F#5: the tract's resonance under the note pulled the folds down. With: within 5 cents.)
-        static const float kTopShield = float(knobD("PJ_SINGER_TOP_SHIELD", 0.75));
+        // (the countertenor as well, 2026-12-24, PJ_SINGER_TOP_SHIELD_CT, 0.75; 0: as before: from B4 up he is in an
+        // alto's place, the note at the first resonance of "ah", "eh" and "oh".)
+        static const float kTopShieldW = float(knobD("PJ_SINGER_TOP_SHIELD", 0.75)), kTopShieldCt = float(knobD("PJ_SINGER_TOP_SHIELD_CT", 0.75));
+        const char* const vname = kVoices[voice_].name;
+        const float kTopShield = !std::strcmp(vname, "countertenor") ? kTopShieldCt
+                                 : kVoices[voice_].woman >= 0.5f && std::strcmp(vname, "soprano") && std::strcmp(vname, "coloratura") ? kTopShieldW : 0.0f;
         float topShield = -1;
-        if (kTopShield > 0 && kVoices[voice_].woman >= 0.5f && std::strcmp(kVoices[voice_].name, "soprano") && std::strcmp(kVoices[voice_].name, "coloratura")) {
+        if (kTopShield > 0) {
           const float u = std::clamp((n.key - (kVoices[voice_].hi - 7)) / 4.0f, 0.0f, 1.0f);
           if (u > 0) topShield = kTopShield * u * u * (3 - 2 * u);
         }
