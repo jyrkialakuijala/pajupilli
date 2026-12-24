@@ -1488,6 +1488,11 @@ double Bass::bowForce(int si, double speed, double where, double pressure, int h
 
 static int kLandMode0() { static const int m = int(knob("PJ_BOW_LAND_MODE", 2)); return m; }
 
+bool Bass::kBiteRunning() {
+  static const bool kOn = knob("PJ_BITE_RUNNING", 1) > 0;
+  return kOn;
+}
+
 void Bass::bow(int si, double speed, double force, double where, double rise, double riseForce) {
   Str& s = str_[si];
   static const double kForceX = knob("PJ_BOW_FORCE_X", 1);  // (tests: every bow's force x this, Schelleng's least)
@@ -1544,6 +1549,7 @@ void Bass::bow(int si, double speed, double force, double where, double rise, do
       s.biting = true, s.biteFree = s.nBiteTp <= 0, s.biteClock = 0;
       s.biteP = s.nBiteP, s.biteTp = s.nBiteTp, s.biteK = s.nBiteK, s.biteAcc = s.nBiteAcc, s.biteRel = s.nBiteRel, s.biteDecay = s.nBiteDecay;
       s.bowV = s.bowVm = s.biteTp > 0 ? 0.0f : s.biteK * float(speed);
+      s.biteV0 = kBiteRunning() ? s.bowV : 0.0f;
       s.bowF = s.bowFm = s.biteTp > 0 ? 0.0f : s.biteP * float(std::max(0.0, force));
       s.landT = 0;
     }
@@ -3237,7 +3243,7 @@ void Bass::stepStrings() {
                            kHold = float(knob("PJ_BITE_HOLD", 0.008));
         const float acc = std::max(kAccMin, s.biteAcc);
         if (t < 0) s.bowV = 0;
-        else if (t < acc) s.bowV = vTo * s.biteK * t / acc;
+        else if (t < acc) s.bowV = s.biteV0 + (vTo * s.biteK - s.biteV0) * t / acc;
         else s.bowV = vTo * (1 + (s.biteK - 1) * std::exp(-(t - acc) / std::max(1e-3f, s.biteDecay)));
         s.bowVm = s.bowV;
         // (the weight: pressed in 2 ms at the pinch, held until the string breaks free (at most 40 ms past the pull),
@@ -3602,7 +3608,7 @@ void Bass::stepStrings() {
       // tension-mod stretch on violin/viola above 0.008 (~+7 c) so open-G v20->v127 stays realistic
       // without losing ff bow amplitude; 0 restores linear cap at 0.06.)
       static const bool kVlnTmodCap = knob("PJ_VIOLIN_TMOD_CAP", 1) > 0;
-      if (kVlnTmodCap && (&spec_ == &kViolinSpec || &spec_ == &kViolaSpec) && e > 0.008f)
+      if (kVlnTmodCap && (&spec_ == &kViolinSpec || &spec_ == &kViolaSpec || &spec_ == &kFiddleSpec || &spec_ == &kKontraSpec) && e > 0.008f)
         e = 0.008f + 0.006f * std::tanh((e - 0.008f) / 0.012f);
       eps = 0.5f * std::min(e, 0.06f);  // (at most ~+50 c)
       epsP = eps;

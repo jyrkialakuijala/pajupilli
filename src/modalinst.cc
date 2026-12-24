@@ -503,6 +503,11 @@ namespace pajupilli {
 
 namespace {
 
+// The waveguide fiddle's string with the finger lifted: its reflection's loss, twice a period, for 60 dB in 0.2 s at any
+// pitch (0.99 whatever the note: about that at the top, 1.75 s on the low G).
+float fiddleLift(double hz) { return float(std::exp(-6.91 / 0.2 / (2 * std::max(20.0, hz)))); }
+
+
 uint64_t fnv1a64(const void* data, size_t len, uint64_t h = 14695981039346656037ULL) {
   const auto* p = static_cast<const unsigned char*>(data);
   for (size_t i = 0; i < len; ++i) h = (h ^ uint64_t(p[i])) * 1099511628211ULL;
@@ -2258,7 +2263,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       vib = si;
       if (keyOf_[vib] >= 0 && keyOf_[vib] != midi) vibOf_[keyOf_[vib]] = -1;
       for (int k = 0; k < 4; ++k)
-        if (k != si) { m_.bowed[k].velTo = 0; m_.bowed[k].pressTo = 0; m_.bowed[k].damp = 0.99f; }
+        if (k != si) { m_.bowed[k].velTo = 0; m_.bowed[k].pressTo = 0; m_.bowed[k].damp = fiddleLift(m_.bowed[k].f); }
       ModalModel::Bowed& b = m_.bowed[si];
       b.f = b.fNow = hz(midi);
       b.beta = std::clamp(0.08 * m_.strings[si].f0 / b.f * 1.3, 0.05, 0.14);
@@ -2850,7 +2855,7 @@ void ModalPlayer::noteOff(int midi) {
     case ModalModel::kFiddle:
       m_.bowed[vib].velTo = 0;
       m_.bowed[vib].pressTo = 0;
-      m_.bowed[vib].damp = 0.99f;  // the finger lifts: the string dies in ~0.2 s
+      m_.bowed[vib].damp = fiddleLift(m_.bowed[vib].f);  // the finger lifts: the string dies in ~0.2 s
       if (bowKey_ == midi) bowKey_ = -1;
       break;
     case ModalModel::kBanjo:

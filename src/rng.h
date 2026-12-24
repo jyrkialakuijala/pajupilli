@@ -92,12 +92,12 @@ struct SeedAuditScope {
 #if __has_builtin(__builtin_FILE) && __has_builtin(__builtin_LINE)
 #define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
 #else
-#define PJ_RNG_SITE , const char* file = __FILE__, int line = __LINE__
+#error "the seed audit needs __builtin_FILE and __builtin_LINE: __FILE__ here would name rng.h for every stream"
 #endif
 #elif defined(__GNUC__)
 #define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
 #else
-#define PJ_RNG_SITE , const char* file = __FILE__, int line = __LINE__
+#error "the seed audit needs __builtin_FILE and __builtin_LINE: __FILE__ here would name rng.h for every stream"
 #endif
 #define PJ_RNG_FWD , file, line
 #define PJ_RNG_NOTE (drawn_ ? seedAuditDrop(this) : void()), file_ = file, line_ = line, seed_ = seed, drawn_ = false, alike_ = false

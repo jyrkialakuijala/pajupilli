@@ -3071,7 +3071,7 @@ mpv /home/jyrki/pajupilli/listen/lens-timpani-roll-before.wav /home/jyrki/pajupi
 
 From `lenses-review-2026-12-22-opus5.6.md`. 69 findings: 17 fixed (3 of them in part), 0 refuted, 52 banked, 0 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3139,7 +3139,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 From `lenses-review-2026-12-22-opus5.6.md`. 44 findings: 19 fixed (2 of them in part), 0 refuted, 21 banked, 4 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3180,7 +3180,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 From `lenses-review-2026-12-22-opus5.6.md`. 50 findings: 13 fixed (2 of them in part), 0 refuted, 31 banked, 6 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3231,7 +3231,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 From `lenses-review-2026-12-22-opus5.6.md`. 55 findings: 18 fixed (2 of them in part), 0 refuted, 34 banked, 3 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3285,7 +3285,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 From `lenses-review-2026-12-22-opus5.6.md`. 67 findings: 14 fixed (6 of them in part), 0 refuted, 46 banked, 7 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3351,7 +3351,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 From `lenses-review-2026-12-22-opus5.6.md`. 38 findings: 14 fixed (8 of them in part), 0 refuted, 21 banked, 3 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3392,7 +3392,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 From `lenses-review-2026-12-22-opus5.6.md`. 65 findings: 12 fixed (3 of them in part), 0 refuted, 48 banked, 5 duplicates.
 
-**State: edited in the working copy `/home/jyrki/pajupilli-music-fixes/src`, not in this tree. The edited `.cc` files pass the compiler's syntax check; nothing has been built, rendered, tested or heard, as alasin's job is running.**
+**State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
 ### Fixed
 
@@ -3458,7 +3458,7 @@ Left open: each needs a measurement, a refit, a listening pair or a larger desig
 
 ## lens review: tom (`inst-tom`, 40 findings) and the tom findings of the music review (2026-12-23)
 
-State: in the working copy `/home/jyrki/pajupilli-music-fixes` only, not in this tree's `src` yet. Built; the test groups `toms`, `drum_machines` and `reed_organ` pass, the others are running. Levels by key, velocities 60/100/127: 808 and electronic toms within 0.8 dB of before, 909 toms up to +1.4 dB, kit toms +-0.0. Five A/B pairs made (`listen/music-tom-808`, `-tom-909`, `-tom-electronic`, `-tom-808-tuned`, `-snare-gated`): the owner, 2026-12-23, "these mpv lines sound nice", the toms approved; the gated snare not ("no gating and the snare being more of a rimshot than a usual snare"), the band's studio leaving the gate nothing to hold up. Now a gated snare has the hall of its own (`PJ_SNARE_GATE_ROOM`, 0: the band's room) and the plain click (`PJ_SNARE_GATE_CLICK`, 0: the hard strokes' brighter one): `listen/music-snare-click-B-gated-softer-click.wav` "is good" (the owner, 2026-12-23), so the gate's rule (T6f6c7f79, Te67db38f, Tc701c490) is in. The music review's own tom family is not reviewed yet.
+State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead; the random streams renumbered 297 .. 302). Built there; the test groups `toms`, `drum_machines` and `reed_organ` pass, the others are running. Levels by key, velocities 60/100/127: 808 and electronic toms within 0.8 dB of before, 909 toms up to +1.4 dB, kit toms +-0.0. Five A/B pairs made (`listen/music-tom-808`, `-tom-909`, `-tom-electronic`, `-tom-808-tuned`, `-snare-gated`): the owner, 2026-12-23, "these mpv lines sound nice", the toms approved; the gated snare not ("no gating and the snare being more of a rimshot than a usual snare"), the band's studio leaving the gate nothing to hold up. Now a gated snare has the hall of its own (`PJ_SNARE_GATE_ROOM`, 0: the band's room) and the plain click (`PJ_SNARE_GATE_CLICK`, 0: the hard strokes' brighter one): `listen/music-snare-click-B-gated-softer-click.wav` "is good" (the owner, 2026-12-23), so the gate's rule (T6f6c7f79, Te67db38f, Tc701c490) is in. The music review's own tom family is not reviewed yet.
 
 **Fixed (29, 7 of them in part):**
 - **T1a5f3c57**: a tom whose solver runs away says so (first, 100th, 10 000th time); `PJ_TOM_STICKMASS`, `PJ_MTOM_STICKMASS` refuse 0.

@@ -271,7 +271,15 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
       smallRoom.listener = booth.listener * std::pow(studio.listener / booth.listener, f);
     }
     smallRoom.stageX = room->stageX;
-    const RoomSpec* spec[3] = {&smallRoom, room, findRoom("gated")};
+    // (a gated drum in a band's small room: a big live room of its own, the hall's, as the gated snare was approved in,
+    // 2026-11-29; the studio's 0.5 s leaves the gate next to nothing to hold up and shut. PJ_SNARE_GATE_ROOM 0: the
+    // band's room, as before 2026-12-23)
+    const DrumGate* const gated = drumGate(f_[0].v->instrument().name);
+    static const bool kGateRoom = knob("PJ_SNARE_GATE_ROOM", 1) > 0;
+    RoomSpec gateRoom = *findRoom("hall");
+    gateRoom.stageX = room->stageX;
+    const bool ownRoom = kGateRoom && gated && !gated->close && room->volume < gateRoom.volume;
+    const RoomSpec* spec[3] = {&smallRoom, ownRoom ? &gateRoom : room, findRoom("gated")};
     for (int c = 0; c < 3; ++c) {
       std::vector<double> xc;
       roomSlots_[c].clear();
@@ -282,7 +290,7 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
         }
       if (!xc.empty()) rooms_[c].reset(new Room(*spec[c], xc));
       if (c == 1 && rooms_[c])
-        if (const DrumGate* dg = drumGate(f_[0].v->instrument().name)) rooms_[c]->setGate(*dg);  // (a gated drum's own room: src/snaregate.h)
+        if (gated) rooms_[c]->setGate(*gated);  // (a gated drum's own room: src/snaregate.h)
       // (an instrument whose sound differs with direction: how it stands in the room)
       for (size_t k = 0; k < roomSlots_[c].size(); ++k)
         if (const float* axes = f_[roomSlots_[c][k]].v->dipoleAxes())

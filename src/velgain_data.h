@@ -6,6 +6,7 @@
 // lead-saw's rows at 0.35 of what is written here (their filters open with the velocity, velCut, and make some of the rest, the whole on purpose narrower than the curve, 10-12 dB from 20 to 127; the fusion
 // leads, which have no such filter, theirs whole). The cello's and the viola's are the contrabass's: measured as played in -play on 2026-12-20
 // (seven and six keys, velocities 24 .. 120), each keeps within 1.2 dB of the curve on the mean. The baroque flute's is the flute's. The fiddle's row is kept, not read (it plays by the violin's).
+// The bagpipe's is read at velocity 100 alone, between its values at 96 and 104: a bag has no velocity (PJ_BAGPIPE_FLAT_VEL=0: whole).
 #pragma once
 namespace pajupilli {
 constexpr int kVelGainN = 16;

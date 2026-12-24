@@ -114,7 +114,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass, public Pluckin
   int n_ = 4, low_ = 0;               // the strings, the E string's index
   int kOpen[kStrings] = {28, 33, 38, 43, 0};
   void tuneHand(const BassTuning& t);
-  struct Pend { int midi, vel; double t; bool on; BassStroke plan = {}; };
+  struct Pend { int midi, vel; double t; bool on; BassStroke plan = {}; bool cued = false; Cue cue = {}; };
   // What each string is doing.
   struct Line {
     int midi = -1, key = -1;  // the key it plays, the pitch it sounds (folded)
@@ -128,6 +128,10 @@ class FretlessBassPlayer : public Performer, public SlurringBass, public Pluckin
     double band = 0, bandTo = 0, bandMix = 0;  // the band's pull (c): now, where it goes; how firmly
     double residue = 0;       // this note's own error left after the correction (c)
     double age = 0, vibDelay = 0.3, vibRate = 5;
+    bool cued = false;        // (the director's cue of the note on this string: the next key's comes wait_ early)
+    double cueDepth = 1, cueRate = 1;
+    double vibEnv = 0, wheel = 0;    // the vibrato's swell, the mod wheel as the finger follows it
+    double wanderR[2] = {0, 0}, wanderD[2] = {0, 0};  // the rate's and the depth's wander (two leaky integrators each)
     VibWheel vib;  // the finger's vibrato (vibwheel.h)
     bool slide = false;
     double slFrom = 0, slT = 0, slDur = 0, slErr = 0;
@@ -146,6 +150,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass, public Pluckin
   double bandPull(int s, int key, double* weight) const;
   double aim(const Line& l) const;
   void steer(int s, double dt);
+  void takeCue(Line& l, const Pend& p);
 
   FretlessBassModel& m_;
   Line line_[kStrings];
@@ -153,6 +158,7 @@ class FretlessBassPlayer : public Performer, public SlurringBass, public Pluckin
   double t_ = 0, wait_ = 0, sinceNote_ = 10, hand_ = 3;
   int last_ = -1, finger_ = 0;
   Rng rng_{streamSeed(Stream::kFretlessPlayer)};
+  Rng vibRng_{streamSeed(Stream::kFretlessVibrato)};  // (the vibrato's wander)
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   bool bendSeen_ = false;

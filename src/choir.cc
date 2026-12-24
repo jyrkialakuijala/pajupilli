@@ -210,6 +210,7 @@ void SingerPlayer::vary(unsigned seat) {
 // This singer's own (research/choir.md 11.2), fixed for its seat.
 void SingerPlayer::voice(unsigned seat, uint64_t own, uint64_t noise) {
   rng_.reseed(own);
+  wanderRng_.reseed(streamSeed(Stream::kChoirWander, unsigned(m_.part()), seat));
   auto trunc = [&](double sd, double lim) { return std::clamp(sd * gauss(), -lim, lim); };
   Singer::Voicing v;
   v.lengthCm = part_.lengthCm * (1 + trunc(0.04, 0.08));
@@ -273,8 +274,16 @@ void SingerPlayer::noteOn(int midi, int velocity) {
   jawJit_ = 0.04 * gauss();
   blowing_ = true;
   if (slur) return;  // (the pitch glides there: render)
+  // (the last note still dying away in the same throat: the voice moves on from it, quickly, and does not jump in its
+  // sounding tail. PJ_CHOIR_TAILGLIDE 0: a jump, as before)
+  static const bool kTail = knob("PJ_CHOIR_TAILGLIDE", 1) > 0;
+  const bool tail = kTail && lung_ > 100 && !m_.asleep();
   m_.wake();
-  noteNow_ = midi;
+  if (tail) glideTau_ = 0.015;
+  else noteNow_ = midi;
+  tuneFresh_ = !tail;  // (a fresh note begins at its own place in the chord, not at the last one's)
+  regrowFrom_ = 0;
+  reenter_ = false;
   startOff_ = std::clamp(-15 + 15 * gauss(), -50.0, 10.0);
   t_ = 0;
   breathing_ = false;
@@ -356,12 +365,17 @@ void SingerPlayer::render(float* out, int n) {
     }
     // Staggered breathing in a long note: out for half a second or so, every 8-15 s.
     if (cur_ >= 0 && !releasing_) {
-      if (!breathing_ && t_ > nextBreath_) {
+      // (not over a new note's start: the breath waits until it has spoken)
+      if (!breathing_ && t_ > nextBreath_ && clock_ - lastOnAt_ > 0.35) {
         breathing_ = true;
         breathEnd_ = t_ + 0.45 + 0.4 * rnd();
       } else if (breathing_ && t_ > breathEnd_) {
         breathing_ = false;
         nextBreath_ = t_ + 8 + 7 * rnd();
+        reenter_ = true;  // (back in softly, the vibrato grown anew. PJ_CHOIR_REENTER 0: as a note's start, as before)
+        static const bool kReenter = knob("PJ_CHOIR_REENTER", 1) > 0;
+        if (kReenter) regrowFrom_ = t_;
+        else reenter_ = false;
       }
     }
     // The lungs: velocity, dynamics and expression on a log scale (research/choir.md 5.3), up
@@ -371,7 +385,10 @@ void SingerPlayer::render(float* out, int n) {
     // (a held part's accent the onset's: the key's velocity through the onset, then the body's, PJ_VELBODY_HOLD
     // past the onset's own time, PJ_VELBODY_TAU)
     static const double kBodyHold = knob("PJ_VELBODY_HOLD", 0.04), kBodyTau = knob("PJ_VELBODY_TAU", 0.1);
-    const double bodyAge = clock_ - bodyAt_ - kBodyHold - V.attack;
+    // (the lungs' own rise, slower than the variant's nominal one: the accent lasts until it is heard. PJ_CHOIR_ACCRISE 0:
+    // the nominal, as before)
+    static const bool kAccRise = knob("PJ_CHOIR_ACCRISE", 1) > 0;
+    const double bodyAge = clock_ - bodyAt_ - kBodyHold - V.attack * (kAccRise ? std::max(1.0, onsetMul_ * (1 + V.softness)) : 1.0);
     // (a body planned over the note, bodyCourseNext: from the key, led by the lungs' lag)
     static const double kBellLead = knob("PJ_BELL_LEAD_CHOIR", 0.08);  // (led by the lungs' own fall, V.release)
     const double bodyC = course_.on() ? std::clamp(body_ + course_.at(clock_ - bodyAt_ + kBellLead), 1.0, 127.0) : double(body_);
@@ -404,7 +421,7 @@ void SingerPlayer::render(float* out, int n) {
                             : (cStyle == kChoirBulgarian && kBulgRing) ? 0.45
                             : (cStyle == kChoirBaroque && kChoirGlottis) ? 0.65
                                                              : 1.0;
-    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness) * styleTau;
+    if (target > lung_) tau = V.attack * onsetMul_ * (1 + V.softness) * styleTau * (reenter_ ? 1.6 : 1.0);
     else tau = breathing_ ? 0.05 : V.release;
     lung_ += (1 - std::exp(-dt / tau)) * (target - lung_);
     // (PJ_CHOIR_ONSETLOG: each fresh onset's lungs, how long from the key to 50 % and 90 % of the pressure aimed at)
@@ -449,6 +466,7 @@ void SingerPlayer::render(float* out, int n) {
     if (cur_ >= 0) noteNow_ += (1 - std::exp(-dt / glideTau_)) * (cur_ - noteNow_);
     startOff_ *= std::exp(-dt / 0.06);
     // The chord's tuning (Ensemble::choirTune): heard and followed in ~80 ms.
+    if (tuneFresh_) tuneNow_ = ear_ ? earCents_ : 0, tuneFresh_ = false;
     tuneNow_ += (1 - std::exp(-dt / 0.08)) * ((ear_ ? earCents_ : 0) - tuneNow_);
     const double cents = noteCents_ + startOff_ + tuneNow_ + 200 * roll_;
     const double f0 = tunedHz(noteNow_) * std::exp2(cents / 1200);
@@ -481,9 +499,9 @@ void SingerPlayer::render(float* out, int n) {
       const double wheel = kModVib ? std::max(modWheel_, flutter_) : 0.0;
       if (wheel > 0.05) extent += 35.0 * wheel;
       if (!kGrow) {
-        vib = extent / 100 * smooth(t_, vDelay, vDelay + 0.35);
+        vib = extent / 100 * smooth(t_ - regrowFrom_, vDelay, vDelay + 0.35);
       } else {
-        const double x = std::max(0.0, (t_ - 0.75 * vDelay) / std::max(0.02, kGrowTau));
+        const double x = std::max(0.0, (t_ - regrowFrom_ - 0.75 * vDelay) / std::max(0.02, kGrowTau));
         const double urge = -1 + 2 * (1 - (1 + x) * std::exp(-x));
         static const double kLSoft = fastPow(61.5 / 127, kVelExp), kLLoud = fastPow(89.6 / 127, kVelExp);
         const double u = std::clamp((L - kLSoft) / (kLLoud - kLSoft), 0.0, 1.0);
@@ -491,6 +509,25 @@ void SingerPlayer::render(float* out, int n) {
         vib = extent > 0 ? soft * vibGrown(float(extent), float(urge)) / 100 : 0.0;
       }
     }
+    // (a cue comes to every singer, those on a held note too: the vibrato moves to it over ~0.1 s, not in one step.
+    // PJ_CHOIR_VIBGLIDE 0: at once, as before)
+    static const double kVibGlide = knob("PJ_CHOIR_VIBGLIDE", 0.1);
+    if (kVibGlide > 0 && t_ > 0.05) vibNow_ += (1 - std::exp(-dt / kVibGlide)) * (vib - vibNow_);
+    else vibNow_ = vib;
+    // (and a held note's own slow unevenness: the vibrato's rate 3 % and extent 12 %, the lungs 2.5 %, the breath 6 %
+    // (rms), each wandering over ~0.4 and ~2 s. PJ_CHOIR_WANDER x; 0: none, as before)
+    static const double kWander = knob("PJ_CHOIR_WANDER", 1);
+    double wan[4] = {0, 0, 0, 0};
+    if (kWander > 0)
+      for (int w = 0; w < 4; ++w) {
+        static constexpr double kTau[2] = {0.4, 2.0};
+        for (int q = 0; q < 2; ++q) {
+          const double keep = std::exp(-dt / kTau[q]);
+          wander_[w][q] = keep * wander_[w][q] + std::sqrt(1.5 * (1 - keep * keep)) * wanderRng_.sym();
+        }
+        wan[w] = kWander * std::clamp(wander_[w][0] + wander_[w][1], -2.5, 2.5);
+      }
+    vib = vibNow_ * (1 + 0.12 * wan[1]);
     // The vowel: the part's; the women's top opening toward the variant's high vowel.
     double vowel = std::clamp(vowelNow_ + vowelSeat_, 0.0, 5.0);
     if (part_.female && V.highVowel >= 0) vowel += (V.highVowel - vowel) * smooth(noteNow_, 74, 79);
@@ -521,7 +558,11 @@ void SingerPlayer::render(float* out, int n) {
       jaw = std::max(0.0, m_.singer().jawFor(vowel, aim));
     } else {
       const double j2 = m_.singer().jawFor(vowel, 2 * f0n + 10);
-      if (std::fabs(j2) < 0.2) jaw = j2 * (1 - std::fabs(j2) / 0.2);
+      // (the whole way within 0.12, less beyond, none from 0.25: the correction times its own distance came to 7 Hz at
+      // most. PJ_CHOIR_MENR1 0: so, as before)
+      static const bool kMen = knob("PJ_CHOIR_MENR1", 1) > 0;
+      if (kMen) jaw = j2 * (1 - smooth(std::fabs(j2), 0.12, 0.25));
+      else if (std::fabs(j2) < 0.2) jaw = j2 * (1 - std::fabs(j2) / 0.2);
     }
     m_.singer().setJaw(jaw + jawJit_ + openJaw);
     // The level: the seat's; a strong voice +4 dB at f and ff.
@@ -547,11 +588,11 @@ void SingerPlayer::render(float* out, int n) {
       if (u >= 1) pulseAt_ = -1;
       else pulse = 1 - pulseDepth_ * 0.5 * (1 - std::cos(2 * M_PI * u));
     }
-    c.lung = lung_ * pulse;
+    c.lung = lung_ * pulse * (1 + 0.025 * wan[2]);
     c.effort = (cStyle == kChoirGospel || cStyle == kChoirBulgarian) ? pitchMul * 0.45 : pitchMul;  // (a high note needs the pressure; Gospel/Bulgarian: chest effort)
-    c.breath = breath;
+    c.breath = std::clamp(breath * (1 + 0.06 * wan[3]), 0.0, 1.0);
     c.vibDepth = vib;
-    c.vibRate = vibRate_ * (dir ? std::clamp(double(cue_.v[kCueVibRate]), 0.7, 1.4) : 1.0);
+    c.vibRate = (1 + 0.03 * wan[0]) * vibRate_ * (dir ? std::clamp(double(cue_.v[kCueVibRate]), 0.7, 1.4) : 1.0);
     c.gain = gain;
     c.hum = V.hum;
     m_.setControls(c);

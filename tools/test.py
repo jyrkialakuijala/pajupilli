@@ -790,9 +790,11 @@ def velocity_body():
                 run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_VELBODY=c))
                 got[c] = split(wav)
             (a0, b0), (a1, b1) = got['-1'], got['0.12']
-            # (the body's fall asked: 1.5 dB, from 2.5, 2026-12-07: since the choir sings its own lines the accent
-            # without the split is +2.0 dB on its body, not the 3 and more it was; with it +0.1, the attack +5.3)
-            check(f"velocity body: {name}'s accent the attack's", b1 < 2 and b0 - b1 > 1.5 and a1 > 2,
+            # (asked: the body within 1 dB of the others', the attack over 2 dB, and the attack's lead over the body at
+            # least 1.5 dB more than without the split. Not the body's own fall, asked until 2026-12-24: without the
+            # split the choir's body rises only 0.8-1.8 dB, by its wander and glides, and the fall came out 0.4-1.8 dB
+            # while the body with the split stayed within 0.4 dB and the lead grew 3 dB and more)
+            check(f"velocity body: {name}'s accent the attack's", abs(b1) < 1 and a1 > 2 and (a1 - b1) - (a0 - b0) > 1.5,
                   f'body {b0:+.1f} -> {b1:+.1f} dB, attack {a0:+.1f} -> {a1:+.1f} dB')
 
 def pad_ahead():

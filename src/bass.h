@@ -242,6 +242,10 @@ class Bass {
   // On a string the bow is on already, it bites at once: pinch > 0 stops the bow there and pinches anew (a staccato in
   // one bow, a hooked stroke), pinch 0 is an impulse inside the stroke (the speed kicked, the weight x press let go in
   // rel: a Viotti's accent); the weight goes on from where it is.
+  // (The pull starts from the speed the bow has: nothing after a pinch, the running stroke's or the throw's without one.
+  // From nothing always, the pull's least time (PJ_BITE_ACC_MIN) had a Viotti's accent stop the bow in its slur.
+  // PJ_BITE_RUNNING 0: as before)
+  static bool kBiteRunning();
   void biteNext(int s, double press, double pinch, double kick, double acc, double rel, double decay) {
     Str& t = str_[s];
     t.nBite = true, t.nBiteP = float(press), t.nBiteTp = float(pinch), t.nBiteK = float(kick), t.nBiteAcc = float(acc);
@@ -250,6 +254,7 @@ class Bass {
       t.nBite = false, t.landing = t.bouncing = false, t.landT = 0;
       t.biting = true, t.biteFree = pinch <= 0, t.biteClock = 0;
       t.biteP = float(press), t.biteTp = float(pinch), t.biteK = float(kick), t.biteAcc = float(acc), t.biteRel = float(rel), t.biteDecay = float(decay);
+      t.biteV0 = pinch <= 0 && kBiteRunning() ? t.bowV : 0.0f;
       if (pinch <= 0) t.bowF = t.bowFm = t.bowF * float(press);
     }
   }
@@ -444,6 +449,7 @@ class Bass {
     bool landing = false;
     // (the bite, biteNext: pinch (the weight x biteP at rest for biteTp), the kick (to biteK x the speed in biteAcc),
     // the weight let go to the stroke's in biteRel once the string breaks free, the speed back in biteDecay)
+    float biteV0 = 0;  // (the bow's speed as the pull begins)
     float biteP = 0, biteTp = 0, biteK = 1, biteAcc = 0, biteRel = 0, biteDecay = 0, biteClock = 0;
     float nBiteP = 0, nBiteTp = 0, nBiteK = 1, nBiteAcc = 0, nBiteRel = 0, nBiteDecay = 0;
     bool biting = false, biteFree = false, nBite = false;

@@ -7,6 +7,8 @@
 // (FluidR3, TimGM6mb, Jnsgm2, SGM) put that General MIDI program against their piano: its loudest 400 ms,
 // K-weighted, five keys at velocities 40, 64, 96, 127 (weights 1, 2, 2, 1), against the piano's C3, C4, C5
 // at velocity 96 in the same file. research/gm_levels.md. PJ_NOGMLEVELS: none.
+// (Six rows by hand, 2026-12-20, by another measure, A-weighted at velocity 90 against a sibling: the clarinet in A, the bass clarinet,
+// the whistle in C, the low whistle, the soprano and the bass ocarina. In another register than the sibling the two measures differ.)
 #pragma once
 namespace pajupilli {
 struct GmLevel { const char* name; float db; };

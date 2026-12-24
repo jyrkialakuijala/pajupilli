@@ -155,7 +155,7 @@ std::string readRaga(const MaqamInput& in, const std::vector<std::string>& lyric
   bool indian = false;
   std::string why;
   for (const char* w : {"raga", "raag", "rag", "khayal", "khyal", "bandish", "bhajan", "tarana", "alap", "aalap", "alaap", "hindustani", "teental", "tintal",
-                        "ektal", "tanpura", "tambura", "drut", "vilambit", "sargam", "dhrupad", "thumri"})
+                        "ektal", "tanpura", "tambura", "drut", "vilambit", "sargam", "dhrupad", "thumri", "kirtan", "keertan", "aarti", "dhun", "shabad", "abhang", "qawwali", "qawali", "ghazal"})
     if (hasWord(low, w)) { indian = true; why = std::string("\"") + w + "\" in its names"; break; }
   int raga = asked.empty() || asked == "plain" || asked == "auto" ? -1 : ragaByName(" " + asked + " ");
   std::string ragaWhy;

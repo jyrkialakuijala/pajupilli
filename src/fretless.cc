@@ -203,6 +203,7 @@ FretlessBassPlayer::~FretlessBassPlayer() {
 
 void FretlessBassPlayer::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kFretlessPlayer, s));
+  vibRng_.reseed(streamSeed(Stream::kFretlessVibrato, s));
   m_.seedVoice(s);  // (the strings' noises and the amp's hiss by the voice)
   // The player's own: a bias (0 +- 3 c), his vibrato's rate (4.75-5.25 Hz: with each note's +-5 %, 4.5-5.5 Hz; it was
   // 4.6-5.4 before the notes', which let a note go to 4.37).
@@ -220,7 +221,7 @@ double FretlessBassPlayer::gauss() {
 }
 
 void FretlessBassPlayer::noteOn(int midi, int velocity) {
-  pend_.push_back({std::clamp(midi, 0, 127), std::clamp(velocity, 1, 127), t_, true, takeStroke()});
+  pend_.push_back({std::clamp(midi, 0, 127), std::clamp(velocity, 1, 127), t_, true, takeStroke(), cued_, cue_});
   note_ = midi;
   blowing_ = true;
 }
@@ -269,7 +270,7 @@ double FretlessBassPlayer::bandPull(int s, int key, double* weight) const {
   if (!band_ || ji_ <= 0 || tunedToMaqam()) return 0;
   // The bass's own partials: its string's, stiffness and all.
   const double B = m_.bass().spec().str[s].B;
-  const double f0 = 440 * std::exp2((key - 69) / 12.0);
+  const double f0 = 440 * std::exp2((key - 69) / 12.0 + concertPitchCents() / 1200);  // (at the band's pitch, as the strings are)
   double pl[16], pw[16], pk[16];
   int np = 0;
   for (int k = 1; k <= 16 && k * f0 < 5000; ++k) {
@@ -299,6 +300,17 @@ double FretlessBassPlayer::bandPull(int s, int key, double* weight) const {
 double FretlessBassPlayer::aim(const Line& l) const {
   const bool vib = l.held && l.age > l.vibDelay;
   return std::clamp(l.band + (vib ? 0.5 : 1.0) * l.residue + bias_ - (vib && errSd_ > 0 ? 2.0 : 0.0), -lim_, lim_);
+}
+
+// The director's cue for the note, kept by its string: its vibrato's depth, rate and when it begins (never before the
+// player's own 0.2-0.35 s).
+void FretlessBassPlayer::takeCue(Line& l, const Pend& p) {
+  static const bool kDelay = knob("PJ_FRETLESS_CUEDELAY", 1) > 0;  // (0: his own delay on every note, as before)
+  l.cued = p.cued;
+  if (!p.cued) return;
+  l.cueDepth = std::clamp(double(p.cue.v[kCueVibDepth]), 0.0, 2.5);
+  l.cueRate = std::clamp(double(p.cue.v[kCueVibRate]), 0.6, 1.5);
+  if (kDelay && std::isfinite(p.cue.v[kCueVibDelay])) l.vibDelay = std::max(l.vibDelay, std::min(double(p.cue.v[kCueVibDelay]), 3.0));
 }
 
 void FretlessBassPlayer::start(size_t k) {
@@ -343,6 +355,7 @@ void FretlessBassPlayer::start(size_t k) {
         l.age = 0;
         touched(p.midi, s, nf, kOpen, n_, 0, BassTouch::kSlide);
         l.vibDelay = 0.2 + 0.15 * ur();
+        takeCue(l, p);
         double w;
         const double want = bandPull(s, midi, &w);
         l.band = l.bandTo = std::clamp(want * w / (w + kHalf), -lim_, lim_);
@@ -400,6 +413,7 @@ void FretlessBassPlayer::start(size_t k) {
   l.harmonic = hn;
   l.fret = hs >= 0 ? 0 : fret;
   l.vibDelay = 0.2 + 0.15 * ur();
+  takeCue(l, p);
   touched(p.midi, s, hs >= 0 ? 0 : fret, kOpen, n_, 0, (hs >= 0 || artHarm) ? BassTouch::kHarmonic : BassTouch::kPluck);
   l.vib.setAngle(ur());
   l.vibRate = vibRate_ * (0.95 + 0.1 * ur());
@@ -547,17 +561,37 @@ void FretlessBassPlayer::steer(int s, double dt) {
   // cue and the mod wheel.
   double depth = 10 * vibDepth_ * (1 + 0.25 * l.fret / 12.0);
   double rate = l.vibRate;
-  if (cued_) {
-    depth *= std::clamp(double(cue_.v[kCueVibDepth]), 0.0, 2.5);
-    rate *= std::clamp(double(cue_.v[kCueVibRate]), 0.6, 1.5);
+  if (l.cued) {
+    depth *= l.cueDepth;
+    rate *= l.cueRate;
   }
+  // (no two cycles alike: the rate +-4 %, the depth +-12 %, wandering over ~0.3 and ~1.2 s. PJ_FRETLESS_WANDER x; 0: a
+  // steady sine, as before)
+  static const double kWander = knob("PJ_FRETLESS_WANDER", 1);
+  if (kWander > 0) {
+    static constexpr double kTau[2] = {0.3, 1.2};
+    for (int q = 0; q < 2; ++q) {
+      const double c = std::exp(-dt / kTau[q]), a1 = std::sqrt(1.5 * (1 - c * c));  // (each of rms 0.707)
+      l.wanderR[q] = c * l.wanderR[q] + a1 * vibRng_.sym();
+      l.wanderD[q] = c * l.wanderD[q] + a1 * vibRng_.sym();
+    }
+    rate *= 1 + kWander * 0.04 * std::clamp(l.wanderR[0] + l.wanderR[1], -2.5, 2.5);
+    depth *= 1 + kWander * 0.12 * std::clamp(l.wanderD[0] + l.wanderD[1], -2.5, 2.5);
+  }
+  // (in over 0.2 s; let go, or into a slide, it dies away over ~50 ms, not in one step while the string sounds)
   const double tv = l.age - l.vibDelay;
   const double env = l.held && tv > 0 ? (tv < 0.2 ? 0.5 - 0.5 * std::cos(M_PI * tv / 0.2) : 1.0) : 0.0;
+  l.vibEnv = env >= l.vibEnv ? env : l.vibEnv + (env - l.vibEnv) * (1 - std::exp(-dt / 0.05));
   l.vib.turn(dt, rate);  // (the finger's wheel, vibwheel.h: the plain turn, read as a sine)
+  // (the mod wheel: from 0.1 s into the note, over 0.2 s, its steps smoothed; it widens the player's own to its depth, not
+  // a second vibrato on it)
   static const bool kMod = knob("PJ_FRETLESS_MODWHEEL", 1) > 0;
-  const double wheel = std::max(flutter_, kMod ? modWheel_ : 0.0);
-  const double vib = (depth * env + 25 * std::clamp(wheel, 0.0, 1.0) * (l.held ? 1.0 : 0.0)) * l.vib.im();
-  const double pos = std::max(0.3, (l.slide ? l.pos : l.fret + cents / 100) + (vib + 200 * roll_) / 100);
+  const double wheel = l.held ? std::clamp(std::max(flutter_, kMod ? modWheel_ : 0.0), 0.0, 1.0) * std::clamp((l.age - 0.1) / 0.2, 0.0, 1.0) : 0.0;
+  l.wheel += (wheel - l.wheel) * (1 - std::exp(-dt / 0.05));
+  const double vib = std::max(depth * l.vibEnv, 25 * l.wheel) * l.vib.im();
+  // (a bend down past the nut: what the finger cannot reach, the string's pitch itself, as the file asks)
+  const double want = (l.slide ? l.pos : l.fret + cents / 100) + (vib + 200 * roll_) / 100, pos = std::max(0.3, want);
+  m_.bass().bend(s, 100 * std::min(0.0, want - pos));
   if (!l.slide) l.pos = l.fret + cents / 100;
   m_.bass().stop(s, pos);
   if (squeak_ > 0) {

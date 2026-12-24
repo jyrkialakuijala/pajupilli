@@ -186,7 +186,9 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
       const bool comping = line && lowBeats[s] >= 0.4 * beats && comp[s] >= 4 && compShort[s] >= 0.6 * comp[s] &&
                            compOff[s] >= 0.3 * comp[s];
       const bool rhythmic = kRhythm && bl < 0.8 && (walk || comping);
-      mode[s] = det > 0.6 && cs < 0.5 ? kDetached
+      // (staccato chords are as dry as a staccato line. PJ_PIANIST_DRYCHORDS 0: pedalled by harmony, as before)
+      static const bool kDryChords = knobOr("PJ_PIANIST_DRYCHORDS", 1) != 0;
+      mode[s] = det > 0.6 && (kDryChords || cs < 0.5) ? kDetached
               : (cs < 0.12 && stepShare >= 0.5 && held < 0.4) || (baroque && cs < 0.3) ? kLinear
               : rhythmic ? kRhythmic : kHarmony;
     }

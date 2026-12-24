@@ -212,7 +212,10 @@ static void readJazz(const DirInput& in, Direction& d) {
   const bool swung = offs >= 16 && swing >= 0.6, rides = ride >= 16 && ride >= 1.5 * hat, walks = walk >= 0.5;
   // (Rock, funk, blues: GM 30 / 31 overdriven and distorted guitars, 19 rock organ, 8 clavinet,
   // 37 / 38 slap basses; or a shuffle not read as jazz.)
-  const bool rockBand = in.program[29] || in.program[30] || in.program[18] || in.program[7] || in.program[36] || in.program[37];
+  const bool rockBand = in.program[29] || in.program[30] || in.program[18] || in.program[36] || in.program[37] ||
+                        // (a clavinet with a kit keeping time, an electric bass or guitar: alone or among strings and winds it may be
+                        // a home keyboard's part)
+                        (in.program[7] && (ride + hat >= 16 || in.program[33] || in.program[34] || in.program[27] || in.program[28]));
   const bool band = in.program[26] || in.program[64] || in.program[65] || in.program[66] || in.program[67] || in.program[11] || in.program[59];
   const int score = 2 * swung + rides + walks + band;
   d.jazz = in.jazzBand || score >= 2;
@@ -393,6 +396,10 @@ static bool readIdiom(const DirInput& in, Direction& d) {
                : hammond ? "a Hammond organ" : "an electric guitar";
   } else if ((melody >= 0 && folkProg(prog[melody])) || word) {  // (a reel's guitar strumming under it: still the tune's)
     d.folk = true;
+    // (the fiddle's drones, shuffle and small vibrato: American and Irish ways, not every tradition's)
+    auto elsewhere = [](int p) { return p == 75 || p == 77 || p == 104 || (p >= 106 && p <= 108) || p == 111; };  // (pan flute, shakuhachi, sitar, shamisen, koto, kalimba, shehnai)
+    const std::string named = word ? word : "";
+    d.oldTime = named != "raga" && named != "polka" && named != "strathspey" && !(melody >= 0 && elsewhere(prog[melody]));
     d.idiom = "Folk";
     d.idiomWhy = word ? strf("named a %s", word) : strf("its tune on GM program %d", prog[melody] + 1);
   } else if (d.maqam.eastern) {
@@ -1720,6 +1727,18 @@ static Direction directOwn(const DirInput& in) {
     const bool repeatNext = !chord && nx >= 0 && nt[nx].key == x.key && gapless && !trillAt[i];
     // (a tin whistle's repeat is cut, its air kept on: the note before it sounds to it, or the cut finds no air (the
     // player keeps it 40 ms) and the repeat is tongued; a reel lost 3 of its 3 cuts to the lift until 2026-12-11)
+    // (a piano's repeated chord: each of its keys struck again at the next onset let go in time for its damper to reach
+    // the strings, 30 .. 70 ms; the moving keys keep their legato. PJ_DIRECTOR_CHORDLIFT 0: held to the restrike, as before)
+    static const bool kChordLift = knob("PJ_DIRECTOR_CHORDLIFT", 1) > 0;
+    if (kChordLift && d.acts && in.keyLegato[x.ch] && (chord || nx < 0 || nt[nx].key != x.key) && dur > 0) {
+      for (size_t j = i + 1; j < nt.size() && nt[j].tick <= x.tickOff + div / 16; ++j) {
+        if (nt[j].ch != x.ch || nt[j].key != x.key || nt[j].tick <= x.tick || nt[j].tick < x.tickOff - div / 16) continue;
+        const double msTick = div / std::max(1e-3, lenAt(in.tempo, double(x.tickOff) / div)) * 1e-3;  // (ticks in 1 ms)
+        const double lift = std::min(0.4 * dur, std::clamp(0.15 * dur, 30 * msTick, 70 * msTick));
+        len = std::min(len, 1 - lift / dur);
+        break;
+      }
+    }
     const bool cutNext = repeatNext && in.cuts[x.ch] && !lastOfPhrase;
     if (repeatNext && kRepLift > 0 && !cutNext) {
       const double lift = std::min(0.15 * dur, 0.07 / std::max(1e-3, lenAt(in.tempo, double(x.tickOff) / div)) * div);
@@ -2041,7 +2060,7 @@ static Direction directOwn(const DirInput& in) {
     // panel, 2026-12-11, on a reel: "That's not a reel, that's Corelli." The shuffle: a bar's eighths in bows of
     // 3 + 3 + 2 (the Georgia shuffle: the bows change on the beat, on the "and" of 2 and on 4, the off-beat
     // bow change the swing of it); a note a quarter or longer, a rest or a leap over an octave starts its own bow.
-    if (d.folk && fiddleCh(ch) && knob("PJ_FIDDLE_SHUFFLE", 1) > 0) {
+    if (d.oldTime && fiddleCh(ch) && knob("PJ_FIDDLE_SHUFFLE", 1) > 0) {
       const long e8 = div / 2;
       int slurred = 0;
       for (size_t k = 0; k < ln.size(); ++k) {
@@ -2391,7 +2410,11 @@ static Direction directOwn(const DirInput& in) {
     std::sort(melTicks.begin(), melTicks.end());
   }
   for (int ch = 0; ch < 16; ++ch) {
-    if (chNotes[ch] == 0 || in.ridden[ch] || (self && !speaks(ch))) continue;
+    // (a part that does not hold its tone, a piano's: skipped only where the file really rides it; one setting at its start is
+    // no ride. PJ_DIRECTOR_RIDDENANY 1: any such controller, as before)
+    static const bool kAnyRide = knob("PJ_DIRECTOR_RIDDENANY", 0) > 0;
+    const bool rode = kAnyRide || in.cont[ch] || in.wind[ch] ? in.ridden[ch] : in.rides[ch];
+    if (chNotes[ch] == 0 || rode || (self && !speaks(ch))) continue;
     // Unison/octave-doubled part balance (PJ_DIRECTOR_UNISON_EVEN=1, OrchestraReview Together #5):
     // if a non-melody channel doubles the melody in unison/octave on >= 40% of its notes, don't duck it -0.02.
     bool doublesMelody = false;

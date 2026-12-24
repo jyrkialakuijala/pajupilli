@@ -36,6 +36,7 @@
 // General MIDI's curve. Note-offs change nothing. PJ_DM_OUT: the output x this (1).
 #pragma once
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -60,6 +61,7 @@ class DrumMachineModel : public Tube {
   // (DrumMachinePlayer::noteOn, PJ_DM_ACCENT_TOP, 1.07). Keys the kit lacks: nothing.
   void hit(int key, double v);
   void setKnobs(double decayMul, double tuneMul, double toneMul);
+  void tuneKey(int key, double mul);  // (one key's circuit, x its pitch: a file's NRPN 18h)
   void seed(unsigned s) override;  // (the noise source, by the voice)
   bool asleep() const;
   double testResponse() const override { return last_; }
@@ -79,6 +81,13 @@ class DrumMachineModel : public Tube {
   double decayMul_ = 1, tuneMul_ = 1, toneMul_ = 1;
   float last_ = 0, out_ = 1;
   unsigned tick_ = 0;
+  // (drift(): the kit's common wander, and each key's four)
+  struct Wander { double x[4] = {}; long long at = -1; };
+  void drift(int key, Circuit& c);
+  long long clock_ = 0;
+  Wander kitWander_;
+  std::array<std::array<Wander, 4>, 53> wander_;
+  Rng driftRng_{streamSeed(Stream::kPadDrift)};
 };
 
 class DrumMachinePlayer : public Performer {
@@ -90,13 +99,15 @@ class DrumMachinePlayer : public Performer {
   void setHold(bool) override {}
   void seed(unsigned) override {}
   // CC 72, 75 the decay, 74 the tone; live K1 .. K3 the decay, the tone, the pitch: of the circuits that take them,
-  // the 808's and the 909's two kicks. No kit of other circuits claims them.
+  // the 808's and the 909's two kicks (all three), their toms and congas and the electronic kit's kick and toms (the decay and
+  // the pitch). A key's own tuning by NRPN 18h, the key (GS, XG: 64 its own pitch, a semitone a step; PJ_DM_KEYTUNE 0: not read).
   void soundController(int cc, int value) override;
   bool setKnob(int k, double x) override;
 
  private:
   DrumMachineModel& m_;
   double decayMul_ = 1, tuneMul_ = 1, toneMul_ = 1;
+  int nrpnMsb_ = -1, nrpnLsb_ = -1;
 };
 
 }  // namespace pajupilli

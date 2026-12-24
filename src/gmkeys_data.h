@@ -4,7 +4,8 @@
 // by hand and emitting it again would lose them: merge, do not overwrite. Each row's own comment says which kind it is:
 // - a measured row (no comment, or a GM program's name): the shape the SoundFonts (FluidR3, TimGM6mb, Jnsgm2, SGM) give
 //   the program: every key, velocities 64 and 100, its loudest 400 ms, K-weighted, against a piano's C3, C4, C5 in the
-//   same file (research/gm_keys.md), held to +-10 dB;
+//   same file (research/gm_keys.md), held to +-10 dB. What is written is what is taken off the model's own keys to get there
+//   (keys --emit adds what is still missed to the row in force): it goes stale with the model as the other kinds do;
 // - a trend row (tools/keytrend.py: "the fonts' trend less the model's own keys"): a correction of the model, the
 //   fonts' cubic trend over the keyboard less what the model's keys measure, so its values are not font levels and may
 //   be large where a model's key is far off. Held to +-10 dB too (the dulcimer 15, the timpani 12, the seashore -20 .. 10, the clarinet -18, the brass section as it comes): a value there says the fit reached its limit, and what
@@ -15,7 +16,8 @@
 // - a row of its own kind (a quadratic trend, a shape set by ear): its comment says how;
 // - a piano row (tools/pianoeven.py, pianoloud.py): each key evened about the instrument's own trend, the treble toward
 //   a line in perceived loudness. Held to +-8 dB by the first, +-12 by the second: a key at either value
-//   wants more than it has, the honky-tonk's 15 keys and a few at the ends of the others';
+//   wants more than it has: the grand's 68 and 94 .. 97, the bright piano's 67, 68, 89, 90 and 92 .. 97, the upright's 68 and 69,
+//   the electric grand's 51 and 103 .. 105, the honky-tonk's 55 .. 58, 64, 65, 67 .. 69, 76, 82, 92 .. 94 and 104;
 // - NAME-rowMMDD...: a row as it was until that date, kept for its knob (PJ_KEYROW_TREND, PJ_PIANO_KEYROW, ...:
 //   gmKeyDb says which, and each row's comment until when: the -row1203 and -row1204 ones served a day longer than their name; a letter where one date has two or more: each is named where it is read. A few are the other half of a
 //   model's knob, not history). The rows replaced on 2026-12-18 are not kept here but in git: the dulcimer's and the
@@ -31,7 +33,7 @@
 // asked (gmRowDb), so the build stops at one (gmFoldsStand).
 // The contrabass's, clarinet's and soprano sax's rows are fitted in moving lines or key by key; they and the brass section's,
 // the baroque flute's, the ocarina's and the oboe's go past +-10 dB (the contrabass's does not now, -6.4 .. 6.2).
-// A row fitted to a model (a trend, equal-loudness, piano or hand row) is true for that model: after a change to the instrument's
+// A row fitted to a model (a measured, trend, equal-loudness, piano or hand row) is true for that model: after a change to the instrument's
 // sound, calibration or velocity curve measure it again, each kind by its own tool (a trend row by tools/keytrend.py; equal loudness by
 // tools/recorderlevels.py, src/gmlevels_data.h with it; a piano by pianoeven.py, then pianoloud.py; by hand as its comment says), and
 // refit it where the keys are off by over ~1 dB rms.
@@ -281,7 +283,7 @@ inline constexpr GmKeys kGmKeys[] = {
     {"woodblock-row1205k", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {3.1f, 3.4f, 3.6f, 4.8f, 2.8f, 2.0f, 1.8f, 3.2f, 3.0f, 2.6f, 2.6f, 2.9f, 2.0f, 2.3f, 2.5f, 3.5f, 1.5f, 0.7f, 0.5f, 1.8f, 1.7f, 1.2f, 1.2f, 1.9f, 0.5f, -0.0f, -0.8f, -0.7f, -0.9f, -1.4f, -1.8f, -1.4f, -1.6f, -1.3f, -1.4f, -1.7f, -1.5f, -1.6f, -1.8f, -2.0f, -2.9f, -2.7f, -3.1f, -2.8f, -3.6f, -3.5f, -5.0f, -5.7f, -7.3f}},  // woodblock as it was until 2026-12-05, kept by hand (PJ_KEYROW_TREND=0)
     {"woodblock", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {6.0f, 5.5f, 5.0f, 4.8f, 4.4f, 4.1f, 3.8f, 3.6f, 3.2f, 2.8f, 2.3f, 2.2f, 3.8f, 3.4f, 3.1f, 2.5f, 2.2f, 1.8f, 1.3f, 0.9f, 0.7f, 0.2f, 0.1f, -0.2f, -0.6f, -0.6f, -0.8f, -1.2f, -1.3f, -1.5f, -1.7f, -1.8f, -1.9f, -2.0f, -2.2f, -2.2f, -2.4f, -2.4f, -2.6f, -2.6f, -2.8f, -2.8f, -3.3f, -3.7f, -4.2f, -4.8f, -5.3f, -5.8f, -6.3f}},  // by hand 2026-12-05, tools/keytrend.py's way: the fonts' trend (a cubic, not their sample zones) less the model's own keys (keys up and down: only the part that repeats), refined with the row in force (PJ_KEYROW_TREND)
     {"taiko-row1205k", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {0.7f, 0.4f, 0.9f, 0.8f, 2.1f, 2.0f, 0.9f, -0.4f, -1.4f, -1.1f, -0.6f, -1.5f, -1.6f, -1.3f, -0.1f, -0.1f, -2.0f, -4.1f, -5.0f, -4.0f, -3.5f, -2.3f, -2.2f, -2.6f, -3.1f, -4.6f, -4.1f, -3.4f, -2.1f, -1.7f, -0.6f, -0.3f, 1.5f, 2.6f, 5.7f, 10.0f, 6.8f, 2.1f, -5.7f, -3.7f, -2.3f, -2.0f, -0.7f, -0.5f, 1.2f, 2.1f, 4.9f, 9.6f, 10.0f}},  // taiko as it was until 2026-12-05, kept by hand (PJ_KEYROW_TREND=0)
-    {"taiko", 73, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108}, {1.5f, 0.8f, -0.0f, -0.8f, -1.6f, -2.1f, -2.8f, -3.3f, -3.9f, -1.8f, -0.7f, 0.1f, -1.1f, -2.1f, -3.1f, -3.9f, -4.7f, -5.3f, -5.8f, -6.3f, -6.5f, -6.6f, -6.6f, -6.5f, -6.3f, -5.9f, -5.4f, -4.8f, -4.0f, -3.0f, -2.0f, 0.3f, 4.2f, 9.7f, 10.0f, 10.0f, 10.0f, -6.3f, -5.9f, -5.4f, -4.5f, -3.8f, -2.7f, -0.4f, 3.3f, 8.8f, 10.0f, 10.0f, 10.0f, -6.3f, -5.9f, -5.4f, -4.5f, -3.8f, -2.7f, -0.4f, 3.3f, 8.8f, 10.0f, 10.0f, 10.0f, -6.3f, -5.9f, -5.4f, -4.5f, -3.8f, -2.7f, -0.4f, 3.3f, 8.8f, 10.0f, 10.0f, 10.0f}},  // by hand 2026-12-05, tools/keytrend.py's way: the fonts' trend (a cubic, not their sample zones) less the model's own keys (keys up and down: only the part that repeats), refined with the row in force (PJ_KEYROW_TREND) (+10.0 at 72, -6.3 at 73: the keys from 73 up sound the drums of 61 .. 72 again, an octave down, so the correction begins again; 61, 73 and 85 measure the same; 72, the rim's short stroke, 4 dB under 73 in its loudest 10 ms, 15 over 400 ms, 2026-12-20) (85 .. 108: the same twelve drums again, as 73 .. 84)
+    {"taiko", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {1.5f, 0.8f, -0.0f, -0.8f, -1.6f, -2.1f, -2.8f, -3.3f, -3.9f, -1.8f, -0.7f, 0.1f, -1.1f, -2.1f, -3.1f, -3.9f, -4.7f, -5.3f, -5.8f, -6.3f, -6.5f, -6.6f, -6.6f, -6.5f, -6.3f, -5.9f, -5.4f, -4.8f, -4.0f, -3.0f, -2.0f, 0.3f, 4.2f, 9.7f, 10.0f, 10.0f, 10.0f, -6.3f, -5.9f, -5.4f, -4.5f, -3.8f, -2.7f, -0.4f, 3.3f, 8.8f, 10.0f, 10.0f, 10.0f}},  // by hand 2026-12-05, tools/keytrend.py's way: the fonts' trend (a cubic, not their sample zones) less the model's own keys (keys up and down: only the part that repeats), refined with the row in force (PJ_KEYROW_TREND) (+10.0 at 72, -6.3 at 73: the keys from 73 up sound the drums of 61 .. 72 again, an octave down, so the correction begins again; 61, 73 and 85 measure the same; 72, the rim's short stroke, 4 dB under 73 in its loudest 10 ms, 15 over 400 ms, 2026-12-20) (85 up: the same twelve drums again, read here as 73 .. 84: kGmFolds)
     {"melodic-tom", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {-1.0f, -1.3f, -1.7f, -1.8f, -1.9f, -2.0f, -1.8f, -1.6f, -1.0f, 0.0f, 0.8f, 1.8f, 2.2f, 2.5f, 2.7f, 2.5f, 3.3f, 3.0f, 3.2f, 2.9f, 3.2f, 3.4f, 3.3f, 2.6f, 2.2f, 1.9f, 2.6f, 3.1f, 3.2f, 3.7f, 3.8f, 3.8f, 2.5f, 1.6f, 0.6f, -0.1f, -0.9f, -1.5f, -2.2f, -2.8f, -3.5f, -4.2f, -5.0f, -4.8f, -4.7f, -4.5f, -5.2f, -6.0f, -6.7f}},  // GM 118 Melodic Tom
     {"synth-drum-row1205k", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {1.3f, 1.3f, 1.3f, 1.2f, 1.7f, 2.1f, 2.0f, 1.1f, 0.4f, 0.5f, 1.1f, 1.6f, 1.8f, 2.3f, 2.2f, 2.3f, 2.1f, 2.2f, 1.7f, 0.7f, -0.2f, -0.8f, -1.0f, -0.9f, -1.2f, -1.0f, -1.3f, -0.9f, -1.2f, -0.8f, -0.8f, -0.1f, 0.5f, 1.1f, 1.0f, 0.9f, 0.2f, -0.3f, -1.3f, -1.6f, -2.4f, -2.2f, -2.0f, -1.4f, -1.5f, -1.9f, -3.1f, -3.4f, -3.7f}},  // synth-drum as it was until 2026-12-05, kept by hand (PJ_KEYROW_TREND=0)
     {"synth-drum", 49, {36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84}, {1.7f, 1.5f, 1.3f, 1.1f, 1.0f, 0.8f, 0.7f, 0.6f, 0.5f, 0.5f, 0.4f, 0.3f, 0.3f, 0.3f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.2f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.3f, 0.2f, 0.2f, 0.1f, 0.1f, -0.0f, -0.1f, -0.2f, -0.3f, -0.4f, -0.5f, -0.7f, -0.9f, -1.1f, -1.3f, -1.6f, -1.8f, -2.1f, -2.5f, -2.8f}},  // by hand 2026-12-05, tools/keytrend.py's way: the fonts' trend (a cubic, not their sample zones) less the model's own keys (keys up and down: only the part that repeats), refined with the row in force (PJ_KEYROW_TREND)
@@ -315,7 +317,6 @@ constexpr bool gmSamePrefix(const char* a, const char* b, int n) {
   }
   return !b[n];
 }
-constexpr bool gmSameName(const char* a, const char* b, int n) { return gmSamePrefix(a, b, n); }
 static_assert(!gmSamePrefix("violin", "", 0) && !gmSamePrefix("violin", "v", -1), "gmSamePrefix must reject n <= 0");
 static_assert(gmSameName("violin", "violin") && !gmSameName("violin", "viola") && gmSameName("violin", "viola") == gmSameName("viola", "violin"),
               "gmSameName must be symmetric exact equality");
@@ -341,7 +342,7 @@ constexpr bool gmNamesStand() {
       if (tn[row + 8] && tn[row + 9]) return false;
       bool base = false;
       for (int j = 0; j < N; ++j)
-        if (tn[0] == kGmKeys[j].name[0] && gmSameName(tn, kGmKeys[j].name, row)) {
+        if (tn[0] == kGmKeys[j].name[0] && gmSamePrefix(tn, kGmKeys[j].name, row)) {
           base = true;
           break;
         }
@@ -355,7 +356,7 @@ static_assert(gmNamesStand(), "gmkeys_data.h: a row's name twice, or a -rowMMDD 
 // their rows by the key that sounds. (BarsPlayer says it when the bars it is given are not these; the
 // taiko's is not a compass but its row's end: its twelve drums come round every octave.)
 struct GmFold { const char* name; int lo, hi; };
-inline constexpr GmFold kGmFolds[] = {{"glockenspiel", 79, 108}, {"xylophone", 65, 108}, {"marimba", 36, 96}, {"music-box", 60, 108}, {"dulcimer", 43, 93}, {"taiko", 0, 108}, {"recorder", 65, 91}, {"soprano-recorder", 72, 98}, {"tenor-recorder", 60, 86}, {"bass-recorder", 53, 79}, {"ocarina", 69, 89}, {"soprano-ocarina", 81, 101}, {"bass-ocarina", 57, 77}};
+inline constexpr GmFold kGmFolds[] = {{"glockenspiel", 79, 108}, {"xylophone", 65, 108}, {"marimba", 36, 96}, {"music-box", 60, 108}, {"dulcimer", 43, 93}, {"taiko", 0, 84}, {"recorder", 65, 91}, {"soprano-recorder", 72, 98}, {"tenor-recorder", 60, 86}, {"bass-recorder", 53, 79}, {"ocarina", 69, 89}, {"soprano-ocarina", 81, 101}, {"bass-ocarina", 57, 77}};
 constexpr bool gmFoldsStand() {
   if (!gmRowsStand()) return true;
   constexpr int NF = int(sizeof(kGmFolds) / sizeof(kGmFolds[0]));

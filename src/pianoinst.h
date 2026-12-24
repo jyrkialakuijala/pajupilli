@@ -27,6 +27,7 @@ double pianoTuningCents(int midi);
 // How a piano or harpsichord that has been built in this process is tuned (cents against equal temperament: its stretch,
 // its temperament, a maqam), by its own strings as designed; 0 for what is not one, has not been built, or lacks the key.
 double pianoKeyCents(const Instrument& inst, int midi);
+void pianoKeyTable(const Instrument& inst, const PianoDesign& d);  // (its table from its design: the electric grand's, built apart)
 // -hammer_pos X: where the grand's hammers strike, a share of the string's length from its far end
 // from the bridge (default 0.125).
 void setPianoHammerPos(double share);

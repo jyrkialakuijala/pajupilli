@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "knob.h"
+#include "snaregate.h"
 #include "vmath.h"
 
 namespace pajupilli {
@@ -252,7 +253,8 @@ float StickSnare::sample() {
   // Hertz contact stiffening & wire crispness rising with stick speed (PJ_SSNARE_VELBRIGHT=1,
   // OrchestraReview Drums #2): harder strokes shorten contact time (tc ~ v^-1/5) and slap the snare wires
   // harder, lifting 2-8 kHz share monotonically from v24 to v127; 0: prior flat cap.
-  static const bool kVelBright = knob("PJ_SSNARE_VELBRIGHT", 1) > 0;
+  static const bool kBright = knob("PJ_SSNARE_VELBRIGHT", 1) > 0;
+  const bool kVelBright = kBright && !plainClick_;
   const float spMul = kVelBright
                           ? float(std::pow(std::clamp(lastSpeed_ / 1.8, 0.08, lastRim_ ? 1.9 : 3.5), 1.35))
                           : float(std::clamp(lastSpeed_ / 3.5, 0.1, kSpMax));
@@ -280,7 +282,12 @@ float StickSnare::sample() {
 }
 
 StickSnareModel::StickSnareModel(const Instrument& inst)
-    : Tube(inst), d_(inst.fs, std::strcmp(inst.name, "concert-snare") == 0 ? concertSnareSpec() : snareSpec()) {}
+    : Tube(inst), d_(inst.fs, std::strcmp(inst.name, "concert-snare") == 0 ? concertSnareSpec() : snareSpec()) {
+  // (gated, src/snaregate.h: the plain click and wires, in the big room the hard strokes' brighter ones were heard as a
+  // rim shot's; the owner, 2026-12-23. PJ_SNARE_GATE_CLICK 0: as every snare's)
+  static const bool kPlain = knob("PJ_SNARE_GATE_CLICK", 1) > 0;
+  d_.setPlainClick(kPlain && drumGate(inst.name) != nullptr);
+}
 
 void StickSnareModel::resetAir() {
   Tube::resetAir();

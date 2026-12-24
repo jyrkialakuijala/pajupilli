@@ -209,7 +209,7 @@ TomSpec concertTomSpec(int midi) {
   s.batter.airMass = knob("PJ_MTOM_AIR", 1.7);
   s.batter.stretch = knob("PJ_MTOM_STRETCH", 1.1e6);
   s.batter.seed = 300 + uint32_t(midi);
-  s.stickMass = knob("PJ_MTOM_STICKMASS", 0.015);
+  s.stickMass = knobFrom("PJ_MTOM_STICKMASS", 0.015, 0.0, true, "a stick's mass (kg)");
   s.stickK = knob("PJ_MTOM_STICKK", 2e8);
   s.micX = 0.2;
   s.micZ = knob("PJ_MTOM_MICZ", 0.5);
@@ -224,8 +224,10 @@ TomSpec concertTomSpec(int midi) {
 TomSpec tomSpec(const char* name) {
   TomSpec s;
   Size z = kSizes[3];
+  bool known = false;
   for (const Size& x : kSizes)
-    if (std::strcmp(x.name, name) == 0) z = x;
+    if (std::strcmp(x.name, name) == 0) z = x, known = true;
+  if (!known) std::fprintf(stderr, "%s: no such tom (src/tom.cc kSizes): the 14 inch one built\n", name);
   const double R = z.inch * 0.0254 / 2;
   // (the kit tuned for the piece, src/kittune.h: the drummer's note for this size)
   const KitTuning& kt = kitTuning();
@@ -250,11 +252,13 @@ TomSpec tomSpec(const char* name) {
   s.batter.lossKnee = s.reso.lossKnee = 2000;
   s.batter.stretch = knob("PJ_TOM_STRETCH", 1.1e6);
   s.reso.stretch = knob("PJ_TOM_STRETCH2", 0.8e6);
-  s.batter.seed = 21 + uint32_t(z.inch);
-  s.reso.seed = 41 + uint32_t(z.inch);
+  // (each drum's two heads their own: by the inches the two 16" floor toms had the same pair. PJ_TOM_STREAMSEED 0: so, as before)
+  static const bool kOwnSeed = knob("PJ_TOM_STREAMSEED", 1) > 0;
+  s.batter.seed = kOwnSeed && ti >= 0 ? streamSeed(Stream::kTomHead, uint64_t(ti), 0) : 21 + uint32_t(z.inch);
+  s.reso.seed = kOwnSeed && ti >= 0 ? streamSeed(Stream::kTomHead, uint64_t(ti), 1) : 41 + uint32_t(z.inch);
   s.air.volume = kPi * R * R * s.depth;
   s.air.vent = knob("PJ_TOM_VENT", 6);
-  s.stickMass = knob("PJ_TOM_STICKMASS", 0.015);
+  s.stickMass = knobFrom("PJ_TOM_STICKMASS", 0.015, 0.0, true, "a stick's mass (kg)");
   s.stickK = knob("PJ_TOM_STICKK", 2e8);
   s.micZ = knob("PJ_TOM_MICZ", close ? knob("PJ_TOM_CLOSE_MICZ", 0.07) : 0.4);
   s.under = knob("PJ_TOM_UNDER", 0.5);
@@ -485,6 +489,7 @@ void Tom::setOutside(float pBatter, float pReso) {
 void Tom::reset() {
   bat_.setDamping(1);
   if (!s_.frame) res_.setDamping(1);
+  bat_.setPitch(1);  // (the wheel's turn undone with the rest: MelodicTomModel turns it again)
   bat_.reset();
   res_.reset();
   air_.leak = 0;
@@ -609,7 +614,15 @@ float Tom::sample() {
   const float l = g * (y0 + click), r = g * (y1 + click);
   side_ = 0.5f * (l - r);
   const float mono = 0.5f * (l + r);
-  if (!std::isfinite(mono)) { reset(); return 0; }
+  if (!std::isfinite(mono)) {
+    // (put right here, so Voice's own watch never sees it: said here, the first time, the hundredth, the ten thousandth ..)
+    ++faults_;
+    bool say = faults_ == 1;
+    for (long long k = 100; k <= faults_; k *= 100) say |= k == faults_;
+    if (say) std::fprintf(stderr, "tom (%.0f Hz): its sound not finite, the drum stopped (%lld times by now)\n", s_.note, faults_);
+    reset();
+    return 0;
+  }
   if (std::fabs(mono) < 1e-6f && (!s_.frame || std::fabs(side_) < 1e-6f) && !stickOn() && (!brush_ || brush_->up()) && dT_ < 0) {
     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
   } else {
@@ -784,7 +797,6 @@ MelodicTomModel::MelodicTomModel(const Instrument& inst) : Tube(inst) {
     memo[key] = pick;
   }
   for (int i = 0; i < nd && i < int(pick.size()); ++i) d_[i]->setStickMass(pick[i]);
-  bent_.assign(d_.size(), 1.0);
 }
 
 Tom& MelodicTomModel::drum(int midi) {
@@ -798,7 +810,6 @@ Tom& MelodicTomModel::drum(int midi) {
 void MelodicTomModel::resetAir() {
   Tube::resetAir();
   for (auto& d : d_) d->reset();
-  bent_.assign(d_.size(), 1.0);
   last_ = 0;
   side_.clear();
 }
@@ -827,11 +838,10 @@ const float* MelodicTomModel::takeSide(int n) {
 float MelodicTomModel::sample() {
   static const float g = float(knob("PJ_MTOM_OUT", 1.0 / 8));
   float y = 0, sd = 0;
-  if (bent_.size() != d_.size()) bent_.assign(d_.size(), 1.0);
   for (size_t i = 0; i < d_.size(); ++i) {
     Tom& d = *d_[i];
     if (d.asleep()) continue;
-    if (bent_[i] != bend_) { d.setPitch(bend_); bent_[i] = bend_; }
+    d.setPitch(bend_);  // (nothing where the head is there already: its own ratio, which a reset puts back to 1)
     const float m = d.sample();
     y += m;
     sd += d.side() + pan_[i] * m;

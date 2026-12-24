@@ -5075,8 +5075,12 @@ The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is th
   left out, not struck on another kit's drum. `PJ_SFX_KIT=0`: the Standard kit, as before.
 - Room (8), Standard (0) and the rest: the Standard kit, the piece's own kick and tuning.
 - A drum key's own level (GS and XG NRPN 1Ah with the key in the LSB, 127 full) scales its notes'
-  velocities as the file is read (`PJ_DRUM_NRPN=0`: not read). The keys' pitch, pan, reverb and
-  chorus NRPNs are not read: the drums are tuned and placed as the kit has them.
+  velocities as the file is read (`PJ_DRUM_NRPN=0`: not read). The keys' pitch
+  (NRPN 18h, 64 the kit's own, a step a semitone) tunes the kick, toms and congas of the drum machines' kits
+  (`PJ_DM_KEYTUNE=0`: not read), not the acoustic kits. The pan, reverb and chorus NRPNs are not read.
+- The 808's and 909's toms and the 808's congas fall to their pitch after the stroke (`PJ_DM_TOMFALL`, x the fall, 1; 0:
+  none). The electronic kick and toms drift a little from stroke to stroke (`PJ_ED_DRIFT`, 0: none), their third
+  harmonic set by `PJ_ED_SHAPE` (0.277; 1/3 as before 2026-12-23).
 - Each drum's level is set per kit by its own strokes, so a file's hardest stroke is the model's
   hardest (a snare at 127 struck at 120 of 127, the closed hat and the crashes at 127; before, one
   gain for every kit set by the neediest key: 84, 99, 91). The hi-hat's foot gives up what it

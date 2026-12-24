@@ -670,19 +670,22 @@ double pianoKeyCents(const Instrument& inst, int midi) {
   return k < 0 || k >= int(it->second.cents.size()) ? 0.0 : it->second.cents[size_t(k)];
 }
 
+// (a piano's own tuning, for those who listen to it: pianoKeyCents)
+void pianoKeyTable(const Instrument& inst, const PianoDesign& d) {
+  const bool hpsi = std::strncmp(inst.name, "harpsichord", 11) == 0;
+  const int low = hpsi ? 29 : kLowest;        // HarpsichordPlayer::kLow = 29 (F1), choir 0 is 61 keys
+  const int nKeys = hpsi ? std::min(61, d.keys) : d.keys;
+  KeyCentsTable tab{low, {}};
+  tab.cents.reserve(size_t(nKeys));
+  for (int k = 0; k < nKeys; ++k)
+    tab.cents.push_back(d.key[k].f1 > 0 ? float(1200 * std::log2(d.key[k].f1 / 440) - 100 * (k + low - 69)) : 0.0f);
+  std::lock_guard<std::mutex> lock(gKeyCentsMu);
+  gKeyCents[inst.name] = std::move(tab);
+}
+
 static PianoDesign designFor(const Instrument& inst) {
   const PianoDesign d = designOf(inst);
-  {
-    const bool hpsi = std::strncmp(inst.name, "harpsichord", 11) == 0;
-    const int low = hpsi ? 29 : kLowest;        // HarpsichordPlayer::kLow = 29 (F1), choir 0 is 61 keys
-    const int nKeys = hpsi ? std::min(61, d.keys) : d.keys;
-    KeyCentsTable tab{low, {}};
-    tab.cents.reserve(size_t(nKeys));
-    for (int k = 0; k < nKeys; ++k)
-      tab.cents.push_back(d.key[k].f1 > 0 ? float(1200 * std::log2(d.key[k].f1 / 440) - 100 * (k + low - 69)) : 0.0f);
-    std::lock_guard<std::mutex> lock(gKeyCentsMu);
-    gKeyCents[inst.name] = std::move(tab);
-  }
+  pianoKeyTable(inst, d);
   // (a diagnostic, any piano's, the dulcimer's and the harpsichord's: 1 the keys' strings and hammers around the grand's
   // break, 2 every key's)
   if (const int dump = int(knob("PJ_PIANO_DUMPKEYS", 0)); dump != 0)

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "drumkit.h"  // (kMaxPlanBeats)
 #include "knob.h"
 
 namespace pajupilli {
@@ -61,43 +62,58 @@ Reading read(const DrumGateInput& in) {
     quiet += s[i].velocity < ghost;
     drag += i > 0 && (s[i].beat - s[i - 1].beat) * sec < 0.070;
   }
-  const int nw = int(s.back().beat / 16) + 1;
+  // The windows begin with the snare, at the start of its first group of four quarters, and a stroke a little early on a
+  // window's first quarter is that window's. PJ_SNARE_GATE_GRID 1: from the piece's start, such a stroke lost, a
+  // window the snare enters or leaves in counted against it, as before.
+  static const bool kGrid = knob("PJ_SNARE_GATE_GRID", 0) > 0;
+  constexpr double kNear = 0.13;  // (this near a quarter: on it)
+  const double base = kGrid ? 0 : 4 * std::floor((s.front().beat + kNear) / 4);
+  const auto windowOf = [&](double beat) { return std::max(0, kGrid ? int(beat / 16) : int(std::floor((beat - base + kNear) / 16))); };
+  const int nw = windowOf(s.back().beat) + 1;
   std::vector<std::vector<size_t>> win(nw);
-  for (size_t i = 0; i < s.size(); ++i) win[std::max(0, int(s[i].beat / 16))].push_back(i);
+  for (size_t i = 0; i < s.size(); ++i) win[size_t(windowOf(s[i].beat))].push_back(i);
   for (int w = 0; w < nw; ++w) {
     if (win[w].empty()) continue;
+    const double start = base + 16.0 * w;
+    // (where the snare stops, the window ends with its last group of four; under eight quarters it says nothing)
+    int len = 16;
+    if (!kGrid && (w + 1 == nw || win[w + 1].empty())) {
+      len = std::clamp(4 * (int(std::floor((s[win[w].back()].beat - start + kNear) / 4)) + 1), 4, 16);
+      if (len < 8 && r.active > 0) continue;
+    }
     ++r.active;  // (every window with a stroke: one of one or two is no backbeat, and counts against it)
     if (win[w].size() < 3) continue;
     int bestCover = 0, bestClass = 0, bestMod = 2;
     for (int mod : {2, 4}) {
+      if (!kGrid && mod == 4 && bestCover >= 70) break;  // (two of every four already: two strokes missing do not make it half time)
       for (int c = 0; c < mod; ++c) {
         bool hit[16] = {};
         for (size_t i : win[w]) {
-          const double b = s[i].beat - 16.0 * w;
+          const double b = s[i].beat - start;
           const int q = int(std::lround(b));
-          if (q >= 0 && q < 16 && std::fabs(b - q) < 0.13 && q % mod == c && s[i].velocity >= strong) hit[q] = true;
+          if (q >= 0 && q < len && std::fabs(b - q) < kNear && q % mod == c && s[i].velocity >= strong) hit[q] = true;
         }
         // (... less the share of the window's other quarters struck as hard: a snare on every quarter is no backbeat)
         bool other[16] = {};
         for (size_t i : win[w]) {
-          const double b = s[i].beat - 16.0 * w;
+          const double b = s[i].beat - start;
           const int q = int(std::lround(b));
-          if (q >= 0 && q < 16 && std::fabs(b - q) < 0.13 && q % mod != c && s[i].velocity >= strong) other[q] = true;
+          if (q >= 0 && q < len && std::fabs(b - q) < kNear && q % mod != c && s[i].velocity >= strong) other[q] = true;
         }
         int cover = 0, off = 0;
         for (bool h : hit) cover += h;
         for (bool h : other) off += h;
-        const int slots = 16 / mod;
-        const int pc = 100 * cover / slots - (2 * off > 16 - slots ? 100 * off / (16 - slots) : 0);  // (half of them or fewer: fills)
+        const int slots = len / mod;
+        const int pc = 100 * cover / slots - (2 * off > len - slots ? 100 * off / (len - slots) : 0);  // (half of them or fewer: fills)
         if (pc > bestCover + (mod == 4 ? 20 : 0)) { bestCover = pc; bestClass = c; bestMod = mod; }
       }
     }
     if (bestCover < 70) continue;
     ++r.backbeat;
     for (size_t i : win[w]) {
-      const double b = s[i].beat - 16.0 * w;
+      const double b = s[i].beat - start;
       const int q = int(std::lround(b));
-      if (std::fabs(b - q) < 0.13 && q % bestMod == bestClass) { ++on; loud.push_back(s[i].velocity); }
+      if (std::fabs(b - q) < kNear && q % bestMod == bestClass) { ++on; loud.push_back(s[i].velocity); }
     }
   }
   r.vel = median(loud);
@@ -136,6 +152,10 @@ std::string planDrumGates(const DrumGateInput& in) {
   static const int kMode = int(knob("PJ_SNARE_GATE", 1)), kTomMode = int(knob("PJ_TOM_GATE", 0));
   gGates = Gates();
   DrumGate& g = gGates.snare;
+  // (a broken file's delta times: no tables so long, no cast out of range)
+  for (const std::vector<DrumStroke>* v : {&in.snare, &in.toms})
+    for (const DrumStroke& x : *v)
+      if (!(std::fabs(x.beat) < kMaxPlanBeats)) return "  (the drums' gates: not planned, a stroke at a beat past any piece's)\n";
   g.range = knob("PJ_SNARE_GATE_RANGE", g.range);
   g.body = knob("PJ_SNARE_GATE_BODY", g.body);
   g.thresh = knob("PJ_SNARE_GATE_THRESH", g.thresh);
@@ -242,7 +262,7 @@ std::string planDrumGates(const DrumGateInput& in) {
   tomNo(tQuiet > 0.25 * nt, "quiet strokes among them");
   const bool tOn = kTomMode >= 2 ? !in.brushes : kTomMode == 1 && tno.empty();
   static const int kClose = int(knob("PJ_TOM_CLOSE", 1));
-  gGates.close = kClose >= 2 ? !in.brushes : kClose == 1 && tno.empty();
+  gGates.close = !tOn && (kClose >= 2 ? !in.brushes : kClose == 1 && tno.empty());  // (one or the other: a gated tom is not voiced close too)
   const double longer = in.ballad || in.bpm < 80 ? 1.33 : 1.0;
   for (int i = 0; i < 6; ++i) {
     DrumGate& q = gGates.tom[i];
@@ -257,7 +277,7 @@ std::string planDrumGates(const DrumGateInput& in) {
     q.lo = s.lo;
     q.hi = s.hi;
     q.decay = 0.025;
-    if (gGates.close && !tOn) {  // (close-miked: little of the room, and that shut soon)
+    if (gGates.close) {  // (close-miked: little of the room, and that shut soon)
       q.on = true;
       q.close = false;
       q.body = knob("PJ_TOM_CLOSE_ROOM", -9);
@@ -268,7 +288,7 @@ std::string planDrumGates(const DrumGateInput& in) {
   }
   std::snprintf(b, sizeof b, "  (the toms: %s%s%s (%d strokes, median velocity %.0f, %.0f %% quiet, busy in %d of %d windows with them)",
                 tno.empty() ? (tOn ? "gated" : gGates.close ? "close-miked" : "open") : "open: ", tno.c_str(),
-                tOn && !tno.empty() ? ", PJ_TOM_GATE=2: gated" : "", nt, tMed,
+                tOn && !tno.empty() ? ", PJ_TOM_GATE=2: gated" : gGates.close && !tno.empty() ? ", PJ_TOM_CLOSE=2: close-miked" : "", nt, tMed,
                 100.0 * tQuiet / nt, busy, with);
   say += b;
   if (tOn) {
@@ -277,7 +297,7 @@ std::string planDrumGates(const DrumGateInput& in) {
                   1000 * gGates.tom[5].release);
     say += b;
   }
-  if (gGates.close) say += tOn ? "; close-miked" : "; little of the room, shut after each";
+  if (gGates.close) say += "; little of the room, shut after each";
   say += ")\n";
   return say;
 }

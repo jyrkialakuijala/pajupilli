@@ -411,6 +411,13 @@ void BassLinePlayer::play() {
       best = p.string;
       join = (p.how == BassStroke::kSlur || p.how == BassStroke::kSlide) && last_ == best && held_[best] && joins_[best] && midi - kOpen[best] != lastFret_;
     }
+    // (a planned slur of a jazz or blues line: on the string that sounds, or it is no slur. PJ_EBASS_SLURSTRING 0: where the
+    // hand's rule put it, mostly plucked on another, as before)
+    static const bool kSlurString = knob("PJ_EBASS_SLURSTRING", 1) > 0;
+    const BassOrn* orn = asked_.size() == 1 ? ornNow(a.midi) : nullptr;  // (a planned ornament, a line's note only)
+    if (const int f = last_ >= 0 ? midi - kOpen[last_] : -1; kSlurString && !join && orn && orn->kind == BassOrn::kSlur && f >= 0 && f <= g.frets() &&
+        held_[last_] && lastFret_ >= 0 && f != lastFret_ && std::abs(f - lastFret_) <= 2 && sinceNote_ < 0.6)
+      best = last_;
     if (best < 0) {
       if (++unplayed_ == 1) say(stderr, "%s: key %d not played: no string free for it beside the notes it came with\n", inst_.name, a.midi);
       continue;
@@ -431,8 +438,6 @@ void BassLinePlayer::play() {
     }
     if (glide_[best].on) g.rub(best, 0, 0);  // (a slide cut short: the finger off the winding)
     glide_[best].on = false;
-    // (a planned ornament, a line's note only)
-    const BassOrn* orn = asked_.size() == 1 ? ornNow(a.midi) : nullptr;
     moves_.clear();
     if (orn && orn->kind == BassOrn::kSlur && last_ == best && lastFret_ >= 0 && std::abs(fret - lastFret_) <= 2 && sinceNote_ < 0.6) {
       // The left hand alone: the fret changed under the ringing string, a light tug of the finger.
@@ -554,7 +559,12 @@ void BassLinePlayer::render(float* out, int n) {
     // open string is bent too where the file bends it, though no finger is on it: the file's pitch comes first. Until
     // 2026-12-20 it stayed at its own.)
     const double wv = wheelVibCents(m / fs_);
-    if (last_ >= 0) g.bend(last_, 200 * roll_ + (lastFret_ > 0 ? wv : 0.0));
+    // (every string, a double stop's lower one too; the vibrato on each held fretted one. PJ_EBASS_BENDALL 0: the last
+    // struck alone, as before)
+    static const bool kAll = knob("PJ_EBASS_BENDALL", 1) > 0;
+    if (kAll)
+      for (int s = 0; s < n_; ++s) g.bend(s, 200 * roll_ + ((s == last_ ? lastFret_ > 0 : held_[s] && pos(s) >= 1) ? wv : 0.0));
+    else if (last_ >= 0) g.bend(last_, 200 * roll_ + (lastFret_ > 0 ? wv : 0.0));
     m_.process(out + i, m);
   }
   blowing_ = !g.asleep();
@@ -616,7 +626,22 @@ void PickBassPlayer::retuned() {
 void PickBassPlayer::begin(int /*count*/) {
   // One stroke for what comes together (a double stop is one sweep): down; up after a down when
   // the notes come within 0.3 s (alternate picking), unless downstrokes only.
-  up_ = !downOnly_ && !up_ && sinceNote_ < 0.3;
+  // In a file, by the beat: in a line with sixteenths down on the eighths and up between them, in one of eighths up on
+  // the offbeat ones, so a gallop's down strokes stay on the beat. Off that grid (triplets, swing), and live, in turn.
+  // PJ_PICK_BYBEAT 0: in turn always, as before.
+  static const bool kByBeat = knob("PJ_PICK_BYBEAT", 1) > 0;
+  const SongClock& clk = SongClock::get();
+  bool up = !up_;
+  if (kByBeat && clk.playing && clk.valid && std::isfinite(clk.beat)) {
+    const double q = clk.beat * 4, near16 = std::round(q);
+    if (std::fabs(q - near16) < 0.4) {
+      const long i = std::lround(near16);
+      if (i & 1) sixteenthAt_ = clk.beat;
+      const bool sixteenths = clk.beat >= sixteenthAt_ && clk.beat - sixteenthAt_ < 2;
+      if (std::fabs(q - near16) < 0.2) up = sixteenths ? i & 1 : (i / 2) & 1;
+    }
+  }
+  up_ = !downOnly_ && up && sinceNote_ < 0.3;
 }
 
 void PickBassPlayer::strike(int s, int fret, const Asked& a) {
@@ -723,7 +748,11 @@ void SlapBassPlayer::decide(size_t k) {
   const double gap = p.t - lastT_;
   // A ghost: soft, and short (if seen: its release or the next key within 90 ms).
   const bool shortNote = (dur >= 0 && dur < 0.09) || (dur < 0 && next >= 0 && next < 0.09);
-  const bool ghost = prog_ == 2 ? v < ghostV_ && (dur < 0 || dur < 0.12) : v < ghostV_ || (v < ghostV_ + 15 && shortNote);
+  // (A key not seen let go within the time the player sees ahead is held: no ghost, however soft. PJ_SLAP_SOFTHELD 0: a
+  // note under PJ_SLAP_GHOST a ghost at any length, as before.)
+  static const bool kHeld = knob("PJ_SLAP_SOFTHELD", 1) > 0;
+  const bool heldOn = kHeld && (dur >= 0.12 || (dur < 0 && wait_ >= 0.05 && !(next >= 0 && next < 0.12)));
+  const bool ghost = heldOn ? false : prog_ == 2 ? v < ghostV_ && (dur < 0 || dur < 0.12) : v < ghostV_ || (v < ghostV_ + 15 && shortNote);
   // A pop wanted? GM 37: a leap up from the last thumbed note (9-16 semitones within 1 s), an
   // accented high note, the top of a double stop. GM 38: everything from D2 up, except a note a
   // pop a tenth or an octave up comes straight after (that one is the thumb's).

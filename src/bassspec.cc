@@ -120,7 +120,7 @@ GuitarSpec splitCoilBass() {
 //     frequency), the hand's swing x 1 / r on it (its energy the same).
 //   - The five-string's B0 (a .130 in a 45-130 set, at 34 in. as the two-pickup bass's five-string is): its mass per length as
 //     the E's x (130 / 100)^2, so 147 N at 30.87 Hz (33 lb; a 35 in. neck would give it 155: left as open); its inharmonicity
-//     4.2e-4 [E] (the four's own B fall from string to string about d^2.9 / T, not the plain core's d^4 / T: E -> B x2.1); its
+//     3.0e-4 (research/bass_section.md: Kemp's measured .132 B string; the four's own trend, d^2.9 / T, gave 4.2e-4); its
 //     internal damping eta 0.0013 [E] (the E's 0.001, the A's 0.00055: heavier wound strings lose more); loss1 by its
 //     frequency as the others'; its steel under the pickups (d^2)^0.8; its pole pieces a little further off (+0.1 mm, the
 //     neck's relief and the radius) and its height over the 17th fret +0.1 mm; under the split coil's E/A half.
@@ -163,7 +163,7 @@ GuitarSpec bassRetuned(const GuitarSpec& spec, const BassTuning& t, bool stretch
     GuitarString& b = g.str[0];
     b.f0 = fB;
     b.tension = e.tension * mu * rf * rf;
-    b.B = e.B * 2.1;
+    b.B = e.B * knob("PJ_BASS_LOWB", 1.5);  // (3.0e-4; 2.1: 4.2e-4, by the other strings' trend, before 2026-12-22)
     b.loss0 = std::max(0.0, e.loss0 + lossT * M_PI * (0.0013 * fB - kEtaE * e.f0));
     b.loss1 = e.loss1 * std::pow(rf, g.lossExp[1]);
     g.steel[0] = g.steel[1] * std::pow(1.3 * 1.3, 0.8);

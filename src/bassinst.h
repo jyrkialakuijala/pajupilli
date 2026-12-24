@@ -380,6 +380,8 @@ class BowPlayer : public BassPlayer {
   // (setLevelRide: the ride as a ratio of the velocity now; each string's at its note's start; the bow's own fall of level
   // for a ride, measured: rideDrop)
   double rideR_ = 1, rideV0_[4] = {1, 1, 1, 1}, rideDb_ = 0;  // (rideDb_: the ride as last set, dB)
+  int rawVel_ = 0;  // (the last key's velocity before the ride; 0: none yet)
+  double ridePlayed() const;
   void bowOff(int s, double secs);
   void pluckTook(int st, int midi, int semis, int velocity);
   void turnBow();
@@ -517,6 +519,7 @@ class BowPlayer : public BassPlayer {
   double landed_[4] = {};  // (each string's landing this stroke, s: the ear waits it out, PJ_SLIP_EAR_LAND)
   int shape_[4] = {};
   double shapeLen_[4] = {};
+  double shapeEnd_[4] = {};  // (when its ease at the end is over: the stroke's end, s from its start)
   double sinceOff_ = 1e9, lastOwn_ = -1;
   int legno_ = 0;
   int hist_[2] = {-1, -1};

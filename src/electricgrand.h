@@ -99,6 +99,12 @@ class ElectricGrandPlayer : public Performer {
   // The sustain pedal as the grand's, its half pedal included (PianoPlayer::halfPedal; PJ_CP_HALFPEDAL, 1; 0: a
   // switch at 64, as before): the same grand action's dampers on a rail, lifted by the pedal's rod.
   void sustainPedal(int cc) override;
+  // (the director's vibrato is a hand's or a breath's: not the panel's tremolo, which reads the same two)
+  void direct(const Cue& c) override {
+    const double depth = vibDepth_, rate = vibRate_;
+    Performer::direct(c);
+    vibDepth_ = depth, vibRate_ = rate;
+  }
   void seed(unsigned) override {}  // (its draws are the model's: ElectricGrandModel::seed)
 
  private:

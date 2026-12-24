@@ -22,6 +22,8 @@
 
 #include "freereed.h"
 #include "performer.h"
+#include "rng.h"
+#include "streams.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -49,6 +51,8 @@ class HarmoniumModel : public Tube {
   // The feet's tremolo (a file's mod wheel, 0..1): the treading made deliberately uneven, faster and deeper
   // (research/reed_organ.md 8.3, "CC1: the treading tremolo depth"; Karg-Elert's tremolo by the feet).
   void setTremolo(double w) { tremW_ = w; }
+  void seedFeet(unsigned s) { feet_.reseed(streamSeed(Stream::kHarmoniumFeet, s)); if (s) tread_ = feet_.unit(); }
+  bool expression() const { return expression_; }
   double wind() const { return pL_; }
   double halfWind(int h) const { return pH_[h & 1]; }
   bool asleep() const { return active_.empty(); }
@@ -64,6 +68,8 @@ class HarmoniumModel : public Tube {
     std::vector<double> kick;     // per reed: the hammer's start (m/s at full velocity; 0: none)
     std::vector<double> area;     // per reed: its own pallet's area (m^2)
     double open = 0, speed = 250;
+    double again = 0;             // (s left of the pallet's shutting before it is struck again)
+    int againVel = 0;
     bool down = false;
     int half = 0;                 // (0 bass, 1 treble: its chamber)
     float pan = 0;
@@ -72,6 +78,7 @@ class HarmoniumModel : public Tube {
     double tickAmp = 0, tickLen = 0, tickPos = 1e9;
     float voice = 1;  // (the reeds' voicing: their sound's gain, -play's key level)
   };
+  void hammer(Key& k, int velocity);
   void controlStep() override {}
   float sample() override;
   std::vector<Key> keys_;
@@ -80,10 +87,14 @@ class HarmoniumModel : public Tube {
   bool expression_;
   double feetP_ = 0, feetTau_ = 0.05, pL_ = 0, use_ = 0, tread_ = 0, tremW_ = 0, tremNow_ = 0, useAvg_ = 0;
   double set_[2] = {1e9, 1e9}, pH_[2] = {0, 0};
+  Rng feet_{streamSeed(Stream::kHarmoniumFeet)};  // (the strokes' unevenness)
+  double strokeW_[2][2] = {{0, 0}, {0, 0}}, strokeLen_ = 1, strokeDepth_ = 1;
+  bool leftFoot_ = false;
   int forte_ = 0;            // the forte lids: 0 shut, 1 expressif (lifted by the wind), 2 fixe (open)
   bool metaphone_ = false;   // the shutters under the lids closed
   double lid_[2] = {0, 0}, meta_[2] = {0, 0}, aLid_ = 0, aMeta_ = 0;
   long dbgN_ = 0;
+  double sFront_ = 0, sFront2_ = 0, sBack1_ = 0, sBack2_ = 0, sMeta_[2] = {0, 0};  // (the side's own way out)
   double front_ = 0, front2_ = 0, back1_ = 0, back2_ = 0, aFront_, aBack_;
   HalfBand downM_, downS_;
   float last_ = 0;
@@ -103,10 +114,13 @@ class HarmoniumPlayer : public Performer {
   void voiceKey(int midi, double db) override { m_.voiceKey(midi, db); }
   // CC 2: the feet themselves, in place of the keys' velocity, from the first one on.
   bool breathController(double x) override;
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { m_.seedFeet(s); }
+  // The file's CC 11 (0 .. 1): the share of the keys' asking the feet tread.
+  void setSwell(double x) { swell_ = std::clamp(x, 0.0, 1.0); }
 
  private:
   double pressure(int velocity) const;
+  double swell_ = 1, rest_ = 1e9;  // (setSwell; s since the last key was let go)
   double feetCtl_ = -1;  // (CC 2, 0..1; < 0: none sent, the keys' velocity and pressure)
   HarmoniumModel& m_;
   bool down_[128] = {}, sustained_[128] = {};

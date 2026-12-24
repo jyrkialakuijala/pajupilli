@@ -381,6 +381,10 @@ float ClaviModel::sample() {
             s.tipRe = s.tipAmp;
             s.tipIm = 0;
             s.tipLeft = int(0.0024 / dt_);
+            // (the end's speed starts at once with it: the step's own push on the string's modes. PJ_CLAV_TIPSTEP 0: left
+            // out, the bass strings' fundamentals swung by the missing push, as before)
+            static const bool kStep = knob("PJ_CLAV_TIPSTEP", 1) > 0;
+            if (kStep) udd += M_PI / 0.0006 * s.tipAmp / dt_;
           }
           for (int r = 0; r < kKnock; ++r) kim_[r] -= kKnockAmt * 5e-5 * kKnockW[r] * s.speed;  // (~10 dB under a loud E6 in its first 60 ms)
         }
@@ -589,7 +593,7 @@ float ClaviModel::sample() {
   return finish(last_);
 }
 
-ClaviPlayer::ClaviPlayer(ClaviModel& m) : Performer(m), m_(m) {}
+ClaviPlayer::ClaviPlayer(ClaviModel& m) : Performer(m), m_(m) { std::fill(offAt_, offAt_ + ClaviModel::kKeys, -1e9); }
 
 // A key outside the clavi's F1 .. E6 played an octave (or two) in, as a player does with a part
 // written for a wider keyboard (PJ_CLAV_FOLD; 0: dropped, as before 2026-12-05: a General MIDI
@@ -602,6 +606,12 @@ static int clavFold(int midi) {
   return midi;
 }
 
+// The director's accent is in the key's velocity already: not again as a harder touch (PJ_CLAV_ACCTWICE 1: both, as before).
+static bool accentTwice() {
+  static const bool k = knob("PJ_CLAV_ACCTWICE", 0) > 0;
+  return k;
+}
+
 void ClaviPlayer::noteOn(int midi, int velocity) {
   midi = clavFold(midi);
   const int key = midi - ClaviModel::kLowest;
@@ -610,13 +620,19 @@ void ClaviPlayer::noteOn(int midi, int velocity) {
   keyDown_[key] = true;
   note_ = midi;
   blowing_ = true;
-  // The key's speed at the tip: 0.3 (pp) .. 1.5 m/s (ff), a harder touch faster.
-  const double v = (0.3 + 1.2 * (velocity - 1) / 126.0) * hardness_ * (0.5 + dyn_);
+  // The key's speed at the tip: 0.3 (pp) .. 1.5 m/s (ff), a harder touch faster; no two strokes alike (+-4 %,
+  // PJ_CLAV_TOUCH; 0: each the same, as before).
+  static const double kTouch = knob("PJ_CLAV_TOUCH", 0.04);
+  const double v = (0.3 + 1.2 * (velocity - 1) / 126.0) * (cued_ && !accentTwice() ? 1.0 : hardness_) * (0.5 + dyn_) *
+                   (1 + kTouch * std::clamp(0.6 * (rng_.sym() + rng_.sym()), -1.0, 1.0));
   // (a key the hold keeps down, struck again (a file's sustain pedal on the clavinet): the tangent
   // leaves the string and comes down anew 15 ms later, the string ringing on under the new stroke.
   // Struck at once it doubled the tangent's bend; left down it was silent)
-  if (hold_ && m_.down(key)) {
-    m_.release(key);
+  // (or a key repeated with no gap: let go in this same moment, or not yet. PJ_CLAV_REPEAT 0: only under the hold, the
+  // rest struck at once, as before)
+  static const bool kRepeat = knob("PJ_CLAV_REPEAT", 1) > 0;
+  if (m_.down(key) ? hold_ || kRepeat : kRepeat && clock_ - offAt_[key] < 0.002) {
+    if (m_.down(key)) m_.release(key);
     again_[key] = 0.015;
     againSpeed_[key] = v;
     return;
@@ -630,7 +646,7 @@ void ClaviPlayer::noteOff(int midi) {
   const int key = midi - ClaviModel::kLowest;
   if (key < 0 || key >= ClaviModel::kKeys) return;
   keyDown_[key] = false;
-  if (!hold_) m_.release(key);
+  if (!hold_) m_.release(key), offAt_[key] = clock_;
 }
 
 void ClaviPlayer::setHold(bool h) {
@@ -661,6 +677,7 @@ void ClaviPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    clock_ += m / fs_;
     for (int k = 0; k < ClaviModel::kKeys; ++k)
       if (again_[k] > 0 && (again_[k] -= m / fs_) <= 0) {
         again_[k] = 0;
@@ -670,10 +687,22 @@ void ClaviPlayer::render(float* out, int n) {
     m_.setTone(kTone >= 0 ? int(kTone) : kOrder[int(x * 7)]);
     m_.setPickup(kPick >= 0 ? int(kPick) : std::min(3, int(std::clamp(air_, 0.0, 0.999) * 4)));
     static const bool kCcMute = knob("PJ_CLAV_CC_MUTE", 1) > 0;
-    m_.setMute(kMute > 0 ? kMute : kCcMute ? muteCtl_ : 0.0);
-    m_.setPressure(kPress >= 0 ? kPress : kBend * std::clamp(2 * breathCtl_, 0.0, 1.0));
-    m_.setWah(kWah >= 0 ? kWah : std::fabs(roll_) > 0.05 ? 0.5 * (roll_ + 1) : -1);
-    m_.setEnvelope(kEnv >= 0 ? kEnv : std::clamp((vibDepth_ - 0.06) / 0.09, 0.0, 1.0));
+    // (the director's mute cue, a thin quiet phrase: the slider part of the way in. PJ_CLAV_CUEMUTE 0: not)
+    static const double kCueMuteAmt = knob("PJ_CLAV_CUEMUTE", 0.4);
+    const double cueMute = cued_ && cue_.v[kCueMute] > 0.5f ? kCueMuteAmt : 0.0;
+    m_.setMute(kMute > 0 ? kMute : std::max(cueMute, kCcMute ? muteCtl_ : 0.0));
+    // (the mod wheel: the finger leaning on its key and easing, 5.2 times a second, sharp only, as the instrument allows, to
+    // 0.8 of the pressing's most. PJ_CLAV_MODWHEEL 0: nothing, as before)
+    static const bool kModLean = knob("PJ_CLAV_MODWHEEL", 1) > 0;
+    const double wheel = kModLean ? std::max(modWheel_, flutter_) : 0.0;
+    leanAt_ = wheel > 0.02 ? leanAt_ + 5.2 * m / fs_ : 0.0;
+    leanAt_ -= std::floor(leanAt_);
+    const double lean = wheel > 0.02 ? 0.8 * wheel * 0.5 * (1 - std::cos(2 * M_PI * leanAt_)) : 0.0;
+    m_.setPressure(kPress >= 0 ? kPress : kBend * std::clamp(2 * breathCtl_ + lean, 0.0, 1.0));
+    // (in while the pedal is off the centre, and for 0.4 s as it passes it: no hole in a rock from heel to toe)
+    wahLeft_ = std::fabs(roll_) > 0.05 ? 0.4 : std::max(0.0, wahLeft_ - m / fs_);
+    m_.setWah(kWah >= 0 ? kWah : wahLeft_ > 0 ? 0.5 * (roll_ + 1) : -1);
+    m_.setEnvelope(kEnv >= 0 ? kEnv : cued_ ? 0.0 : std::clamp((vibDepth_ - 0.06) / 0.09, 0.0, 1.0));  // (K4's: the director's vibrato writes there too)
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

@@ -132,11 +132,17 @@ class ClaviPlayer : public Performer {
   void setHold(bool h) override;
   // CC 67 (soft pedal) / MusicXML mute slides the mechanical yarn mute bar (0..1; PJ_CLAV_CC_MUTE).
   void setMute(double x) override { muteCtl_ = std::clamp(x, 0.0, 1.0); }
-  void seed(unsigned) override {}
+  void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kClaviPlayer, s)); }
+  // CC 74: the tone rockers, dark to bright (K2's walk; 64 the usual Medium+Treble).
+  void soundController(int cc, int v) override { if (cc == 74) setBrightness(v <= 64 ? 0.3 + 0.7 * v / 64.0 : 1.0 + 1.5 * (v - 64) / 63.0); }
 
  private:
   ClaviModel& m_;
   double muteCtl_ = 0;
+  Rng rng_{streamSeed(Stream::kClaviPlayer)};
+  double wahLeft_ = 0;  // (s the wah stays in as the pedal passes the wheel's centre)
+  double leanAt_ = 0;   // (the mod wheel's lean on the held keys: its phase, turns)
+  double clock_ = 0, offAt_[ClaviModel::kKeys] = {};  // (s; each key's last release)
   bool keyDown_[ClaviModel::kKeys] = {};
   // (a key the hold keeps down, struck again: the tangent let go, the new stroke this much later, s;
   // its speed)

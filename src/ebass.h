@@ -231,6 +231,7 @@ class PickBassPlayer : public BassLinePlayer {
   void retuned() override;
   int touchKind(int) const override { return BassTouch::kPick; }
   bool up_ = false, downOnly_ = false;
+  double sixteenthAt_ = -1e9;  // (the beat of the line's last note on an odd sixteenth)
   double place_ = 0.10, kp_ = 6000, slip_ = 0.00015, mute_ = 0, felt_ = 0, upGain_ = 1.3, pushPp_ = 0.012, pushFf_ = 0.003, velExp_ = 1.8;
 };
 

@@ -19,7 +19,10 @@ bool near(const std::vector<double>& v, double t, double w) {
 
 }  // namespace
 
-std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, std::string* summary) {
+std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, std::string* summary,
+                                       double barBeats, bool compound) {
+  // (PJ_COWBELL_METER 0: every bar four quarters from the song's start, as before)
+  if (barBeats < 0.5 || knob("PJ_COWBELL_METER", 1) <= 0) barBeats = 4, compound = false;
   std::vector<int> idx;
   for (int i = 0; i < int(notes.size()); ++i)
     if (notes[i].drum && notes[i].key == 56) idx.push_back(i);
@@ -87,6 +90,31 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
   const bool triplets = trip > 0.3 * n;
   const bool transcription = flat && offGrid > 0.35 * n;
 
+  // Two notes within 25 ms: a doubled note is played once, the louder of the two (of equals the first); a softer note
+  // before a louder one, where the velocities say something, is a flam's grace, and both are played.
+  std::vector<char> drop(n, 0), grace(n, 0);
+  for (int j = 1, last = 0; j < n; ++j) {
+    const double d = notes[idx[j]].t - notes[idx[last]].t;
+    if (d < 0.025) {
+      if (!flat && !transcription && d >= 0.005 && out[j].velocity > out[last].velocity) grace[last] = 1;
+      else if (out[j].velocity > out[last].velocity) drop[last] = 1;
+      else { drop[j] = 1; continue; }
+    }
+    last = j;
+  }
+  // A transcription's isolated note (fewer than three others within four bars): off the beat it is likely misheard, skipped.
+  std::vector<char> lone(n, 0);
+  if (transcription)
+    for (int j = 0; j < n; ++j) {
+      int around = 0;
+      for (int k = 0; k < n; ++k) around += k != j && std::fabs(beat[k] - beat[j]) < 16;
+      if (around < 3) lone[j] = 1, drop[j] |= std::fabs(ph[j] - std::round(ph[j])) > 0.08;
+    }
+  auto played = [&](int j, int way) {  // (the next stroke really played either way, a grace no stroke of its own; n or -1: none)
+    for (j += way; j >= 0 && j < n && (drop[j] || grace[j]);) j += way;
+    return j;
+  };
+
   // Each note's weight as an accent (S): its place in the bar (4/4 from the
   // song's start), what it lands with, the file's velocity.
   std::vector<double> S(n);
@@ -97,15 +125,36 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
     int g = int(std::lround(ph[j] * div));
     const long b = long(std::floor(beat[j])) + (g == div);
     g %= div;
-    beatInBar[j] = int(((b % 4) + 4) % 4);
+    // (the quarter's place in its bar: `inBar` quarters after the bar line)
+    const double inBar = b - std::floor((b + 1e-6) / barBeats) * barBeats;
+    beatInBar[j] = int(std::lround(inBar));
     sub[j] = triplets ? (g == 0 ? 0 : g == 2 ? 2 : 1) : g;
     static const double kBeat[4] = {1.0, 0.6, 0.85, 0.6};
-    double w = sub[j] == 0 ? kBeat[beatInBar[j]] : sub[j] == 2 ? 0.4 : 0.2;
+    double w = sub[j] == 0 ? barBeats == 4 ? kBeat[beatInBar[j] & 3] : beatInBar[j] == 0 ? 1.0 : 0.6 : sub[j] == 2 ? 0.4 : 0.2;
+    if (compound && !triplets) {  // (6/8, 9/8, 12/8: the dotted quarters the beats, the eighths between them light)
+      const double at = beat[j] - std::floor((beat[j] + 0.06) / barBeats) * barBeats, e = at * 2, near8 = std::round(e);
+      const long i8 = long(near8);
+      w = std::fabs(e - near8) > 0.12 ? 0.2 : i8 == 0 ? 1.0 : i8 % 3 == 0 ? 0.8 : 0.4;
+    }
     if (transcription) w = 0.5;  // (the file's grid is not the music's)
     if (latin && near(clave, t, 0.03)) w += 0.35;
     if (near(kick, t, 0.03)) w += 0.2;
-    if (j == 0 || notes[idx[j]].t - notes[idx[j - 1]].t > 0.9 * bl) w += 0.15;  // the first after a gap
-    if (!flat) w += 0.35 * std::clamp((out[j].velocity - mean) / std::max(8.0, sd), -2.0, 2.0);
+    if (const int p = played(j, -1); p < 0 || t - notes[idx[p]].t > 0.9 * bl) w += 0.15;  // the first after a gap
+    if (!flat) {
+      // (an accent against the bell's own strokes within two bars either side, not the whole song's mean: a loud
+      // section is a level, not an accent on every stroke. PJ_COWBELL_LOCALMEAN 0: the song's, as before)
+      static const bool kLocal = knob("PJ_COWBELL_LOCALMEAN", 1) > 0;
+      double m1 = mean, s1 = sd;
+      if (kLocal) {
+        double a = 0, a2 = 0;
+        int c = 0;
+        const double reach = 2 * barBeats;
+        for (int k = 0; k < n; ++k)
+          if (!drop[k] && std::fabs(beat[k] - beat[j]) <= reach) a += out[k].velocity, a2 += double(out[k].velocity) * out[k].velocity, ++c;
+        if (c >= 4) m1 = a / c, s1 = std::sqrt(std::max(0.0, a2 / c - m1 * m1));
+      }
+      w += 0.35 * std::clamp((out[j].velocity - m1) / std::max(8.0, s1), -2.0, 2.0);
+    }
     S[j] = w;
   }
 
@@ -118,18 +167,29 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
     return c >= 3 ? sum / c : 90.0;
   };
 
+  // (the band's usual level about the bell's strokes: their median)
+  double usual = 90;
+  {
+    std::vector<double> bv;
+    for (int j = 0; j < n; ++j)
+      if (!drop[j]) bv.push_back(bandVel(notes[idx[j]].t));
+    if (!bv.empty()) {
+      std::nth_element(bv.begin(), bv.begin() + bv.size() / 2, bv.end());
+      usual = bv[bv.size() / 2];
+    }
+  }
+
   int count[4] = {}, muted = 0, skipped = 0, rings = 0;
   for (int j = 0; j < n; ++j) {
     const double t = notes[idx[j]].t, bl = beatLen(t);
     CowbellStroke& o = out[j];
-    // (a doubled note: played once)
-    if (j > 0 && t - notes[idx[j - 1]].t < 0.025) { o.skip = true; ++skipped; continue; }
+    if (drop[j]) { o.skip = true; ++skipped; continue; }
     // Ranked among the notes of its bar (a transcription: of two beats either side).
     double lower = 0;
     int others = 0;
-    const double b0 = transcription ? beat[j] - 2 : std::floor((beat[j] + 0.125) / 4) * 4, b1 = transcription ? beat[j] + 2 : b0 + 4;
+    const double b0 = transcription ? beat[j] - 2 : std::floor((beat[j] + 0.125) / barBeats) * barBeats, b1 = transcription ? beat[j] + 2 : b0 + barBeats;
     for (int k = 0; k < n; ++k) {
-      if (k == j || beat[k] < b0 - 0.125 || beat[k] >= b1 - 0.125) continue;
+      if (k == j || drop[k] || grace[k] || beat[k] < b0 - 0.125 || beat[k] >= b1 - 0.125) continue;
       ++others;
       lower += S[k] < S[j] - 1e-6 ? 1 : S[k] <= S[j] + 1e-6 ? 0.5 : 0;
     }
@@ -140,33 +200,27 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
     // A rock or funk groove: on the snare's backbeat the bell locks with it, softer and nearer the crown.
     const bool onSnare = backbeat && !latin && near(snare, t, 0.03);
     if (onSnare) place = std::min(3, place + 1);
-    // A transcription's isolated note (fewer than three others within four bars): off the beat
-    // it is likely misheard, skipped; on it, played soft on the body.
-    if (transcription) {
-      int around = 0;
-      for (int k = 0; k < n; ++k) around += k != j && std::fabs(beat[k] - beat[j]) < 16;
-      if (around < 3) {
-        const double d = std::fabs(ph[j] - std::round(ph[j]));
-        if (d > 0.08) { o.skip = true; ++skipped; continue; }
-        place = 2;
-        vel *= 0.7;
-      }
-    }
+    if (lone[j]) place = 2, vel *= 0.7;  // (on the beat: played soft on the body)
+    if (grace[j]) place = 2;              // (a flam's grace: light, on the body)
     // The hand: on a held bell the lower fingers press the face or lift off, a choice of its own
     // beside mouth or top (four tones: open or muted, mouth or top): open for an accent, or a
     // note with room to ring (a beat or more to the next); pressed for the in-between notes
     // that come quick (half a beat or less), so they do not smear; lightly between. A kit's
     // bell (mounted, taped inside) has no hand: a little muted off the mouth. The last
     // stroke before a rest rings.
-    const double gap = j + 1 < n ? (notes[idx[j + 1]].t - t) / bl : 99;
+    const int next = played(j, 1);
+    const double gap = grace[j] ? 0 : next < n ? (notes[idx[next]].t - t) / bl : 99;
     int mute;
-    if (latin) mute = score >= 0.72 || gap >= 1 ? 0 : gap <= 0.55 && score < 0.55 ? 2 : 1;
+    if (latin) mute = score >= 0.72 || gap >= 0.9 ? 0 : gap <= 0.55 && score < 0.55 ? 2 : 1;
     else mute = place >= 2 ? 1 : 0;
-    if (gap > 2) { mute = 0; ++rings; }
+    if (gap > 1.9) { mute = 0; ++rings; }  // (a tenth of a beat's room: a hand's timing, a sum's rounding)
     // The level: the file's own where it says something; else the stroke's role, near the band's.
     if (flat) {
       static const double kRole[4] = {1.0, 0.92, 0.85, 0.78};
-      vel = std::min(vel, bandVel(t) + 25) * kRole[place];
+      // (and with the band as it grows and falls, half its way. PJ_COWBELL_FOLLOW 0: only not over it, as before)
+      static const double kFollow = knob("PJ_COWBELL_FOLLOW", 0.5);
+      const double band = bandVel(t);
+      vel = std::min(vel + kFollow * (band - usual), band + 25) * kRole[place];
       if (place == 0 && sub[j] == 0 && beatInBar[j] == 0 && !transcription) vel *= 1.06;
       if (onSnare) vel *= 0.92;
     }

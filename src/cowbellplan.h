@@ -46,6 +46,8 @@ struct CowbellStroke {
 // For every drum-channel key 56 among `notes` (in their order): its stroke.
 // `notes` is the song's note-ons in time order (drumkit.h); summary: what the
 // player read and chose, to print.
-std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, std::string* summary);
+// barBeats: a bar's quarter notes (from the first time signature); compound: its beat a dotted one (6/8, 12/8).
+std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, std::string* summary,
+                                       double barBeats = 4, bool compound = false);
 
 }  // namespace pajupilli

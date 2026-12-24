@@ -392,7 +392,10 @@ void MetalPercPlayer::rollStroke() {
   rollSide_ ^= 1;
   // (adjacent inner faces near the top corner: u = 0.29 and 0.36, slight scatter, evened velocity)
   const double where = (rollSide_ ? 0.36 : 0.29) + 0.015 * (ur() - 0.5);
-  m_.strike(0.72 * speed(rollVel_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5)), where);
+  // (a roll the wheel began: its depth the roll's level, about 11 dB from its start to the top. PJ_TRI_ROLLDEPTH 0: one level)
+  static const bool kDepth = knob("PJ_TRI_ROLLDEPTH", 1) > 0;
+  const double depth = kDepth && rollKey_ == 81 ? 0.3 + 0.8 * std::max(modWheel_, flutter_) : 1.0;
+  m_.strike(depth * 0.72 * speed(rollVel_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5)), where);
   rollNext_ = (1.0 / rate) * (1 + 0.06 * (ur() - 0.5));
 }
 
@@ -422,7 +425,7 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
     }
     if (midi == 80) { rolling_ = false; rollKey_ = -1; }
     // The bottom side: the middle third of the rod, a little elsewhere each time.
-    m_.strike(speed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), 0.42 + 0.12 * ur());
+    m_.strike(speed(velocity, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * (1 + 0.04 * (ur() - 0.5)), 0.42 + 0.12 * ur());
   } else {
     // Key 56 (and any key outside the player's strokes): the open mouth
     // stroke, General MIDI's one cowbell. Keys 60 .. 75: a stroke chosen by
@@ -445,7 +448,7 @@ void MetalPercPlayer::noteOn(int midi, int velocity) {
     // differently as it goes.
     if (held) m_.turn(place < 0.5 ? 60 + 10 * (ur() - 0.5) : 8 * (ur() - 0.5), 0.07 * (0.7 + 0.6 * ur()), true);
     else m_.turn(0, 0.07, false);
-    m_.strikeBell(speed(velocity, dyn_) * 1.5 * (1 + 0.04 * (ur() - 0.5)), 0.2 + 0.6 * ur(), place, mute);
+    m_.strikeBell(speed(velocity, std::clamp(dyn_ + breathCtl_, 0.0, 1.0)) * 1.5 * (1 + 0.04 * (ur() - 0.5)), 0.2 + 0.6 * ur(), place, mute);
   }
 }
 
@@ -468,6 +471,11 @@ void MetalPercPlayer::setHold(bool h) {
 void MetalPercPlayer::sustainPedal(int cc) {
   static const bool kMute = knob("PJ_TRI_PEDAL_MUTE", 0) > 0;
   if (kMute || m_.kind() != MetalPercModel::kTriangle) setHold(cc >= 64);
+}
+
+// (CC 74 on the triangle: from 64 down the fingers press onto it by degrees, at 0 the full clasp; 64 and over: open)
+void MetalPercPlayer::soundController(int cc, int v) {
+  if (cc == 74 && m_.kind() == MetalPercModel::kTriangle) setBrightness(0.5 + 0.5 * std::min(1.0, v / 64.0));
 }
 
 void MetalPercPlayer::setMute(double x) {

@@ -221,6 +221,7 @@ struct PianoDesign {
   // (... its wound bass x this, up to E2, back to 1 by C4: 0 takes PJ_PIANO_GLIDEBASS (3), the concert grand's, whose
   // cores' stretch alone gave E1 under 3 c; 1: the stretch as computed, the electric grand's short strings)
   double glideBass = 0;
+  double glideScale = 0;  // (the whole rise x this; 0: the grand's, PJ_PIANO_GLIDE_REAL)
   // How much of the bridge's motion goes back into the strings (x): under 1 a stiffer, heavier
   // bridge and board, the strings handing their energy over more slowly and singing longer.
   double bridgeIn = 1, bridgeBass = 1;  // (bridgeBass: x more of it at C3 and under, gliding from C5)

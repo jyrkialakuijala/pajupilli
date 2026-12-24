@@ -129,6 +129,7 @@ class Tom {
   std::vector<float> micB_[2], micR_[2];
   float prev_[2] = {}, hpC_ = 0, lastC_ = 0, side_ = 0;
   bool asleep_ = true;
+  long long faults_ = 0;  // (the times its solver ran away and was reset)
   int quiet_ = 0;
   float pOutB_ = 0, pOutR_ = 0;
 };
@@ -157,7 +158,7 @@ class TomModel : public Tube {
 
 // The drummer's hand on one tom. Keys: General MIDI's toms (41, 43, 45, 47,
 // 48, 50: struck with a stick) and the same 24 up (65 .. 74: with a brush,
-// the Brush kit's); any other key is a stick stroke. Velocity is the speed
+// the Brush kit's); of the others, 60 and up a brush too, under it a stick. Velocity is the speed
 // (stick 0.1 .. 4 m/s; brush as the snare's). Each stroke lands a little
 // elsewhere, between the middle and halfway out.
 class TomPlayer : public Performer {
@@ -199,7 +200,6 @@ class MelodicTomModel : public Tube {
   float sample() override;
   int lo_ = 36;
   double bend_ = 1;
-  std::vector<double> bent_;
   std::vector<std::unique_ptr<Tom>> d_;
   std::vector<float> pan_;
   float last_ = 0;

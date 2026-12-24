@@ -97,6 +97,7 @@ class MetalPercPlayer : public Performer {
   void setHold(bool h) override;
   void sustainPedal(int cc) override;
   void setMute(double x) override;
+  void soundController(int cc, int v) override;
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kMetalPerc, s)); }
   // The beater's speed for a key's velocity (m/s).
   static double speed(int velocity, double dynamics);

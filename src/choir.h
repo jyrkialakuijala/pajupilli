@@ -170,12 +170,19 @@ class SingerPlayer : public Performer {
   // (u ʊ ɔ ɑ e i over the knob: ɑ at 0.6); K3 the voice's openness (0 closed and breathy, 0.5 as
   // the variant sings, 1 the jaw open and the tone clear). Untouched, the variant's own vowel.
   bool setKnob(int k, double x) override;
+  // CC 74: the voice's openness (K3), 64 as the variant sings.
+  void soundController(int cc, int v) override { if (cc == 74) knobOpen_ = v <= 64 ? v / 128.0 : 0.5 + (v - 64) / 126.0; }
 
  private:
   // This singer's own (its voicing, vibrato, level): the seat's in a choir, else a pool's voice's.
   void voice(unsigned seat, uint64_t own, uint64_t noise);
   bool seated_ = false;
   void onsetMissed(const char* why);
+  double vibNow_ = 0;              // (the vibrato's extent, glided)
+  double regrowFrom_ = 0;          // (s of t_ from which the vibrato grows: the note's start, or a breath's end)
+  bool reenter_ = false, tuneFresh_ = false;
+  double wander_[4][2] = {};       // (the vibrato's rate and extent, the lungs, the breath: each two leaky integrators)
+  Rng wanderRng_{streamSeed(Stream::kChoirWander)};
   bool ringOn_ = false;  // (a style's narrowing of the tract is on)
   double rnd() { return rng_.unit(); }
   double gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 1.73; }

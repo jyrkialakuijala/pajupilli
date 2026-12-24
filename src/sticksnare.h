@@ -45,6 +45,7 @@ class StickSnare {
   void reset();
   bool asleep() const;
   Snare& snare() { return snare_; }
+  void setPlainClick(bool on) { plainClick_ = on; }  // (a gated snare's: PJ_SNARE_GATE_CLICK)
   bool touching() const { return st_[0].on || st_[1].on; }
   double force() const { return lastF_; }
 
@@ -76,7 +77,7 @@ class StickSnare {
   double lastF_ = 0, K_ = 2e8, lastSpeed_ = 1;
   double wireSpeed_ = 1;  // (lastSpeed_ as the wires' brightness follows it)
   double strokeAge_ = 1e9;  // (s since the last stroke)
-  bool lastRim_ = false;
+  bool lastRim_ = false, plainClick_ = false;
   Rng rng_{streamSeed(Stream::kStickSnareRim)};  // (the rim shots' phases; reseed())
   int quiet_ = 0;
 };

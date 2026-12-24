@@ -214,6 +214,7 @@ struct Direction {
   // director's own reading (PJ_DIRECTOR_IDIOM, 1; 0: every piece read as before).
   std::string idiom, idiomWhy;
   bool folk = false, machine = false;
+  bool oldTime = false;  // a folk piece the old-time and Irish fiddle's manner fits: not a raga, a polka, a strathspey, a koto's or a pan flute's tune
   // Flamenco (OrchestraReview, guitars 7): a nylon guitar's piece named for a palo (soleá, bulerías, alegrías, seguiriya,
   // tangos, rumba, farruca, sevillanas ...) or flamenco: its compás kept, not a Baroque reading; the guitarist's
   // rasgueado, golpe and picado (src/handplan.cc, src/guitarinst.cc). PJ_FLAMENCO: -1 by the name (the default), 1, 0.

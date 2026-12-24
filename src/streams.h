@@ -308,6 +308,12 @@ enum class Stream : uint16_t {
   kBarsRoll = 294,  // barsinst.h / barsinst.cc BarsPlayer::rng_ roll timing/velocity jitter (by the voice; s == 0 kept 0xba7501)
   kTromboneAim = 295,  // hornplayer.cc HornPlayer::seed: the trombone's sway into the room (heldaim.h kSeated), by the voice
   kLapSway = 296,  // midifile.cc: an acoustic guitar's or a banjo's movement in its player's lap (lapsway.h), by the part and voice
+  kHarmoniumFeet = 297,  // harmonium.h HarmoniumModel::feet_ (the treading's uneven strokes and where it begins, by the voice)
+  kFretlessVibrato = 298,  // fretless.cc FretlessBassPlayer::vibRng_ (the vibrato's wander, by the voice)
+  kChoirWander = 299,  // choir.h SingerPlayer::wanderRng_ (a held note's slow unevenness, by the seat)
+  kClaviPlayer = 300,  // clavi.h ClaviPlayer::rng_ (each stroke's own touch, by the voice)
+  kTomHead = 301,  // tom.cc tomSpec (the kit toms' heads' mode splits, by the drum and the head; was 21 and 41 + the inches)
+  kPadDrift = 302,  // drummachine.cc DrumMachineModel::driftRng_ (the electronic kit's oscillators' slow drift, by the voice)
   kHarpLean = 303,  // midifile.cc: a harp's leaning with its player (harplean.h), by the part and voice
   kBodyMove = 304,  // midifile.cc: an instrument moving in the room with its player (movers.h), by the part and voice
   kDrumMove = 305,  // midifile.cc: a drum or hand percussion moving in the room (drummoves.h), by the part

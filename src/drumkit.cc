@@ -334,7 +334,11 @@ std::vector<float> melodyActivity(const std::vector<DrumPlanNote>& notes, const 
 
 std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, bool gs, double bpb) {
   std::vector<CymbalSwirl> out;
-  if (knob("PJ_SWIRL", 1) <= 0 || notes.empty() || !(bpb > 0.25 && bpb < kMaxPlanBeats)) return out;
+  if (knob("PJ_SWIRL", 1) <= 0 || notes.empty()) return out;
+  if (!(bpb > 0.25 && bpb < kMaxPlanBeats)) {
+    std::fprintf(stderr, "  (no cymbal swirls planned: a bar of %g quarters)\n", bpb);
+    return out;
+  }
   auto beatAt = [&](double t) { return drumBeatAt(tempo, t); };
   auto timeAt = [&](double b) { return drumTimeAt(tempo, b); };
   // Bar by bar (from the song's start): how many notes, how
@@ -342,7 +346,10 @@ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes
   double endBeat = 0;
   for (const DrumPlanNote& n : notes) {
     const double b = beatAt(n.t);
-    if (!(std::fabs(b) < kMaxPlanBeats)) return out;
+    if (!(std::fabs(b) < kMaxPlanBeats)) {
+      std::fprintf(stderr, "  (no cymbal swirls planned: a note at %g s is at beat %g)\n", n.t, b);
+      return out;
+    }
     endBeat = std::max(endBeat, b);
   }
   const int nBars = int(endBeat / bpb) + 1;

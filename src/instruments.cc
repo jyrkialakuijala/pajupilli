@@ -450,6 +450,10 @@ static double gmRowDb(const Instrument& inst, int key) {
       if (std::strcmp(inst.name, f.name) == 0 || std::strcmp(plainName, f.name) == 0) {
         inFolds = true;
         if (fold) rc.foldLo = f.lo, rc.foldHi = f.hi;
+        // (the ducts' compasses are written twice, in src/designs.cc and there)
+        if (inst.design && std::strcmp(inst.name, f.name) == 0 && (inst.lo + inst.transpose != f.lo || inst.hi + inst.transpose != f.hi))
+          std::fprintf(stderr, "%s: sounds %d .. %d, but its level row folds at %d .. %d (kGmFolds, src/gmkeys_data.h)\n", inst.name,
+                       inst.lo + inst.transpose, inst.hi + inst.transpose, f.lo, f.hi);
       }
     // (PJ_FRETLESS_KEYROW=0: the fretless's row as it was until 2026-12-04, src/gmkeys_data.h;
     // empty, "auto", or invalid values count as unset so PJ_KEYROW_TREND=0 still takes effect.)
@@ -850,12 +854,15 @@ double noteAhead(const Instrument& inst, int key, int velocity) {
   static const double kPiano = knobFrom("PJ_PIANO_AHEAD_MS", 26.0, 0.0, false, "a piano anticipation (ms)") / 1000,
                       kLow = knobFrom("PJ_PIANO_AHEAD_LOW", 0.6, 0.0, false, "a piano low-key corner"),
                       kVel = knobFrom("PJ_PIANO_AHEAD_VEL", 64.0, 0.0, false, "a piano velocity halving");
-  for (const char* n : {"grand-piano", "bright-piano", "upright-piano", "honky-tonk"})
+  // (the electric grand by the same rule, unmeasured: PJ_CP_AHEAD x; 0: as written, as before)
+  static const double kCp = knobFrom("PJ_CP_AHEAD", 1.0, 0.0, false, "an electric grand anticipation scale");
+  for (const char* n : {"grand-piano", "bright-piano", "upright-piano", "honky-tonk", "electric-grand"})
     if (std::strcmp(inst.name, n) == 0) {
+      const double own = std::strcmp(n, "electric-grand") == 0 ? kCp : 1.0;
       const double r = std::exp2((key - 28) / 12.0);
       const double den = std::hypot(r, kLow);
       const double ratio = den > 0 ? std::hypot(1.0, kLow) / den : 1.0;
-      return kPiano * ratio * (kVel > 0 ? std::exp2(-std::clamp(velocity, 1, 127) / kVel) : 1.0);
+      return own * kPiano * ratio * (kVel > 0 ? std::exp2(-std::clamp(velocity, 1, 127) / kVel) : 1.0);
     }
   return 0;
 }

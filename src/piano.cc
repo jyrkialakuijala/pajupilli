@@ -1023,7 +1023,7 @@ void Piano::build() {
       static const bool kGlideReal = knob("PJ_PIANO_GLIDE_REAL", 1) > 0;
       static const double kBass = knob("PJ_PIANO_GLIDEBASS", kGlideReal ? 1.35 : 3.0);
       const double bass = fastPow(d_.glideBass > 0 ? d_.glideBass : kBass, std::clamp((60 - (st.key + 21)) / 20.0, 0.0, 1.0));
-      const double glideScale = kGlideReal ? 0.55 : 1.0;
+      const double glideScale = d_.glideScale > 0 ? d_.glideScale : kGlideReal ? 0.55 : 1.0;
       st.glideK = float(glideScale * d_.glide * bass * EA * M_PI * M_PI / (4 * s.len * s.len) / 2 / (2 * s.tension));
     }
     st.nl = 0;

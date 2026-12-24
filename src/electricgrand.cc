@@ -146,6 +146,7 @@ PianoDesign electricGrandDesign() {
     d.restrike = knob("PJ_CP_RESTRIKE", 0.6);
     d.glide = knob("PJ_CP_GLIDE", 1);
     d.glideBass = knob("PJ_CP_GLIDEBASS", 1);
+    d.glideScale = knob("PJ_CP_GLIDE", 1);  // (as computed; 0.55: the grand's cut, as before)
     d.relaxMix = knob("PJ_CP_RELAXMIX", 1);
     d.trebleMh = knob("PJ_CP_TREBLEMH", 1);
     d.trebleCol = knob("PJ_CP_TREBLECOL", 0);
@@ -283,7 +284,10 @@ void ElectricGrandCircuit::process(float in, float* left, float* right) {
   *right = float(y * g[1]);
 }
 
-ElectricGrandModel::ElectricGrandModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, electricGrandDesign()), circuit_(inst.fs) {}
+ElectricGrandModel::ElectricGrandModel(const Instrument& inst) : Tube(inst), piano_(inst.fs, electricGrandDesign()), circuit_(inst.fs) {
+  static const bool kTold = [&] { pianoKeyTable(inst, electricGrandDesign()); return true; }();
+  (void)kTold;
+}
 
 void ElectricGrandModel::resetAir() {
   Tube::resetAir();

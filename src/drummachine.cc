@@ -190,6 +190,9 @@ struct DrumMachineModel::Circuit {
   virtual void choke() {}
   virtual void hand(double) {}  // (a kick: the magical hand's length for the stroke just triggered, s; src/kicklength.h)
   virtual void setParams(double, double, double) {}  // decayMul, tuneMul, toneMul
+  double keyTune = 1;  // (the file's own tuning of the key, NRPN 18h: x tuneMul)
+  // The stroke's own drift (the electronic kit's oscillators): its pitch, its bend's depth, its decay time, its level.
+  double dPitch = 1, dDepth = 1, dDecay = 1, dLevel = 1;
   bool awake = false, metal = false;
   float gain = 1;  // the key's level (at the output: the kit's levels, MANUAL.md)
 };
@@ -241,7 +244,7 @@ struct BassDrum808 : Circuit {
     bt.setG(smallTan(w0), q0);
   }
   void setParams(double decayMul, double tuneMul, double toneMul) override {
-    const double hz = baseHz * tuneMul, t60 = std::max(0.08, baseT60 * decayMul);
+    const double hz = baseHz * tuneMul * keyTune, t60 = std::max(0.08, baseT60 * decayMul);
     f0 = float(hz);
     alpha = 6.9078 / t60;
     q0 = float(kPi * hz * t60 / 6.9078);
@@ -293,7 +296,20 @@ struct Ringer808 : Circuit {
   float level = 0, kIn = 0.05f, noiseMix = 0;
   Eg noiseEg, gateEg;
   bool rim = false;
-  Ringer808(double fs_, double hz, double t60, double hz2 = 0, double t602 = 0, float mix2 = 0) : fs(fs_) {
+  // A tom's or a conga's network (fall > 0) begins sharp of its rest and falls to it: `fall` the most, at a full stroke, the
+  // time constant fallRel's. tuned: it follows the tune and the decay.
+  bool tuned = false;
+  double baseHz, baseT60;
+  float fall = 0, fallNow = 0, fallRel = 0, w0 = 0, q0 = 1;
+  void drum(float f, double tau) { tuned = true; fall = f; fallRel = decayOf(tau, fs); setParams(1, 1, 1); }
+  void setParams(double decayMul, double tuneMul, double) override {
+    if (!tuned) return;
+    const double hz = std::clamp(baseHz * tuneMul * keyTune, 20.0, 2000.0), t60 = std::clamp(baseT60 * decayMul, 0.05, 3.0);
+    w0 = float(kPi * hz / fs);
+    q0 = float(kPi * hz * t60 / 6.9078);
+    bt[0].set(hz, q0, fs);
+  }
+  Ringer808(double fs_, double hz, double t60, double hz2 = 0, double t602 = 0, float mix2 = 0) : fs(fs_), baseHz(hz), baseT60(t60) {
     bt[0].set(hz, kPi * hz * t60 / 6.9078, fs);
     if (hz2 > 0) {
       bt[1].set(hz2, kPi * hz2 * t602 / 6.9078, fs);
@@ -311,8 +327,14 @@ struct Ringer808 : Circuit {
     const Accent a(v);
     trig.fire(a.volts, fs);
     level = a.level;
+    fallNow = fall * float(std::clamp(v, 0.0, 1.15));
   }
   float tick(Shared& s) override {
+    if (fallNow > 0) {
+      fallNow *= fallRel;
+      if (fallNow < 1e-4f) fallNow = 0, bt[0].setG(smallTan(w0), q0);
+      else bt[0].setG(smallTan(w0 * (1 + fallNow)), q0);
+    }
     const float p = trig.tick();
     const float x = kIn * diodeClip(0.3f * p + 0.7f * (p - shapeLp.lp(p)));
     float y = 0;
@@ -332,6 +354,8 @@ struct Ringer808 : Circuit {
     bt[1].clear();
     shapeLp.y = coupling.y = noiseLp.y = 0;
     noiseEg.v = gateEg.v = 0;
+    fallNow = 0;
+    if (tuned) bt[0].setG(smallTan(w0), q0);
   }
 };
 
@@ -576,15 +600,17 @@ struct Cymbal808 : Circuit {
 
 // ---- The electronic kit ------------------------------------------------------------------------
 
-// A VCO of the mid-80s machines: a triangle core, shaped toward a sine by a curve whose slope is
-// nought at the peaks (a third harmonic 30 dB down); its period is the frequency's, nothing more.
+// A VCO of the mid-80s machines: a triangle core, shaped toward a sine by a cubic curve
+// (a third harmonic 30 dB down); its period is the frequency's, nothing more.
 struct Vco {
   double ph = 0;
   float tick(double hz, double dt) {
     ph += hz * dt;
     ph -= std::floor(ph);
     const float tri = float(ph < 0.25 ? 4 * ph : ph < 0.75 ? 2 - 4 * ph : 4 * ph - 4);
-    return tri * (1.5f - 0.5f * tri * tri);
+    // (the third harmonic 30 dB down, PJ_ED_SHAPE 0.277; at a third the curve's slope is nought at the peaks and it is 38 down, as before)
+    static const float c = float(std::clamp(knob("PJ_ED_SHAPE", 0.277), 0.0, 1.0 / 3)), k = 1 / (1 - c);
+    return k * tri * (1 - c * tri * tri);
   }
 };
 
@@ -600,6 +626,9 @@ struct EKick : Circuit {
   int pulse = 0;
   Rc clickHp, pulseLp, coupling;
   KickHand hd;  // (the magical hand: the VCA's envelope held, then its fall quick; src/kicklength.h)
+  double decayMul = 1, tuneMul = 1;
+  float relNow = 0;  // (the stroke's own ampRel)
+  void setParams(double d, double t, double) override { decayMul = std::clamp(d, 0.25, 4.0), tuneMul = t; }
   EKick(double fs_) : fs(fs_), dt(1 / fs_) {
     bendRel = decayOf(0.030, fs);
     bend2Rel = decayOf(0.14, fs);
@@ -617,7 +646,9 @@ struct EKick : Circuit {
     if (amp < 0.05f) vco.ph = 0;  // (the trigger resets the VCO; ringing on, it runs on)
     bend = 1;
     bend2 = 1;
-    depth = 2.0f + 0.6f * acc;
+    depth = (2.0f + 0.6f * acc) * float(dDepth);
+    level *= float(dLevel);
+    relNow = float(std::pow(double(ampRel), 1 / (dDecay * decayMul)));
     ampT = 1;
     click = 1;
     pulse = int(0.5e-3 * fs);
@@ -628,9 +659,9 @@ struct EKick : Circuit {
     bend2 *= bend2Rel;
     double hx = 1, hl = 1;
     if (hd.on()) hd.step(&hx, &hl);
-    const double hz = 52.0 * (1 + depth * bend) * (1 + 0.05 * bend2);
+    const double hz = 52.0 * tuneMul * keyTune * dPitch * (1 + depth * bend) * (1 + 0.05 * bend2);
     amp += ampAtt * (ampT - amp);
-    ampT *= hl == 1 ? ampRel : float(std::exp(std::log(double(ampRel)) * hl));
+    ampT *= hl == 1 ? relNow : float(std::exp(std::log(double(relNow)) * hl));
     click *= clickRel;
     const float p = pulse > 0 ? (--pulse, 1.0f) : 0.0f;
     const float y = vco.tick(hz, dt) * amp + 0.35f * clickHp.hp(s.noise()) * click + 0.5f * pulseLp.lp(p);
@@ -754,6 +785,9 @@ struct ETom : Circuit {
   Rc coupling;
   float bend = 0, depth = 0, amp = 0, ampT = 0, nz = 0, level = 0;
   float bendRel, ampRel, ampAtt, nzRel;
+  double decayMul = 1, tuneMul = 1;
+  float relNow = 0;  // (the stroke's own ampRel)
+  void setParams(double d, double t, double) override { decayMul = std::clamp(d, 0.25, 4.0), tuneMul = t; }
   ETom(double fs_, double hz) : fs(fs_), dt(1 / fs_), f0(hz) {
     bendRel = decayOf(0.12, fs);
     ampRel = decayOf(0.20 * std::pow(100 / hz, 0.3), fs);
@@ -767,16 +801,18 @@ struct ETom : Circuit {
     level = a.full;
     if (amp < 0.05f) vco.ph = 0;
     bend = 1;
-    depth = 0.55f + 0.3f * (a.volts - 4) / 10;
+    depth = (0.55f + 0.3f * (a.volts - 4) / 10) * float(dDepth);
+    level *= float(dLevel);
+    relNow = float(std::pow(double(ampRel), 1 / (dDecay * decayMul)));
     ampT = 1;
     nz = 1;
   }
   float tick(Shared& s) override {
     bend *= bendRel;
     amp += ampAtt * (ampT - amp);
-    ampT *= ampRel;
+    ampT *= relNow;
     nz *= nzRel;
-    const float y = vco.tick(f0 * (1 + depth * bend), dt) * amp + 0.25f * vcf.low(s.noise()) * nz;
+    const float y = vco.tick(f0 * tuneMul * keyTune * dPitch * (1 + depth * bend), dt) * amp + 0.25f * vcf.low(s.noise()) * nz;
     return coupling.hp(y) * 0.5f * level * gain;
   }
   bool quiet() const override { return amp < 1e-5f && ampT < 1e-5f && nz < 1e-5f; }
@@ -913,12 +949,18 @@ DrumMachineModel::DrumMachineModel(const Instrument& inst)
     put(38, new Snare808(fs, is909 ? 0.78f : 0.45f, is909 ? 0.90f : 0.55f));
     put(39, new Clap808(fs));
     put(40, new Snare808(fs, is909 ? 0.88f : 0.65f, is909 ? 0.95f : 0.8f));
+    // The toms and congas fall to their pitch: the 808's networks by their own swing's diodes, some 1.75 semitones at the
+    // hardest, the 909's by its trigger's sweep, 6. PJ_DM_TOMFALL x (0: one fixed pitch, as before).
+    static const float kFallAmt = float(knobFrom("PJ_DM_TOMFALL", 1.0, 0.0, false, "a tom's fall"));
+    const float kFall808 = 0.106f * kFallAmt, kFall909 = 0.41f * kFallAmt;
     static const int tomKey[6] = {41, 43, 45, 47, 48, 50};
     static const double tomHz808[6] = {82, 100, 123, 152, 183, 222}, tomT60_808[6] = {0.60, 0.55, 0.48, 0.43, 0.38, 0.34};
     static const double tomHz909[6] = {92, 114, 138, 168, 204, 246}, tomT60_909[6] = {0.38, 0.35, 0.31, 0.28, 0.25, 0.22};
     for (int i = 0; i < 6; ++i) {
       auto* r = new Ringer808(fs, is909 ? tomHz909[i] : tomHz808[i], is909 ? tomT60_909[i] : tomT60_808[i]);
       r->noiseMix = is909 ? 0.10f : 0.06f;
+      if (is909) r->drum(kFall909, 0.040 * std::pow(100 / tomHz909[i], 0.2));
+      else r->drum(kFall808, tomT60_808[i] / 13.8);  // (with the square of the ring's own swing)
       put(tomKey[i], r);
     }
     put(42, new Hat808(fs, is909 ? 0.016 : 0.012));
@@ -926,9 +968,12 @@ DrumMachineModel::DrumMachineModel(const Instrument& inst)
     put(46, new Hat808(fs, is909 ? 0.145 : 0.095));
     put(49, new Cymbal808(fs));
     put(56, new Cowbell808(fs));
-    put(62, new Ringer808(fs, 410, 0.17));
-    put(63, new Ringer808(fs, 285, 0.21));
-    put(64, new Ringer808(fs, 190, 0.25));
+    static const double congaHz[3] = {410, 285, 190}, congaT60[3] = {0.17, 0.21, 0.25};
+    for (int i = 0; i < 3; ++i) {
+      auto* r = new Ringer808(fs, congaHz[i], congaT60[i]);
+      r->drum(kFall808, congaT60[i] / 13.8);
+      put(62 + i, r);
+    }
     put(70, new Maracas808(fs));
     put(75, new Ringer808(fs, 2500, 0.045));
   } else {
@@ -950,6 +995,7 @@ DrumMachineModel::~DrumMachineModel() = default;
 void DrumMachineModel::seed(unsigned s) {
   Tube::seed(s);
   sh_->rng.reseed(streamSeed(Stream::kDrumMachineNoise, s));
+  driftRng_.reseed(streamSeed(Stream::kPadDrift, s));
 }
 
 void DrumMachineModel::resetAir() {
@@ -975,10 +1021,44 @@ void DrumMachineModel::setKnobs(double decayMul, double tuneMul, double toneMul)
     if (c) c->setParams(decayMul, tuneMul, toneMul);
 }
 
+void DrumMachineModel::tuneKey(int key, double mul) {
+  if (key < 35 || key >= 35 + int(c_.size()) || !c_[size_t(key - 35)]) return;
+  Circuit& c = *c_[size_t(key - 35)];
+  c.keyTune = std::clamp(mul, 0.25, 4.0);
+  c.setParams(decayMul_, tuneMul_, toneMul_);
+}
+
+// The electronic kit's oscillators and envelopes wander with their warmth and supply: about 1/f, a sum of leaky
+// integrators (0.5, 2, 8 and 30 s) moved on to each stroke. The pitch 4 cents rms, most of it the kit's together, the bend's depth
+// and the decay time 2 %, the level 0.2 dB. PJ_ED_DRIFT x (0: every stroke the same, as before).
+void DrumMachineModel::drift(int key, Circuit& c) {
+  static const double kDrift = knobFrom("PJ_ED_DRIFT", 1.0, 0.0, false, "a drift");
+  if (kDrift <= 0) return;
+  static const double tau[4] = {0.5, 2, 8, 30};
+  const auto step = [&](Wander& w) {
+    const double dt = w.at < 0 ? 1e9 : (clock_ - w.at) / instrument().fs;
+    double sum = 0;
+    for (int i = 0; i < 4; ++i) {
+      const double keep = std::exp(-dt / tau[i]);
+      w.x[i] = keep * w.x[i] + std::sqrt(1 - keep * keep) * 1.2247 * (driftRng_.sym() + driftRng_.sym());  // (rms 1)
+      sum += 0.5 * w.x[i];
+    }
+    w.at = clock_;
+    return kDrift * std::clamp(sum, -3.0, 3.0);
+  };
+  Wander* w = wander_[size_t(key - 35)].data();
+  const double all = step(kitWander_), own = step(w[0]);
+  c.dPitch = std::exp2(4 * (0.9 * all + 0.44 * own) / 1200);
+  c.dDepth = 1 + 0.02 * step(w[1]);
+  c.dDecay = 1 + 0.02 * step(w[2]);
+  c.dLevel = std::pow(10.0, 0.2 * step(w[3]) / 20);
+}
+
 void DrumMachineModel::hit(int key, double v) {
   if (key < 35 || key >= 35 + int(c_.size()) || !c_[size_t(key - 35)]) return;
   Circuit* c = c_[size_t(key - 35)].get();
   if (analog_ && (key == 42 || key == 44) && c_[46 - 35]->awake) c_[46 - 35]->choke();  // (the closed hat shuts the open)
+  if (!analog_) drift(key, *c);
   c->trigger(v);
   if (key == 35 || key == 36) c->hand(kickLengthNow(instrument().name));  // (src/kicklength.h)
   if (!c->awake) {
@@ -988,6 +1068,7 @@ void DrumMachineModel::hit(int key, double v) {
 }
 
 float DrumMachineModel::sample() {
+  ++clock_;
   float y = 0;
   if (!awake_.empty()) {
     Shared& s = *sh_;
@@ -1016,6 +1097,14 @@ DrumMachinePlayer::DrumMachinePlayer(DrumMachineModel& m) : Performer(m), m_(m) 
 
 void DrumMachinePlayer::soundController(int cc, int value) {
   const double u = (std::clamp(value, 0, 127) - 64) / 64.0;
+  if (cc == 99) { nrpnMsb_ = value; return; }
+  if (cc == 98) { nrpnLsb_ = value; return; }
+  if (cc == 100 || cc == 101) { nrpnMsb_ = nrpnLsb_ = -1; return; }  // (an RPN: the data is not ours)
+  if (cc == 6) {
+    static const bool kKeyTune = knob("PJ_DM_KEYTUNE", 1) > 0;
+    if (kKeyTune && nrpnMsb_ == 0x18 && nrpnLsb_ >= 0) m_.tuneKey(nrpnLsb_, std::exp2(std::clamp(value - 64, -24, 24) / 12.0));
+    return;
+  }
   if (cc == 75 || cc == 72) decayMul_ = std::exp2(2.0 * u);       // Decay: 0.25x .. 4x
   else if (cc == 74) toneMul_ = std::exp2(2.0 * u);                // Tone/Brightness: 0.25x .. 4x
   // (no pitch: until 2026-12-20 CC 71 and 76 turned it, which are General MIDI 2's resonance and vibrato rate, and a file's

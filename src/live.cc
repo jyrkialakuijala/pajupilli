@@ -247,6 +247,15 @@ class Controls {
         if (!breathPad_) p_.all(&Performer::setBreath, joyBreath_);
         break;
       case 64: p_.sustainPedal(v); break;  // sustain pedal: keep blowing
+      case 66:  // the sostenuto (the pianos')
+        p_.eachPlayer([&](Performer& pf) { if (auto* pp = dynamic_cast<PianoPlayer*>(&pf)) pp->sostenuto(v); });
+        break;
+      case 67:  // the soft pedal: the pianos' una corda, the others' mute
+        p_.eachPlayer([&](Performer& pf) {
+          if (auto* pp = dynamic_cast<PianoPlayer*>(&pf)) pp->softPedal(v);
+          else pf.setMute(x);
+        });
+        break;
       case 80:  // General Purpose 5, a button or footswitch: a bowed string's keys plucked while on (from 64)
         p_.all(&Performer::setPizzicato, v >= 64 ? 1.0 : 0.0);
         if (bowed_ && (v >= 64) != pizz_) std::fprintf(stderr, "%s\n", v >= 64 ? "pizzicato" : "arco");
@@ -323,6 +332,7 @@ class Controls {
     for (int n = 0; n < 128; ++n)
       if (sounding_[n] >= 0) { p_.noteOff(sounding_[n]); sounding_[n] = -1; }
     p_.setHold(false);
+    p_.eachPlayer([](Performer& pf) { if (auto* pp = dynamic_cast<PianoPlayer*>(&pf)) pp->sostenuto(0); });
     if (o_.kit) o_.kit->allOff();
   }
 };
