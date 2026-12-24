@@ -1833,6 +1833,31 @@ double BowPlayer::ringHold() const {
   return lastIoi_ >= 0.35 ? 0.15 : keepSlow() ? 0.3 : 0.4;
 }
 
+// A cellist or a double bassist by themselves, heard alone (the owner, 2026-12-24: "solo cellist or kontrabass will use much
+// more vibrato in exposure than they would use naturally", "and they would use also more variance ... amount and frequency
+// of vibrato is an important part of the emotional projection"): the hand's width x (1 + PJ_VIB_EXPOSED (0.6; 0: as before)
+// x the exposure), and with the line's intensity x 2^(+-PJ_VIB_EXPOSED_WIDTH, 0.5) and its rate x 2^(+-PJ_VIB_EXPOSED_RATE,
+// 0.2), at most x2.2 the width. The double bass, straight outside Romantic music, then has its Romantic width (11 c) by the
+// exposure. Not a section's seat.
+static double vibExposedK() {
+  static const double k = std::max(0.0, knob("PJ_VIB_EXPOSED", 0.6));
+  return k;
+}
+
+double BowPlayer::vibNatural() const {
+  const BassSpec& sp = m_.bass().spec();
+  double nat = bassVibNat(sp);
+  if (seated_ || vibExposedK() <= 0 || exposedNow_ <= 0) return nat;
+  static const double kWidth = knob("PJ_VIB_EXPOSED_WIDTH", 0.5);
+  if (&sp == &kDoubleBassSpec) nat = std::max(nat, 11.0 * exposedNow_);
+  return nat * std::min(2.2, (1 + vibExposedK() * exposedNow_) * std::exp2(kWidth * exposedNow_ * feelingNow_));
+}
+
+double BowPlayer::vibRateFelt() const {
+  static const double kRate = knob("PJ_VIB_EXPOSED_RATE", 0.2);
+  return seated_ || vibExposedK() <= 0 ? 1.0 : std::exp2(kRate * exposedNow_ * feelingNow_);
+}
+
 double BowPlayer::vibEndSteer(double bdt) {
   static const double kOn = std::clamp(knob("PJ_RELEASE_VIBTIME", 1), 0.0, 1.0);
   static const double kAfter = knob("PJ_STRING_VIB_AFTER", 0.35);
@@ -2931,7 +2956,7 @@ void BowPlayer::strike(int midi, int velocity) {
     // only; 2 the shaken ones too)
     static const int kStopOpen = int(knob("PJ_BOW_STOPOPEN", 2));
     const double len = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : 1e9;
-    shaken = (cued_ && bassVibNat(b.spec()) > 0 && vibScale_ >= 0.4 && len >= vibDelay_ + 0.3) || wheelVib() > 0.005;
+    shaken = (cued_ && vibNatural() > 0 && vibScale_ >= 0.4 && len >= vibDelay_ + 0.3) || wheelVib() > 0.005;
     avoidOpen_ = (kStopOpen >= 1 && (bentNext_ || std::fabs(roll_) > 0.005)) || (kStopOpen >= 2 && shaken);
     for (int k = 0; k < 4; ++k) keptJudge(k, midi, shaken);
     bentNext_ = false;
@@ -3425,7 +3450,13 @@ void BowPlayer::render(float* out, int n) {
     const double tog = cued_ ? kListen * std::clamp(double(cue_.v[kCueTogether]), 0.0, 1.0) : 0.0;
     const double rateNear = tog > 0 ? std::pow(vib_.rateMul, -tog) : 1.0;
     const double steer = vibEndSteer(bdt);  // (the turn timed to the note's end: 1 with PJ_RELEASE_VIBTIME 0)
-    const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * rateNear * steer, sinceOn, support, wander_ * (1 - tog));
+    {  // (the exposure and the feeling reach the hand over ~0.2 s, no step in a ringing or slurred note)
+      const double k = 1 - std::exp(-bdt / 0.2);
+      exposedNow_ += k * ((cued_ ? exposed_ : 0.0) - exposedNow_);
+      feelingNow_ += k * ((cued_ ? feeling_ : 0.0) - feelingNow_);
+      if (exposedNow_ < 1e-6) exposedNow_ = 0;
+    }
+    const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * vibRateFelt() * rateNear * steer, sinceOn, support, wander_ * (1 - tog));
     const double vib = vibOut() * turn * vib_.env() * vib_.depthMul, wheel = vibOut() * turn * vib_.depthMul;  // (wheel: without its bloom)
     tunePure(bdt);  // (a double stop's notes by ear: dsPure_, 0 on a single note)
     intone(bdt);    // (a single stopped note by ear: tone_)
@@ -3457,14 +3488,14 @@ void BowPlayer::render(float* out, int n) {
           const bool finger = (relHand() ? fingerKey_[s] > open_[s] && b.stopped(s) : key_[s] > open_[s]) && !harm_[s];
           if (finger) {
             const bool shake = kAfter > 0 && handVib_[s] > 0 && offT_[s] < 5 * kAfter;
-            const double amp = shake ? kVibOwn * bassVibNat(b.spec()) * vibLenK(b, s) *
+            const double amp = shake ? kVibOwn * vibNatural() * vibLenK(b, s) *
                                            vib_.depthMul * handVib_[s] * std::min(std::exp(-offT_[s] / kAfter), ringNarrow(s)) : 0.0;
             b.bend(s, releaseRing(s, shake ? amp / vib_.depthMul * vib : 0.0, amp, bdt));
           } else {
             rel_[s].listen = false;  // (the finger off: nothing to roll, the ear off the string)
           }
         } else if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
-          const double own = kVibOwn * bassVibNat(b.spec()) * vibLenK(b, s) * vib *
+          const double own = kVibOwn * vibNatural() * vibLenK(b, s) * vib *
                              handVib_[s] * std::exp(-offT_[s] / kAfter);
           b.bend(s, aimBase_[s] + own + tone_[s]);
         }
@@ -3891,7 +3922,7 @@ void BowPlayer::render(float* out, int n) {
       if (kGrow) {
         // (from the director's delay; with no director, the wheel's own 0.3 s)
         const double u = std::clamp((hs - (cued_ ? vibDelay_ + seatVibDelay_ : 0.3)) / kGrowRise, 0.0, 1.0);
-        const double width = kVibOwn * bassVibNat(b.spec()) * lenK * vibScale_;  // (the full width, cents either way)
+        const double width = kVibOwn * vibNatural() * lenK * vibScale_;  // (the full width, cents either way)
         if (u <= 0 || width <= 0) grown = 0;
         else if (width <= kGrowStart) grown = u;
         else {
@@ -3901,7 +3932,7 @@ void BowPlayer::render(float* out, int n) {
         }
       }
       handVib_[s] = std::max(vibScale_ * grown, shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0));
-      const double own = kVibOwn * bassVibNat(b.spec()) * lenK * (kGrow ? wheel : vib) * handVib_[s];
+      const double own = kVibOwn * vibNatural() * lenK * (kGrow ? wheel : vib) * handVib_[s];
       // (the tuning by ear, Performer::setTuning: the ensemble's just intervals and the band's pull,
       // src/ensemble.cc retune, src/windear.cc; the violin, the viola and the cello, on a stopped
       // note: an open string is where it is, and so is a harmonic. PJ_STRING_EAR=0: tempered.)

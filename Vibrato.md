@@ -127,6 +127,13 @@ length held at 1, so its speed can change without a jump.
 - The director's depth scales the own depth; its delay (plus the seat's) starts a 0.15 s ramp. The
   phasor's own 0.3 s onset applies as well.
 - A live knob adds on top: 230 cents x the knob (0.05 gives 11.5).
+- **A solo cello or bowed double bass heard alone** shakes wider and with more variety (the owner, 2026-12-24: "much more
+  vibrato in exposure than they would use naturally", "also more variance"; heard: "much better"). The planner
+  (`src/midifile.cc`) gives each note its exposure, 1 / (1 + c^2) with c the other parts sounding with it (the melody's part
+  at least 0.6, Baroque a third), followed over 2 s, and its feeling: climax, level, a higher or louder note up, a phrase's
+  beginning and end down, a slow 1/f drift. The hand (`BowPlayer::vibNatural`): width x (1 + `PJ_VIB_EXPOSED` (0.6; 0: as
+  before) x the exposure) x 2^(+-`PJ_VIB_EXPOSED_WIDTH`, 0.5), at most x2.2; rate x 2^(+-`PJ_VIB_EXPOSED_RATE`, 0.2). The
+  double bass has 11 cents by the exposure where it is straight otherwise. Not in a section. `PJ_VIB_EXPOSED_LOG=1` lists it.
 - **In a section** (`vary`, `src/stringsect.cc`): each seat's rate 12 % either way, depth 30 %,
   start up to 0.15 s later; each section has shared habits on top (rate 7 %, depth 15 %).
 
@@ -234,7 +241,8 @@ the wave's shape, its period kept), the timpani's roll on the mod wheel, flutter
 - **The director's delay was mostly unheard** when this was written: only the bowed strings and
   the lead singer used it. From 2026-12-01 the winds, the solo brass and the synth leads hear it
   too (`VibratoWheel.md` 5.3).
-- **The double bass under the bow has no own vibrato** (its depth is 0), while the plucked one has
+- **The double bass under the bow has no own vibrato** (its depth is 0; 11 cents in Romantic pieces and, by its exposure,
+  heard alone: 2.5), while the plucked one has
   11.5 cents at a cue of 1.
 - **Guitars and the choir ignore the director** and decide by their own rules.
 - **Arabic ornament vibrato** reaches a player only as far as that player obeys the cue: fully on

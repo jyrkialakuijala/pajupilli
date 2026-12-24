@@ -87,6 +87,9 @@ enum {
                     // length they all sound with it (0 .. 1); their vibratos then listen to each other (the rate's wander narrowed)
   kCueNoteLen,      // the note's own length as the file holds it (s), any part's (a chord's too: kCueOwnLen is a line's only); a
                     // bowed player's bow economy (BowPlayer, PJ_BOW_SAVE)
+  kCueExposed,      // a cello's or bowed double bass's note: how much its part is heard alone (0 .. 1, src/midifile.cc): a
+                    // player by themselves then shakes wider and with more variety (BowPlayer, PJ_VIB_EXPOSED)
+  kCueFeeling,      // ... and how intense the line is there (about -1.2 .. 1.2; 0: neither way)
   kCueDims
 };
 struct Cue {

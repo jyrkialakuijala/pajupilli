@@ -5832,6 +5832,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (w[ch] > 0 && sum[ch] / w[ch] > topKey) topKey = sum[ch] / w[ch], bowTop = ch;
         }
     }
+    // (a cello's or a bowed double bass's exposure and feeling, below: by the part, leaky means and a 1/f drift of three
+    // leaky integrators, 1, 4 and 16 s)
+    struct Exposure {
+      double on = -1e9, e = 0, vel = 0, key = 0, drift[3] = {};
+      Rng rng;
+    };
+    std::vector<Exposure> exposure;
+    for (int ch = 0; ch < 16; ++ch) exposure.push_back({-1e9, 0, 0, 0, {}, Rng(streamSeed(Stream::kExposedVibrato, ch))});
+    int vibExposed = 0;
     int prevOfCh[16], vibHalf = 0, vibEarly = 0, vibPlain = 0, vibBegun = 0, vibAcc = 0, vibAccPlain = 0, vibSurfaced = 0, vibSaved = 0;
     std::fill(prevOfCh, prevOfCh + 16, -1);
     double vibDry[16] = {}, vibDryEnd[16];  // (how long each part has sounded without vibrato, s; to where that is counted)
@@ -6036,6 +6045,43 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           ++vibBlended;
         }
       }
+      // How much a cello or a bowed double bass is heard alone, and how intense its line is: the player's hand answers
+      // (BowPlayer::vibNatural, PJ_VIB_EXPOSED). Exposure: 1 / (1 + c^2), c the other parts sounding with the note, each by
+      // the share of its length; the melody's part at least 0.6; Baroque a third; followed over 2 s. Feeling: the climax, the
+      // level, a note higher or louder than the part's recent ones up; a phrase's end and beginning down; and a slow drift.
+      if (cued && xi && (std::strcmp(xi->name, "cello") == 0 || std::strcmp(xi->name, "contrabass") == 0)) {
+        double with[16] = {}, others = 0;
+        for (const N& y : ns) {
+          if (y.on >= x.off) break;
+          if (y.ch != x.ch) with[y.ch & 15] += std::max(0.0, std::min(x.off, y.off) - std::max(x.on, y.on));
+        }
+        for (double w : with) others += std::min(1.0, w / std::max(1e-3, len));
+        double e = 1 / (1 + others * others);
+        if (c.v[kCueMelody] > 0.5f) e = std::max(e, 0.6);
+        if (c.v[kCueEra] == 1) e /= 3;
+        Exposure& p = exposure[x.ch & 15];
+        const bool first = p.on < -1e8;
+        const double dt = first ? 0.0 : std::max(0.0, x.on - p.on);
+        if (first) p.e = e, p.vel = x.vel, p.key = x.key;
+        p.e += (e - p.e) * (1 - std::exp(-dt / 2.0));
+        const double louder = std::tanh((x.vel - p.vel) / 16.0), upper = std::tanh((x.key - p.key) / 7.0), k = 1 - std::exp(-(dt + 0.1) / 6.0);
+        p.vel += (x.vel - p.vel) * k, p.key += (x.key - p.key) * k;
+        double drift = 0;
+        const double tau[3] = {1, 4, 16};
+        for (int q = 0; q < 3; ++q) {
+          const double a = first ? 0.0 : std::exp(-dt / tau[q]);
+          p.drift[q] = a * p.drift[q] + std::sqrt(1 - a * a) * p.rng.sym();  // (each of variance 1/3, their sum of 1)
+          drift += p.drift[q];
+        }
+        p.on = x.on;
+        const double f = 0.6 * (c.v[kCueClimax] > 0.5f) - 0.5 * (c.v[kCuePhraseEnd] > 0.5f) - 0.2 * (c.v[kCuePhraseStart] > 0.5f) +
+                         (c.v[kCueLevel] - 0.5) + 0.4 * louder + 0.4 * upper + 0.35 * drift;
+        c.v[kCueExposed] = float(p.e);
+        c.v[kCueFeeling] = float(1.2 * std::tanh(f / 1.2));
+        static const bool kSayExposed = knob("PJ_VIB_EXPOSED_LOG", 0) > 0;
+        if (kSayExposed) std::fprintf(stderr, "  exposed: %7.2f s  %-10s ch %2d key %3d  %4.1f s long: %.2f, feeling %+.2f\n", x.on, xi->name, x.ch + 1, x.key, len, p.e, c.v[kCueFeeling]);
+        if (p.e > 0.5) ++vibExposed;
+      }
       // A slur's longer, high note on a flute (the owner, 2026-12-01: its vibrato begins an eighth of the way
       // into the note if it begins on the bar's first beat, else three or five eighths in, the later the lower
       // it lies under the recent top). In a slur: slurred or semi-slurred
@@ -6126,6 +6172,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                    "%d beginning a phrase; accompanying notes narrower: %d, of them plain %d; short notes given it after a long time without: %d; "
                    "saved for a higher note near them: %d)\n",
                    vibHalf, vibEarly, vibPlain, vibBegun, vibAcc, vibAccPlain, vibSurfaced, vibSaved);
+    if (vibExposed > 0) std::fprintf(stderr, "  (%d cello or double bass notes heard more alone than not: a soloist's vibrato wider and more varied)\n", vibExposed);
     if (bowParts >= 2) std::fprintf(stderr, "  (the bowed ensemble's vibratos blended: %d long notes held together eased)\n", vibBlended);
     if (vibSlur[0] + vibSlur[1] + vibSlur[2])
       std::fprintf(stderr, "  (a slur's long high note: the vibrato from 1/8 of it on a first beat: %d, from 3/8: %d, from 5/8: %d)\n", vibSlur[0], vibSlur[1], vibSlur[2]);

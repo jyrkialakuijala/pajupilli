@@ -289,6 +289,7 @@ class BowPlayer : public BassPlayer {
     vibDepth_ = 0;  // (not the knob's vibrato: the hand's own, scaled)
     vibScale_ = c.v[kCueVibDepth];
     vibDelay_ = c.v[kCueVibDelay];
+    exposed_ = std::clamp(double(c.v[kCueExposed]), 0.0, 1.0), feeling_ = std::clamp(double(c.v[kCueFeeling]), -1.5, 1.5);
     // (a note given no vibrato only for being short: a string player shakes it all the same, a share of what it would
     // have had by the era (the owner, 2026-12-07: "string players often vibrate a note even if it is very short");
     // Baroque a hint, its passagework near plain. PJ_STRING_SHORT_VIB x; 0: as the director says)
@@ -466,6 +467,10 @@ class BowPlayer : public BassPlayer {
   // (a plucked stopped string: the finger's loss, begun once the pluck has left the finger: in s, at this rate (1/s))
   double pizzLossIn_[4] = {-1, -1, -1, -1}, pizzLoss_[4] = {};
   double vibScale_ = 1, vibDelay_ = 0, shortVib_ = 0;
+  // (heard alone, kCueExposed, and how intense the line is, kCueFeeling: as cued, and as the hand has them, eased in)
+  double exposed_ = 0, feeling_ = 0, exposedNow_ = 0, feelingNow_ = 0;
+  double vibNatural() const;   // (the hand's own width in the first positions, cents each way, with the exposure's)
+  double vibRateFelt() const;  // (the exposure's share of its rate, x)
   // (a Baroque bow, the director's era: its stroke's time and length, for the stroke's fall (PJ_BAROQUE_FALL); bowed so)
   double fallT_ = 1e9, fallLen_ = 0.5;
   bool baroqueBow_ = false;
