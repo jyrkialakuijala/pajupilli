@@ -188,4 +188,8 @@ oboe 0.12 -> 0.07, piano 0.43 -> 0.44 (not touched).
   another session; what did it is not written up here.
 - Puhuja: the fold model (`StringFolds::step`, 28 %) and the tract substeps (17 %) are what is
   left; `make bench` on instructions beside output md5s.
+- **An `if` around the stores keeps a loop scalar** (puhuja, 2026-12-24, ef84fe5): the line's two loss loops ran one section at a
+  time, 36 % of a render; computing always and choosing the stored value (`x = on ? new : old`) made them 16 at once. Ask the
+  compiler: `-fopt-info-vec-missed`. With the fold tables rebuilt only when an input changes: CPU time x 0.62 for speech, x 0.72 ..
+  0.76 for a singer in pajupilli, the samples identical.
 - The click guards for puhuja cost about +3.6 % (`CLICKS.md`).

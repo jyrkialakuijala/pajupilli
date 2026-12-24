@@ -1459,6 +1459,18 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   tools/test.py lead_singer, choir, voice_oohs, choir_pad: all pass. Not yet heard.
 - For puhuja: the same swing-relative arming in the native cycle timing.
 
+### 2026-12-24: faster, the same samples (from puhuja's ef84fe5)
+- Motivation: the owner: "bring speedup changes to pajupilli's puhuja". A sung part costs a render's time as speech does.
+- Change: puhuja's commit ef84fe5 as it is. line.cc: the viscous and thermal losses (hfLoss, thermalLoss) without a branch, 16
+  sections at once (an if around the stores had kept both loops at one section at a time); the walls' loss terms rebuilt only
+  when a loss setting changes. string.h/.cc: the folds' masses, stiffnesses, damping and coupling in a table, rebuilt only when
+  the tension, the mass, the coupling, the voice or the step changes. The sound is unchanged, speech and singing.
+- Judged by: a line with words, p to ff, on this directory's sources with and without it: soprano, mezzo, countertenor, tenor,
+  baritone, bass, the baritone in jazz and the mezzo in the Romantic style, and the choir: the files identical byte for byte. CPU
+  time of a whole render of one singer: x 0.72 .. 0.76 (one pair each). 14 singer and choir groups of tools/test.py: the same
+  results as without it (singer_never_vibrato, singer_ranges and finnic_singing fail with and without it, with the same figures).
+- For puhuja: there already.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title
