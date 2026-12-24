@@ -191,6 +191,11 @@ constexpr LevelTrim kLevelTrims[] = {
     {"fx-goblins", 1.6f},  // (tools/levels.py's measure(): -29.8 LUFS untrimmed, the median -28.2; it swells over seconds)
     {"fx-echoes", -3.4f},  // (tools/levels.py's measure(): -24.8 LUFS untrimmed, the median -28.2; its echoes in the loudest second)
     {"perc-extras", 10.1f},  // (12 dB under the common level, by hand: small sounds, and their clicks peak high)
+    // (the four of them held in the hands, instruments of their own since 2026-12-24: the same model, the same trim)
+    {"castanets", 10.1f},
+    {"finger-snap", 10.1f},
+    {"slapstick", 10.1f},
+    {"stick-click", 10.1f},
     {"stick-snare", -1.0f},  // (by hand: 2 dB under the common level, so an accent (velocity 127) peaks near 1.2)
     {"concert-snare", -1.0f},  // (as stick-snare: orchestral concert snare, src/snare.cc concertSnareSpec)
     {"vibraphone-25r", -0.8f},  // (the vibraphone with Balter 25R mallets: brighter and louder at velocity 90)

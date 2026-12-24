@@ -11,6 +11,7 @@
 #include "handdrum.h"
 #include "harpinst.h"
 #include "movers.h"
+#include "bellmoves.h"
 #include "drummoves.h"
 #include "harpsichord.h"
 #include "accordion.h"
@@ -999,6 +1000,7 @@ bool gJazzUpright = false;
 // (an orchestra's file: its winds, brass, timpani or harp (two parts or more) with bowed strings, not jazz or pop:
 // PJ_ORCH_FLUTE_DB)
 bool gOrchestraFile = false;
+bool gOrchestralPiece = false;  // (an orchestra's winds, brass, timpani or harp, two parts of them or more; not jazz, not pop)
 // (each channel whose level the file rides with its expression, CC 11, while its notes sound: PJ_EXPR_PLAYED)
 bool gExprRides[16] = {};
 // (a jazz trio's file: pianos, an upright bass and the drums, nothing else)
@@ -8762,6 +8764,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if (p.inst->kind == Kind::kFlute || p.inst->reed() || p.inst->lip() || n == "timpani" || n == "harp") ++orchWinds;
       heavy |= n == "timpani" || n == "trumpet" || n == "muted-trumpet" || n == "trombone" || n == "tuba";
     }
+    gOrchestralPiece = orchWinds >= 2 && !jazzPiece() && !jazzBand && !popPiece();
     gOrchestraFile = orchWinds >= 2 && (bowedParts >= 2 || ensemblePart) && !jazzPiece() && !jazzBand && !popPiece();
     // (each bowed part's track name and notes, for its siblings on the same instrument: bowedVoices's soloist)
     std::map<int, std::pair<std::string, int>> bowedNames;
@@ -9902,6 +9905,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const bool pair = kDrumMoves && std::strcmp(p.inst->name, "clash-cymbals") == 0 && p.ens->mainRoom();
       if (pair)
         for (int q = 0; q < p.ens->size(); ++q) p.ens->model(q).setFar();
+      // (those in the hands and the lap through delays that glide too: over whole delays the highs of a drum's parts step against
+      // each other. Before placeParts, which tells the room. PJ_DRUM_GLIDE=0: whole delays)
+      static const bool kGlide = knob("PJ_DRUM_GLIDE", 1) > 0;
+      if (const DrumMove* m = kGlide && kDrumMoves && p.ens->mainRoom() ? drumMove(p.inst->name) : nullptr; m && m->reach > 0)
+        for (int q = 0; q < p.ens->size(); ++q) p.ens->model(q).setFar();
       p.ens->placeParts();
       if (pair && p.ens->size() > 0 && p.ens->model(0).parts() == 18) {  // (an orchestra's cymbals, clashed and opened to the audience)
         std::vector<double> strokes;
@@ -10049,6 +10057,48 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         std::fprintf(stderr, "  (harp %d: tipping with its player over %zu phrases)\n", id / 128 + 1, phrases.size());
       }
     }
+  // The church bells and the handbells, each moving by itself (src/bellmoves.h; the owner, 2026-12-24). A song without them:
+  // nothing changed. PJ_BELL_MOVE=0: as before.
+  static const bool kBellMove = knob("PJ_BELL_MOVE", 1) > 0;
+  static const int kChimes = int(knob("PJ_BELLS_ORCH_OCT", 1));
+  const bool chimes = kChimes >= 2 || (kChimes > 0 && gOrchestralPiece);  // (C3 .. B3 on the tubes: BarsPlayer::keyOf)
+  for (auto& [id, p] : parts)
+    if (id / 128 != 9 && std::strcmp(p.inst->name, "tubular-bells") == 0)
+      for (int q = 0; q < p.ens->size(); ++q)
+        if (auto* bp = dynamic_cast<BarsPlayer*>(&p.ens->player(q))) bp->setChimes(chimes);
+  if (kBellMove)
+    for (auto& [id, p] : parts) {
+      const bool tubes = std::strcmp(p.inst->name, "tubular-bells") == 0, tinkle = std::strcmp(p.inst->name, "tinkle-bell") == 0;
+      if (id / 128 == 9 || !(tubes || tinkle) || !p.ens->mainRoom()) continue;
+      const int lo = tubes ? 36 : 48, hi = 108, church = !tubes ? 72 : chimes ? 48 : 60;  // (the compass, keys outside folded in; the church bells below this)
+      std::vector<BellRinging::Stroke> strokes;
+      std::set<int> low, high;
+      int pg = 0;
+      for (const Event& e : song.ev) {
+        if (e.status >= 0xf0 || (e.status & 15) != id / 128) continue;
+        if ((e.status & 0xf0) == 0xc0) pg = e.a;
+        if ((e.status & 0xf0) != 0x90 || e.b == 0 || e.skip || pg != id % 128) continue;
+        int k = e.a;
+        while (k < lo) k += 12;
+        while (k > hi) k -= 12;
+        if (k >= church && tubes) continue;
+        (k < church ? low : high).insert(k);
+        strokes.push_back({e.t, k, k < church, e.b / 127.0});
+      }
+      const BellSeats seats = BellSeats::deal({low.begin(), low.end()}, {high.begin(), high.end()});
+      int n = 0;
+      for (int q = 0; q < p.ens->size(); ++q) {
+        Tube& m = p.ens->model(q);
+        if (seats.n == 0 || m.parts() > 0 || m.dipoleAxes() || std::abs(m.fs() - 48000) > 1) continue;
+        if (auto* bm = dynamic_cast<BarsModel*>(&m)) bm->placeBells(seats);
+        else if (auto* mm = dynamic_cast<ModalModel*>(&m)) mm->placeBells(seats);
+        if (m.parts() > 0) m.setFar(), ++n;
+      }
+      if (n == 0) continue;
+      p.ens->moveTogether(std::make_unique<BellRinging>(seats, strokes, streamSeed(Stream::kBellMove, uint32_t(id))), 0);
+      p.ens->placeParts();
+      std::fprintf(stderr, "  (%s %d: %zu church bells swinging, %zu handbells rung)\n", p.inst->name, id / 128 + 1, low.size(), high.size());
+    }
   // The other instruments that move with their players, the bird, the helicopter and the gun (src/movers.h; the owner,
   // 2026-12-24). PJ_BODY_MOVE=0: as before.
   static const bool kMoveLog = knob("PJ_MOVE_LOG", 0) > 0;
@@ -10056,19 +10106,21 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (auto& [id, p] : parts) {
       if (id / 128 == 9) continue;
       const std::string nm = p.inst->name;
-      const PlayerMove* w = playerMove(p.inst->name);
-      const bool bird = nm == "bird-tweet", heli = nm == "helicopter", gun = nm == "gunshot";
+      const PlayerMove* w = kBellMove && nm == "tinkle-bell" ? nullptr : playerMove(p.inst->name);
+      const bool bird = nm == "bird-tweet", heli = nm == "helicopter", gun = nm == "gunshot", pan = nm == "steel-drums";
       int n = 0;
-      if (p.ens->mainRoom() && (w || bird || heli || gun)) {
+      if (p.ens->mainRoom() && (w || bird || heli || gun || pan)) {
         // (one instrument whatever its voices: moved as one, not each on its own; a synth's strings or brass a section of players)
-        const bool one = p.ens->size() > 1 && w && nm.compare(0, 6, "synth-") != 0;
-        if (one) p.ens->moveTogether(std::make_unique<LapSway>(w->way, streamSeed(Stream::kBodyMove, uint32_t(id), 0)), 0);
+        const bool one = p.ens->size() > 1 && (w || pan) && nm.compare(0, 6, "synth-") != 0;
+        if (one && pan) p.ens->moveTogether(std::make_unique<DrumBody>(*drumMove("steel-drums"), streamSeed(Stream::kBodyMove, uint32_t(id), 0)), 0);
+        else if (one) p.ens->moveTogether(std::make_unique<LapSway>(w->way, streamSeed(Stream::kBodyMove, uint32_t(id), 0)), 0);
         for (int q = 0; q < p.ens->size(); ++q) {
           Tube& m = p.ens->model(q);
           if (m.parts() > 0 || m.dipoleAxes()) continue;
           const double feed = one || std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0;
           const uint64_t seed = streamSeed(Stream::kBodyMove, uint32_t(id), uint32_t(q));
           if (w) m.beamOn(2, w->fc1, w->n1, w->fc2, w->n2, w->low, 0, feed);
+          else if (pan) m.beamOn(2, 800, 1, 2500, 2, 0.1, 0, feed);
           else if (bird) m.beamOn(2, 2500, 1, 5000, 2, 0, 0, feed);
           else if (heli) m.beamOn(1, 300, 0.5, 0, 0, 0, 0, feed);  // (nearly round: it is far)
           else m.beamOn(2, 600, 1, 2500, 2.5, 0.2, 0, feed);
@@ -10077,11 +10129,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (one) { ++n; continue; }
           std::unique_ptr<Mover> how;
           if (w) how = std::make_unique<LapSway>(w->way, seed);
+          else if (pan) how = std::make_unique<DrumBody>(*drumMove("steel-drums"), seed);
           else if (bird) how = std::make_unique<BirdHops>(seed);
           else if (gun) how = std::make_unique<GunStance>(seed);
           else if (auto* mm = dynamic_cast<ModalModel*>(&m); mm && mm->sfx) how = std::make_unique<HelicopterFlight>([fx = mm->sfx.get()](double* x, double* z) { return fx->flightAt(x, z); });
           if (!how) continue;
-          if (!w) m.setFar();
+          if (!w && !pan) m.setFar();
           p.ens->player(q).moveWith(std::move(how), 0);
           ++n;
         }

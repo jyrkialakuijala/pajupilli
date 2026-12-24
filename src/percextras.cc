@@ -9,7 +9,12 @@
 
 namespace pajupilli {
 
-bool percExtras(const Instrument& inst) { return std::strcmp(inst.name, "perc-extras") == 0; }
+bool percExtrasName(const char* name) {
+  for (const char* n : {"perc-extras", "castanets", "finger-snap", "slapstick", "stick-click"})
+    if (std::strcmp(name, n) == 0) return true;
+  return false;
+}
+bool percExtras(const Instrument& inst) { return percExtrasName(inst.name); }
 
 namespace {
 

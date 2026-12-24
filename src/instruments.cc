@@ -20,6 +20,7 @@
 #include "velgain_contact.h"
 #include "lipcontact.h"
 #include "instrument.h"
+#include "percextras.h"
 #include "knob.h"
 #include "vmath.h"
 
@@ -145,6 +146,7 @@ const char* calibName(const char* inst) {
   if (std::strcmp(inst, "vibraphone-25r") == 0) return "vibraphone";
   if (std::strcmp(inst, "classical-viola") == 0) return "viola";
   if (std::strcmp(inst, "slide-guitar") == 0) return "steel-guitar";  // (these two 2026-12-20: the guitar 7 dB over the steel guitar it is, the viola as first built; without a row 3 dB under it until 2026-12-20)
+  if (percExtrasName(inst)) return "perc-extras";  // (the castanets, the finger snap, the slapstick, the sticks: the same model)
   return inst;
 }
 

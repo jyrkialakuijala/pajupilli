@@ -317,6 +317,7 @@ enum class Stream : uint16_t {
   kHarpLean = 303,  // midifile.cc: a harp's leaning with its player (harplean.h), by the part and voice
   kBodyMove = 304,  // midifile.cc: an instrument moving in the room with its player (movers.h), by the part and voice
   kDrumMove = 305,  // midifile.cc: a drum or hand percussion moving in the room (drummoves.h), by the part
+  kBellMove = 306,  // midifile.cc: church bells and handbells moving in the room (bellmoves.h), by the part
   kExposedVibrato = 307,  // midifile.cc: an exposed cello's or double bass's vibrato, its slow drift from note to note, by the part
   kLastStream = kExposedVibrato,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };

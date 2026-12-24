@@ -234,6 +234,15 @@ void ModalModel::vibPlace(int i, double* x, double* y) {
   *y = (natural(kVibLo + i) ? -1 : 1) * (len(i) / 2 + kFelt / 2);
 }
 
+void ModalModel::placeBells(const BellSeats& seats) {
+  if (type_ != kTinkle || !part_.empty() || seats.n <= 0) return;
+  seats_ = seats;
+  std::fill(std::begin(seatOfVib_), std::end(seatOfVib_), static_cast<signed char>(-1));
+  seats.rest(&partPlace_, &partLobe_);
+  part_.resize(partPlace_.size() / 3);
+  set_.keepEach(true);
+}
+
 const float* ModalModel::takePart(int n, int j) {
   if (part_.empty()) return Tube::takePart(n, j);
   if (j < 0 || j >= int(part_.size())) return nullptr;
@@ -487,6 +496,14 @@ float ModalModel::sample() {
       for (auto& p : part_) p.clear();
     const float g = float(gain * outScale());
     float sum = 0;
+    if (seats_.n > 0) {
+      float y[BellSeats::kMax] = {};
+      for (int i = 0; i < pool; ++i)
+        if (seatOfVib_[i] >= 0) y[seatOfVib_[i]] += g * set_.each(i);
+      for (int j = 0; j < seats_.n; ++j) part_[size_t(j)].push_back(y[j]), sum += y[j];
+      part_.back().push_back(out - sum);
+      return out;
+    }
     for (int i = 0; i < kVibBars; ++i) {
       const float b = g * set_.each(i);
       part_[i].push_back(b);
@@ -2551,6 +2568,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         vib = nextInPool();
         if (keyOf_[vib] >= 0) vibOf_[keyOf_[vib]] = -1;
         tunedTo_[vib] = midi;
+        if (t == ModalModel::kTinkle) m_.bellTuned(vib, midi);
       }
       // (Another bell: the quietest one's last ring is cut, if it is all but
       // gone; still ringing, its motion carries over into the new tuning:

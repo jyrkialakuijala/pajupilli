@@ -210,7 +210,9 @@ class Room {
   int diffLen_[kDiff];
   std::vector<float> diff_;     // [source][kDiff][kDiffRing]
   // Each source's recent sound, for the direct paths and the reflections.
+ public:
   static constexpr int kRing = 16384, kSpan = kRing + kBlock;  // (its first block again past its end)
+ private:
   std::vector<float> ring_;     // [source][kSpan]
   // (PJ_ROOM_EMIT: the early sound on its way to each microphone, [microphone][kSpan]: a source's block is added
   // where it will arrive, each path at its delay ahead of now; a run past the ring's end stands in its last block
@@ -258,14 +260,18 @@ class Room {
   // [source] 1 moved since, 2 moving in this call; the call's length)
   std::vector<int> pDelayFrom_, pDelayNext_;
   std::vector<float> pGainFrom_, pGainNext_;
+  // (... the same delays unrounded: a source that goes metres, setFar, is heard through a delay that glides (sendGlide), not
+  // from sample to sample)
+  std::vector<float> pExact_, pExactFrom_, pExactNext_;
   std::vector<char> pMove_;
   int rampN_ = 1;
   // (a beamed part's share in the reverberant field, and its first pose's: partRev)
   std::vector<float> pRev_, pRevRef_, pRevG_, pNorm_;  // (pNorm_: [part] its early paths' gain, setParts)
   void partRev(int s, const float* lobes, bool first);
-  void partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl, std::vector<float>& gn) const;
+  void partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl, std::vector<float>& gn, std::vector<float>& exact) const;
   size_t partTapAt(int s) const;
   std::vector<char> far_;       // [source] (setFar)
+  bool glides(int s) const { return size_t(s) < far_.size() && far_[size_t(s)]; }
   // (moveSource: [source] 0 never moved, 1 standing where it went, 2 moved since the last process(), 3 moving in this one; [tap]
   // its delay and its gain's factor now, and at the start of the call)
   std::vector<char> went_;

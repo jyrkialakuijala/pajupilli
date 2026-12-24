@@ -1832,14 +1832,28 @@ stepped up to 30 cm and aims elsewhere; the helicopter's place in the room follo
 several voices moves as one body (`Ensemble::moveTogether`). `PJ_AIM` scales all of it (0: held still); `PJ_MOVE_LOG=1` lists how each
 player stands in the room.
 
+**The bells that move** (2026-12-24; `src/bellmoves.h`; `PJ_BELL_MOVE`, 1; 0: a point, the tinkle bell as one body, as before). Each
+bell by itself, up to 12 places, half a metre either side of the middle. The church bells (`tubular-bells` below C4, `tinkle-bell` below
+C5) swing `PJ_BELL_SWING` (50) degrees each way on their yokes at the pace of their size (a C4 bell, 1.5 m wide, over in 1.2 s), struck at
+the ends of the swing, and swing down after the last stroke; their pitch rises and falls some 10-15 cents with it (Doppler). Struck
+faster than they can swing they move the less. The handbells (`tinkle-bell` from C5 up) go out from the ringer's shoulder in an arc of
+`PJ_HANDBELL_REACH` (0.4 m), struck on the way, and back ever slower. In an orchestral piece (two parts or more of an
+orchestra's winds, brass, timpani or harp; not jazz or pop) `tubular-bells`' C3 to B3 are the tubes an octave up, in every other the church
+bells (`PJ_BELLS_ORCH_OCT`, 1; 2: always the tubes; 0: always church bells). The tubes keep their own swing, the carillon bells hang still. The
+sizes are estimates.
+
 **The drums that move** (2026-12-24; `src/drummoves.h`; `PJ_DRUM_MOVE`, 1; 0: in place, as before). Hung or on a stand: each stroke
 sets it swinging by how hard it is, and it comes to rest: the cymbals about their middle, which the stand holds: the crashes and the china 10 degrees at the most, dying in ~4 s, the splash
 12 in 2.5, the rides 3, the hi-hat 1.5 in 0.6, the tam-tam 5 and 4 cm in 9, the bell tree 3 cm, the triangle turning up to 30 degrees on
 its loop. In the hands: the player sways with the bar, wider and higher as the playing grows, and each stroke throws the hand and it
 comes back: the clap 6 cm, the tambourine 7 and a throw of 6, the cowbell 5 (its turns are its player's already), the shaker, the
 maracas, the caxixi, the jingle bell 6, the cabasa, the agogo, the vibraslap 5, the claves, the guiro, the charrasca,
-the whistle 4, the cuica and the surdo 3, the darbuka 2. The kick, the snares, the toms, the bongos, the congas, the timbales and the wood
-blocks stay. The sizes are estimates. An orchestra's pair of cymbals (the Orchestra kit's 57 and 59) comes together edge-on to the
+the whistle 4; the slapstick 10, the sticks clicked together 8, the castanets (turning 20 degrees) and the finger snap 6 (these four each
+an instrument of its own for it: `castanets`, `finger-snap`, `slapstick`, `stick-click`; the clicks, the metronome and the scratches stay).
+On a strap, under the arm, in the lap or between the knees: the surdo and the cuica 5, the darbuka 4 (turning 10 degrees), the bongos 3,
+the congas 2. A steel pan swings on its cords, 4 degrees and 3 cm (`PJ_BODY_MOVE`). The kick, the snares, the toms, the timbales and the
+wood blocks stay. The sizes are estimates. Those in the hands and the lap are
+heard through delays that glide (`PJ_DRUM_GLIDE`, 1; 0: whole samples, crossfaded). An orchestra's pair of cymbals (the Orchestra kit's 57 and 59) comes together edge-on to the
 audience for each clash, then each plate goes `PJ_CLASH_OPEN` (0.8 m) out and up, turning 90 degrees to face the audience: half the way
 left every `PJ_CLASH_HALF` (0.5 s), ever slower for as long as it sounds. They are two cymbals, one in each hand, each its own plate and
 simulation (`PJ_CLASH_PAIR=0`: one plate standing for both, held still).

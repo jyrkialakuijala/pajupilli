@@ -13,6 +13,7 @@
 #include "modal.h"
 #include "sfx.h"
 #include "banjoplan.h"
+#include "bellmoves.h"
 #include "kotoplan.h"
 #include "performer.h"
 #include "rattle.h"
@@ -49,6 +50,10 @@ class ModalModel : public Tube {
   int parts() const override { return partPlace_.empty() ? Tube::parts() : int(partPlace_.size()) / 3; }
   const float* partPlaces() const override { return partPlace_.empty() ? Tube::partPlaces() : partPlace_.data(); }
   const float* takePart(int n, int j) override;
+  const float* partLobes() const override { return partLobe_.empty() ? Tube::partLobes() : partLobe_.data(); }
+  // The tinkle bell's church bells and handbells, each at its own place (src/bellmoves.h), the rest at the middle: the last part.
+  void placeBells(const BellSeats& seats);
+  void bellTuned(int vib, int midi) { if (seats_.n > 0) seatOfVib_[vib] = seats_.of[midi & 127]; }
   // Bar i's place (m from the frame's centre: x to the player's right, y away from the player,
   // towards the audience; z 0: one plane, the damper pressing both rows).
   static void vibPlace(int i, double* x, double* y);
@@ -151,7 +156,9 @@ class ModalModel : public Tube {
   bool hasRattle() const { return rattle_ != nullptr; }
  private:
   std::vector<float> side_, sideOut_;
-  std::vector<float> partPlace_;
+  std::vector<float> partPlace_, partLobe_;
+  BellSeats seats_;
+  signed char seatOfVib_[ModalSet::kMaxVib];
   std::vector<std::vector<float>> part_;
   std::vector<float> partOut_;
 };

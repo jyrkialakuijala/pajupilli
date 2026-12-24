@@ -12,7 +12,7 @@
 //   - an orchestra's pair of cymbals (ClashPair; the owner: "they are in the hands of the percussionist and move like 80 cm each! when
 //     sounding, and turning 90 degrees to be perpendicular to the audience when hit together and then opening to have their surface
 //     normal pointing to the audience").
-// What stands on the floor or a heavy stand (the kick, the snares, the toms, congas, timbales, wood blocks) stays. A drum's sound is
+// What stands on the floor or a heavy stand (the kick, the snares, the toms, timbales, wood blocks) stays. A drum's sound is
 // made of parts at places of its own (Tube::spreadOn, the cymbals' groups): the ensemble carries them all together
 // (Ensemble::moveTogether). The sizes are estimates, not measured. PJ_DRUM_MOVE=0: all in place, as before; PJ_AIM scales it.
 #pragma once
@@ -53,9 +53,14 @@ inline const DrumMove* drumMove(const char* name) {
       {"cabasa", 0, 0, 0, 0, 0, 0.05, 0.02, 6},         {"jingle-bell", 0, 0, 0, 0, 0, 0.06, 0.05, 8},
       {"claves", 0, 0, 0, 0, 0, 0.04, 0.02, 6},         {"guiro", 0, 0, 0, 0, 0, 0.04, 0.02, 6},
       {"charrasca", 0, 0, 0, 0, 0, 0.04, 0.02, 6},      {"vibraslap", 0, 0, 0, 0, 0, 0.05, 0.05, 8},
-      {"pea-whistle", 0, 0, 0, 0, 0, 0.04, 0, 8},       {"cuica", 0, 0, 0, 0, 0, 0.03, 0.01, 4},
-      {"darbuka", 0, 0, 0, 0, 0, 0.02, 0, 4},
-      {"surdo", 0, 0, 0, 0, 0, 0.03, 0.01, 4},
+      {"pea-whistle", 0, 0, 0, 0, 0, 0.04, 0, 8},       {"cuica", 0, 0, 0, 0, 0, 0.05, 0.02, 8},
+      {"castanets", 0, 0, 0, 0, 0, 0.06, 0.03, 20},     {"finger-snap", 0, 0, 0, 0, 0, 0.06, 0.03, 10},
+      {"slapstick", 0, 0, 0, 0, 0, 0.10, 0.05, 15},     {"stick-click", 0, 0, 0, 0, 0, 0.08, 0.03, 10},
+      // (in the lap, between the knees, on a strap)
+      {"darbuka", 0, 0, 0, 0, 0, 0.04, 0.01, 10},       {"bongo", 0, 0, 0, 0, 0, 0.03, 0.01, 6},
+      {"conga", 0, 0, 0, 0, 0, 0.02, 0.005, 5},         {"surdo", 0, 0, 0, 0, 0, 0.05, 0.015, 6},
+      // (a steel pan on its cords: played as an instrument, midifile.cc's block for src/movers.h)
+      {"steel-drums", 0.9, 3, 4, 0.03, 0, 0, 0, 0},
   };
   for (const DrumMove& m : kMoves)
     if (std::strcmp(m.name, name) == 0) return &m;

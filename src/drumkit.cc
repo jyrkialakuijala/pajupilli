@@ -110,7 +110,19 @@ int sfxKitKey(int gsKey) {
   return -1;
 }
 
+static Drum kitDrum(int k, Kit kit, bool gs, int program);
+
 Drum drumFor(int k, Kit kit, bool gs, int program) {
+  Drum d = kitDrum(k, kit, gs, program);
+  // (the small sounds made in the hands, each an instrument of its own that moves with them; the owner, 2026-12-24: the castanets,
+  // the finger snap, the slapstick and the sticks. PJ_DRUM_MOVE=0: all of perc-extras one, as before)
+  static const bool kOwn = knob("PJ_DRUM_MOVE", 1) > 0;
+  if (kOwn && d.inst && std::strcmp(d.inst, "perc-extras") == 0)
+    d.inst = d.key == 21 ? "castanets" : d.key == 26 ? "finger-snap" : d.key == 28 ? "slapstick" : d.key == 31 ? "stick-click" : d.inst;
+  return d;
+}
+
+static Drum kitDrum(int k, Kit kit, bool gs, int program) {
   // The Orchestra kit (GS and General MIDI 2: program 49 counted from 1, 48 here and in a file): keys 41 .. 53 thirteen timpani, F2 .. F3, at
   // their pitch; the concert bass drum (35, 36: the piece's kick, the big damped one, chooseKick), the
   // concert snare under sticks (38, 40) and its side stick, the castanets (39), the suspended cymbal (55), the

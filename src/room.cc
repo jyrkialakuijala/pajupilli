@@ -634,7 +634,7 @@ void Room::setUpDown(int s, const float* axis, double floor, double fc) {
 
 // Each of source s's np parts' delay and gain on each of its taps (part by part, in early_'s order).
 void Room::partPaths(int s, int np, const float* places, const float* lobes, std::vector<int>& dl,
-                     std::vector<float>& gn) const {
+                     std::vector<float>& gn, std::vector<float>& exact) const {
   for (int j = 0; j < np; ++j) {
     const float* o = places + 3 * j;
     for (const Tap& tp : early_) {
@@ -644,6 +644,7 @@ void Room::partPaths(int s, int np, const float* places, const float* lobes, std
       double rp = std::max(0.3, r - along);
       if (size_t(s) < far_.size() && far_[size_t(s)]) rp = std::max(0.3, std::sqrt(std::max(0.0, r * r - 2 * r * along + o[0] * o[0] + o[1] * o[1] + o[2] * o[2])));
       dl.push_back(std::clamp(int(std::lround(rp / kC * fs_)), 1, kRing - kBlock - 1));
+      exact.push_back(float(std::clamp(rp / kC * fs_, 3.0, double(kRing - 2 * kBlock))));
       double lobe = 1;
       if (lobes) {
         const float* L = lobes + 4 * j;
@@ -697,8 +698,8 @@ void Room::setParts(int s, int np, const float* places, const float* lobes) {
   const int old = partFrom_[s + 1] - partFrom_[s];
   if (old != 0 || np <= 0) return;
   std::vector<int> dl;
-  std::vector<float> gn;
-  partPaths(s, np, places, lobes, dl, gn);
+  std::vector<float> gn, exact;
+  partPaths(s, np, places, lobes, dl, gn, exact);
   // (a beamed part, as first posed: its early sound's energy at the microphones as the same sound
   // sent all round would give, pRevG_'s reference; kept as it turns)
   std::vector<float> norm(size_t(np), 1.0f);
@@ -724,11 +725,14 @@ void Room::setParts(int s, int np, const float* places, const float* lobes) {
   const size_t tapAt = partTapAt(s);
   pDelay_.insert(pDelay_.begin() + long(tapAt), dl.begin(), dl.end());
   pGain_.insert(pGain_.begin() + long(tapAt), gn.begin(), gn.end());
+  pExact_.insert(pExact_.begin() + long(tapAt), exact.begin(), exact.end());
   if (!pDelayFrom_.empty()) {  // (a source already moving: its ramps move up with the rest)
     pDelayFrom_.insert(pDelayFrom_.begin() + long(tapAt), dl.begin(), dl.end());
     pGainFrom_.insert(pGainFrom_.begin() + long(tapAt), gn.begin(), gn.end());
     pDelayNext_.insert(pDelayNext_.begin() + long(tapAt), dl.begin(), dl.end());
     pGainNext_.insert(pGainNext_.begin() + long(tapAt), gn.begin(), gn.end());
+    pExactFrom_.insert(pExactFrom_.begin() + long(tapAt), exact.begin(), exact.end());
+    pExactNext_.insert(pExactNext_.begin() + long(tapAt), exact.begin(), exact.end());
   }
   pring_.insert(pring_.begin() + long(size_t(at) * kSpan), size_t(np) * kSpan, 0.0f);
   pquiet_.insert(pquiet_.begin() + at, np, 1 << 30);
@@ -750,11 +754,12 @@ void Room::moveParts(int s, const float* places, const float* lobes) {
   if (pDelayFrom_.empty()) {
     pDelayFrom_ = pDelayNext_ = pDelay_;
     pGainFrom_ = pGainNext_ = pGain_;
+    pExactFrom_ = pExactNext_ = pExact_;
     pMove_.assign(x_.size(), 0);
   }
   std::vector<int> dl;
-  std::vector<float> gn;
-  partPaths(s, np, places, lobes, dl, gn);
+  std::vector<float> gn, exact;
+  partPaths(s, np, places, lobes, dl, gn, exact);
   if (!gn.empty() && !pNorm_.empty()) {
     const size_t nt = gn.size() / size_t(np);
     for (int j = 0; j < np; ++j)
@@ -763,6 +768,7 @@ void Room::moveParts(int s, const float* places, const float* lobes) {
   const size_t tapAt = partTapAt(s);
   std::copy(dl.begin(), dl.end(), pDelayNext_.begin() + long(tapAt));
   std::copy(gn.begin(), gn.end(), pGainNext_.begin() + long(tapAt));
+  std::copy(exact.begin(), exact.end(), pExactNext_.begin() + long(tapAt));
   pMove_[s] = 1;
   partRev(s, lobes, false);
 }
@@ -831,6 +837,8 @@ void Room::process(const float* const* src, int n, float* const* atSource, float
       std::copy(pGain_.begin() + long(a), pGain_.begin() + long(b), pGainFrom_.begin() + long(a));
       std::copy(pDelayNext_.begin() + long(a), pDelayNext_.begin() + long(b), pDelay_.begin() + long(a));
       std::copy(pGainNext_.begin() + long(a), pGainNext_.begin() + long(b), pGain_.begin() + long(a));
+      std::copy(pExact_.begin() + long(a), pExact_.begin() + long(b), pExactFrom_.begin() + long(a));
+      std::copy(pExactNext_.begin() + long(a), pExactNext_.begin() + long(b), pExact_.begin() + long(a));
       pMove_[s] = 2;
     }
   }
@@ -960,6 +968,48 @@ inline void addRamp(float* __restrict out, const float* __restrict ring, int at,
     const float d = (g1 - g0) / float(n);
     for (int i = 0; i < n; ++i) out[i] += (g0 + d * float(i)) * r[i];
 #endif
+  }
+}
+// x sent `d` samples ahead, d going from d0 to d1 across the block (not whole samples: a source moving metres a second is heard
+// through a length that glides, by a six-point Lagrange; from whole delay to whole delay, crossfaded, a long bell's tone rasped,
+// 50 dB down), its gain from g0 to g1. ring: a microphone's (kRing), its place now `at`.
+inline void sendGlide(float* __restrict ring, int at, const float* __restrict x, int n, double d0, double d1, float g0, float g1) {
+  const double lo = std::min(d0, d1), step = (d1 - d0) / n;
+  const int D = int(std::floor(lo)) - 2, span = int(std::floor(std::max(d0, d1))) - int(std::floor(lo)) + 6;
+  alignas(64) float out[2 * Room::kBlock + 16] = {};
+  if (n + span > int(sizeof out / sizeof out[0])) return;  // (never: sendFar's limit)
+  const float dg = (g1 - g0) / float(n);
+  for (int i = 0; i < n;) {
+    // (the samples whose delay has the same whole part)
+    const int whole = int(std::floor(d0 + step * i));
+    int e = i + 1;
+    while (e < n && int(std::floor(d0 + step * e)) == whole) ++e;
+    float* const o = out + (whole - 2 - D);
+    const float f0 = float(d0 - whole), fs = float(step);
+    alignas(64) float w[6][Room::kBlock];
+    for (int k = i; k < e; ++k) {
+      const float f = f0 + fs * float(k), v = x[k] * (g0 + dg * float(k));
+      const float a = f + 2, b = f + 1, c = f - 1, d = f - 2, h = f - 3;
+      w[0][k] = v * b * f * c * d * h * (-1.0f / 120);
+      w[1][k] = v * a * f * c * d * h * (1.0f / 24);
+      w[2][k] = v * a * b * c * d * h * (-1.0f / 12);
+      w[3][k] = v * a * b * f * d * h * (1.0f / 12);
+      w[4][k] = v * a * b * f * c * h * (-1.0f / 24);
+      w[5][k] = v * a * b * f * c * d * (1.0f / 120);
+    }
+    for (int m = 0; m < 6; ++m)
+      for (int k = i; k < e; ++k) o[m + k] += w[m][k];
+    i = e;
+  }
+  for (int k = 0; k < n + span; ++k) ring[(at + D + k) & (Room::kRing - 1)] += out[k];
+}
+// ... faster than a tenth of sound's speed (a jump: another perch), it does not glide: the old place fades into the new.
+inline void sendFar(float* ring, int at, const float* x, int n, float d0, float d1, float g0, float g1, float r0, float r1, int call) {
+  if (std::fabs(d1 - d0) > 0.1f * float(call)) {
+    sendGlide(ring, at, x, n, d0, d0, g0 * (1 - r0), g0 * (1 - r1));
+    sendGlide(ring, at, x, n, d1, d1, g1 * r0, g1 * r1);
+  } else {
+    sendGlide(ring, at, x, n, d0 + (double(d1) - d0) * r0, d0 + (double(d1) - d0) * r1, g0 + (g1 - g0) * r0, g0 + (g1 - g0) * r1);
   }
 }
 // The same run into left and right at once (one read of the ring for both).
@@ -1421,6 +1471,13 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
           const size_t q = size_t(pTap_[s] + (j - partFrom_[s]) * nt);
           const int* dl = &pDelay_[q];
           const float* gn = &pGain_[q];
+          if (glides(s)) {
+            const float* x1e = &pExact_[q];
+            const float *x0e = moving ? &pExactFrom_[q] : x1e, *g0 = moving ? &pGainFrom_[q] : gn;
+            for (int kk = 0; kk < np; ++kk)
+              if (const int k = plain[kk]; g0[k] != 0 || gn[k] != 0) sendFar(er[tap[k].mic], r0e, pr, n, x0e[k], x1e[k], gl * g0[k], gl * gn[k], kRo0, kRo1, rampN_);
+            continue;
+          }
           if (moving) {
             const int* d0 = &pDelayFrom_[q];
             const float* g0 = &pGainFrom_[q];
@@ -1574,6 +1631,11 @@ void Room::block(const float* const* src, int o, int n, float* const* atSource, 
           for (int k = 0; k < nt; ++k) {
             if (tap[k].scattered || !pass(tap[k])) continue;
             const float b = gl * gn[k];
+            if (glides(s)) {
+              const size_t qk = q + size_t(k);
+              sendFar(er[tap[k].mic], r0e, pr, n, moving ? pExactFrom_[qk] : pExact_[qk], pExact_[qk], moving ? gl * pGainFrom_[qk] : b, b, kRo0, kRo1, rampN_);
+              continue;
+            }
             if (!moving) {
               put(tap[k].mic, dl[k], pr, b, b);
               continue;

@@ -39,6 +39,7 @@ void BarsModel::resetAir() {
   Tube::resetAir();
   bars_.reset();
   side_.clear();
+  for (auto& p : part_) p.clear();
   last_ = 0;
 }
 
@@ -46,7 +47,40 @@ float BarsModel::sample() {
   // (The microphones' pressure, Pa.)
   last_ = bars_.sample();
   side_.push_back(float(outScale()) * bars_.side());
-  return finish(last_);
+  const float out = finish(last_);
+  if (!part_.empty()) {
+    if (part_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
+      for (auto& p : part_) p.clear();
+    float sum = 0;
+    for (size_t j = 0; j + 1 < part_.size(); ++j) {
+      const float b = float(outScale()) * bars_.seat(int(j));
+      part_[j].push_back(b);
+      sum += b;
+    }
+    part_.back().push_back(out - sum);
+  }
+  return out;
+}
+
+void BarsModel::placeBells(const BellSeats& seats) {
+  static_assert(BellSeats::kMax <= Bars::kSeats);
+  if (!part_.empty() || seats.n <= 0) return;
+  signed char of[Bars::kMaxKeys];
+  for (int k = 0; k < bars_.keys(); ++k) of[k] = seats.of[(bars_.lowMidi() + k) & 127];
+  bars_.keepSeats(of);
+  seats.rest(&partPlace_, &partLobe_);
+  part_.resize(partPlace_.size() / 3);
+}
+
+const float* BarsModel::takePart(int n, int j) {
+  if (part_.empty()) return Tube::takePart(n, j);
+  if (j < 0 || j >= int(part_.size())) return nullptr;
+  std::vector<float>& p = part_[size_t(j)];
+  partOut_.assign(size_t(n), 0.0f);
+  const int have = int(p.size()), m = std::min(n, have);
+  std::copy(p.end() - m, p.end(), partOut_.end() - m);
+  p.clear();
+  return partOut_.data();
 }
 
 BarsPlayer::BarsPlayer(BarsModel& m) : Performer(m), m_(m) {
@@ -62,12 +96,12 @@ BarsPlayer::BarsPlayer(BarsModel& m) : Performer(m), m_(m) {
 int BarsPlayer::keyOf(int midi) const {
   const int lo = m_.bars().lowMidi(), hi = lo + m_.bars().keys() - 1;
   // Orchestral tubular bells written in C3..B3 (Berlioz Fantastique chimes, OrchestraReview
-  // Percussion #18): in a conducted ensemble play on the chime tubes an octave up (C4..B4)
-  // rather than the church bell, keeping church bells for solo / -note renders.
-  // (PJ_BELLS_ORCH_OCT: 1 auto in conducted ensemble, 2 always tubes, 0 church bell as before.)
+  // Percussion #18): in an orchestral piece play on the chime tubes an octave up (C4..B4) rather than the church bell; in
+  // every other piece the church bells ring (the owner, 2026-12-24; until then any conducted file had the tubes).
+  // (PJ_BELLS_ORCH_OCT: 1 by the piece, setChimes, 2 always tubes, 0 always church bells.)
   static const int kOrchOct = int(knob("PJ_BELLS_ORCH_OCT", 1));
   if (kOrchOct > 0 && std::strcmp(m_.bars().design().name, "tubular-bells") == 0 &&
-      midi >= 48 && midi < 60 && (kOrchOct >= 2 || (band_ && cued_)))
+      midi >= 48 && midi < 60 && (kOrchOct >= 2 || chimes_))
     midi += 12;
   while (midi < lo) midi += 12;
   while (midi > hi) midi -= 12;

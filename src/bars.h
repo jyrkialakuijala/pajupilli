@@ -164,6 +164,10 @@ class Bars {
   float damperDepth(int key) const { return key_[key].damperWant; }
   float sample();              // the two microphones' mean
   float side() const { return side_; }
+  // Bells kept apart (BarsModel::placeBells): key k's sound also summed into seat seat[k] (-1: none) of kSeats.
+  static constexpr int kSeats = 12;
+  void keepSeats(const signed char* seat) { seats_ = true; std::copy(seat, seat + n_, seatOf_); }
+  float seat(int j) const { return seatY_[j]; }
   void reset();
   bool asleep() const { return nActive_ == 0 && !knockOn_; }
   double frequency(int key) const { return d_.key[key].f1; }
@@ -217,6 +221,9 @@ class Bars {
   Key key_[kMaxKeys];
   int active_[kMaxKeys], nActive_ = 0;
   float prevL_ = 0, prevR_ = 0, side_ = 0;
+  bool seats_ = false;
+  signed char seatOf_[kMaxKeys] = {};
+  float seatSum_[kSeats] = {}, seatPrev_[kSeats] = {}, seatY_[kSeats] = {};
   struct Case { float x = 0, v = 0, a11, a12, a21, a22, gain; };
   std::vector<Case> case_;
   float knockIn_ = 0;

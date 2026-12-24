@@ -9,6 +9,7 @@
 
 #include "band.h"
 #include "bars.h"
+#include "bellmoves.h"
 #include "performer.h"
 #include "rng.h"
 #include "struckhands.h"
@@ -32,6 +33,12 @@ class BarsModel : public Tube {
   }
   void seed(unsigned s) override;
   void resetAir() override;
+  // The church bells each at its own place (src/bellmoves.h), the rest of the sound at the middle: the last part.
+  void placeBells(const BellSeats& seats);
+  int parts() const override { return partPlace_.empty() ? Tube::parts() : int(partPlace_.size()) / 3; }
+  const float* partPlaces() const override { return partPlace_.empty() ? Tube::partPlaces() : partPlace_.data(); }
+  const float* partLobes() const override { return partLobe_.empty() ? Tube::partLobes() : partLobe_.data(); }
+  const float* takePart(int n, int j) override;
 
  private:
   static std::shared_ptr<const BarDesign> designOf(const Instrument& inst);
@@ -40,6 +47,8 @@ class BarsModel : public Tube {
   Bars bars_;
   float last_ = 0;
   std::vector<float> side_, sideOut_;
+  std::vector<float> partPlace_, partLobe_, partOut_;
+  std::vector<std::vector<float>> part_;
 };
 
 // The player. A key is a stroke: its velocity the mallet's (or hammer's)
@@ -68,6 +77,8 @@ class BarsPlayer : public Performer, public StrikingHands {
   int lowest() const { return m_.bars().lowMidi(); }
   // The tubular bells: the director says this key's next release is a stop (a clashing harmony
   // comes): the felt fully down at once, not the half pedal's slow dying out.
+  // An orchestra's chimes: C3 .. B3 written for the tubes an octave up (keyOf), not for church bells.
+  void setChimes(bool on) { chimes_ = on; }
   void stopNext(int midi) { stop_[playedOn_[midi & 127] >= 0 ? playedOn_[midi & 127] : keyOf(midi)] = true; }
 
  private:
@@ -81,6 +92,7 @@ class BarsPlayer : public Performer, public StrikingHands {
   int held_[Bars::kMaxKeys] = {};  // (the MIDI keys down on each bar: two an octave apart can share one)
   int playedOn_[128];              // (the bar each MIDI key struck, -1: up)
   bool stop_[Bars::kMaxKeys] = {};
+  bool chimes_ = false;
   const SoundingSet* band_ = nullptr;
   int self_ = -1;
   double cents_[128] = {};

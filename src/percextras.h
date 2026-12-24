@@ -28,7 +28,9 @@
 
 namespace pajupilli {
 
-bool percExtras(const Instrument& inst);  // -inst perc-extras
+bool percExtras(const Instrument& inst);  // -inst perc-extras, and those of it held in the hands under their own names:
+// castanets, finger-snap, slapstick, stick-click (they move in the room, src/drummoves.h; the electronic ones do not).
+bool percExtrasName(const char* name);
 
 class PercExtrasModel : public Tube {
  public:

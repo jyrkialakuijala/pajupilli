@@ -1463,6 +1463,7 @@ float Bars::sample() {
     }
     l += k.gainL * y;
     r += k.gainR * y;
+    if (seats_ && seatOf_[ki] >= 0) seatSum_[seatOf_[ki]] += 0.5f * (k.gainL + k.gainR) * y;
     // Asleep once nothing is left of it.
     if (std::fabs(y) < 1e-9f && !k.hammerOn && k.engage == want) ++k.quiet; else k.quiet = 0;
     if (k.quiet > int(0.25 * fs_)) {
@@ -1501,6 +1502,11 @@ float Bars::sample() {
   // (The sources' strength is their acceleration: the sum's rate of change.)
   const float outL = (l - prevL_) * float(fs_) + knock, outR = (r - prevR_) * float(fs_) + knock;
   prevL_ = l; prevR_ = r;
+  if (seats_)
+    for (int j = 0; j < kSeats; ++j) {
+      seatY_[j] = (seatSum_[j] - seatPrev_[j]) * float(fs_);
+      seatPrev_[j] = seatSum_[j], seatSum_[j] = 0;
+    }
   side_ = 0.5f * (outL - outR);
   const float mono = 0.5f * (outL + outR);
   if (!std::isfinite(mono)) {
