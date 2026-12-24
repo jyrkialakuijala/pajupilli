@@ -227,6 +227,14 @@ void FretlessBassPlayer::noteOn(int midi, int velocity) {
 
 void FretlessBassPlayer::noteOff(int midi) { pend_.push_back({std::clamp(midi, 0, 127), 0, t_, false}); }
 
+void FretlessBassPlayer::handsNow(PluckFrame* f) const {  // (-out_mp4)
+  stringsNow(m_.bass(), n_, f);
+  for (int s = 0; s < n_; ++s) {
+    const Line& l = line_[s];
+    f->down[s] = (l.held || l.ring > 0) && (l.fret > 0 || l.pos > 0.3);
+  }
+}
+
 double FretlessBassPlayer::tuning(int key) const {
   for (const Line& l : line_)
     if (l.midi == key && l.fret > 0) return 100 * (l.pos - l.fret);
@@ -448,6 +456,7 @@ void FretlessBassPlayer::start(size_t k) {
     const double off = (ur() - 0.5) * 0.0014, held = 0.04 + 0.02 * ur();  // (drawn in this order, as g++ did inside the call)
     g.touch(s, hn, held, 300, 0.004, off);
   }
+  plucked(s, finger ? PluckTouch::kMiddle : PluckTouch::kIndex, -1);
   g.pluckPad(s, depth, from, angle, pad_, (0.002 + 0.002 * (1 - v) - 0.0008 * snap_ * v * v * v) * rise_,
              (0.0008 + 0.0006 * (1 - v) - 0.0005 * snap_ * v * v * v * v) * slip_);
   if (log_)

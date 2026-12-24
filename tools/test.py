@@ -1782,6 +1782,108 @@ def shakuhachi_aim():
     check('shakuhachi: aimed, no clicks from the moving paths', bursts['aimed'] <= bursts['still'] + 3,
           f"bursts {bursts['aimed']} aimed, {bursts['still']} held still")
 
+def moves_in_room(who, prog, args, keys, knob, heard=1.0, rooms=()):
+    """A wind whose model runs at another rate than the room, moved by its player (Voice::partsUp): each opening its own
+    place, its sound taken to 48 kHz by itself (Voice::givenPart). Three renders, a point (knob = 0, as before), held still
+    (PJ_AIM=0), moving:
+    (1) every note's level held still within 4 dB of the point's, low to high, their mean within 1.5 (the calibrated balance
+    kept; in one room its own comb moves a flute's near-sinusoidal note by 3 dB rms, the concert flute's too: a mean over `rooms`); (2) moving is heard from moment to moment: of the third-octave bands within 35 dB of the loudest, 100 ms at a time, one
+    in a hundred changes by `heard` dB or more (a whole note's average hides it); (3) no clicks (10 ms over
+    14 kHz standing 6 dB out, over -90 dBFS and less than 60 dB under the sound just then, and 3 dB over what the same instrument
+    held still has within 30 ms: its attacks' own noise. The moving paths' ripple lies 63 dB and more under a bass flute); (4) no pitch
+    change: the spectrum's strongest line within 3 cents."""
+    import struct, tempfile
+    import numpy as np
+    from scipy.signal import butter, sosfilt, stft
+    from scipy.ndimage import maximum_filter1d, median_filter
+    step = 2.0
+    def vlq(n):
+        return bytes([0x80 | n >> 7, n & 0x7f]) if n > 127 else bytes([n])
+    trk = b'\x00\xff\x51\x03\x07\xa1\x20\x00\xc0' + bytes([prog])  # (120 bpm)
+    for i, k in enumerate(keys):
+        trk += vlq(480 if i == 0 else 40) + bytes([0x90, k, 60 + 40 * (i % 2)]) + vlq(int(step * 960) - 40) + bytes([0x80, k, 0])
+    trk += b'\x00\xff\x2f\x00'
+    x = {}
+    with tempfile.TemporaryDirectory() as td:
+        mid = os.path.join(td, 'moves.mid')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+        down = {}  # (what -play took the whole song down by, dB)
+        def render(k, env, *more):
+            wav = os.path.join(td, k + '.wav')
+            m = re.search(r'the whole song (-?[\d.]+) dB', run(['-play', mid, *args, *more, '-o', wav], env={'PJ_PLAY_RINGOUT': '1', **env}).stderr)
+            down[k] = float(m.group(1)) if m else 0.0
+            raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', wav, '-ar', '48000', '-ac', '2', '-f', 'f32le', '-'], capture_output=True).stdout
+            x[k] = np.frombuffer(raw, np.float32).astype(float).reshape(-1, 2)
+        three = (('point', {knob: '0'}), ('still', {'PJ_AIM': '0'}), ('moving', {}))
+        for k, env in three:
+            render(k, env)
+        for room in rooms:
+            for k, env in three[:2]:
+                render(f'{k} {room}', env, '-room', room)
+    fs = 48000
+    if any(len(v) < (0.5 + step * len(keys)) * fs for v in x.values()):
+        check(f'{who}: moves in the room', False, 'no sound')
+        return
+    part = lambda v, i: v[int((0.5 + i * step + 0.4) * fs):int((0.5 + i * step + 1.8) * fs)]
+    db = lambda v: 10 * np.log10(np.mean(v ** 2) + 1e-20)
+    levels = lambda k: np.array([db(part(x[k], i)) for i in range(len(keys))]) - down[k]
+    lev = np.mean([levels('still' + o) - levels('point' + o) for o in ([f' {room}' for room in rooms] or [''])], axis=0)
+    check(f'{who}: held still, its notes as loud as the calibrated point', np.max(np.abs(lev)) <= 4 and abs(np.mean(lev)) <= 1.5,
+          ', '.join(f'{k} {l:+.1f}' for k, l in zip(keys, lev)) + ' dB')
+    def thirds(v):
+        p = np.abs(stft(v.T, fs, nperseg=4800, noverlap=2400)[2]) ** 2  # (10 Hz a line)
+        e = 100 * 2 ** (np.arange(18) / 3)
+        return 10 * np.log10(np.array([p[:, int(a / 10):int(a * 2 ** (1 / 3) / 10) + 1].sum(1) for a in e]) + 1e-20)
+    n = min(len(x[k]) for k, _ in three)
+    a, b = thirds(x['still'][:n]), thirds(x['moving'][:n])
+    most = np.percentile(np.abs(b - a)[a > a.max() - 35], 99)
+    check(f'{who}: its moving heard in the room', most >= heard, f'one band in a hundred by {most:.1f} dB or more')
+    sos = butter(6, 14000, 'hp', fs=fs, output='sos')
+    def highs(k):
+        return 10 * np.log10(np.add.reduceat(sosfilt(sos, x[k][:n, 0]) ** 2, np.arange(0, n, 480)) / 480 + 1e-20)
+    e, still = highs('moving'), maximum_filter1d(highs('still'), 7)
+    sound = 10 * np.log10(np.add.reduceat(x['moving'][:n, 0] ** 2, np.arange(0, n, 480)) / 480 + 1e-20)
+    clicks = int(np.sum((e - median_filter(e, 21) > 6) & (e > -90) & (e > sound - 60) & (e > still + 3)))
+    check(f'{who}: no clicks from the moving paths', clicks <= 1, f'{clicks} bursts of its own over 14 kHz')
+    def line(v):
+        m = np.abs(np.fft.rfft(np.sum(v, axis=1) * np.hanning(len(v)), 1 << 20))
+        return np.argmax(m) * fs / (1 << 20)
+    off = []
+    for i in range(len(keys)):
+        a, b = line(part(x['still'], i)), line(part(x['moving'], i))
+        off.append(1200 * np.log2(b / a) if abs(b / a - 1) < 0.03 else 0.0)  # (another partial the strongest: not a pitch)
+    check(f'{who}: moving, in tune', max(abs(o) for o in off) <= 3, ', '.join(f'{o:+.1f}' for o in off) + ' c')
+
+
+def bassoon_moves():
+    """The bassoon on its seat strap (Tube::foldOn, HeldAim::kSeated; the owner, 2026-12-23: the top moves +-10 cm in normal
+    playing), its openings on the folded instrument: moves_in_room (the demo: one band in a hundred by 4.0 dB)."""
+    moves_in_room('bassoon', 70, [], (34, 41, 48, 53, 57, 62, 65), 'PJ_BASSOON_MOVE')
+
+
+def trombone_moves():
+    """The trombone's bell swaying within 10 cm of its rest and beaming its highs (HornPlayer::sway_; the owner, 2026-12-24:
+    "trombone could move a little, +-10 cm"): moves_in_room."""
+    moves_in_room('trombone', 57, [], (41, 46, 50, 53, 58, 62, 65), 'PJ_TROMBONE_MOVE')
+
+
+def flutes_move():
+    """The piccolo (96 kHz), the alto (36) and the bass flute (24) swayed as the concert flute is (HeldAim::kTransverse; the
+    owner, 2026-12-23: "make all piccolo, alto flute and bass flute move too"): moves_in_room."""
+    moves_in_room('piccolo', 72, [], (76, 81, 86, 91, 96, 101), 'PJ_FLUTE_MOVE', rooms=('booth', 'studio', 'smallhall', 'hall', 'concert', 'church'))
+    moves_in_room('alto flute', 73, ['-reinstrument', 'flute=alto'], (57, 62, 67, 72, 77, 82), 'PJ_FLUTE_MOVE', rooms=('booth', 'studio', 'smallhall', 'hall', 'concert', 'church'))
+    moves_in_room('bass flute', 73, ['-reinstrument', 'flute=bass'], (50, 55, 60, 64, 67, 72), 'PJ_FLUTE_MOVE', rooms=('booth', 'studio', 'smallhall', 'hall', 'concert', 'church'))
+
+
+def guitars_move():
+    """The nylon and the steel guitar and the banjo moving in their players' laps (src/lapsway.h; the owner, 2026-12-24: "can all
+    the acoustic guitars (nylon + steel) and banjo move in space"): moves_in_room."""
+    some = ('studio', 'smallhall', 'hall', 'concert')
+    moves_in_room('nylon guitar', 24, [], (40, 47, 52, 57, 62, 67, 72), 'PJ_GUITAR_MOVE', rooms=some)
+    moves_in_room('steel guitar', 25, [], (40, 47, 52, 57, 62, 67, 72), 'PJ_GUITAR_MOVE', rooms=some)
+    moves_in_room('banjo', 105, [], (50, 55, 59, 62, 67, 71, 74), 'PJ_GUITAR_MOVE', rooms=some)
+
+
 # The brass (src/brass.cc): the share of the written range that must sound in
 # its partial after calibration. (2026-11-13: horn 34/37; F2, F#2, G2, the
 # lowest valved partials 2 and 3, do not speak; G#2..B2 are 21..39 c off and
@@ -13614,7 +13716,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

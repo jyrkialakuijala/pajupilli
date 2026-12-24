@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "stringtile.h"
 #include "bass.h"
 #include "performer.h"
 #include "rng.h"
@@ -324,6 +325,21 @@ class BowPlayer : public BassPlayer {
   // model's gain (PJ_BOW_RIDE_COMP, 1), measured per instrument (rideDrop).
   void setLevelRide(double db) override;
   void sforzandoBite(double hard) override { sfzBite_ = hard; }
+  // What the two hands do now, for -out_mp4's tile (src/stringtile.h), read only.
+  BassModel& model() const { return m_; }  // (-out_mp4's: src/keysvideo.cc)
+  void handsNow(StringFrame* f) const {
+    const Bass& b = m_.bass();
+    f->hairAt = float(bowAt_);
+    for (int s = 0; s < 4; ++s) {
+      f->bowed[s] = on_[s] && land_[s] <= 0;
+      f->harmonic[s] = harm_[s] || harmN_[s] > 1;
+      f->place[s] = float(dist_[s]), f->length[s] = float(b.length(s)), f->cents[s] = float(aimCents_[s]);
+      float re[6], im[6], w[6], sum = 0;
+      b.modes(s, 3, re, im, w);
+      for (int i = 0; i < 6; ++i) sum += w[i] > 0 ? (re[i] * re[i] + im[i] * im[i]) / (w[i] * w[i]) : 0.0f;
+      f->swing[s] = std::sqrt(sum);
+    }
+  }
   static double bowPlace(double brightness);  // the bow's place, a share of the sounding length
   static const char* bowPlaceName(double brightness);
   // Double stops (src/stops.h, research/solo_or_section.md): two neighbouring strings under one

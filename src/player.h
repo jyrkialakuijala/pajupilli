@@ -30,6 +30,7 @@ class Player : public WindPlayer {
   double bendAim() const;    // where the wheel now asks the ear to be (cents)
   double shakuBend() const;  // the shakuhachi's bend, as far as its lips go (cents)
   double shakuTurn_ = 0;     // ... and the lips' turn toward it (units of roll)
+  void windNow(WindFrame* f) const override;
 
  private:
   // (kGu, kKu: the back of the tongue, "ga", "ka": a fast run's second syllable; kLu: the tip
@@ -159,6 +160,7 @@ class Player : public WindPlayer {
   // sway inside it (aim()). PJ_AIM scales the motion (0: held still, at 50 degrees).
   void aim(double dt);
   HeldAim held_aim_;
+  bool piccAim_ = false;  // (its openings trimmed note by note: aim())
   double aimSet_[2] = {-1, 0}, kAim_ = 1, aimSince_ = 0;
   bool aimNew_ = false, aimEnd_ = false, aimKind_ = false;
   unsigned aimSeed_ = 0;

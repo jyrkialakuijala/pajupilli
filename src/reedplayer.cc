@@ -122,7 +122,8 @@ ReedPlayer::ReedPlayer(Reed& r) : WindPlayer(r), reed_(r) {
 void ReedPlayer::aim(double dt) {
   if (!aimKind_) {
     aimKind_ = true;
-    heldAim_.setKind(HeldAim::kFree, familySeed(12 * 256 + aimSeed_, Stream::kReedAim, aimSeed_));
+    seated_ = std::strcmp(inst_.family, "bassoon") == 0;
+    heldAim_.setKind(seated_ ? HeldAim::kSeated : HeldAim::kFree, familySeed(12 * 256 + aimSeed_, Stream::kReedAim, aimSeed_));
   }
   if (aimNew_) {
     aimNew_ = false;
@@ -133,12 +134,32 @@ void ReedPlayer::aim(double dt) {
   const double high = note_ >= 0 ? std::clamp((note_ - (inst_.hi + inst_.transpose - 12)) / 12.0, 0.0, 1.0) : 0.0;  // (over its top octave, sounding)
   const double accent = cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0;
   double down = 0, side = 0, turn = 0;
+  if (seated_) {  // (aimSet_: m)
+    double ahead = 0;
+    heldAim_.stepSeated(dt, on, loud, high, accent, aimEnd_, sinceOn_, sinceOff_, &side, &ahead);
+    if (std::fabs(ahead - aimSet_[0]) + std::fabs(side - aimSet_[1]) > 0.0005) {
+      aimSet_[0] = ahead, aimSet_[1] = side;
+      reed_.setSeated(side, ahead);
+    }
+    return;
+  }
   heldAim_.step(dt, on, loud, high, accent, aimEnd_, sinceOn_, sinceOff_, &down, &side, &turn);
   if (std::fabs(down - aimSet_[0]) + std::fabs(side - aimSet_[1]) > 0.002) {
     aimSet_[0] = down;
     aimSet_[1] = side;
     reed_.setPose(down, side, turn);
   }
+}
+
+void ReedPlayer::windNow(WindFrame* f) const {
+  WindPlayer::windNow(f);
+  const Embouchure& e = reed_.embouchure();
+  f->lung = float(e.lung);  // (the vibrato in it)
+  f->tongue = float(e.tongue);
+  f->air = airDrawn_;
+  if (reed_.aimed()) f->moves = true, f->down = float(aimSet_[0]), f->side = float(aimSet_[1]);
+  if (seated_ && f->moves && aimSet_[0] > -0.99)
+    f->down = float(std::atan(aimSet_[0] / BassoonFold::kBell)), f->side = float(std::atan(aimSet_[1] / BassoonFold::kBell));
 }
 
 ReedPlayer::~ReedPlayer() {
@@ -1468,6 +1489,7 @@ void ReedPlayer::render(float* out, int n) {
         e.tongue *= 1.0 - gDepth * 0.5 * (1.0 + std::sin(flutterPhase_));
       }
     }
+    vibNow_ = vib * sv, vibWide_ = vib;
     e.lung = lung_ * (1 + (1 - jaw) * vib * sv) * (1 + 0.04 * wander_ * w1b_);
     e.glottis = 1.5e-4 * back;  // (the back syllable's valve: above)
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);
@@ -1475,6 +1497,7 @@ void ReedPlayer::render(float* out, int n) {
     reed_.setEmbouchure(e);
     if (voiceSnap_) reed_.snapTract(), voiceSnap_ = false;  // (the mouth set before the tongue leaves)
     reed_.process(out + i, m);
+    airDrawn_ += std::max(0.0, reed_.reedFlow()) * bdt;  // (one reading of the flow in 16 samples: its mean over a few periods)
     {  // (the voiced note's level past its dynamics: above; 30 ms, as a breath moves)
       const double g0 = voiceGain_, vg = note_ >= 0 && voiceGainDb_ != 0 ? std::pow(10.0, voiceGainDb_ / 20) : 1.0;
       voiceGain_ += (1 - std::exp(-bdt / 0.03)) * (vg - voiceGain_);

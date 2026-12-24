@@ -8,6 +8,7 @@
 #include "harp.h"
 #include "performer.h"
 #include "rng.h"
+#include "struckhands.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -72,7 +73,7 @@ class HarpModel : public Tube {
 //     go within 0.1 s of its pluck, not in a quick passage, is étouffé (the finger put back on it).
 //     A string a pedal must move is damped first if it rings loud. The sustain pedal: laissez
 //     vibrer (no damping at all). At a general pause (the song's end) every string is damped.
-class HarpPlayer : public Performer {
+class HarpPlayer : public Performer, public StrikingHands {
  public:
   explicit HarpPlayer(HarpModel& m);
   void noteOn(int midi, int velocity) override;
@@ -80,6 +81,9 @@ class HarpPlayer : public Performer {
   void render(float* out, int n) override;
   void setHold(bool h) override;
   void seed(unsigned s) override { rng_.reseed((std::uint64_t(4703) << 32) | s); }
+
+  bool struckShape(StruckShape* s) const override;
+  void struckNow(StruckFrame* f) const override;
 
   // For tests: which string a key went to and its pedal; whether the last gesture was a gliss.
   int stringOf(int midi) const { return midi >= 0 && midi < 128 ? keyString_[midi] : -1; }

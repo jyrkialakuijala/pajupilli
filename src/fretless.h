@@ -48,6 +48,7 @@
 #include <memory>
 #include <vector>
 
+#include "pluckhands.h"
 #include "bassplan.h"
 #include "basstune.h"
 #include "guitar.h"
@@ -93,8 +94,9 @@ class FretlessBassModel : public Tube {
 
 class SoundingSet;
 
-class FretlessBassPlayer : public Performer, public SlurringBass {
+class FretlessBassPlayer : public Performer, public SlurringBass, public PluckingHands {
  public:
+  void handsNow(PluckFrame* f) const override;
   explicit FretlessBassPlayer(FretlessBassModel& m);
   ~FretlessBassPlayer() override;
   void noteOn(int midi, int velocity) override;

@@ -2060,6 +2060,30 @@ int ModalPlayer::pickString(int midi) const {
   return best;
 }
 
+// (-out_mp4: the banjo's strings, the short fifth first)
+void ModalPlayer::handsNow(PluckFrame* f) const {
+  if (m_.type() != ModalModel::kBanjo) return;
+  for (int s = 0; s < std::min(5, int(m_.strings.size())); ++s) {
+    const ModalModel::Str& st = m_.strings[size_t(s)];
+    f->fret[s] = st.fStop > 0 ? float(std::max(0.0, 12 * std::log2(st.fStop / st.f0))) : 0.0f;
+    f->down[s] = f->fret[s] > 0.3f && keyOf_[st.vib] >= 0;
+    f->swing[s] = float(std::sqrt(std::max(0.0, s_.energy(st.vib))) / std::max(20.0, st.fStop > 0 ? st.fStop : st.f0));
+  }
+}
+
+bool ModalPlayer::struckShape(StruckShape* s) const {
+  if (m_.type() != ModalModel::kVibraphone) return false;
+  s->name = m_.instrument().name, s->pieces = ModalModel::kVibBars, s->low = ModalModel::kVibLo;
+  return true;
+}
+
+void ModalPlayer::struckNow(StruckFrame* f) const {
+  if (m_.type() != ModalModel::kVibraphone) return;
+  f->ring.resize(size_t(ModalModel::kVibBars));
+  for (int v = 0; v < ModalModel::kVibBars; ++v) f->ring[size_t(v)] = float(std::sqrt(std::max(0.0, s_.energy(v))));
+  f->felt = float(hold_ ? 0.0 : 1 - pedalFree_), f->fan = float(1 - fanDepth_ * (1 - std::fabs(std::cos(fanPh_))));
+}
+
 int ModalPlayer::nextInPool() {
   // The quietest of the pool (a ringing one keeps ringing; a held key's
   // only a little preferred: stopping a loud one dead is a click).
@@ -2348,6 +2372,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
           } else {
             m_.moveString(si, hz(midi));
             banjoTouch(si, q->how, amp, oldLen);
+            plucked(si, PluckTouch::kLeft);
           }
           keyOf_[vib] = midi;
           vibOf_[midi] = vib;
@@ -2401,6 +2426,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         if (up && t == ModalModel::kShamisen) s_.pluck(vib, 0.6 * F, rise, 0.001, 2 * slip, angle + M_PI);
         else if (up) s_.pluck(vib, 0.75 * F, rise, 0.001, slip, M_PI - angle);
         else s_.pluck(vib, F, rise, 0.001, slip, angle);
+        if (t == ModalModel::kBanjo) plucked(si, PluckTouch::kFingers);  // (-out_mp4)
         const double prevStroke = strokeAt_;
         strokeAt_ = clock_;
         strokeVel_ = velocity;
@@ -2688,6 +2714,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         // (the 25R's thin cord over its firm core: stiffer at the first touch, PJ_VIB_CORDK x the yarn's)
         static const double kCord = knob("PJ_VIB_CORDK", 1.0);
         s_.strike(vib, 0.022, 2.5 * amp, K, alpha, mallet == 25 ? kYarnK * kCord : kYarnK);
+        struck(vib, std::min(1.0, double(velocity) / 127));
       }
       break;
     }

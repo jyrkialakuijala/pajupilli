@@ -1229,6 +1229,7 @@ void GuitarPlayer::play() {
     due_.push_back({delay, best, scoop ? int(fret + scoopFrom) : fret, depthNow, angleNow, nailNow, where, strum ? (strumWay_ > 0 ? 1 : 2) : 0, (electric_ || steel_) && !bare ? 0.0 : clack, palm, palmAt, how});
     due_.back().bare = bare;
     due_.back().stroke = stroke;
+    due_.back().finger = fing;
     due_.back().touched = fing >= 0 || flick;
     due_.back().touch = hand;
     due_.back().slip = slip;
@@ -1613,6 +1614,7 @@ void GuitarPlayer::render(float* out, int n) {
           } else if (d.how == 5) {
             if (!held_[d.string] && let_[d.string].on) { g.pick(d.string, d.depth, 0.02, 1.2, 0.0008, 0.008); g.damp(d.string, driven_ ? 60 : 26); }
           } else if (d.how == 6) {
+            plucked(d.string, PluckTouch::kLeft);
             g.fret(d.string, d.fret);
             g.mute(d.string, 0, 0.012);
             g.pick(d.string, d.depth, d.where, 1.4, 0.0012, 0.01);
@@ -1621,6 +1623,12 @@ void GuitarPlayer::render(float* out, int n) {
             g.mute(d.string, 0, 0.012);
           }
           continue;
+        }
+        {  // (-out_mp4: who strikes it, which way)
+          const bool pick = (electric_ || steel_) && !d.bare && !riff_ && d.how == 0;
+          const int hand = d.how == 1 ? PluckTouch::kThumb : d.how == 2 ? (d.string == 3 ? PluckTouch::kIndex : PluckTouch::kMiddle)
+                           : pick ? PluckTouch::kPick : d.how == 3 || d.strum ? PluckTouch::kStrumming : d.finger >= 0 ? d.finger : PluckTouch::kFingers;
+          plucked(d.string, hand, d.strum == 2 || (pick && std::cos(d.angle) < 0) ? -1 : 1, d.how == 3 ? PluckTouch::kDead : PluckTouch::kPlain);
         }
         g.fret(d.string, d.fret);
         if (pure_[d.string] != 0) g.bend(d.string, pure_[d.string]);

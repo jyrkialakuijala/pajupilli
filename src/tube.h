@@ -14,6 +14,7 @@
 
 #include "bore.h"
 #include "instrument.h"
+#include "knob.h"
 #include "rng.h"
 
 namespace pajupilli {
@@ -135,6 +136,13 @@ class Tube {
   // poses (the room asks again when it changes).
   void aimOn(int backHole);
   void setPose(double down, double side, double turn);
+  // A bassoon, folded, on its seat strap (after aimOn, HeldAim::kSeated): the openings at their places on the folded
+  // instrument, the boot at the player's right hip, the bell over the left shoulder; setSeated: the bell `side` m to the
+  // listener's right and `ahead` m towards the listener from its rest, everything (the reed and the player's head too)
+  // turning about the boot's bottom, which stays. The openings keep the weights the instrument was calibrated with
+  // (each by its way to a microphone 1 m from the straight bore), so that the notes' balance is as before.
+  void foldOn();
+  void setSeated(double side, double ahead);
   // A transverse flute (held across, to the player's right): setPose's `down` is then how far
   // its foot dips below the lips, `side` the body's turn to the listener's right (the flute and
   // the face turning with it); its holes look up, a little out.
@@ -152,6 +160,9 @@ class Tube {
   // the output's rate: Performer::project); its parts then taken at that rate.
   void beamOn(int bands, double fc1, double n1, double fc2, double n2, double lowLobe, double refDown, double fsFeed = 0);
   bool beamAtOut() const { return beamOut_; }
+  // An instrument with parts that in a room keeps its own side (takeSide) too: a guitar moved in the lap, its width as before.
+  void keepSide() { sideKept_ = true; }
+  bool sideKept() const { return sideKept_; }
   int beamBands() const { return beamBands_; }
   void feedBeam(const float* x, int n);
   // A singer's ring sent a little upwards (the owner, 2026-12-08: "could the head resonance be projected slightly
@@ -171,13 +182,24 @@ class Tube {
   void ringChestOn(double below);
   bool ringChest() const { return ringChest_; }
   void feedRing(const float* x, int n, const float* chest = nullptr);
-  void setBellPose(double down, double side);
+  // at (m; x to the listener's right, y towards the listener, z up): how far the bell has gone from its rest.
+  void setBellPose(double down, double side, const double* at = nullptr);
   // The ring's and the air's beams (ringOn) turned with the singer (SingerDesign.md 11.5, line row 24): down (radians,
   // positive bowed, negative lifted) and side (positive to the listener's right) from facing the microphones; the ring
   // keeps its lift over the head's own. The all-round rest does not turn.
   void setRingPose(double down, double side);
   int partsMoved() const { return aimMoved_; }
   bool aimed() const { return aim_; }
+  // The openings' sound for the room (aimOn) x gain, reached in ~10 ms: a note's own trim (Player::aim, the piccolo's).
+  void setAimTrim(double gain) { aimTrimTo_ = float(gain); }
+  bool folded() const { return fold_; }  // (foldOn)
+  // The openings of a model at another rate than the room's, each to be taken to 48 kHz by itself (Voice::partsUp): the
+  // bassoon's (foldOn), and the piccolo's, the alto and the bass flute's (the owner, 2026-12-23: "make all piccolo, alto
+  // flute and bass flute move too"; PJ_FLUTE_MOVE, 1; 0: a point, as before).
+  bool partsUp() const {
+    static const bool kFluteMove = knob("PJ_FLUTE_MOVE", 1) > 0;
+    return fold_ || (kFluteMove && aim_ && inst_.kind == Kind::kFlute);
+  }
   bool transverse() const { return transverse_; }
   // A model that makes its own early sound at the listener (the organ: each
   // pipe its own paths through the church, src/organroom.h): the room then
@@ -202,6 +224,10 @@ class Tube {
   int resets() const { return resets_; }
   double fs() const { return fs_; }
   const Bore& bore() const { return bore_; }
+  // For -out_mp4's woodwind tile (src/windtile.h), read only: the bore and the holes as built; each hole's opening
+  // now (0 closed .. 1 open), in shape's order, at most `most` of them.
+  void windShape(struct WindShape* s) const;
+  int holeOpenings(float* open, int most) const;
 
  protected:
   struct Hole {
@@ -354,8 +380,9 @@ class Tube {
   // embouchure, -2 the foot, else its hole), its gain at 1 m, this sample's sound, its DC
   // blocker; the parts' places and lobes as posed, their samples waiting for the room)
   bool aim_ = false;
-  bool transverse_ = false;
+  bool transverse_ = false, fold_ = false;
   int aimBack_ = -1, aimMoved_ = 0;
+  float aimTrim_ = 1, aimTrimTo_ = 1, aimTrimA_ = 0;  // (setAimTrim)
   float radX_[kMaxHoles + 2] = {}, radGain1_[kMaxHoles + 2] = {}, aimNow_[kMaxHoles + 2] = {};
   int radKind_[kMaxHoles + 2] = {};
   float aimDcX_[kMaxHoles + 2] = {}, aimDcY_[kMaxHoles + 2] = {};
@@ -364,7 +391,7 @@ class Tube {
   // (beamOn: the bands, their one poles' coefficients and states, orders, gains; the low part's
   // lobe; the foot's radiator when aimed)
   int beamBands_ = 0, beamFoot_ = -1;
-  bool beamOut_ = false, ring_ = false;
+  bool beamOut_ = false, ring_ = false, sideKept_ = false;
   double ringUp_ = 0;  // (ringOn: the ring's beam over the horizontal, radians)
   bool ringChest_ = false;  // (ringChestOn)
   double ringB_ = 0, ringA1_ = 0, ringA2_ = 0, ringX_[2] = {}, ringY_[2] = {}, ringAirA_ = 0, ringAirLp_ = 0;  // (ringOn: the band's filter)

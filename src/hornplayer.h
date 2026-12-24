@@ -15,6 +15,7 @@
 #include <string>
 
 #include "airnoise.h"
+#include "heldaim.h"
 #include "horn.h"
 #include "slurs.h"
 #include "windplayer.h"
@@ -31,6 +32,7 @@ class HornPlayer : public WindPlayer {
   void setHold(bool h) override;
   void setMute(double x) override { horn_.setMute(x); }
   void render(float* out, int n) override;
+  void windNow(WindFrame* f) const override;
   void seed(unsigned s) override;
   // One of a brass section (src/brasssect.cc): its own pitch a few cents off (the lips aim
   // there: the players beat as a section's do), its own attack.
@@ -72,6 +74,13 @@ class HornPlayer : public WindPlayer {
   // listener (radians, two lags), heard as the sound above its beaming (~1.5 kHz) PJ_TP_BEAM (6) dB
   // x (angle / 30 degrees)^2 against its usual 15 degrees. PJ_TP_AIM=0: still.
   bool kBellAim_ = false;
+  // A trombone swaying as it plays (the owner, 2026-12-24: "trombone could move a little, +-10 cm"): the bell to the sides,
+  // up when loud, down into a phrase's end (HeldAim::kSeated's way, m), its axis turning with it about the player's
+  // shoulders. PJ_TROMBONE_MOVE=0: a point, as before (src/midifile.cc, its beam).
+  HeldAim sway_;
+  double swayAt_[2] = {0, 0}, swaySet_[2] = {1, 1}, swayRest_ = 1;  // (sideways and down; as last posed; s since a note)
+  static constexpr double kSwayRest = 0.209, kSwayArm = 0.6;        // (the bell's axis at rest, 12 degrees down; m to the shoulders)
+  bool swaying() const { return horn_.hasSlide() && horn_.beamBands() > 0; }
   double kTpBeam_ = 6, aimAng_[2] = {0.26, 0.26}, aimDrift_ = 0, aimDb_ = 0, aimPosed_ = -1;
   float aimLp_ = 0, aimK_ = 0.18f;
   double atkPush_ = 0;

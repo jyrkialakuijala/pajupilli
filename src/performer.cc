@@ -288,6 +288,19 @@ void Performer::project(const float* out, int n) {
   if (n <= 0 || tube_.beamBands() <= 0 || (!tube_.beamAtOut() && !(fs_ > 0))) return;
   // (a bell beamed and posed but not turned by the phrases, fed at the output's rate: the resampled tuba's, its bell up,
   // src/midifile.cc; before 2026-12-06 such a beam's bands were never fed, nobody's but the turned leads')
+  if (lap_) {
+    double e = 0;
+    for (int i = 0; i < n; ++i) e += double(out[i]) * out[i];
+    const LapPose& p = lap_->step(n / (tube_.beamAtOut() ? 48000.0 : fs_), e / n, cued_ && cue_.v[kCuePhraseStart] > 0.5f, cued_ && cue_.v[kCuePhraseEnd] > 0.5f);
+    if (std::fabs(p.side - lapSet_.side) + std::fabs(p.ahead - lapSet_.ahead) + std::fabs(p.lift - lapSet_.lift) > 0.0005 ||
+        std::fabs(p.turn - lapSet_.turn) + std::fabs(p.bow - lapSet_.bow) > 0.0025) {
+      lapSet_ = p;
+      const double at[3] = {p.side, p.ahead, p.lift};
+      tube_.setBellPose(kLapRest + p.bow, p.turn, at);
+    }
+    tube_.feedBeam(out, n);
+    return;
+  }
   if (!project_) {
     if (tube_.beamAtOut()) tube_.feedBeam(out, n);
     return;

@@ -9,12 +9,14 @@
 
 #include <memory>
 
+#include "pluckhands.h"
 #include "modal.h"
 #include "sfx.h"
 #include "banjoplan.h"
 #include "kotoplan.h"
 #include "performer.h"
 #include "rattle.h"
+#include "struckhands.h"
 #include "roll.h"
 #include "tube.h"
 
@@ -154,10 +156,13 @@ class ModalModel : public Tube {
   std::vector<float> partOut_;
 };
 
-class ModalPlayer : public Performer {
+class ModalPlayer : public Performer, public PluckingHands, public StrikingHands {
  public:
   double bendCents() const override;  // (sitar 500 c upward meend; koto 200 c whole-tone oshide; others 100 c)
   explicit ModalPlayer(ModalModel& m);
+  void handsNow(PluckFrame* f) const override;  // (the banjo's)
+  bool struckShape(StruckShape* s) const override;  // (the vibraphone's)
+  void struckNow(StruckFrame* f) const override;
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   // (The reverse cymbal with its strokes by velocity: the key's row sets its swell's level as the row

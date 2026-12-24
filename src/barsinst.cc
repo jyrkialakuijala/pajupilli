@@ -260,6 +260,7 @@ void BarsPlayer::stroke(int key, int velocity, double scale, double t) {
   if (knob("PJ_ROLL_LOG", 0) > 0)
     std::fprintf(stderr, "barstroke %.4f key %d%s\n", t, key, scale < 0.95 ? " roll" : "");
   lastStroke_ = t;
+  struck(key, v * scale);
 }
 
 // The roll's next strokes, due by time t: one hand's mallets on its share of the notes, the
@@ -309,6 +310,16 @@ void BarsPlayer::noteOff(int midi) {
   const bool tubular = std::strcmp(m_.bars().design().name, "tubular-bells") == 0;
   m_.bars().damper(key, tubular && !stop_[key] ? kHalf : 1.0f);
   stop_[key] = false;
+}
+
+bool BarsPlayer::struckShape(StruckShape* s) const {
+  s->name = m_.instrument().name, s->pieces = m_.bars().keys(), s->low = m_.bars().lowMidi();
+  return true;
+}
+
+void BarsPlayer::struckNow(StruckFrame* f) const {
+  f->ring.resize(size_t(m_.bars().keys()));
+  for (int k = 0; k < m_.bars().keys(); ++k) f->ring[size_t(k)] = m_.bars().swing(k);
 }
 
 void BarsPlayer::setHold(bool h) {

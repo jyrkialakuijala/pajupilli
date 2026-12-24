@@ -7,10 +7,12 @@
 // code calls belongs in that player.
 #pragma once
 
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 
+#include "lapsway.h"
 #include "bodycourse.h"
 #include "calibrate.h"
 #include "director.h"
@@ -155,6 +157,11 @@ class Performer {
   // 'phrasing'"; src/performer.cc project): its model beams its highs (Tube::beamOn), and the player turns that beam
   // with the phrases. projectOn: from now on, its draws on `seed`; project: each block, after render, on its sound.
   void projectOn(std::uint64_t seed);
+  // An acoustic guitar or a banjo moving in its player's lap (src/lapsway.h): its model beams its highs from its top
+  // (Tube::beamOn first), project() moves it by its own sound. swaying: where it is now, or null.
+  void swayOn(LapSway::Kind k, std::uint64_t seed) { lap_ = std::make_unique<LapSway>(k, seed), lapSet_ = {}; }
+  const LapPose* swaying() const { return lap_ ? &lap_->pose() : nullptr; }
+  static constexpr double kLapRest = -8 * 3.14159265358979 / 180;  // (the top leaned back a little: its axis over the horizontal)
   void project(const float* out, int n);
   // (project's: a note being sung or played now, not its release; a player that keeps its note elsewhere says so)
   virtual bool projectSounding() const { return note_ >= 0 && blowing_; }
@@ -390,6 +397,8 @@ class Performer {
   // The tongue's stop at a staccato release: multiplies the tongue's opening.
   double tongueStop() const { return stopping_ ? std::max(0.0, 1 - stopClock_ / 0.004) : 1; }
 
+  std::unique_ptr<LapSway> lap_;
+  LapPose lapSet_;  // (as last given to the model)
   // (projectOn: the pose's state)
   bool project_ = false;
   Rng projRng_{streamSeed(Stream::kLeadProject)};

@@ -272,6 +272,14 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
     kQr_ *= 1.15;
     addPeak(3200.0, 0.75, -4.0);
   }
+  // The bassoon's overtones falling from its 500 Hz formant as a recorded one's do (PJ_BASSOON_WARM, 2026-12-24, the owner:
+  // "less buzzy, more flowing, more conversational, more harmonic"; 1 heard and approved the same day; 0: as before). Against recorded notes G2..C#4 ours had
+  // 1.5-3 kHz 15-20 dB too strong, 3-6 kHz some 20, and no setting of the reed (its contact, damping, resonance, noise)
+  // moved them over 2 dB: two broad shelves, and the 1150 Hz peak and the air above 5.5 kHz going as they come. The
+  // level made up (kWarmLevel), so that the parts' balance stays.
+  static const double kBassoonWarm = std::clamp(knob("PJ_BASSOON_WARM", 1), 0.0, 1.0);
+  // (not while the calibration learns: through it the soft C#4 was given lips that sat 40 c flat)
+  const double bassoonWarm = std::strcmp(inst.name, "bassoon") == 0 && !learningBare() ? kBassoonWarm : 0.0;
   // Bassoon progressive reed contact (PJ_BASSOON_CONTACT=1, OrchestraReview Oboe/Bassoon #9): a
   // wired bassoon reed curls progressively onto its lay instead of slamming into a hard stop,
   // softening ff upper-harmonic glare and smoothing loud low-register starts; 0 restores meetAt=1, contact=0.
@@ -283,7 +291,7 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // (The knob is the Heckel's alone: the other two are told from it by theirs.)
   if (std::strcmp(inst.name, "bassoon") == 0 && knob("PJ_BASSOON_FORMANT", 1) > 0) {
     addPeak(475.0, 1.4, 4.0);
-    addPeak(1150.0, 1.5, 2.5);
+    addPeak(1150.0, 1.5, 2.5 * (1 - bassoonWarm));
   } else if (std::strcmp(inst.name, "french-bassoon") == 0) {
     addPeak(1350.0, 1.1, 3.5);
     addPeak(220.0, 0.8, -2.5);
@@ -294,7 +302,12 @@ Reed::Reed(const Instrument& inst) : Tube(inst), rp_(inst.design->reed) {
   // Bassoon upper-band reed presence (PJ_BASSOON_AIR=1, OrchestraReview Oboe/Bassoon #8; the Heckel's and the French):
   // gentle +2.5 dB shelf above 5.5 kHz (unity DC, zero pitch shift) lifting upper reed sheen.
   if ((std::strcmp(inst.name, "bassoon") == 0 || std::strcmp(inst.name, "french-bassoon") == 0) && knob("PJ_BASSOON_AIR", 1) > 0)
-    addHighShelf(5500.0, 0.72, 2.5);
+    addHighShelf(bassoonWarm > 0 ? 2000.0 : 5500.0, bassoonWarm > 0 ? 0.6 : 0.72, bassoonWarm > 0 ? -10.0 * bassoonWarm : 2.5);
+  if (bassoonWarm > 0) {
+    constexpr double kWarmLevel = 8.4;  // (dB at 1)
+    addHighShelf(900.0, 0.6, -10.0 * bassoonWarm);
+    for (double& b : mpB_[0]) b *= std::pow(10.0, kWarmLevel * bassoonWarm / 20);
+  }
   // English horn pear-bell bulb (PJ_EH_BULB=1, OrchestraReview Oboe/Bassoon #7): the liebesfuss
   // cavity lifts the 400-630 Hz warmth band (+5 dB @ 510 Hz) and eases 2 kHz (-3 dB @ 2050 Hz).
   if (std::strcmp(inst.name, "english-horn") == 0 && knob("PJ_EH_BULB", 1) > 0) {

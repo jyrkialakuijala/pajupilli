@@ -50,6 +50,10 @@ class Horn : public Tube {
   double lipFlow() const { return u_; }
   double valve(int i) const { return valve_[i].s; }
   double slide() const { return slideNow_; }  // the slide's extension (mm of tube)
+  double slideHeld() const;                   // ... with the arm's bend and vibrato in it (as setSlide has it)
+  int valves() const { return nValves_; }
+  double slideMost() const { return lp_.slide ? lp_.slide[6] : 0; }  // (7th position's)
+  double muted() const { return muteNow_; }
   // The arm had this long (s) since the last note ended: the slide is that far on its way
   // before the new one speaks (after a rest it is there; without this every tongued note
   // began while the slide still travelled, a scoop of 50 cents into a note in 7th).

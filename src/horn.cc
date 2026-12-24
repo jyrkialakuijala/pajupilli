@@ -520,6 +520,12 @@ void Horn::slideAhead(double secs) {
   bore_.update();
 }
 
+double Horn::slideHeld() const {
+  if (!lp_.slide || slideBendCents_ == 0 || lp_.slide[1] <= 0) return slideNow_;
+  const double l0 = lp_.slide[1] / (std::exp2(1 / 12.0) - 1);
+  return std::max(0.0, (l0 + slideNow_) * std::exp2(-slideBendCents_ / 1200) - l0);
+}
+
 void Horn::setSlide(double mm) {
   slideNow_ = mm;
   if (slideB_ <= slideA_) return;

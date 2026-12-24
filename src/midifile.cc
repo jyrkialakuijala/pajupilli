@@ -9772,6 +9772,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const bool reedKin = kHeldKin && (std::strcmp(p.inst->family, "oboe") == 0 || std::strcmp(p.inst->family, "clarinet") == 0);
       const char* const heldAs = reedKin ? calibName(p.inst->name) : p.inst->name;
       for (const char* nm : kHeld) held = held || (kHeldAim && std::strcmp(heldAs, nm) == 0);
+      // (the bassoons on their seat strap, the owner 2026-12-23: the bell +-10 cm, HeldAim::kSeated; not the contrabassoon, on
+      // its peg and folded otherwise. PJ_BASSOON_MOVE=0: a point, as before)
+      static const bool kBassoonMove = knob("PJ_BASSOON_MOVE", 1) > 0;
+      const bool seated = kHeldAim && kBassoonMove && std::strcmp(p.inst->family, "bassoon") == 0 && std::strcmp(p.inst->name, "contrabassoon") != 0;
+      held = held || seated;
       // (the bells that beam their highs, the owner 2026-11-28: "clarinet and oboe as well as
       // trumpet are very directional", the whole space to react as they move; Tube::beamOn.
       // PJ_BELL_BEAM scales the beams' orders, 0: none)
@@ -9780,6 +9785,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       static const Beam kBeams[] = {
           {"clarinet", 2, 1200, 3, 3000, 7, 0, 40}, {"oboe", 2, 1400, 3, 3200, 7, 0, 40},
           {"english-horn", 2, 1000, 3, 2600, 6, 0, 40}, {"trumpet", 2, 900, 4, 2500, 12, 0.3, 15},
+          // (the trombone's, 2026-12-24: the trumpet's by the bells' radii, 107 mm to 62)
+          {"trombone", 2, 520, 4, 1440, 12, 0.3, 12}, {"german-trombone", 2, 520, 4, 1440, 12, 0.3, 12},
           {"horn", 2, 480, 4, 1380, 12, 0.3, 30},  // (the horn's: its bell turned by the dynamics, src/hornplayer.cc kHornBeam_)
           // (the tuba's, the owner 2026-12-06: "the tuba should project its sound high up into the room, less forward
           // sounding than ... trumpet". Its bell, 470 mm, points up: ka = 1 at 237 Hz, below ~250 Hz all ways, above it
@@ -9794,15 +9801,19 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (kBeam > 0 && std::strcmp(heldAs, b.name) == 0) beam = &b;
       static const bool kHornBeam = knob("PJ_HORN_BEAM", 1) > 0 && knob("PJ_BELLTURN", 1) > 0;
       static const bool kTubaBeam = knob("PJ_TUBA_BEAM", 1) > 0;
+      // (the owner, 2026-12-24: "trombone could move a little, +-10 cm": src/hornplayer.h sway_. 0: a point, as before)
+      static const bool kTromboneMove = kHeldAim && knob("PJ_TROMBONE_MOVE", 1) > 0;
       // (the tuba's bell up, 75 degrees over the horizontal, leaning a little to the player's right: the listener's left)
       static const double kTubaUp = knob("PJ_TUBA_UP", 75) * M_PI / 180, kTubaSide = knob("PJ_TUBA_SIDE", -15) * M_PI / 180;
       const bool aimIt = held, beamIt = beam && p.ens->mainRoom() &&
                                         (aimIt || std::strcmp(p.inst->name, "trumpet") == 0 || (kHornBeam && std::strcmp(p.inst->name, "horn") == 0) ||
+                                         (kTromboneMove && std::strcmp(p.inst->family, "trombone") == 0) ||
                                          (kTubaBeam && std::strcmp(p.inst->name, "tuba") == 0));
       if (!aimIt && !beamIt) continue;
       const int back = std::strcmp(p.inst->name, "shakuhachi") == 0 || recorder ? 0 : -1;  // (hole 1, the thumb's: behind)
       for (int q = 0; q < p.ens->size(); ++q) {
         if (aimIt) p.ens->model(q).aimOn(back);
+        if (seated) p.ens->model(q).foldOn();
         if (beamIt && (aimIt || p.ens->model(q).instrument().lip()))  // (unaimed: a horn's player hands its sound over)
         {
           // (a resampled model, the tuba's 20 kHz: its beam fed at the output's rate, Voice::core, Performer::project)
@@ -9813,6 +9824,28 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
       }
       p.ens->placeParts();
+    }
+  // The acoustic guitars and the banjo moving in their players' laps (src/lapsway.h; the owner, 2026-12-24: "can all the
+  // acoustic guitars (nylon + steel) and banjo move in space"): the lows nearly all round, the highs beamed from the top
+  // (a guitar's broadly, a banjo's head's more), at rest as loud as before. PJ_GUITAR_MOVE=0: a point, as before.
+  if (knob("PJ_GUITAR_MOVE", 1) > 0)
+    for (auto& [id, p] : parts) {
+      const std::string nm = p.inst->name;
+      const bool banjo = nm == "banjo", nylon = nm == "nylon-guitar" || nm == "flamenco-guitar", steel = nm == "steel-guitar" || nm == "slide-guitar";
+      if (id / 128 == 9 || !(banjo || nylon || steel) || !p.ens->mainRoom()) continue;
+      int n = 0;
+      for (int q = 0; q < p.ens->size(); ++q) {
+        Tube& m = p.ens->model(q);
+        if (m.parts() > 0 || m.dipoleAxes()) continue;
+        const double feed = std::abs(m.fs() - 48000) > 1 ? 48000.0 : 0.0;
+        if (banjo) m.beamOn(2, 900, 1.5, 3000, 4, 0.2, Performer::kLapRest, feed);
+        else m.beamOn(2, 700, 1, 2500, 2.5, 0.15, Performer::kLapRest, feed);
+        if (m.beamBands() <= 0) continue;
+        m.keepSide();
+        p.ens->player(q).swayOn(banjo ? LapSway::kBanjo : nylon ? LapSway::kNylon : LapSway::kSteel, streamSeed(Stream::kLapSway, uint32_t(id), uint32_t(q)));
+        ++n;
+      }
+      if (n) p.ens->placeParts();
     }
   // The synth leads (GM 81-87, and the bass and lead, 88, where it plays a lead: its median key C4 or higher) turned into the room as singers turn, phrase by phrase (the
   // owner, 2026-12-05: "make the saw-lead and similar like singers who change their orientation slightly and project
@@ -11066,6 +11099,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::fclose(f);
     }
   }
+  PluckingHands::recording = StrikingHands::recording = keysVideoEnabled();
   SlurringBass::recording = keysVideoEnabled();  // (-out_mp4's falling notes: src/keysvideo.h)
   const size_t frames = (size_t(std::max(end - startT, 0.1) * kRate) / kBlock + 1) * kBlock;
   // The song is rendered on its own thread into this buffer; the player (or
@@ -12179,14 +12213,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (ch == 9 && keysVideoEnabled()) keysVideoDrum(e.t - startT, e.a, e.b, it->second.inst->name);  // (-out_mp4: the kit)
           if (ch != 9 && keysVideoEnabled()) {  // (-out_mp4: a keyboard's key, src/keysvideo.h)
             const char* fam = it->second.inst->family;
-            if (!std::strcmp(fam, "bass") && it->second.ens->size() > 0) {  // (a bass on its fingerboard: its key, and what the hands did)
+            if (!std::strcmp(fam, "bass") && std::strcmp(it->second.inst->name, "contrabass") != 0 && it->second.ens->size() > 0) {  // (a bass on its fingerboard: its key, and what the hands did)
               keysVideoBassNote(e.t - startT, ch, e.a, pk, e.b, it->second.inst->name);
               if (auto* sb = dynamic_cast<SlurringBass*>(&it->second.ens->player(0)))
                 for (const BassTouch& bt : sb->takeTouches()) keysVideoBassTouch(ch, bt);
             }
             const bool piano = !std::strcmp(fam, "piano");
             if (!std::strcmp(fam, "harpsichord")) keysVideoHarpsichord(ch);
-            if (piano || !std::strcmp(fam, "organ") || !std::strcmp(fam, "harpsichord") || !std::strcmp(fam, "clavi") || !std::strcmp(fam, "tonewheel"))
+            if (piano || !std::strcmp(fam, "organ") || !std::strcmp(fam, "harpsichord") || !std::strcmp(fam, "clavi") || !std::strcmp(fam, "tonewheel") || !std::strcmp(fam, "celesta"))
               keysVideoNoteOn(e.t - startT, ch, e.a, pk, e.b, e.track, -1, piano, song.score ? scoreStaff(ch, e.tick, e.a) : 0);
             if (!std::strcmp(fam, "harpsichord") && it->second.ens->size() > 0)  // (the manual it was played on)
               if (auto* hp = dynamic_cast<HarpsichordPlayer*>(&it->second.ens->player(0))) keysVideoManual(ch, e.a, hp->lastManual());
@@ -12528,6 +12562,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
         }
       });
+      if (keysVideoEnabled() && (n / kBlock) % 4 == 0)  // (-out_mp4: the woodwinds' keys, breath and pose, each 5.3 ms)
+        for (auto& [id, p] : parts)
+          if (id / 128 != 9) keysVideoWind((n + kBlock) / double(kRate), id, *p.ens), keysVideoString((n + kBlock) / double(kRate), id, *p.ens), keysVideoPlucked((n + kBlock) / double(kRate), id, *p.ens), keysVideoStruck((n + kBlock) / double(kRate), id, *p.ens);
       // The other parts' sound at the pianos (PianoModel, PJ_PIANO_AIR): each part's sound as its listener had it (its
       // fader as last set, Pa at the listener / PJ_OUT), brought back to 1 m by the listener's distance and out to the
       // piano by 1 / PJ_PIANO_AIR_R (1.5 m: a singer, a saxophone beside the piano), into the piano's room for its next

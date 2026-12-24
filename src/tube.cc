@@ -1,6 +1,8 @@
 #include "tube.h"
+#include "windshape.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -66,17 +68,32 @@ Tube::Tube(const Instrument& inst) : inst_(inst), fs_(inst.fs), bore_(inst.fs) {
   // puts a medium key click ~24 dB under a mezzo-forte note (by ear: 0..1).
   kPadPump_ = knob("PJ_PADPUMP", 0.25);
   kKeyClick_ = knob("PJ_KEYCLICK", 1);
+  // The Boehm flutes' keywork by its size (the concert flute 1, the piccolo 0.55, the alto 1.37, the bass 1.84; the owner,
+  // 2026-12-24: "the piccolo flaps should be almost without sound whereas alto and bass flaps have substantial mass and can
+  // make a sound"): the tick's modes as 1 / size, ringing as much longer, the thud's cup on its felt lower too, and the
+  // tick's strength set by what a soft run gives in -play: its loudest 10 ms 58 dB under the notes for the piccolo
+  // (29 before), 19 for the alto (24), ~19 for the bass (16; at 14, and its thud 3 dB stronger, "a bit too much", the owner, 2026-12-24). (The bass's heavy keys land slower under the same finger, and
+  // its low, long modes fill the room by themselves: at the alto's rule, size^2 more, they stood 5 dB over the notes.) The
+  // thud's and the puff's strength go as the size's cube already, by the hole's area and the pad's way; the piccolo's thin
+  // pads seat softly: a third of the puff. PJ_KEYMASS=0: as before.
+  const double keySize = inst.kind == Kind::kFlute && !inst.design && knob("PJ_KEYMASS", 1) > 0 ? inst.bore : 1.0;
+  kKeyClick_ *= keySize > 1.6 ? 0.27 : keySize * keySize;
+  if (keySize < 0.8) kPadPump_ *= 1 / 3.0;
+  // (and all of it, the tick, the thud and the puff, the bass's 6 dB down, the alto's 4: the owner, 2026-12-24)
+  const double keyDown = keySize > 1.6 ? std::pow(10.0, -6 / 20.0) : keySize > 1.2 ? std::pow(10.0, -4 / 20.0) : 1.0;
+  kKeyClick_ *= keyDown;
+  kPadPump_ *= keyDown;
   kKeySpread_ = knob("PJ_KEYSPREAD", 3) * 1e-3;
   // The landing thud: the pad goes on into its felt and springs back, pushing
   // the air in the (now sealed) hole into the bore, both ways along the tube.
   // Key cup + finger on the felt ring at ~400 Hz, Q ~1.5 (felt is lossy). Only
   // the pad's middle moves with the cup: 0.15 of a rigid piston (by ear) puts
   // a medium thud ~2 dB under the pad's puff, ~28 dB under a mezzo-forte note.
-  kThud_ = 0.15 * knob("PJ_THUD", 1);
+  kThud_ = 0.15 * knob("PJ_THUD", 1) * (keySize > 1.6 ? 0.7 : 1.0) * keyDown;
   {
-    const double f = knob("PJ_THUDF", 400), q = 1.5;
+    const double f = knob("PJ_THUDF", 400) / keySize, q = 1.5;
     // Release: 0.05 mm of felt preload, peak skin speed x0 w (m/s).
-    kRelease_ = knob("PJ_RELEASE", 1) * 0.05e-3 * 2 * M_PI * f;
+    kRelease_ = knob("PJ_RELEASE", 1) * 0.05e-3 * keySize * keySize * 2 * M_PI * f;  // (a lighter key, held lighter)
     thudCos_ = float(std::cos(2 * M_PI * f / fs_));
     thudSin_ = float(std::sin(2 * M_PI * f / fs_));
     thudDecay_ = float(std::exp(-M_PI * f / (q * fs_)));
@@ -84,10 +101,10 @@ Tube::Tube(const Instrument& inst) : inst_(inst), fs_(inst.fs), bore_(inst.fs) {
   {  // key impact modes: key arm / cup and the tube wall (~2.4, 5.3, 8.2 kHz)
     static const double f[kTickModes] = {2400, 5300, 8200}, tau[kTickModes] = {0.004, 0.0025, 0.0015};
     for (int m = 0; m < kTickModes; ++m) {
-      const double fm = std::min(f[m], 0.45 * fs_);
+      const double fm = std::min(f[m] / keySize, 0.45 * fs_);
       tickCos_[m] = std::cos(2 * M_PI * fm / fs_);
       tickSin_[m] = std::sin(2 * M_PI * fm / fs_);
-      tickDecay_[m] = std::exp(-1 / (tau[m] * fs_));
+      tickDecay_[m] = std::exp(-1 / (tau[m] * keySize * fs_));
     }
   }
   kRadOnly_ = int(knob("PJ_RADONLY", 0));  // -1 embouchure only, 1 all but the embouchure
@@ -323,6 +340,32 @@ void Tube::setHover(double near) {
                    h.x * 1e3, h.b * 1e3, h.tSeries * 1e3, g0 * 1e3, b0.g, b1.g, b0.rs, b1.rs, h.open);
     }
   }
+}
+
+void Tube::windShape(WindShape* s) const {
+  // (from the lips: a flute's lie past its cork. The bore as its cells have it: diam_ is good only while the model is
+  // being built, it looks at its maker's own variables)
+  const double dx = bore_.dx(), top = inst_.kind == Kind::kFlute ? bore_.x0() + (ec_ + 0.5) * dx : 0.0;
+  s->end = float(endX_ - top);
+  s->transverse = inst_.kind == Kind::kFlute;
+  s->bore.clear(), s->holes.clear();
+  constexpr int kPoints = 200;
+  for (int i = 0; i <= kPoints; ++i) {
+    const double x = top + s->end * i / kPoints;
+    const int cell = std::clamp(int((x - bore_.x0()) / dx), 0, bore_.footCell());
+    s->bore.push_back(float(std::sqrt(4 * bore_.area(cell) / M_PI)));
+  }
+  for (int i = 0; i < nHoles_; ++i) {
+    const Hole& h = hole_[i];
+    if (h.present) s->holes.push_back({float(h.x - top), float(h.b), float(h.padR), h.finger, h.normallyClosed});
+  }
+}
+
+int Tube::holeOpenings(float* open, int most) const {
+  int k = 0;
+  for (int i = 0; i < nHoles_ && k < most; ++i)
+    if (hole_[i].present) open[k++] = float(std::clamp(holeShape(hole_[i], hole_[i].open), 0.0, 1.0));
+  return k;
 }
 
 double Tube::holeShape(const Hole& h, double o) const {
@@ -698,7 +741,7 @@ float Tube::radiate(double windowQ) {
       radPrev_[r] = q;
     }
     outRing_[(outPos_ + radDelay_[r]) & (kOutRing - 1)] += add;
-    if (aim_) aimNow_[r] = add * (radGain1_[r] / radGain_[r]);  // (its sound at 1 m, now)
+    if (aim_) aimNow_[r] = fold_ ? add : add * (radGain1_[r] / radGain_[r]);  // (its sound at 1 m, now)
   }
   const float y = outRing_[outPos_];
   outRing_[outPos_] = 0;
@@ -717,8 +760,9 @@ float Tube::finish(float y) {
   if (aim_) {  // (each opening's sound for the room, DC-blocked as the output; the ticks with the last)
     if (aimBuf_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)
       for (int r = 0; r < nRad_; ++r) aimBuf_[r].clear();
+    aimTrim_ += aimTrimA_ * (aimTrimTo_ - aimTrim_);
     for (int r = 0; r < nRad_; ++r) {
-      const float v = aimNow_[r] + (r == nRad_ - 1 ? ticks : 0.0f);
+      const float v = aimNow_[r] * aimTrim_ + (r == nRad_ - 1 ? ticks : 0.0f);
       aimNow_[r] = 0;
       const float d = v - aimDcX_[r] + dcPole_ * aimDcY_[r];
       aimDcX_[r] = v;
@@ -801,7 +845,15 @@ void Tube::hit() {
 
 void Tube::aimOn(int backHole) {
   if (spread_ || nRad_ == 0) return;
+  if (!aim_ && inst_.kind == Kind::kFlute) {
+    // The openings of the piccolo, the alto and the bass flute as loud together as the point they were calibrated as: the
+    // mean over every key and six rooms (booth .. church), 2026-12-23, else 1.1, 1.0 and 1.9 dB over it. Key by key they
+    // stray from that by 1.3 .. 1.6 dB rms, the concert flute by 1.4 (its own openings untrimmed, as approved).
+    const double over = std::strcmp(inst_.name, "piccolo") == 0 ? 1.1 : std::strcmp(inst_.name, "alto") == 0 ? 1.0 : std::strcmp(inst_.name, "bass") == 0 ? 1.9 : 0.0;
+    for (int r = 0; r < nRad_; ++r) radGain1_[r] *= float(std::pow(10.0, -over / 20));
+  }
   aim_ = true;
+  aimTrimA_ = float(1 - std::exp(-1 / (0.01 * fs_)));
   aimBack_ = backHole;
   setPose(50 * M_PI / 180, 0, 0);
 }
@@ -907,7 +959,7 @@ void Tube::feedBeam(const float* x, int n) {
   }
 }
 
-void Tube::setBellPose(double down, double side) {
+void Tube::setBellPose(double down, double side, const double* at) {
   if (aim_ || !beamBands_ || ring_) return;
   const double cd = std::cos(down), sd = std::sin(down), cs = std::cos(side), ss = std::sin(side);
   const double u[3] = {ss * cd, cs * cd, -sd};
@@ -915,7 +967,8 @@ void Tube::setBellPose(double down, double side) {
     for (int c = 0; c < 3; ++c) {
       // (at the player's place, as before: the bell 45 cm ahead moved a held note's harmonics
       // through the reflections' combs, a G4 4 dB down, and a moving bell flanged; the beam turns)
-      aimPlace_[3 * j + c] = 0;
+      // (at: only its small way from its rest, the trombone's within 10 cm, slowly, as the bassoon's)
+      aimPlace_[3 * j + c] = at ? float(at[c]) : 0.0f;
       aimLobe_[4 * j + c] = float(u[c]);
     }
     aimLobe_[4 * j + 3] = j == 0 ? beamLowLobe_ : -beamN_[j - 1];
@@ -934,8 +987,51 @@ void Tube::setRingPose(double down, double side) {
   ++aimMoved_;
 }
 
-void Tube::setPose(double down, double side, double turn) {
+void Tube::foldOn() {
   if (!aim_) return;
+  fold_ = true;
+  setSeated(0, 0);
+}
+
+void Tube::setSeated(double side, double ahead) {
+  if (!aim_ || !fold_) return;
+  using V = std::array<double, 3>;  // (x the listener's right, y towards the listener, z up; from the lips at rest)
+  auto cross = [](const V& a, const V& b) { return V{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+  auto unit = [](V v) { const double n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (double& c : v) c /= n; return v; };
+  auto along = [](const V& p, const V& d, double k) { return V{p[0] + k * d[0], p[1] + k * d[1], p[2] + k * d[2]}; };
+  const double k = endX_ / BassoonFold::kEnd;
+  // At rest: the wing joint's top ahead of the lips, the axis up, 22 degrees to the listener's right and 13 ahead; the
+  // boot's bottom then 0.28 m to the listener's left of the lips and 0.86 m under them.
+  static const V up0 = unit({std::tan(22 * M_PI / 180), std::tan(13 * M_PI / 180), 1});
+  const V wing = {0.05 * k, 0.25 * k, -0.06 * k}, boot = along(wing, up0, -(BassoonFold::kTurn - BassoonFold::kCrook) * k);
+  const V front0 = unit({-up0[0] * up0[1], 1 - up0[1] * up0[1], -up0[2] * up0[1]}), across0 = cross(front0, up0);
+  // The turn that takes the bell there (Rodrigues; the axis's two directions never near opposite).
+  const V up = unit(along({side, ahead, 0}, up0, BassoonFold::kBell * k)), w = cross(up0, up);
+  const double c = up0[0] * up[0] + up0[1] * up[1] + up0[2] * up[2];
+  auto turned = [&](const V& v) { const V a = cross(w, v); return along(along(v, a, 1), cross(w, a), 1 / (1 + c)); };
+  const V front = turned(front0);
+  for (int r = 0; r < nRad_; ++r) {
+    const double x = radX_[r] / k;
+    V p;  // (from the boot's bottom, at rest)
+    if (x < BassoonFold::kCrook) {  // (on the bocal: from the lips to the wing joint)
+      const double u = x / BassoonFold::kCrook;
+      for (int i = 0; i < 3; ++i) p[i] = u * wing[i] - boot[i];
+    } else if (x <= BassoonFold::kTurn) {
+      p = along({0, 0, 0}, up0, (BassoonFold::kTurn - x) * k);
+    } else {
+      p = along(along({0, 0, 0}, across0, BassoonFold::kGap * k), up0, (x - BassoonFold::kTurn) * k);
+    }
+    const bool bell = radKind_[r] == -2;
+    if (!bell) p = along(p, front0, 0.022 * k);  // (a hole opens on the wood)
+    const V at = turned(p), &dir = bell ? up : front;
+    for (int i = 0; i < 3; ++i) aimPlace_[3 * r + i] = float(boot[i] + at[i]), aimLobe_[4 * r + i] = float(dir[i]);
+    aimLobe_[4 * r + 3] = bell ? 0.25f : 0.2f;
+  }
+  ++aimMoved_;
+}
+
+void Tube::setPose(double down, double side, double turn) {
+  if (!aim_ || fold_) return;
   // The axis (top to foot), the instrument's front (where its front holes look: out and up),
   // the face's forward (it bows with the instrument, by 0.7 of its tilt past 45 degrees).
   const double cd = std::cos(down), sd = std::sin(down), cs = std::cos(side), ss = std::sin(side);

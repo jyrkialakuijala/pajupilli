@@ -13,6 +13,11 @@
 //     (A tenor or a bass recorder, heavier in the hands or on its strap: a smaller one, setCircle.)
 //   - kTransverse (the flute): the body sways, the flute and the face turning with it, 2 degrees,
 //     growing to 5 over a long note, at 0.15 .. 0.25 Hz; the foot a little below the lips.
+//   - kSeated (the bassoon; the owner, 2026-12-23: "the bassoon moves in the room, the top can move +-10 cm in normal
+//     playing while sitting"): the boot hangs on the seat strap and stays, the player's upper body and the instrument
+//     turn about it (Tube::foldOn, setSeated); stepSeated tells how far the bell has gone from its rest (m), reach_ at
+//     the most: swaying from side to side, wider over a long note, a little forwards and back with it, up and back when
+//     loud, accented or high, forwards into a phrase's end.
 // The pose follows as a body moves: the lift in ~0.3 s twice over, the side in ~0.6 s twice over, so the circles and the
 // sways come out smaller than the sizes above, which are what is aimed at: at 0.17 .. 0.28 turns a second the side
 // reaches 0.71 .. 0.47 of them, the lift (0.7 of the side's) 0.91 .. 0.78, the circle near round. PJ_AIM
@@ -30,19 +35,20 @@ namespace pajupilli {
 
 class HeldAim {
  public:
-  enum Kind { kUpDown, kFree, kTransverse };
+  enum Kind { kUpDown, kFree, kTransverse, kSeated };
   void setKind(Kind k, uint64_t seed) {
     kind_ = k;
     rng_.reseed(seed);
     scale_ = knob("PJ_AIM", 1);
-    down_[0] = down_[1] = rest();
+    down_[0] = down_[1] = kind_ == kSeated ? 0 : rest();
+    reach_ = std::clamp(knob("PJ_BASSOON_REACH", 0.10), 0.0, 0.4);
   }
   Kind kind() const { return kind_; }
   // The circling's width, x this.
   void setCircle(double x) { circle_ = x; }
   // A new phrase begins (a note after a rest, or after a phrase's end).
   void newPhrase() {
-    rate_ = kind_ == kTransverse ? 0.15 + 0.1 * u01() : 0.17 + 0.11 * u01();
+    rate_ = kind_ == kTransverse || kind_ == kSeated ? 0.15 + 0.1 * u01() : 0.17 + 0.11 * u01();
     if (u01() < 0.5) sense_ = -sense_;
   }
   // dt s on. on: a note sounding; loud 0 .. 1; high 0 .. 1 (the register); accent 0 .. 1;
@@ -84,12 +90,40 @@ class HeldAim {
     *turn = kind_ == kTransverse ? side_[1] : 0.6 * side_[1];
   }
 
+  // kSeated's: the bell's way from its rest (m), to the listener's right and ahead (towards the listener).
+  void stepSeated(double dt, bool on, double loud, double high, double accent, bool ending, double sinceOn, double sinceOff, double* side, double* ahead) {
+    double a = 0;
+    if (on) {
+      a = -0.5 * (1.6 * (loud - 0.5) + 0.3 * high + 0.3 * accent);
+      if (ending) a += 0.6 * std::min(1.0, sinceOn / 0.8);
+    } else if (sinceOff < 1.5) {
+      a = lean_;  // (a short rest: held where it was)
+    }
+    lean_ = a;
+    const double grow = on ? std::clamp(sinceOn / 3, 0.0, 1.0) : 0.0;
+    radius_ += (1 - std::exp(-dt / 0.8)) * ((on ? 0.45 + 0.45 * grow : 0.2) - radius_);
+    phase_ = std::remainder(phase_ + 2 * M_PI * rate_ * sense_ * dt, 2 * M_PI);
+    // (what the body's two smoothers take at the sway's rate given back: the sizes here are those reached)
+    const double wa = 2 * M_PI * rate_ * 0.3, ws = 2 * M_PI * rate_ * 0.6;
+    const double s = radius_ * (1 + ws * ws) * std::sin(phase_), d = a + 0.35 * radius_ * (1 + wa * wa) * std::cos(phase_);
+    const double ad = 1 - std::exp(-dt / 0.3), as = 1 - std::exp(-dt / 0.6);
+    down_[0] += ad * (d - down_[0]);
+    down_[1] += ad * (down_[0] - down_[1]);
+    side_[0] += as * (s - side_[0]);
+    side_[1] += as * (side_[0] - side_[1]);
+    // (a soft stop at the reach, whichever way)
+    const double r2 = side_[1] * side_[1] + down_[1] * down_[1], g = scale_ * reach_ / std::pow(1 + r2 * r2, 0.25);
+    *side = g * side_[1];
+    *ahead = g * down_[1];
+  }
+
  private:
   double rest() const { return (kind_ == kTransverse ? 8.0 : kind_ == kFree ? 40.0 : 50.0) * M_PI / 180; }
   double u01() { return 0.5 * (rng_.uniform() + 1); }
   Kind kind_ = kUpDown;
   Rng rng_{streamSeed(Stream::kHeldAimUnset)};  // (setKind gives it its own)
   double scale_ = 1, circle_ = 1, rate_ = 0.22, sense_ = 1, phase_ = 0, radius_ = 0;
+  double reach_ = 0.10, lean_ = 0;  // (kSeated: m; the lean aimed at, of the reach)
   double down_[2] = {0.873, 0.873}, side_[2] = {0, 0};
 };
 

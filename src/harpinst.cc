@@ -576,6 +576,20 @@ void HarpPlayer::play() {
   lastGesture_ = now_;
 }
 
+bool HarpPlayer::struckShape(StruckShape* s) const {
+  s->name = m_.instrument().name, s->pieces = Harp::kStrings;
+  for (int i = 0; i < Harp::kStrings; ++i) s->size.push_back(float(m_.harp().length(i)));
+  return true;
+}
+
+void HarpPlayer::struckNow(StruckFrame* f) const {
+  const Harp& h = m_.harp();
+  f->ring.resize(size_t(Harp::kStrings));
+  for (int s = 0; s < Harp::kStrings; ++s) f->ring[size_t(s)] = float(std::sqrt(std::max(0.0, h.energy(s))));
+  static constexpr int kFeet[7] = {1, 0, 6, 2, 3, 4, 5};  // (the pedals from the left: D C B, E F G A)
+  for (int k = 0; k < 7; ++k) f->tune[k] = float(h.pedalOf(kFeet[k]));
+}
+
 void HarpPlayer::render(float* out, int n) {
   constexpr int kBlock = 16;
   Harp& h = m_.harp();
@@ -614,6 +628,7 @@ void HarpPlayer::render(float* out, int n) {
     for (size_t j = 0; j < due_.size();) {
       if (due_[j].at <= now_) {
         h.pluck(due_[j].string, due_[j].p);
+        struck(due_[j].string, std::min(1.0, due_[j].p.depth / 0.009), 0, leftHand_[due_[j].string] ? 0 : 1);
         if (Harp::hasDiscs(due_[j].string)) lastStr_ = due_[j].string;
         if (verbose_) {
           static const char* const kNames[7] = {"C", "D", "E", "F", "G", "A", "B"};

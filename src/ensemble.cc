@@ -1528,7 +1528,7 @@ void Ensemble::block(float* left, float* right, int n) {
     if (!room_)
       for (int j = 0; j < f_[i].v->parts(); ++j) f_[i].v->part(n, j);  // (no room: its sides alone place it)
   for (int i : go)
-    if ((room_ && (f_[i].v->ownEarly() || f_[i].v->dipoleAxes() || f_[i].v->parts())) || (hush && silentBeforeKey(f_[i].v->instrument()))) {
+    if ((room_ && (f_[i].v->ownEarly() || f_[i].v->dipoleAxes() || (f_[i].v->parts() && !f_[i].v->model().sideKept()))) || (hush && silentBeforeKey(f_[i].v->instrument()))) {
       // (its own early sound has its sides, or the room gives each of its paths its own mix of
       // the instrument's directional parts: this one dropped; a circuit's or a tonewheel organ's before its first key)
       f_[i].v->side(n);

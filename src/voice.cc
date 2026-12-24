@@ -274,16 +274,27 @@ void Voice::face(double yaw) { model_->face(yaw); }
 const float* Voice::dipoleBeam() const { return rs_.identity() && !bend_ ? model_->dipoleBeam() : nullptr; }
 int Voice::dipoleParts() const { return rs_.identity() && !bend_ ? model_->dipoleParts() : 0; }  // (none where dipole() gives none)
 
-int Voice::parts() const { return rs_.identity() || model_->beamAtOut() ? model_->parts() : 0; }
-const float* Voice::partPlaces() const { return rs_.identity() || model_->beamAtOut() ? model_->partPlaces() : nullptr; }
-const float* Voice::partLobes() const { return rs_.identity() || model_->beamAtOut() ? model_->partLobes() : nullptr; }
+int Voice::parts() const { return hasParts() ? model_->parts() : 0; }
+const float* Voice::partPlaces() const { return hasParts() ? model_->partPlaces() : nullptr; }
+const float* Voice::partLobes() const { return hasParts() ? model_->partLobes() : nullptr; }
 
-int Voice::partsMoved() const { return rs_.identity() || model_->beamAtOut() ? model_->partsMoved() : 0; }
+int Voice::partsMoved() const { return hasParts() ? model_->partsMoved() : 0; }
 
 const float* Voice::part(int n, int j) {
-  if (n <= 0 || j < 0 || (!rs_.identity() && !model_->beamAtOut())) return nullptr;
+  if (n <= 0 || j < 0 || !hasParts()) return nullptr;
   if (bend_ && !sideBent_.empty()) return finite(bent(j + 1, n), n, "bent part", j);
-  return finite(model_->takePart(n, j), n, "part", j);
+  return finite(givenPart(n, j), n, "part", j);
+}
+
+const float* Voice::givenPart(int n, int j) {
+  if (!partsUp()) return model_->takePart(n, j);
+  if (j >= int(partUp_.size()) || partUp_[j].empty()) return nullptr;
+  std::vector<float>& p = partUp_[j];
+  const size_t m = std::min(p.size(), size_t(n));
+  partOut_.assign(size_t(n), 0.0f);
+  std::copy(p.begin(), p.begin() + long(m), partOut_.begin());
+  p.erase(p.begin(), p.begin() + long(m));
+  return partOut_.data();
 }
 
 bool Voice::ownEarly() const { return rs_.identity() && !bend_ && model_->ownEarly(); }
@@ -563,7 +574,7 @@ void Voice::render(float* out, int n, const float* room) {
   // (The side and the parts too. Until 2026-12-20 they were handed on as the model made them, need samples cut or
   // padded to each block of m: at A = 415 an oboe aimed into the room was broken up at every block.
   // PJ_BEND_PARTS=0: as then.)
-  const int nc = bendParts_ && (rs_.identity() || model_->beamAtOut()) ? 1 + model_->parts() : 0;  // (beamAtOut: its parts fed at 48 kHz by core())
+  const int nc = bendParts_ && hasParts() ? 1 + model_->parts() : 0;  // (beamAtOut: its parts fed at 48 kHz by core())
   const bool drainSideInLoop = nc > 0 && rs_.identity();
   if (int(sideIn_.size()) != nc) {
     sideIn_.assign(nc, {});  // (lazily initialized to bin_.size() zeros when first heard)
@@ -616,7 +627,7 @@ void Voice::render(float* out, int n, const float* room) {
     if (need > 0) core(bout_.data(), need, rm);
     for (int c = 0; c < nc && need > 0; ++c) {
       if (c == 0 && !rs_.identity()) continue;  // (Voice::side() is always null at non-identity rates)
-      const float* p = finite(c ? model_->takePart(need, c - 1) : model_->takeSide(need), need, c ? "bent part" : "its other side, bent", c ? c - 1 : -1);
+      const float* p = finite(c ? givenPart(need, c - 1) : model_->takeSide(need), need, c ? "bent part" : "its other side, bent", c ? c - 1 : -1);
       if (p && !sideHeard_[c]) {
         sideHeard_[c] = 1;
         sideIn_[c].assign(bin_.size(), 0.0f);  // (in step with bin_ before bin_.insert below)
@@ -700,6 +711,20 @@ void Voice::core(float* out, int n, const float* room) {
     clean(in_.data(), need);
     rs_.process(in_.data(), out, n);
     clean(out, n);
+    if (partsUp()) {  // (each opening's sound, from the same inputs by the same filter: in step with the main sound)
+      const int np = model_->parts();
+      while (int(partRs_.size()) < np) partRs_.emplace_back(safeSampleRate(model_->fs()), 48000);
+      partUp_.resize(size_t(np));
+      for (int j = 0; j < np; ++j) {
+        std::vector<float>& p = partUp_[size_t(j)];
+        if (p.size() >= 1 << 15) p.clear();  // (nobody takes them: played without a room)
+        const float* x = finite(model_->takePart(need, j), need, "part", j);
+        if (int(partIn_.size()) < need) partIn_.assign(size_t(need), 0.0f);
+        const size_t at = p.size();
+        p.resize(at + size_t(n));
+        partRs_[size_t(j)].process(x ? x : partIn_.data(), p.data() + at, n);
+      }
+    }
     if (model_->beamAtOut()) player_->project(out, n);  // (its beam fed at the output's rate)
   }
   if (g != 1) {

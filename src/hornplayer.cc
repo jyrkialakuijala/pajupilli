@@ -128,6 +128,7 @@ void HornPlayer::seed(unsigned s) {
   rng_.reseed(streamSeed(Stream::kBrassPlayer, s));
   airIn_.seed(s);
   vib_.seed(s);
+  sway_.setKind(HeldAim::kSeated, streamSeed(Stream::kTromboneAim, s));
   if (s == 0) return;
   ownWays();
 }
@@ -522,6 +523,17 @@ void HornPlayer::applyNote(Attack a) {
   sinceOn_ = 0;
 }
 
+void HornPlayer::windNow(WindFrame* f) const {
+  WindPlayer::windNow(f);
+  const Embouchure& e = horn_.embouchure();
+  f->lung = float(e.lung), f->tongue = float(e.tongue);
+  for (int i = 0; i < std::min(4, horn_.valves()); ++i) f->valve[i] = float(horn_.valve(i));
+  f->slide = float(1e-3 * horn_.slideHeld()), f->mute = float(horn_.muted());
+  if (kBellAim_) f->moves = true, f->down = float(aimAng_[1]), f->side = 0;
+  else if (swaying()) f->moves = true, f->down = float(kSwayRest + swayAt_[1] / kSwayArm), f->side = float(swayAt_[0] / kSwayArm);
+  else if (kHornBeam_ && horn_.beamBands() > 0) f->moves = true, f->down = 0, f->side = float(M_PI / 6 - hornAng_);
+}
+
 void HornPlayer::render(float* out, int n) {
   static const double kSectionEar = knob("PJ_BRASS_EAR", 0.008);
   constexpr int kBlock = 16;
@@ -780,6 +792,7 @@ void HornPlayer::render(float* out, int n) {
     e.tongue *= tongueStop();
     flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
     static const double kJawBreath = knob("PJ_JAW_BREATH", 0.5);  // (the breath's pulse under the jaw's vibrato, its share)
+    vibNow_ = vib * sv, vibWide_ = vib;  // (told to the picture: windNow)
     e.lung = lung_ * (1 + (slideVibNow_ ? 0.25 : jawVibNow_ ? kJawBreath : 1.0) * vib * sv) * (1 + (0.03 + 0.018 * heldW) * wander_ * w1b_);  // (the arm's vibrato: a little of the breath's with it)
     e.glottis = 1.5e-4;
     e.noise = 0.01 * noiseCtl_ * std::exp(-setFocus_ * setNow_);
@@ -920,6 +933,19 @@ void HornPlayer::render(float* out, int n) {
           aimLp_ += k * (out[i + j] - aimLp_);
           out[i + j] += g * (out[i + j] - aimLp_);
         }
+      }
+    }
+    if (swaying()) {  // (after the ear, as the trumpet's)
+      const bool on = note_ >= 0;
+      if (on && swayRest_ >= 0.3) sway_.newPhrase();
+      swayRest_ = on ? 0 : swayRest_ + bdt;
+      const double loud = std::clamp(dyn_ + breathCtl_ + bellVel_, 0.0, 1.0), high = std::clamp((note_ - 65) / 12.0, 0.0, 1.0);
+      const double accent = cued_ ? std::max(0.0, double(cue_.v[kCueAccent])) : 0.0;
+      sway_.stepSeated(bdt, on, loud, high, accent, cued_ && cue_.v[kCuePhraseEnd] > 0.5f, sinceOn_, sinceOff_, &swayAt_[0], &swayAt_[1]);
+      if (std::fabs(swayAt_[0] - swaySet_[0]) + std::fabs(swayAt_[1] - swaySet_[1]) > 0.0005) {
+        swaySet_[0] = swayAt_[0], swaySet_[1] = swayAt_[1];
+        const double at[3] = {swayAt_[0], 0, -swayAt_[1]};
+        horn_.setBellPose(kSwayRest + swayAt_[1] / kSwayArm, swayAt_[0] / kSwayArm, at);
       }
     }
     if (kHornBeam_) {  // (after the ear: the player hears the horn, not the hall)

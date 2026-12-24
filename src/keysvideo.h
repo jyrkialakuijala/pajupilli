@@ -24,6 +24,8 @@
 //     (walnut and cream);
 //   - the words (main.cc's karaoke) stay where they were, on a quiet panel under the keyboard, which rises to
 //     make room for them;
+//   - the woodwinds (src/windtile.h; PJ_NOTES_WINDS=0: none): each a tile, its keys, air column, throat and lungs
+//     as played; alone they fill the picture, beside a keyboard, a bass or drums a panel at the right (1920 x 1080);
 //   - 1080 x 1080 at PJ_NOTES_FPS (60) frames a second, every frame's time exact (frame n at n / fps s), drawn on
 //     all cores and piped raw to ffmpeg; BT.709.
 // PJ_NOTES=0: the still picture as before.
@@ -78,6 +80,13 @@ struct BassTouch;
 void keysVideoBassNote(double t, int ch, int raw, int key, int vel, const char* inst);
 void keysVideoBassTouch(int ch, const BassTouch& touch);
 void keysVideoDrum(double t, int key, int vel, const char* inst);
+// A woodwind part (id: the part's own number) as its player and its model are at t: the keys, the breath, the pose
+// (src/windtile.h). Called between the blocks of the rendering; not a woodwind with holes: nothing.
+class Ensemble;
+void keysVideoWind(double t, int id, Ensemble& part);
+void keysVideoString(double t, int id, Ensemble& part);  // (a bowed string part: src/stringtile.h)
+void keysVideoPlucked(double t, int id, Ensemble& part);  // (a guitar, an electric bass, a banjo: src/plucktile.h)
+void keysVideoStruck(double t, int id, Ensemble& part);  // (the mallets, the bells, the timpani, the harp: src/strucktile.h)
 void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0, double fs, const std::vector<KeysSungSpan>& notes);
 
 // The video: frames piped to ffmpeg with the sound; words: a karaoke .ass to burn in (a plain path; "": none),

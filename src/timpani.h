@@ -48,6 +48,7 @@
 #include <memory>
 #include <vector>
 
+#include "struckhands.h"
 #include "membrane.h"
 #include "performer.h"
 #include "tube.h"
@@ -131,7 +132,7 @@ class TimpaniModel : public Tube {
 // The timpanist: each key to its drum (32 in.: C2-G#2; 29: A2-C#3; 26: D3-F#3; 23: G3-Bb3;
 // 20: B3-E4; below and above, the outer drums), the velocity to the mallet's speed and the
 // spot (12.5), the hands alternating; the damping hand at the release (above).
-class TimpaniPlayer : public Performer {
+class TimpaniPlayer : public Performer, public StrikingHands {
  public:
   explicit TimpaniPlayer(TimpaniModel& m);
   void noteOn(int midi, int velocity) override;
@@ -140,6 +141,8 @@ class TimpaniPlayer : public Performer {
   void setHold(bool h) override;
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kTimpaniPlayer, s)); }
   static double malletSpeed(int velocity);  // m/s
+  bool struckShape(StruckShape* s) const override;
+  void struckNow(StruckFrame* f) const override;  // (ring: each drum's T60, s)
   static int drumFor(int midi);  // the key's own drum
   int chooseDrum(int midi);      // the drum it is played on (timpani.cc)
   // (-play) The band heard: a drum tuned by ear to it as the pedal is set (the bars' and the bells'

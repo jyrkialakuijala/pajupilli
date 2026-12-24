@@ -42,7 +42,7 @@ class Resampler {
 // their notes so far. The strings, bars, organs and circuits build their notes at tunedHz themselves; the bagpipe, its
 // drones with it, follows PJ_BAGPIPE_A and PJ_BAGPIPE_PITCH alone, a pipe band's own pitch.) What it leaves to its caller: the gain on the side, the dipoles, the
 // parts and the early sound. What it does not carry: a model at another rate gives no side, no dipole and
-// no early sound, and its parts only where its beam is fed at 48 kHz (Tube::beamAtOut); a bent one at 48 kHz its side and
+// no early sound, and its parts only where its beam is fed at 48 kHz (Tube::beamAtOut) or its openings are resampled (partsUp); a bent one at 48 kHz its side and
 // parts, but no dipole and no early sound.
 class Voice {
  public:
@@ -114,6 +114,14 @@ class Voice {
   std::vector<std::vector<float>> sideIn_, sideBent_;
   std::vector<char> sideHeard_;  // (channels the model has given anything in: the others are not filtered, and null to the caller)
   void core(float* out, int n, const float* room);
+  // The openings of a moving bassoon (24 kHz), piccolo (96), alto (36) and bass flute (24; Tube::partsUp), each taken to 48 kHz by a
+  // resampler of its own in step with the main sound's: made by core(), waiting in partUp_ until they are taken.
+  bool partsUp() const { return !rs_.identity() && model_->partsUp(); }
+  bool hasParts() const { return rs_.identity() || model_->beamAtOut() || partsUp(); }
+  const float* givenPart(int n, int j);  // (the model's own, or these)
+  std::vector<Resampler> partRs_;
+  std::vector<std::vector<float>> partUp_;
+  std::vector<float> partOut_, partIn_;  // (partIn_: silence)
   std::vector<float> in_, room_;
   float roomLast_ = 0, broomLast_ = 0;
   // Sample magnitude guard shared by core(), finite(), roomFinite(), and early(): anything non-finite or >= kMaxSample

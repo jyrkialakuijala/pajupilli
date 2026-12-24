@@ -11,6 +11,7 @@
 #include "bars.h"
 #include "performer.h"
 #include "rng.h"
+#include "struckhands.h"
 #include "tube.h"
 
 namespace pajupilli {
@@ -52,7 +53,7 @@ class BarsModel : public Tube {
 // when there is time between the strokes (research/tubular_bells.md 4.3). The tubular bells
 // tune each stroke by ear (jyrki-spectral, 9): a key not ringing is set where its own
 // partials meet the band's, within PJ_BELLS_TUNE_LIM cents (15); PJ_BELLS_TUNING=tet12: not.
-class BarsPlayer : public Performer {
+class BarsPlayer : public Performer, public StrikingHands {
  public:
   explicit BarsPlayer(BarsModel& m);
   void noteOn(int midi, int velocity) override;
@@ -62,6 +63,8 @@ class BarsPlayer : public Performer {
   void seed(unsigned s) override;
   void setBand(const SoundingSet* band, int self) override { band_ = band; self_ = self; }
   double tuning(int key) const override { return cents_[key & 127]; }
+  bool struckShape(StruckShape* s) const override;
+  void struckNow(StruckFrame* f) const override;
   int lowest() const { return m_.bars().lowMidi(); }
   // The tubular bells: the director says this key's next release is a stop (a clashing harmony
   // comes): the felt fully down at once, not the half pedal's slow dying out.

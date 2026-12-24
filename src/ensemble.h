@@ -196,6 +196,11 @@ class Ensemble {
   bool keyed_ = false;
   // A player who can go beyond the instrument's range (-reinstrument: a guitarist's harmonics).
   void setReach(int lo, int hi) { for (Slot& s : f_) { s.lo = std::min(s.lo, lo); s.hi = std::max(s.hi, hi); lo_ = std::min(lo_, s.lo); hi_ = std::max(hi_, s.hi); } }
+  // Every player, a section's own too (kids_): for a word the part's plan has for each of them.
+  template <class F> void eachPlayer(F&& f) {
+    for (Slot& s : f_) f(s.v->player());
+    for (Section& k : kids_) k.ens->eachPlayer(f);
+  }
   Performer& player(int i) { return f_[i].v->player(); }
   Tube& model(int i) { return f_[i].v->model(); }
   void placeParts();  // (the rooms take the parts a model has taken on since: Tube::spreadOn)  // (an organ's plan talks to its player)
@@ -372,6 +377,7 @@ class Ensemble {
   // (-play) A part of the shared string orchestra: its fader is each of its players' own level
   // (setShareGain, every block before the render), not the part's output's.
   bool sharedStrings() const { return share_ != nullptr; }
+  Ensemble* stringOrchestra() const { return shareKid(); }  // (-out_mp4: the players the parts share; null: its own)
   void setShareGain(float g);
   static bool shareStrings(bool on);  // (-play: the string parts built from here on share one orchestra; returns what it was)
   // (-play: the director's reading of a solo bowed part, src/director.h bowedVoices) The next

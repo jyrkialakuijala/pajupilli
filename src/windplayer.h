@@ -12,6 +12,7 @@
 #include "knob.h"
 #include "performer.h"
 #include "rng.h"
+#include "windshape.h"
 
 namespace pajupilli {
 
@@ -19,6 +20,15 @@ class WindPlayer : public Performer {
  public:
   double bendCents() const override { return 0; }  // (the wheel the lips' roll, not cents)
   explicit WindPlayer(Tube& t) : Performer(t) {}
+  // What the player does now, for -out_mp4's tile (src/windtile.h), read only. The pose is the one the room hears
+  // (Tube::setPose, setBellPose); an instrument that sounds from one still point says so (moves false).
+  virtual void windNow(WindFrame* f) const {
+    f->on = note_ >= 0 && lung_ > 0;
+    f->lung = float(lung_);
+    f->vib = float(vibNow_), f->vibDepth = float(vibWide_);
+    f->moves = project_;
+    if (project_) f->down = float(projPosed_[0]), f->side = float(projPosed_[1]);
+  }
 
  protected:
   // The keys held, and their order: a key let go falls back to the one pressed before it.
@@ -120,6 +130,7 @@ class WindPlayer : public Performer {
   // one, the rate drifting a little with the lips' wander, the breath's support. Returns the
   // pulse (-1 .. 1); its depth now as a share of the lungs' pressure.
   Vibrato vib_;
+  double vibNow_ = 0, vibWide_ = 0;  // (its pulse and its depth as played this block, whoever makes it: windNow)
   double turnVibrato(double dt) {
     vib_.cueFrom(vibFrom_);
     return vib_.step(dt, vibRate_ * (1 + 0.05 * wander_ * w2b_), sinceOn_, std::clamp(dyn_ + breathCtl_, 0.0, 1.0), wander_);

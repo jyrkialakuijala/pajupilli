@@ -19,6 +19,7 @@
 #include "handplan.h"
 #include "jazzplan.h"
 #include "performer.h"
+#include "pluckhands.h"
 #include "riffplan.h"
 #include "rng.h"
 #include "tube.h"
@@ -247,8 +248,13 @@ class GuitarModel : public Tube {
 //     place of the pick (PJ_STEEL_BARE, PJ_EGTR_BARE: x their depth).
 //   - With -play, a line's joins read beforehand (lineManner(), src/jazzplan.h): hammer-ons and pull-offs, half steps slid by
 //     one finger, slides, scoops, chromatic runs glided; and which way the pick goes in a quick run. PJ_GUITAR_JOINS 0: none.
-class GuitarPlayer : public Performer {
+class GuitarPlayer : public Performer, public PluckingHands {
  public:
+  void handsNow(PluckFrame* f) const override {
+    stringsNow(m_.guitar(), Guitar::kStrings, f);
+    for (int s = 0; s < Guitar::kStrings; ++s) f->down[s] = held_[s] || ring_[s] > 0;
+  }
+  bool withBar() const { return slide_; }
   void setRiff(const RiffPlan& plan);
   void setBeyond(bool on) { beyond_ = on; }
   void setPlaces(const std::vector<FitPlace>& p) { places_ = p; placeAt_ = 0; }
@@ -305,7 +311,7 @@ class GuitarPlayer : public Performer {
   std::size_t placeAt_ = 0;
   struct Gliss { bool on = false; double from = 0, to = 0, secs = 0.1, t = 0, last = 0; } gliss_[Guitar::kStrings];
   double pure_[Guitar::kStrings] = {};  // (a pinched fifth's cents over the tempered one)
-  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; double slip = 0.00015, width = 0.0008, hold = 40; bool bare = false, touched = false; Guitar::Touch touch = {}; double stroke = 0; };
+  struct Due { double in; int string, fret; double depth, angle, nail, where; int strum; double clack, palm = 0, palmAt = 0.012; int how = 0; double dead = 0; int harm = 0; double slip = 0.00015, width = 0.0008, hold = 40; bool bare = false, touched = false; Guitar::Touch touch = {}; double stroke = 0; int finger = -1; };  // (finger: for -out_mp4)
   // (stroke: the depth before the key's evening (keyDepth), the strength the stroke gives it as heard)
   // (how: 0 as the guitar is played, 1 the thumb, 2 snapped, 3 a dead hit: `dead` 1/s, 4 let go, 5 its second tick, 6 hammered or pulled, 7 glided into)
   std::vector<Due> due_;

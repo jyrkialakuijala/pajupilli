@@ -37,6 +37,7 @@
 #include <memory>
 #include <vector>
 
+#include "pluckhands.h"
 #include "bassplan.h"
 #include "basstune.h"
 #include "guitar.h"
@@ -117,8 +118,12 @@ class ElectricBassModel : public Tube {
 // stopped; a new note on another string stops the last (one voice) unless the two came together
 // (a double stop); the strings not played kept muted; pitch bend on the last note's string. What
 // plucks is the player's own (strike()).
-class BassLinePlayer : public Performer, public SlurringBass {
+class BassLinePlayer : public Performer, public SlurringBass, public PluckingHands {
  public:
+  void handsNow(PluckFrame* f) const override {
+    stringsNow(m_.bass(), n_, f);
+    for (int s = 0; s < n_; ++s) f->down[s] = held_[s] || ring_[s] > 0;
+  }
   explicit BassLinePlayer(ElectricBassModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

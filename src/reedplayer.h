@@ -51,6 +51,7 @@ class ReedPlayer : public WindPlayer {
   void setHold(bool h) override;
   void render(float* out, int n) override;
   void seed(unsigned s) override;
+  void windNow(WindFrame* f) const override;
 
  private:
   enum Attack { kSlur, kBreath, kDu, kTu, kAccent };
@@ -78,9 +79,10 @@ class ReedPlayer : public WindPlayer {
   // Held into the room (Tube::aimOn, src/heldaim.h): the clarinet's, the oboe's motion.
   void aim(double dt);
   HeldAim heldAim_;
+  double airDrawn_ = 0;  // (the air through the reed since the start, m^3: windNow)
   double aimSet_[2] = {-1, 0};
   unsigned aimSeed_ = 0;
-  bool aimNew_ = false, aimEnd_ = false, aimKind_ = false;
+  bool aimNew_ = false, aimEnd_ = false, aimKind_ = false, seated_ = false;  // (seated_: a bassoon on its strap)
   int toneFrom_ = -1;      // (a tongued note's key before, and the gap since it: toneGesture)
   double toneGap_ = 1e9;
   double riseX_ = 1;  // (a practised start's breath rise, x the plain one: undone at the next slur)

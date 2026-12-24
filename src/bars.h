@@ -34,6 +34,8 @@
 // it away); or a pluck.
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -149,6 +151,13 @@ class Bars {
   void retune(int key, double cents);
   double cents(int key) const { return key_[key].cents; }
   bool ringing(int key) const { return key_[key].active; }
+  // How fast the bar swings in its first four modes (the picture's: src/strucktile.h).
+  float swing(int key) const {
+    const Key& k = key_[key];
+    float e = 0;
+    for (int m = 0; k.active && m < std::min(k.nm, 4); ++m) e += k.v[m] * k.v[m] + k.w2[m] * k.q[m] * k.q[m];
+    return std::sqrt(e);
+  }
   void damper(int key, bool down) { damper(key, down ? 1.0f : 0.0f); }
   // ... laid on only partly (0 lifted .. 1 fully down): a half pedal, a slower dying out.
   void damper(int key, float depth);

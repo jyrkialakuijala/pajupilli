@@ -54,13 +54,18 @@
 
 #include <vector>
 
+#include "pluckhands.h"
 #include "guitarinst.h"
 #include "jazzplan.h"
 
 namespace pajupilli {
 
-class JazzGuitarPlayer : public Performer {
+class JazzGuitarPlayer : public Performer, public PluckingHands {
  public:
+  void handsNow(PluckFrame* f) const override {
+    stringsNow(m_.guitar(), kS, f);
+    for (int s = 0; s < kS; ++s) f->down[s] = held_[s] || own_[s].ring > 0;
+  }
   explicit JazzGuitarPlayer(GuitarModel& m);
   ~JazzGuitarPlayer() override;
   void noteOn(int midi, int velocity) override;

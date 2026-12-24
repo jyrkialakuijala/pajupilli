@@ -943,6 +943,9 @@ void JazzGuitarPlayer::render(float* out, int n) {
       const Due d = due_[j];
       due_.erase(due_.begin() + j);
       const Touch& t = d.t;
+      if (d.kind == kPick || d.kind == kDead || d.kind == kThumb || d.kind == kFingers || d.kind == kHarm || d.kind == kHammer)  // (-out_mp4)
+        plucked(d.string, d.kind == kThumb ? PluckTouch::kThumb : d.kind == kFingers ? PluckTouch::kFingers : d.kind == kHammer ? PluckTouch::kLeft : PluckTouch::kPick,
+                std::cos(t.angle) < 0 ? -1 : 1, d.kind == kDead ? PluckTouch::kDead : PluckTouch::kPlain);
       switch (d.kind) {
         case kPick:
           g.fret(d.string, d.fret);

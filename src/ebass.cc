@@ -578,6 +578,7 @@ void ElectricBassPlayer::strike(int s, int fret, const Asked& a) {
                                  0.04, 0.3);
   // A rest stroke: along the body and a little into it (the finger ends on the next string).
   const double angle = 0.35 + 0.15 * ur();
+  plucked(s, finger_ ? PluckTouch::kMiddle : PluckTouch::kIndex, -1);
   g.fret(s, fret);
   // A hard stroke: the string snaps off the fingertip's firm edge (a fraction of a ms) instead
   // of rolling off the soft pad (more than one): the attack's growl and click.
@@ -647,6 +648,7 @@ void PickBassPlayer::strike(int s, int fret, const Asked& a) {
   // The palm on the string near the saddle (lifted a little on accents), or the felt.
   double palm = felt_;
   if (mute_ > 0) palm = std::max(palm, 8 * mute_ * (1 - 0.4 * v * v));
+  plucked(s, PluckTouch::kPick, up_ ? -1 : 1);
   g.fret(s, fret);
   g.mute(s, palm, mute_ > 0 ? 0.012 : 0.010);
   g.pickContact(s, depth, from, angle, push, slip, kp_, 0.0015);
@@ -919,6 +921,7 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
     g.fret(s, 0);
     g.mute(s, knob("PJ_SLAP_GHOSTMUTE", 200), std::max(0.05, at));
     ++count_[2];
+    plucked(s, rise_[midi] > 0 && pos(s) >= 2 ? PluckTouch::kIndex : PluckTouch::kThumb, 1, PluckTouch::kDead);
     if (rise_[midi] > 0 && pos(s) >= 2) {
       g.pop(s, (0.8e-3 + 0.8e-3 * v) * dynK, 0.21 + 0.01 * ur(), -1.45, 0.006, rise_[midi] + delay_[midi], 0.0003);
     } else {
@@ -945,6 +948,7 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
     const double slip = (prog_ == 2 ? 0.0003 - 0.0001 * v : 0.00035 - 0.0002 * v) * (kPopEdge ? 0.82 : 1.0);
     double rise = (rise_[midi] > 0 ? rise_[midi] : 0.02) + delay_[midi];
     if (idx > 0) rise += 0.003 + 0.005 * ur();  // (a double stop: the second finger a little after)
+    plucked(s, idx > 0 ? PluckTouch::kMiddle : PluckTouch::kIndex, -1, PluckTouch::kPop);
     g.pop(s, depth, from, angle, width, rise, slip);
     ++count_[1];
     return;
@@ -965,6 +969,7 @@ void SlapBassPlayer::strike(int s, int fret, const Asked& a) {
   const bool rest = !up_ && s < n_ - 1 && sinceNote_ > 0.35 && v > 0.6 && chord_ == 1;
   g.thump(s, speed, from, angle, up_ ? 0.008 : 0.015, 0.02, 3e4, rest ? 8 : 30, 0.002 + speed * delay_[midi], flesh_);
   if (rest && !held_[s + 1]) g.damp(s + 1, 80);
+  plucked(s, PluckTouch::kThumb, up_ ? -1 : 1, PluckTouch::kSlap);
   ++count_[up_ ? 5 : 0];
 }
 

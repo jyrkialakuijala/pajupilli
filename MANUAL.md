@@ -1784,6 +1784,80 @@ flute plays over a pedalled piano.
 **-out_mp4**: a harpsichord's keyboard is drawn as one, the naturals dark, the sharps light (`PJ_NOTES_HARPSICHORD=0`: as a
 piano's), its two manuals one above the other, each key lit on the manual it was played on (`PJ_NOTES_TWOMANUALS=0`: one).
 
+**The trombone moves** (2026-12-24; `PJ_TROMBONE_MOVE`, 1; 0: a point, as before). Its bell goes up to 0.10 m from its rest:
+from side to side, wider over a long note, up when loud, down into a phrase's end, its axis turning with it; its highs are
+beamed (from 520 Hz and 1440 Hz, the trumpet's by the bells' sizes), so the room hears where it points. `PJ_AIM=0` holds it still.
+
+**-out_mp4, the squares** (2026-12-24). Each family of instruments has its own square: the woodwinds, the brass, the
+percussion, the plucked strings (with the harp), the bowed strings. One family alone fills the picture, 1080 x 1080; two stand side
+by side (2160 x 1080), three or four two by two (1440 x 1440), five as three and two (2160 x 1440); beside a keyboard, a bass on its
+board or a drum kit, themselves a square, they stand at its right. `PJ_NOTES_GROUP=woodwinds` (`brass`, `percussion`, `plucked`,
+`strings`) draws that family's square alone, the sound the whole piece's, to be set beside others later. A string section, or a string
+ensemble's part, shows one of its players for each kind of instrument ("Violins", "Violas", "Cellos", "Double basses"). `PJ_THREADS` holds the
+drawing and ffmpeg's coding too.
+
+**-out_mp4, the mallets, the bells, the timpani and the harp** (2026-12-24; `src/strucktile.h`; `PJ_NOTES_STRUCK=0`: none). The
+vibraphone, the marimba, the xylophone and the glockenspiel from above, the low bars at the left; a bar glows as it sounds, dark at
+its two nodes, the vibraphone's opening and closing with its fan, its felt red while it lies on the bars. Two mallets, or four where
+more than two bars are struck together; which one strikes is the picture's choice. The tubular bells on their rack with two
+hammers. The timpani round the player, the head lit from where it was struck, each drum's gauge moving with its pedal. The harp: the
+Cs red, the Fs blue, the fingers where they pluck, its seven pedals (D C B, E F G A), flat at the top. The celesta's keys fall on the
+keyboard as a piano's.
+
+**-out_mp4, the guitars, the electric basses and the banjo** (2026-12-24; `src/plucktile.h`; `PJ_NOTES_PLUCKED=0`: none).
+Seen by the audience, the neck to the right and the lowest string at the top, so that a down stroke goes down; the capo over
+the fret of the part's tuning. The left hand's fingers are on the strings and frets the player has them on (which finger: the
+picture's guess, a finger a fret, one laid across several strings where there are not enough). The right hand: a pick, or the
+bare hand, passing over the strings as the player strums, a trail and an arrow's head its way; or the thumb and the fingers
+one by one, lit as they pluck (the banjo's rolls dealt to the thumb, the index and the middle by the picture). An electric bass
+beside a keyboard stays on the board under the keys.
+The nylon, flamenco, steel and slide guitars and the banjo move in the player's lap (`src/lapsway.h`), in the room and in the picture
+alike: swaying a few centimetres, the top turning, the neck rising as they grow loud; their highs go out in a beam from the top.
+`PJ_GUITAR_MOVE=0`: at one point, as before; `PJ_AIM` scales the movement.
+
+**-out_mp4, the bowed strings** (2026-12-24; `src/stringtile.h`; `PJ_NOTES_STRINGS=0`: none). The violin, the fiddle, the
+viola, the cello and the bowed double bass (`contrabass`) have tiles beside the winds': the instrument from the front, to
+scale, still, as its sound stands still in the room. The bow is where the model's hair touches the string, as far from the
+bridge, and turns where the player turns it; between strokes it is lifted and carried to the next one's place. A pale disc is
+the finger stopping a string, rocking with the vibrato (twice the true way); each string swings as wide as its first modes do
+(drawn wider than true). Of a section one player is drawn.
+
+**-out_mp4, the brass** (2026-12-24; `src/brasstile.cc`). The trumpet, the trombone, the horn and the tuba have tiles as the
+woodwinds do: the valves go down, or their rotors turn, by the fingering played and a pressed valve's loop is lit with the rest
+of the tube; the trombone's slide stands where the model's does, glides and the arm's vibrato in it; the lips part with the
+breath; the bells move as the room hears them (the tuba's, up, stands still). With several winds alone in the picture
+the title has its own room over them.
+
+**The bassoon's warm voice** (2026-12-24; `PJ_BASSOON_WARM`, 1; 0: as before, 0..1 between). Its overtones fall from the
+500 Hz formant more as a recorded bassoon's do: two broad shelves (900 Hz and 2 kHz, up to -10 dB each), without the added
+1150 Hz peak and air, the loudness made up. The French bassoon and the contrabassoon keep their own voicing.
+
+**The bassoon moves** (2026-12-23; `PJ_BASSOON_MOVE`, 1; 0: a point, as before). Its player sits, the boot on the seat
+strap: the bell goes up to 0.10 m (`PJ_BASSOON_REACH`) from its rest, whichever way, everything turning about the boot's
+bottom, the reed and the head too: from side to side, wider over a long note, up and back when loud, accented or high,
+forwards into a phrase's end (src/heldaim.h, kSeated). Every hole and the bell sound from their own places on the folded
+instrument (`Tube::foldOn`), with the weights the instrument was calibrated with. The French bassoon too; not the
+contrabassoon. `PJ_AIM` scales it, `PJ_HELD_AIM=0` holds it still with the others.
+
+**The piccolo, the alto and the bass flute move** (2026-12-23; `PJ_FLUTE_MOVE`, 1; 0: a point, as before) as the concert
+flute does: the body sways 2 degrees, growing to 5 over a long note, the flute and the face turning with it, the foot a
+little below the lips (src/heldaim.h, kTransverse). Their models run at 96, 36 and 24 kHz: each opening's sound is taken
+to 48 kHz by itself (`Tube::partsUp`), as the bassoon's. `PJ_AIM` scales it. The openings are trimmed to be as
+loud as the point was (1.1, 1.0 and 1.9 dB), the piccolo's F#6 .. C#7 and F#7 .. A#7 by up to 3.3 dB more
+(`PJ_PICC_AIMTRIM=0`: not).
+
+**-out_mp4, the woodwinds** (2026-12-23; `src/windtile.h`; `PJ_NOTES_WINDS=0`: none). A flute, a recorder, a whistle, an
+oboe, a clarinet, a saxophone, a bassoon and their kin (not a bagpipe, a pan flute, an ocarina, a bottle) are drawn as
+their models play them: the instrument from its bore and holes as built, folded where the real one is; each pad and
+finger hole by its hole's opening; the sounding air column a warm light along the bore, as long as the note, as strong as
+the breath, its vibrato in it; the lungs emptied by the air the reed draws (a flute's by its breath's pressure); between them and the lips a throat with a valve, open on a straight tone, turning with each
+pulse of the player's vibrato as far as it is deep. The model
+has no breathing in: the lungs' filling in the rests is the picture's own. The instrument swings about the lips by the pose the room
+hears (`PJ_AIM`, `PJ_LEAD_PROJECT`); one whose sound stays at a point stands still: the
+soprano and the bass recorder, the contrabassoon, the duduk. A bassoon turns about its boot, the player with it. One woodwind
+alone fills the picture, several are tiles of it (12 at most); beside a keyboard, a bass or drums they are a panel at the
+right, the picture then 1920 x 1080. The themes are the keyboards' (`PJ_NOTES_THEME`).
+
 **The harpsichord's hands and registration plan** (2026-12-18). Its notes are told to the melody's hand and the
 accompaniment's (`PJ_HPSI_HANDS`, 1): by the file's tracks where it has two of fair size, else by the skyline. Its stops are
 planned by the director's terraces and the piece's style (`PJ_HPSI_PLAN`, 1; off with `PJ_HPSI_STOPS`, `PJ_HPSI_COUPLE`, or
@@ -5652,6 +5726,9 @@ Every model idea is an environment variable (`PJ_*`, see `src/flute.cc` and
   Keys moving together start 0..3 ms apart. At rest the player holds G (left hand down).
   `PJ_PADPUMP` (0.25), `PJ_KEYCLICK` (1), `PJ_THUD` (1), `PJ_RELEASE` (1) and
   `PJ_KEYSPREAD` (3 ms) set them.
+  The Boehm flutes' keys sound by their size (`PJ_KEYMASS`, 1; 0: before 2026-12-24): the piccolo's light ones nearly
+  silent, the alto's and the bass's heavier, lower and longer ringing (in a soft run the ticks lie about 58, 23 and 25 dB
+  under the notes; their modes and the thud's as 1 / size); the concert flute's as they were.
 - Trills on the D and D# trill keys (1st and 2nd): hold one note of a pair and alternate
   the other over it fast, either way round (each key event within 0.12 s of the last one of
   the pair, `PJ_TRILLFAST`; the first alternation is still played with real fingerings, so

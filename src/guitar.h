@@ -311,6 +311,7 @@ class Guitar {
   // fret(s, f) is stop(s, f) at once.
   void stop(int s, double semis);
   double stopped(int s) const { return str_[s].fret + str_[s].cents / 100; }
+  double bent(int s) const { return str_[s].bend; }  // (bend()'s cents now)
   // The fretless's finger sliding along a roundwound string (research/fretless_bass.md 3.3): the fingertip rides over the
   // outer winding's ridges, `rate` of them a second (its speed over their pitch), each a knock across the string, `amp` N at
   // its strongest, felt by the string `at` m in front of where the finger stops it (the pad's front edge). rate 0: lifted.

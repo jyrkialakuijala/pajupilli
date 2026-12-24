@@ -585,6 +585,20 @@ TimpaniPlayer::TimpaniPlayer(TimpaniModel& m) : Performer(m), m_(m) {
   std::fill(ownerKey_, ownerKey_ + 8, -1);
 }
 
+bool TimpaniPlayer::struckShape(StruckShape* s) const {
+  s->name = m_.instrument().name, s->pieces = m_.kettles();
+  for (int i = 0; i < m_.kettles(); ++i) s->size.push_back(float(m_.kettle(i).lo())), s->size.push_back(float(m_.kettle(i).hi()));
+  return m_.kettles() == 5;
+}
+
+void TimpaniPlayer::struckNow(StruckFrame* f) const {
+  f->ring.resize(size_t(m_.kettles()));
+  for (int i = 0; i < std::min(7, m_.kettles()); ++i) {
+    f->ring[size_t(i)] = float(m_.kettle(i).t60Main()), f->hand[i] = handOn_[i];
+    f->tune[i] = float(69 + 12 * std::log2(std::max(20.0, m_.kettle(i).pitch()) / 440));
+  }
+}
+
 double TimpaniPlayer::ur() { return rng_.unit(); }
 
 int TimpaniPlayer::drumFor(int midi) {
@@ -651,6 +665,7 @@ void TimpaniPlayer::strike(int d, double speed, double r, double theta, double h
   holdDamp_[d] = false;
   dampAt_[d] = -1;
   k.stroke(speed, r, theta, hard);
+  struck(d, std::min(1.0, speed / malletSpeed(127)), r);
   lastStroke_[d] = now_;
 }
 

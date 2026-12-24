@@ -868,6 +868,14 @@ void Player::shapeOwn(double dt) {
   ownDyn_ += (1 - std::exp(-dt / 0.06)) * (to - ownDyn_);
 }
 
+void Player::windNow(WindFrame* f) const {
+  WindPlayer::windNow(f);
+  const Embouchure& e = flute_.embouchure();
+  f->lung = float(e.lung);  // (the vibrato in it)
+  f->tongue = float(e.tongue);
+  if (flute_.aimed()) f->moves = true, f->down = float(aimSet_[0]), f->side = float(aimSet_[1]);
+}
+
 // How the instrument is held into the room (Tube::setPose, src/heldaim.h): the shakuhachi lifted
 // and lowered only (its blowing is delicate), the recorder circling freely as an oboe does, the
 // flute held across and swayed with the body.
@@ -879,6 +887,16 @@ void Player::aim(double dt) {
     held_aim_.setKind(k, familySeed(11 * 256 + aimSeed_, Stream::kFluteAim, aimSeed_));
     if (inst_.kind == Kind::kDuct) held_aim_.setCircle(std::min(1.0, 1 / (inst_.emb * inst_.emb)));  // (a tenor, a bass recorder)
     flute_.setTransverse(across);
+    piccAim_ = std::strcmp(inst_.name, "piccolo") == 0;
+  }
+  // The piccolo's notes towards a register's end, F#6 .. C#7 and F#7 .. A#7: calibrated where the embouchure's and the holes'
+  // sounds half cancel (a point 1 m ahead), which a room fills in, so its openings gave them up to 4 dB over the rest.
+  // Measured held, every key, the mean of six rooms (se 0.3 .. 1 dB), smoothed over the keys (dB; 2026-12-23).
+  static const bool kPiccTrim = knob("PJ_PICC_AIMTRIM", 1) > 0;
+  if (piccAim_ && kPiccTrim && note_ >= 0) {
+    static constexpr float kOver[] = {0.8f, 1.1f, 1.5f, 2.1f, 2.4f, 2.6f, 3.2f, 3.3f, 0, 0, 0, 0, 1.0f, 0.8f, 1.0f, 2.8f, 3.3f};  // (90 .. 106)
+    const int i = note_ - 90;
+    flute_.setAimTrim(i >= 0 && i < int(sizeof kOver / sizeof *kOver) ? std::pow(10.0, -kOver[i] / 20) : 1.0);
   }
   aimSince_ += dt;
   if (aimNew_) {
@@ -1341,6 +1359,7 @@ void Player::render(float* out, int n) {
     // Throat: a glottal drop of a fraction d of the lung pressure needs an
     // area Ag = Aj sqrt((1 - d) / d) (Bernoulli, same flow as the lip jet).
     const double d = std::clamp(0.01 + 0.65 * vt * (1 - sv), 0.01, 0.6);
+    vibNow_ = vib * sv, vibWide_ = vib;
     e.lung = lung_ * accent * (1 + vl * sv) * (1 + 0.06 * wander_ * w1b_) / (1 - (0.01 + 0.65 * vt));
     const double aj = 0.8 * e.lipH * e.lipWidth;
     double ag = std::min(1.5e-4, aj * std::sqrt((1 - d) / d));
