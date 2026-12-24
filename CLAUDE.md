@@ -29,6 +29,11 @@
 - Local manipulations of a waveform are for overtones, not for accidental subharmonics or pitch changes.
 - This holds for every synth in pajupilli where such changes are made.
 
+## Integer arithmetic
+
+- Favor `(x & 1)` over `(x % 2)`, and `(x >> 1)` over `(x / 2)`. (Integers only. Where x can be negative the two differ:
+  `-3 >> 1` is -2 and `-3 / 2` is -1; `-3 & 1` is 1 and `-3 % 2` is -1. Check which one is meant.)
+
 ## Audio format
 
 - Favor 48000 Hz (48 kHz) and 2 channels for audio (renders, listening files, tools, analysis); 1 channel

@@ -321,10 +321,18 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // singers' coupling x this over puhuja's (STRING_SHEAR); 1: as puhuja has it. Swept 2, 2.5, 3, 4, 5, 6.508: from 2.5
   // up no silent note in the soprano's 24 s or the mezzo's minute (2: 7 and 2), Gute Nacht's bursts 13 -> 6 from 3;
   // the held notes' evenness worse with every step up (nine voices 3.3, 4.9, 5.8, 6.9, 7.9), so the least that
-  // sings: 2.5, x 1.25. The countertenor keeps puhuja's (PJ_SINGER_FOLD_SHEAR_CT, 1): stiffer, he sang his top
+  // sings: 2.5, x 1.25. The countertenor kept puhuja's 2: stiffer, he sang his top
   // D5 flat, 48-83 c at 2.5, 182 c at 3.
-  static const float kFoldShearX = float(knobD("PJ_SINGER_FOLD_SHEAR_X", 1.25)), kFoldShearCt = float(knobD("PJ_SINGER_FOLD_SHEAR_CT", 1));
-  s.setFoldShear(!std::strcmp(vt.name, "countertenor") ? kFoldShearCt : kFoldShearX);
+  // 2026-12-24: an absolute coupling (Synth::setFoldShearTo), no longer a multiple of speech's. Puhuja's went 2 -> 5.2 (the
+  // woman 3.5) for speech, and x 1.25 the men sang at 6.5: a baritone's opening F4 at p 26 dB under the rest and 224 c
+  // flat, his F3 with every second cycle stronger (the half pitch 9 dB under), the countertenor's C#5 and E5 cracked.
+  // Three note sequences at p, mf and f, the notes silent, over 15 c off or with the half pitch over -25 dB: the four men
+  // 15 of 366 at 6.5, 6 at 3.5; the countertenor 20 of 78 at 5.2, 10 at 2.5. (Chosen by a sweep, the men 4.2, 3.5, 3, 2.5,
+  // he 3, 2.5, 2, 1.5, least at these, 1.5 far worse; its pitch was read at the vibrato's edge, so only the ends are
+  // counted again.) The women as they were (4.375: 2.5 and 3 gave the soprano period doubling).
+  static const float kFoldShear = float(knobD("PJ_SINGER_FOLD_SHEAR", 3.5)), kFoldShearW = float(knobD("PJ_SINGER_FOLD_SHEAR_W", 4.375)),
+                     kFoldShearCt = float(knobD("PJ_SINGER_FOLD_SHEAR_CT", 2.5));
+  s.setFoldShearTo(!std::strcmp(vt.name, "countertenor") ? kFoldShearCt : vt.woman >= 0.5f ? kFoldShearW : kFoldShear);
   // The cycles' own variation (2026-12-18): puhuja's per-cycle shimmer, a 2.8 % step of the lung pressure at every
   // closure (LARYNX_CYCLE_SHIMMER, fitted to speech; a woman's voice has none), is taken up by a man's folds under D3
   // into 3 to 7 % jitter from one cycle to the next, a rough, cracking low voice (the low singers' notes over 3 %: 51
@@ -6124,8 +6132,13 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
     // the line's, wantOf_); what a note is off by, more or less than the phrase's notes are in the middle, is
     // taken back PJ_SINGER_HEAR_LEVEL, 0.85 (0.7 until 2026-12-09, the owner's "a 'line' in volume"), of the way, at most PJ_SINGER_HEAR_LEVEL_MOST, 8 dB, the gain moving
     // over 40 ms. A vowel under 0.1 s is not judged. 0: not.
+    // (A phrase of one or two notes as well, PJ_SINGER_HEAR_SHORT, 1, in a song (not in the practices, which sing one
+    // note to learn its level): it was left as it came until 2026-12-24, a tenor's lone G3 12 dB under the level meant, his
+    // "E3 C#3" 8 dB softer than the same notes in a longer phrase. 0: as before.)
+    static const bool kHearShort = knobD("PJ_SINGER_HEAR_SHORT", 1) > 0;
+    const size_t hearLeast = kHearShort && inSong_ ? 1 : 3;
     static const double kHear = knobD("PJ_SINGER_HEAR_LEVEL", 0.85), kHearMost = knobD("PJ_SINGER_HEAR_LEVEL_MOST", 8);
-    if (kHear > 0 && wantOf_.size() == size_t(p.count) && p.count >= 3) {
+    if (kHear > 0 && wantOf_.size() == size_t(p.count) && size_t(p.count) >= hearLeast) {
       // (the levels are judged on the voice without the head's resonances, as they were when render() laid those on
       // afterwards: with them in the voice, Synth::setHeadResonance, the judging took a note with much ring for a loud
       // one, 0.5 to 2 dB. They are taken out again for the measuring only, exactly: the resonances' sum is added to
@@ -6206,7 +6219,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         }
         known.push_back(off[size_t(j)]);
       }
-      if (known.size() >= 3) {
+      if (known.size() >= hearLeast) {
         std::sort(known.begin(), known.end());
         const double mid = known.size() % 2 ? known[known.size() / 2] : 0.5 * (known[known.size() / 2 - 1] + known[known.size() / 2]);
         double midK = mid;

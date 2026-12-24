@@ -1459,6 +1459,23 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   tools/test.py lead_singer, choir, voice_oohs, choir_pad: all pass. Not yet heard.
 - For puhuja: the same swing-relative arming in the native cycle timing.
 
+### 2026-12-24: the singers' fold coupling as an absolute value (Synth::setFoldShearTo)
+- Motivation: PJ_SINGER_FOLD_SHEAR_X 1.25 was set with STRING_SHEAR 2 (2026-12-14: 2.5). Speech's went to 5.2 (the woman 3.5) and
+  the men sang at 6.5: the baritone's opening F4 of Gute Nacht at p 26 dB under the rest and 224 c flat, his F3 with
+  period doubling (the half pitch 9 dB under), the countertenor's C#5 and E5 cracked.
+- Change: string.h/.cc stringFoldShear(female), the coupling as built; puhuja.h/.cc Synth::setFoldShearTo(shear), shearX = shear
+  over it. larynx.cc: the floor LARYNX_SHEAR_MIN acts on what the register and the squeeze leave, before shearX, 0.62 -> 0.496
+  (the same floor for the women's 1.25). Speech: unchanged. The singer (jazzsinger.cc): the men 3.5
+  (PJ_SINGER_FOLD_SHEAR), the women 4.375 as they were (PJ_SINGER_FOLD_SHEAR_W), the countertenor 2.5 (PJ_SINGER_FOLD_SHEAR_CT);
+  PJ_SINGER_FOLD_SHEAR_X is gone.
+- Judged by: three note sequences at p, mf and f, the notes silent, over 15 c off (the vibrato's centre) or with the half pitch
+  over -25 dB: the four men 15 -> 6 of 366, the countertenor 20 -> 10 of 78. The Winterreise passaggio at p, mf, f: none
+  off pitch, the half pitch 29 dB or more under. The women sample-identical. 26 singer groups: singer_ranges' passaggio
+  at p passes now; it flags a bass E2 instead, by its pitch detector alone (the note 2 c off, the half pitch -44 dB).
+  Left: the countertenor's D5 40-53 c flat, his E5 cracked at mf and f. Heard: the owner, the baritone at p on
+  Winterreise's words: "soft-baritone-after is better" (listen/1224/).
+- For puhuja: as it is.
+
 ### 2026-12-24: faster, the same samples (from puhuja's ef84fe5)
 - Motivation: the owner: "bring speedup changes to pajupilli's puhuja". A sung part costs a render's time as speech does.
 - Change: puhuja's commit ef84fe5 as it is. line.cc: the viscous and thermal losses (hfLoss, thermalLoss) without a branch, 16

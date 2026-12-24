@@ -3153,6 +3153,12 @@ Measured on the voice alone, dry: three bursts of 60 ms, every band from 60 Hz t
 25.00 and 25.66 s, 6.5, 12.3 and 13.8 dB over the note they end: the end of "zo-", of "zieh" and of "wie-"'s
 first note, each followed by a short note on F3. Two things:
 
+- The hearing of the level on phrases of one and two notes as well (PJ_SINGER_HEAR_SHORT, 1; 0: from three notes up, as
+  before 2026-12-24): they were left as the voice gave them. Eight voices, six such phrases each among longer ones, the
+  level against the meant one: rms 4.9 -> 2.2 dB, worst 9.8 -> 3.9 (part of it PJ_SINGER_RISE_DB's rise with the key). The
+  tenor's dynamics practised again did not cure it (his rows were up to 7 dB from the voice, the hearing takes that up), so
+  his rows stay. The coloratura has no dynamics rows, so no hearing of the level: 2.0 dB off an even line, the soprano 3.1.
+  The owner on the tenor's pair (tenor-short-phrases-after): "ok".
 - The hearing of the level (PJ_SINGER_HEAR_LEVEL) moves a note's gain from 50 ms before its vowel, in the consonant
   that leads it in. A vowel joined to the vowel before it has none, and the move fell on the old vowel's end ("zieh"
   -4.3 dB, "ich" +3.5; "wie-" -3.0, its second note +4.6). Such a vowel's gain now moves from its beginning
