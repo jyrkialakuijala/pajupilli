@@ -442,6 +442,19 @@ A change with no entry here is a mistake.
   Judged by: sample-identical before and after: a sung line in 16 languages (soprano; German and English also baritone)
   and the band's 14 calls by a man and a woman. Singer groups: all pass but finnic_singing's Finlandia vibrato, as before.
   To bring in a later puhuja: once that branch is in its main, copy its files over and keep the two differences above.
+- Brought up to date 2026-12-24, later (the author: "bring ~/puhuja's changes into pajupilli/src/puhuja"): puhuja's main
+  `be47967`, which has the singing branch of the entry above merged. New in it: a darker ʃ (LINE_POST_JET_D 0.092 -> 0.30;
+  ʧ ʤ share the jet), t's own puff hold (LINE_T_VOT_HOLD_MS 65), the male's iː and æ (LINE_VQ_2_*, LINE_VQ_6_*, the new
+  TractShape::dLen, a length change that lets go while the tongue tip makes a consonant), the female's iː uː æ ɛ
+  (LINE_VQF_{2,4,6,10}_*), and setPractice (1 here: not used). Merged three ways (base 94177ed), no conflict; the two
+  differences kept are as above (line.h's nose seed; english.cc/.h's phrase draws).
+  Motivation as before: the author wants upstream's speech model under the singers.
+  Judged by: 12 sung lines, before against after: the level within -0.8 .. +1.4 dB (the soprano most), 4-8 kHz -2.6 .. +5.4 dB,
+  single 0.1 s frames -4.7 .. +6.8 dB; 11 of the band's 28 calls differ, -0.7 .. +1.5 dB, none in length. 25 singer
+  groups: the same checks fail as before it and no others (finnic_singing's Finlandia vibrato; singer_ranges' countertenor
+  and the baritone's passaggio at p; registers_yodel's two closed shares). The singers' practised tables predate it.
+  Heard 2026-12-24, a soprano's English line before and after, matched in loudness (the author: "soprano vowels are better
+  after"); the men's vowels not yet heard in song.
 - Singing-only `LARYNX_SHEAR_MIN` floor (`0.62`, `src/puhuja/larynx.cc`, 2026-12-17): after upstream lowered
   `STRING_SHEAR` from `6.508` to `2.0` (`2.5` for singers via `PJ_SINGER_FOLD_SHEAR_X=1.25`), `LARYNX_SQ_SHEAR=0.35`
   multiplied forte-singing (`f`, `squeeze ~ 0.85..1.0`) shear down to `~0.88..1.02`, below `string.cc`'s `~1.0`

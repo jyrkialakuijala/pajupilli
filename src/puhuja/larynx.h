@@ -101,7 +101,7 @@ struct LarynxControl {
   // (from pajupilli's copy, singing, 2026-12-14) the folds' layers' coupling (STRING_SHEAR) x this for this voice:
   // the singers' own, stiffer than speech's. 1: as built. Synth::setFoldShear.
   float shearX = 1;
-  float viscousX = 1;  // (from pajupilli's copy, singing, 2026-12-19) x the slit's viscous drag, VocalFolds::Input::viscous (Synth::setGlottalViscosity)
+  float viscousX = 1;  // (from pajupilli's copy, singing, 2026-12-19) x the slit's viscous drag, Folds::Input::viscous
   float pitchFlowMin = -1;  // the mean flow from which the pitch controller times cycles (< 0: 5; singing softly: Synth::setPitchFlowMin)
   // (pajupilli, singing: CHANGES.md 2026-11-25) what the singer knows of the tension this pitch takes: x the
   // tension, beside the controller's correction (which then only trims). 1: nothing known. Synth::setTensionMap.
