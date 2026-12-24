@@ -3073,6 +3073,10 @@ From `lenses-review-2026-12-22-opus5.6.md`. 69 findings: 17 fixed (3 of them in 
 
 **State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-music-fixes` (e65bead). Built and tested there 2026-12-23 (its `pairs/tests2.txt`, `pairs/tests3.txt`): After the merge 22 of 23 groups pass, `velocity_body` with its check corrected 2026-12-24 (it asked for the body's fall, which the choir's wander and glides move; now the body within 1 dB and the attack's lead over it); `metal_perc` fails as before; the strings' groups and `volume_lines` not run.**
 
+**Heard 2026-12-24, the owner: "all good", B kept as the default:** the kontra's three strings held (`PJ_KONTRA_HOLD3` 1;
+`listen/strings-kontra-chords-A-before.wav`, `-B-three-held.wav`) and the vibratos blending while other parts rest
+(`PJ_STRINGS_BLEND_REST` 0; `listen/strings-fugue-vibrato-A-before.wav`, `-B-blended.wav`).
+
 ### Fixed
 
 - a kontra's three strings held in a chord (`PJ_KONTRA_HOLD3`); the section's early start matched to its real name; bites from the running bow's speed (`PJ_BITE_RUNNING`), on the string just played (`PJ_BITE_ONSTRING`); the stretch cap for fiddle and kontra; the CC11 ride's top and its bow list; the fiddle's drones, shuffle and vibrato kept to old-time music (`Direction::oldTime`); the blend counting only parts that play (`PJ_STRINGS_BLEND_REST`).
