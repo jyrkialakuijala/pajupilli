@@ -2104,6 +2104,8 @@ def held_tiles():
             m = re.search(r'held, hung, squeezed or sung: (.*)', r.stderr)
             names = m.group(1).split(', ') if m else []
             check(f'held tiles: {who}', os.path.exists(mp4) and sorted(names) == sorted(want) and 'the drum kit' not in r.stderr, ', '.join(names))
+            if 'tonewheel' in who:
+                check('held tiles: the tonewheel organ on its own console', "the tonewheel organ's console" in r.stderr)
             same = os.path.exists(wav) and os.path.exists(mp4[:-3] + 'wav') and open(wav, 'rb').read() == open(mp4[:-3] + 'wav', 'rb').read()
             check(f'held tiles: {who}, the sound of the video the same bits', same)
 

@@ -77,6 +77,11 @@ second shelf offset by half a pitch, evenly spaced; couplers and tremulants on t
 shelves), each knob's face a diffuse lamp, grey when off, pulled out and glowing warm yellow to
 orange while its stop is drawn; the swell box's opening as ten lamps by the pedals
 (`PJ_NOTES_CONSOLE=0`: one keyboard).
+A tonewheel organ alone at the keys has its console too: the drawbars at the top (the upper manual's
+nine, the pedals' two, the lower manual's nine), as far out as they are drawn and moving as they are
+changed; the two manuals and the 25 pedals, each note falling onto the one it is played on; the swell
+pedal, and the rotary speakers' switch (left slow, up stopped, right fast). With another keyboard
+instrument in the piece they share one keyboard, and the console is drawn small between the speakers.
 `PJ_NOTES=0`: the still picture; `PJ_NOTES_THEME` slate (default), ivory, parchment, sage, night,
 walnut; `PJ_NOTES_FALL` 3.2 (s from the top to the keys); `PJ_NOTES_FPS` 60; `PJ_NOTES_TITLE` 7 (s;
 0 none); `PJ_NOTES_GLOW=0`: no light at the strikes. `PJ_PLAY_UNTIL=40`: only the first 40 s.
@@ -1827,7 +1832,8 @@ The tonewheel organ (`drawbar-organ`, `percussive-organ`, `rock-organ`; `src/les
 drawbars as far out as they are drawn, the keys of both manuals and the pedals lit, the swell pedal, the speed switch (left slow, middle
 stopped, right fast); round it as many rotary speakers as play (`PJ_ROTARY_COUNT`, 4), where the listener has them: in front mostly the
 upper manual, left and right the lower, behind the pedals. Each is cut open: the horn with its dummy bell above, the drum with its
-scoop below, at the angles and the speeds heard, a light behind each the longer the faster, glowing as loudly as it plays.
+scoop below, at the angles and the speeds heard, a light behind each the longer the faster, glowing as loudly as it plays. Where the falling
+notes have the console, large, the one here is only its dim outline.
 
 **-out_mp4, the mallets, the bells, the timpani and the harp** (2026-12-24; `src/strucktile.h`; `PJ_NOTES_STRUCK=0`: none). The
 vibraphone, the marimba, the xylophone and the glockenspiel from above, the low bars at the left; a bar glows as it sounds, dark at

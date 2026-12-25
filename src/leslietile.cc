@@ -63,12 +63,14 @@ class LeslieTile : public HeldTile {
   void drawStill(Canvas& cv) const override {
     for (const Cabinet& k : cab_) box(cv, k);
     console(cv);
+    // (the organ's own console is beside it, src/keysvideo.cc: here only where it stands)
+    if (part_.piece == 1) cv.bar(px(-0.01f), py(-0.01f), px(1.01f), py(1.01f), 0.9f * s_, c8(26, 31, 36), 0.62f, 1e9f);
   }
 
   void draw(Canvas& cv, double t) const override {
     if (part_.frames.empty()) return;
     for (int c = 0; c < n_; ++c) rotors(cv, cab_[size_t(c)], c, t);
-    playing(cv, t);
+    if (part_.piece != 1) playing(cv, t);
   }
 
  private:

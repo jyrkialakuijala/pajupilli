@@ -862,6 +862,14 @@ struct Scene {
   std::vector<Button> buttons;
   std::vector<std::pair<double, float>> swell;
   float swellX0 = 0, swellX1 = 0, swellY = 0;
+  // The tonewheel organ's console (the owner, 2026-12-25: "the keyboard with two manuals, drawbars and pedals with the notes falling on
+  // them"): the drawbars in a band at the top, as far out as they are drawn; the upper manual, the lower, the 25 pedals; the swell
+  // pedal and the rotary speakers' switch beside those. tone: by time, src/leslietile.cc's HeldFrame::v up to its cabinets.
+  bool tonewheel = false;
+  std::vector<std::pair<double, std::vector<float>>> tone;
+  float barX(int i) const { return L.left + (L.right - L.left) * (float(i) + (i < 9 ? 0.0f : i < 11 ? 1.4f : 2.8f) + 0.5f) / 22.8f; }  // (the upper's 9, the pedals' 2, the lower's 9)
+  float railTop = 0, railBottom = 0;
+  int pedals() const { return tonewheel ? 60 : 67; }  // (the pedalboard's last key)
   // The singers' lines (src/keysvideo.h keysVideoSungPhrase): each its pitch as sung, by time, and its loud level.
   struct SungLine { std::vector<SungPoint> pts; float loudDb = 0; };
   std::vector<SungLine> sung;
@@ -890,7 +898,7 @@ float pitchX(const Layout& L, float midi) {
 }
 
 // The manual (0 III, 1 II, 2 I) or the pedalboard (3) an organ note is played on.
-int consoleRow(const KNote& n) { return n.organDiv == 1 ? 0 : n.organDiv == 2 ? 2 : n.organDiv == 3 ? 3 : 1; }
+int consoleRow(const KNote& n) { return n.organDiv < 0 && n.role >= 0 ? (n.role == 1 ? 3 : n.role == 2 ? 1 : 0) : n.organDiv == 1 ? 0 : n.organDiv == 2 ? 2 : n.organDiv == 3 ? 3 : 1; }
 
 // A lamp's light at t: on in 60 ms, out in 120 ms (a small bulb's warmth).
 float lampAt(const std::vector<std::pair<double, double>>& on, double t) {
@@ -946,10 +954,10 @@ void drawKeyboard(Canvas& cv, const Scene& s, int top, int bottom, int blackH, c
 void drawPedalboard(Canvas& cv, const Scene& s, const float* depth, const Rgb* tint) {
   const Layout& L = s.L;
   const float top = float(s.pedTop), bottom = float(s.pedBottom), h = bottom - top;
-  cv.rect(L.left - 3, top, L.x1[67] + 12, bottom, scale(s.th->panel, 0.7f), 1.0f);
-  cv.rect(L.left - 3, top, L.x1[67] + 12, top + 6, c8(0, 0, 0), 0.45f, 0.0f);
+  cv.rect(L.left - 3, top, L.x1[s.pedals()] + 12, bottom, scale(s.th->panel, 0.7f), 1.0f);
+  cv.rect(L.left - 3, top, L.x1[s.pedals()] + 12, top + 6, c8(0, 0, 0), 0.45f, 0.0f);
   const Rgb oak = c8(198, 160, 110), ebony = c8(40, 34, 30);
-  for (int k = 36; k <= 67; ++k) {
+  for (int k = 36; k <= s.pedals(); ++k) {
     if (isBlack(k)) continue;
     const float d = depth[k], cx = 0.5f * (L.x0[k] + L.x1[k]), w = 0.56f * (L.x1[k] - L.x0[k]);
     Rgb c = oak;
@@ -957,7 +965,7 @@ void drawPedalboard(Canvas& cv, const Scene& s, const float* depth, const Rgb* t
     cv.bar(cx - 0.5f * w, top + 3 + 3 * d, cx + 0.5f * w, bottom - 3, 3.0f, c, 1.0f, 1e9f);
     cv.rect(cx - 0.5f * w + 2, top + 3 + 3 * d, cx + 0.5f * w - 2, bottom - 3, c8(255, 240, 210), 0.10f, 0.0f);  // (the grain's sheen)
   }
-  for (int k = 36; k <= 67; ++k) {
+  for (int k = 36; k <= s.pedals(); ++k) {
     if (!isBlack(k)) continue;
     const float d = depth[k], cx = 0.5f * (L.x0[k] + L.x1[k]), w = 0.9f * (L.x1[k] - L.x0[k]);
     Rgb c = ebony;
@@ -1578,6 +1586,46 @@ void drawBassBoard(const BassView& b, Canvas& cv) {
   }
 }
 
+// The tonewheel organ's drawbars, its swell pedal and its speed switch at t.
+void drawTone(const Scene& s, double t, Canvas& cv) {
+  if (s.tone.empty()) return;
+  const auto at = std::lower_bound(s.tone.begin(), s.tone.end(), t, [](const auto& a, double v) { return a.first < v; });
+  const auto &b = at == s.tone.end() ? s.tone.back() : *at, &a = at == s.tone.begin() || at == s.tone.end() ? b : *(at - 1);
+  const float u = b.first > a.first ? float(std::clamp((t - a.first) / (b.first - a.first), 0.0, 1.0)) : 1.0f;
+  auto value = [&](size_t k) { return lerp(a.second[k], b.second[k], u); };
+  static const Rgb kBar[3] = {c8(142, 80, 52), c8(238, 232, 218), c8(66, 64, 68)};  // (the 16' and the 5 1/3' brown, the octaves white, the others black)
+  static const int kOf[9] = {0, 0, 1, 1, 2, 1, 2, 2, 1};
+  const float unit = (s.L.right - s.L.left) / 22.8f, w = 0.62f * unit, h = 0.30f * (s.railBottom - s.railTop);
+  for (int i = 0; i < 20; ++i) {
+    const int nth = i < 9 ? i : i < 11 ? i - 9 : i - 11;
+    const float out = std::clamp(value(i < 9 ? 3 + size_t(nth) : i < 11 ? 21 + size_t(nth) : 12 + size_t(nth)) / 8, 0.0f, 1.0f);
+    const float x = s.barX(i), y = s.railTop + 6 + (s.railBottom - s.railTop - h - 10) * out;
+    cv.rect(x - 0.17f * w + 3, s.railTop, x + 0.17f * w + 3, y + 3, c8(0, 0, 0), 0.30f);
+    cv.rect(x - 0.17f * w, s.railTop, x + 0.17f * w, y + 2, c8(168, 158, 142), 1.0f);
+    cv.bar(x - 0.5f * w + 3, y + 4, x + 0.5f * w + 3, y + h + 4, 5, c8(0, 0, 0), 0.32f, 1e9f);
+    cv.bar(x - 0.5f * w, y, x + 0.5f * w, y + h, 5, kBar[kOf[i >= 9 && i < 11 ? 2 * nth : nth]], 1.0f, 1e9f);
+    cv.rect(x - 0.5f * w + 3, y + 0.62f * h, x + 0.5f * w - 3, y + 0.62f * h + 2, c8(0, 0, 0), 0.16f);  // (the finger's groove)
+  }
+  // (the swell pedal: its toe goes down, away from the player, as it opens)
+  const float ph = float(s.pedBottom - s.pedTop), open = std::clamp(value(2), 0.0f, 1.0f), y0 = float(s.pedTop);
+  cv.bar(s.swellX0, y0, s.swellX0 + 0.86f * ph, float(s.pedBottom), 5, c8(34, 29, 27), 1.0f, 1e9f);
+  const float toe = y0 + 6 + 0.36f * ph * (1 - open);
+  cv.bar(s.swellX0 + 7, toe, s.swellX0 + 0.86f * ph - 7, float(s.pedBottom) - 6, 5, mix(c8(92, 84, 78), c8(206, 190, 164), open), 1.0f, 1e9f);
+  for (int i = 1; i < 6; ++i) {
+    const float y = lerp(toe, float(s.pedBottom) - 6, float(i) / 6);
+    cv.rect(s.swellX0 + 14, y - 1, s.swellX0 + 0.86f * ph - 14, y + 1, c8(0, 0, 0), 0.22f);
+  }
+  // (the switch: a lever on its half-moon, left slow, up stopped, right fast)
+  if (value(0) < 0.5f) return;
+  const float state = b.second[1], lean = state > 1.5f ? 0 : state > 0.5f ? 1.0f : -1.0f, r = 0.24f * ph, cx = s.swellX1, cy = y0 + 0.62f * ph;
+  const Rgb lit = lean > 0 ? c8(250, 194, 112) : c8(236, 230, 216);
+  cv.disc(cx, cy, 1.25f * r, c8(62, 52, 46), c8(34, 29, 27), 1.0f);
+  if (lean > 0) cv.halo(cx + 1.2f * r, cy - 0.7f * r, 0.7f * r, 0.7f * r, lit, 0.35f);
+  cv.strokeSegment(cx, cy, cx + 1.25f * r * lean, cy - (lean == 0 ? 1.45f : 0.75f) * r, 0.30f * r, 0.20f * r, 1e9f);
+  cv.strokeApply(lit, 1.0f);
+  cv.disc(cx, cy, 0.42f * r, c8(214, 204, 184), c8(140, 130, 116), 1.0f);
+}
+
 // A frame at time t.
 void drawFrame(const Scene& s, double t, Canvas& cv) {
   const Layout& L = s.L;
@@ -1593,7 +1641,7 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
   const auto first = std::lower_bound(s.notes.begin(), s.notes.end(), t - s.maxSpan, [](const KNote& n, double v) { return n.on < v; });
   float depth[4][128] = {};
   Rgb tint[4][128];
-  const float clipTop = s.console ? float(s.bandBottom) : -1e9f;
+  const float clipTop = s.console || s.tonewheel ? float(s.bandBottom) : -1e9f;
   struct Strike { float x, w; Rgb c; float a; };
   std::vector<Strike> strikes;
   // The traces of the strings ringing on under the pedal first, then the bars over them.
@@ -1601,7 +1649,7 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
     for (auto it = first; it != s.notes.end() && it->on < t + s.fall; ++it) {
       const KNote& n = *it;
       if (n.key < L.lo || n.key > L.hi) continue;
-      const int row = s.console ? consoleRow(n) : s.twoManuals ? (n.manual == 1 ? 0 : 1) : 0;
+      const int row = s.console || s.tonewheel ? consoleRow(n) : s.twoManuals ? (n.manual == 1 ? 0 : 1) : 0;
       const Rgb hand = s.th->hand[n.hand];
       const float v = float(n.vel) / 127.0f;
       // (the tonal depth: a soft note's colour leans to the paper)
@@ -1668,6 +1716,10 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
     const int bh = int(0.63f * float(mid - top));
     drawKeyboard(cv, s, top, mid, bh, depth[0], tint[0]);
     drawKeyboard(cv, s, mid, bottom, bh, depth[1], tint[1]);
+  } else if (s.tonewheel) {
+    for (int m = 0; m < 2; ++m) drawKeyboard(cv, s, s.manTop[m], s.manBottom[m], s.manBlackH, depth[m], tint[m]);
+    drawPedalboard(cv, s, depth[3], tint[3]);
+    drawTone(s, t, cv);
   } else if (!s.console) {
     drawKeyboard(cv, s, top, bottom, L.blackH, depth[0], tint[0]);
   } else {
@@ -1712,7 +1764,7 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
   if (!s.noKeys) cv.rect(L.left - 3, line, L.right + 3, line + 1, mix(s.th->felt, c8(255, 255, 255), 0.18f), 1.0f);
   for (const Strike& st : strikes) cv.glow(st.x, line, std::max(14.0f, 1.3f * st.w), 22.0f, st.c, std::min(0.5f, st.a));
   // The sustain pedal's depth: a line under the keys.
-  if (s.hasPedal) {
+  if (s.hasPedal && !s.tonewheel) {
     float d = 0;
     for (const auto& [ch, p] : s.pedal) d = std::max(d, pedalAt(p, t));
     const float y = float(bottom) + 7;
@@ -1857,6 +1909,26 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       std::fprintf(stderr, "-out_mp4: PJ_NOTES_GROUP=%s: none here to draw (woodwinds, brass, percussion, plucked, strings, voices, effects); all drawn\n", only);
     }
   }
+  // The tonewheel organ's console, where all the keys are its: each note on its manual or its pedal, folded into what it has (C2 to C7,
+  // 25 pedals, drawn under the manuals' lowest). The rotary speakers' tile then leaves the console to it.
+  if (!s.notes.empty() && knob("PJ_NOTES_CONSOLE", 1) > 0 && std::all_of(s.notes.begin(), s.notes.end(), [](const KNote& n) { return n.role >= 0 && n.organDiv < 0; })) {
+    HeldPart* organ = nullptr;  // (of several the one that plays most)
+    for (HeldPart& p : held)
+      if ((p.name == "drawbar-organ" || p.name == "percussive-organ" || p.name == "rock-organ") && (!organ || p.notes.size() > organ->notes.size())) organ = &p;
+    if (organ) {
+      for (size_t i = 0; i < organ->frames.size(); i += 4)
+        if (const HeldFrame& f = organ->frames[i]; f.v.size() >= 23) s.tone.emplace_back(f.t, std::vector<float>(f.v.begin(), f.v.begin() + 23));
+      s.tonewheel = !s.tone.empty();
+      if (s.tonewheel) organ->piece = 1, std::fprintf(stderr, "-out_mp4: the tonewheel organ's console: drawbars, two manuals, pedals\n");
+    }
+    for (KNote& n : s.notes) {
+      if (!s.tonewheel) break;
+      const int lo = n.role == 1 ? 24 : 36, hi = n.role == 1 ? 48 : 96;
+      while (n.key < lo) n.key += 12;
+      while (n.key > hi) n.key -= 12;
+      if (n.role == 1) n.key += 12;
+    }
+  }
   // The church organ's front pipes beside its console, those that speak lit.
   if (std::any_of(s.notes.begin(), s.notes.end(), [](const KNote& n) { return n.organDiv >= 0; }) && knob("PJ_NOTES_CONSOLE", 1) > 0 && knob("PJ_NOTES_HELD", 1) > 0) {
     HeldPart pipes;
@@ -1881,7 +1953,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     std::map<int, std::vector<size_t>> byCh;
     for (size_t i = 0; i < s.notes.size(); ++i) byCh[s.notes[i].ch].push_back(i);
     for (auto& [ch, idx] : byCh) {
-      bool planned = false;
+      bool planned = s.tonewheel;  // (on its console always: a colour is a manual or the pedals)
       for (size_t i : idx) planned = planned || s.notes[i].role > 0;
       how += (how.empty() ? "" : ", ") + std::string("channel ") + std::to_string(ch + 1) + ": ";
       if (planned) {
@@ -2035,6 +2107,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     while (lo > 0 && lo % 12 != 0 && lo % 12 != 5) --lo;   // (down to a C or an F)
     while (hi < 127 && hi % 12 != 11 && hi % 12 != 4) ++hi;  // (up to an E or a B)
     if (s.console) lo = OrganModel::kLo, hi = OrganModel::kHi;  // (the organ's manuals: C2 to C7)
+    if (s.tonewheel) lo = 36, hi = 96;
     L.lo = lo, L.hi = hi;
     int whites = 0;
     for (int k = lo; k <= hi; ++k) whites += !isBlack(k);
@@ -2059,8 +2132,17 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     if (bandH) L.blackH = int(0.63f * (L.kbBottom - L.kbTop));
     if (!bandH) L.blackH = int(0.63f * whiteH);
     if (s.noKeys) L.kbTop = L.kbBottom = !s.kit && boardH ? (L.H - boardH) / 2 : kPageTop;
+    if (s.tonewheel) {
+      const int mh = hasWords ? 42 : bandH ? 48 : 66, ph = hasWords ? 56 : bandH ? 62 : 92;
+      s.pedBottom = L.kbBottom + (hasWords || bandH ? 0 : 30), s.pedTop = s.pedBottom - ph;
+      s.manBottom[1] = s.pedTop - 14, s.manTop[1] = s.manBottom[1] - mh, s.manBottom[0] = s.manTop[1] - 7, s.manTop[0] = s.manBottom[0] - mh;
+      s.manBlackH = int(0.62f * float(mh));
+      s.railTop = 34, s.railBottom = hasWords || bandH ? 112 : 140, s.bandBottom = int(s.railBottom) + 26;
+      L.kbTop = s.manTop[0], L.kbBottom = s.pedBottom, L.blackH = s.manBlackH;
+      s.swellX0 = L.x1[60] + 0.24f * (L.right - L.x1[60]), s.swellX1 = L.x1[60] + 0.72f * (L.right - L.x1[60]);
+    }
     L.line = L.kbTop - 5;
-    L.pps = L.line / s.fall;
+    L.pps = (L.line - s.bandBottom) / s.fall;
   }
   // The band's places: the fingerboard under the keys, the kit under it, the drummer at its bottom edge.
   if (s.bass && standing) {
@@ -2361,6 +2443,14 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   // smaller first), in rows, a label under each.
   struct Label { std::string text; float x, y, size; };
   std::vector<Label> windLabels;
+  if (s.tonewheel) {
+    static const char* const kFoot[9] = {"16", "5\xe2\x85\x93", "8", "4", "2\xe2\x85\x94", "2", "1\xe2\x85\x97", "1\xe2\x85\x93", "1"};
+    for (int i = 0; i < 20; ++i) windLabels.push_back({kFoot[i < 9 ? i : i < 11 ? 2 * (i - 9) : i - 11], s.barX(i), s.railBottom + 11, 15});
+    windLabels.push_back({"Upper manual", s.barX(4), 18, 18}), windLabels.push_back({"Pedals", 0.5f * (s.barX(9) + s.barX(10)), 18, 18}), windLabels.push_back({"Lower manual", s.barX(15), 18, 18});
+    const float ph = float(s.pedBottom - s.pedTop), y = float(s.pedTop) + 0.5f * ph;
+    windLabels.push_back({"Swell", s.swellX0 - 32, y, 18});
+    if (s.tone.front().second[0] > 0.5f) windLabels.push_back({"slow", s.swellX1 - 0.62f * ph - 8, y, 18}), windLabels.push_back({"fast", s.swellX1 + 0.62f * ph + 8, y, 18});
+  }
   if (tiles) {
     auto rank = [](const WindShape& w) {
       const std::string& f = w.family;
@@ -2495,6 +2585,16 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       bg.rect(0, float(s.bandBottom) - 1, float(L.W), float(s.bandBottom), c8(176, 140, 84), 0.45f);
       bg.rect(0, float(L.line), float(L.W), float(L.H), s.th->panel, 1.0f);
     }
+    if (s.tonewheel) {  // (the drawbars' rail in its wood)
+      bg.rect(0, 0, float(L.W), float(s.bandBottom), scale(s.th->panel, 0.85f), 1.0f);
+      bg.bar(L.left - 14, 6, L.right + 14, float(s.bandBottom) - 6, 8, c8(74, 48, 33), 1.0f, 1e9f);
+      for (int g = 0; g < 3; ++g) {
+        const float u = 0.62f * (s.barX(1) - s.barX(0));
+        bg.bar(s.barX(g == 0 ? 0 : g == 1 ? 9 : 11) - u, s.railTop - 4, s.barX(g == 0 ? 8 : g == 1 ? 10 : 19) + u, s.railBottom + 4, 5, c8(30, 23, 20), 1.0f, 1e9f);
+      }
+      bg.rect(0, float(s.bandBottom) - 1, float(L.W), float(s.bandBottom), c8(176, 140, 84), 0.45f);
+      bg.rect(0, float(L.line), float(L.W), float(L.kbBottom), s.th->panel, 1.0f);
+    }
     bg.rect(0, float(L.kbBottom), float(L.W), float(L.H), s.th->panel, 1.0f);
     bg.rect(0, float(L.kbBottom) + 2, float(L.W), float(L.kbBottom) + 3, mix(s.th->panel, c8(255, 255, 255), 0.07f), 1.0f);
     if (s.kit) drawKit(*s.kit, bg, true, 0, *s.th);
@@ -2538,7 +2638,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       {
         const double all = wavSeconds(wav) + 1;
         const long cs = std::lround(all * 100);
-        const int top = s.console ? s.bandBottom : 0;
+        const int top = s.bandBottom;
         if (!s.windsAlone && !s.noKeys) std::fprintf(f, "Dialogue: 0,0:00:00.00,%ld:%02ld:%02ld.%02ld,Mark,,0,0,0,,{\\an5\\pos(%d,%d)\\fsp22\\1c%s\\1a%s}PAJUPILLI\n", cs / 360000,
                      cs / 6000 % 60, cs / 100 % 60, cs % 100, int(0.5f * (L.left + L.right)), (top + L.line) / 2, s.th->light ? "&H000000&" : "&HFFFFFF&", s.th->light ? "&HED&" : "&HF2&");
       }
@@ -2557,7 +2657,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       const int cardX = s.windsAlone && s.winds.size() + s.strings.size() + 2 * s.plucked.size() + 2 * s.struck.size() + 2 * s.held.size() == 1 ? 300 : int(0.5f * (L.left + L.right));
       const char* const margins = s.windsAlone && s.winds.size() + s.strings.size() + 2 * s.plucked.size() + 2 * s.struck.size() + 2 * s.held.size() == 1 ? "0,540,0" : "0,0,0";
       const std::string fx = "\\fad(900,1600)\\1c" + col + "\\3c" + shade + "\\bord1.2\\blur2\\3a&HB0&";
-      int y = s.console ? s.bandBottom + 40 : 66;
+      int y = s.bandBottom ? s.bandBottom + 40 : 66;
       const std::string t = card && titleWorthShowing(title, score) ? assText(title) : "";
       if (!t.empty()) {
         const int size = t.size() > 44 ? 38 : t.size() > 30 ? 46 : 54;

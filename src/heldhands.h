@@ -18,7 +18,7 @@ struct HeldFrame {
 struct HeldNote { double t, off; int key; float force; };  // (off < 0: not let go yet; force 0 .. 1)
 
 struct HeldPart {
-  int piece = 0;                  // (a soloist's part in a choir: 0 bass .. 5 soprano)
+  int piece = 0;                  // (a soloist's part in a choir: 0 bass .. 5 soprano; a tonewheel organ's: 1 its console is drawn beside it)
   std::string name, label;        // (label: said in place of the kind's own)
   std::vector<HeldFrame> frames;  // in time order
   std::vector<HeldNote> notes;    // the strokes or the keys, in time order
