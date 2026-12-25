@@ -1459,6 +1459,17 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   tools/test.py lead_singer, choir, voice_oohs, choir_pad: all pass. Not yet heard.
 - For puhuja: the same swing-relative arming in the native cycle timing.
 
+### 2026-12-25: the whole vibrato again (VIB_DECOUPLE_PITCH off)
+- Motivation: tools/test.py singer_never_vibrato and finnic_singing had failed since the physics upgrade of 2026-12-18: a held A4 swung
+  12.1 cents either way for the 31.4 of SingerDesign.md.
+- Cause: VIB_DECOUPLE_PITCH (from puhuja's f4b942d) gives the pitch control the note's centre (LarynxControl::f0Track), but the pitch it
+  measures has the vibrato in it: it corrected the vibrato away.
+- Change: puhuja.cc, its default 1 -> 0. Only a voice with an expression line and a vibrato is touched: speech has none.
+- Judged by: 31.4 cents and 10.3 at a limit of 10; Finlandia 8.3 -> 15.4. Two songs' held notes, half the swing: soprano 7.8 -> 16.4 cents,
+  baritone 11.5 -> 16.4; off the note 2 cents before and after.
+  Heard: the owner, a soprano and a baritone: after is better in both (listen/1225/vibrato-*).
+- For puhuja: the same default.
+
 ### 2026-12-24: the singers' fold coupling as an absolute value (Synth::setFoldShearTo)
 - Motivation: PJ_SINGER_FOLD_SHEAR_X 1.25 was set with STRING_SHEAR 2 (2026-12-14: 2.5). Speech's went to 5.2 (the woman 3.5) and
   the men sang at 6.5: the baritone's opening F4 of Gute Nacht at p 26 dB under the rest and 224 c flat, his F3 with

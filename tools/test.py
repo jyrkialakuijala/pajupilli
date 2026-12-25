@@ -11618,6 +11618,12 @@ def singer_ranges():
         cand = np.where((sub[1:-1] <= thresh) &
                         (sub[1:-1] <= sub[:-2]) & (sub[1:-1] <= sub[2:]))[0]
         tau = min_lag + 1 + int(cand[0]) if len(cand) else min_lag + gmin_i
+        # Two cycles always fit a little better than one in so short a window (a bass E2: 4 cycles). An octave under only where one cycle
+        # does not fit: a clean E2 with its half pitch 36 dB down read 0.04..0.09 at T and less at 2*T, a true period doubling 0.2 and more.
+        t_one = int(round(fs / f0))
+        one = np.arange(max(min_lag, int(0.94 * t_one)), min(max_lag, int(1.06 * t_one)) + 1)
+        if tau > 1.5 * t_one and len(one) and cmnd[one].min() < 0.10:
+            tau = int(one[np.argmin(cmnd[one])])
         if min_lag < tau < max_lag:
             a, b, c = cmnd[tau - 1], cmnd[tau], cmnd[tau + 1]
             den = a - 2.0 * b + c
