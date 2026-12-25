@@ -1499,6 +1499,18 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   results as without it (singer_never_vibrato, singer_ranges and finnic_singing fail with and without it, with the same figures).
 - For puhuja: there already.
 
+### 2026-12-25: a sung phrase keeps its full tone to the end (from puhuja's a191f55)
+- Motivation: the owner: "on singing there should be no creak -- the quality of the sound needs to remain until the end of the
+  phrase in the best quality". Speech lets a phrase end with breath, a lower pressure and (in puhuja since 4d12944, not here) a
+  little creak. The singer was spared them only because its closing rest sets the word number to 0 (setWord(0)).
+- Change: puhuja.cc, puhuja.h: Synth::sungPhrase_, true where the last vowel is a sung note (Shape::sungAt with a pitch and an
+  end pitch): no easing of the pressure (LINE_END_PRESS) and no phrase-end voice quality (CREAK_END_*). Speech: unchanged. An
+  ending the singer wants is asked for in setExpression, as before.
+- Judged by: two phrases of an Ave Maria's words, soprano and baritone: the notes the same until the rest, the level within
+  0.02 dB over the last 400 ms of the first phrases and 0.1 dB of the second (at most 0.5 dB anywhere within 35 dB of the
+  loudest): nothing to hear; it is a safeguard. In puhuja, notes without the word number 0 lost 5.5 dB at their end without it.
+- For puhuja: there already.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title
