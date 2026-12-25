@@ -1792,12 +1792,24 @@ from side to side, wider over a long note, up when loud, down into a phrase's en
 beamed (from 520 Hz and 1440 Hz, the trumpet's by the bells' sizes), so the room hears where it points. `PJ_AIM=0` holds it still.
 
 **-out_mp4, the squares** (2026-12-24). Each family of instruments has its own square: the woodwinds, the brass, the
-percussion, the plucked strings (with the harp), the bowed strings. One family alone fills the picture, 1080 x 1080; two stand side
-by side (2160 x 1080), three or four two by two (1440 x 1440), five as three and two (2160 x 1440); beside a keyboard, a bass on its
+percussion, the plucked strings (with the harp), the bowed strings, the voices. One family alone fills the picture, 1080 x 1080; two stand side
+by side (2160 x 1080), three or four two by two (1440 x 1440), five or six in rows of three (2160 x 1440); beside a keyboard, a bass on its
 board or a drum kit, themselves a square, they stand at its right. `PJ_NOTES_GROUP=woodwinds` (`brass`, `percussion`, `plucked`,
 `strings`) draws that family's square alone, the sound the whole piece's, to be set beside others later. A string section, or a string
 ensemble's part, shows one of its players for each kind of instrument ("Violins", "Violas", "Cellos", "Double basses"). `PJ_THREADS` holds the
 drawing and ffmpeg's coding too.
+
+**-out_mp4, what is held, hung, squeezed or sung** (2026-12-25; `src/heldtile.h`; `PJ_NOTES_HELD=0`: none). Each stands where it stands
+in the room at that moment, turned as it is turned: its movement in the picture is the one in the sound. In the percussion's square: the
+castanets, the pair of cymbals opening to the audience, the tambourine, triangle, cowbell, agogo, shakers, maracas, cabasa, jingle bells,
+claves, guiro, slapstick, clapping hands, bongos, congas, timbales, darbuka, surdo, cuica, the hanging cymbal and the tam-tam, the
+swinging church bells and the handbells (in place of the tubular bells' rack where they ring), the steel pan. A drum kit is drawn beside them only
+where its own drums play, and its cymbals tilt on their stands as they swing in the room. In the woodwinds' square, the free reeds:
+the accordion and the bandoneon, their bellows as wide as the player has them, the folds amber as they close and blue as they
+open, the keys and buttons lit; the harmonica, the holes at the lips lit, amber blown and blue drawn, the hands opening round it. In
+the plucked strings' square: the koto (its ji where the tuning puts them, the three plectra, the left hand pressing), the sitar (the string pulled
+aside for a meend), the shamisen with its bachi, the hammered dulcimer, the kalimba and the mbira. The voices have a square of their own
+(`PJ_NOTES_GROUP=voices`): each singer of the choir, the mouth as its vowel and jaw have it, lit as strongly as the lungs press.
 
 **-out_mp4, the mallets, the bells, the timpani and the harp** (2026-12-24; `src/strucktile.h`; `PJ_NOTES_STRUCK=0`: none). The
 vibraphone, the marimba, the xylophone and the glockenspiel from above, the low bars at the left; a bar glows as it sounds, dark at

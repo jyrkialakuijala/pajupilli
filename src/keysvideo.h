@@ -87,6 +87,11 @@ void keysVideoWind(double t, int id, Ensemble& part);
 void keysVideoString(double t, int id, Ensemble& part);  // (a bowed string part: src/stringtile.h)
 void keysVideoPlucked(double t, int id, Ensemble& part);  // (a guitar, an electric bass, a banjo: src/plucktile.h)
 void keysVideoStruck(double t, int id, Ensemble& part);  // (the mallets, the bells, the timpani, the harp: src/strucktile.h)
+// What is held, hung, squeezed or sung (src/heldtile.h): a part's pose and its player's own, drums too; its keys (id: the part's; raw:
+// the file's key, key: the key played). A drum's strokes are keysVideoDrum's, by its instrument's name.
+void keysVideoHeld(double t, int id, Ensemble& part);
+void keysVideoHeldNote(double t, int id, int raw, int key, int vel);
+void keysVideoHeldNoteOff(double t, int ch, int raw);
 void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0, double fs, const std::vector<KeysSungSpan>& notes);
 
 // The video: frames piped to ffmpeg with the sound; words: a karaoke .ass to burn in (a plain path; "": none),

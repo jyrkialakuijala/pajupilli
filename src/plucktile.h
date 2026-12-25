@@ -42,7 +42,7 @@ class PluckTile {
 
  private:
   struct P { float x, y; };
-  enum Body { kClassical, kDreadnought, kArchtop, kSolid, kSingleCut, kBassBody, kBanjo };
+  enum Body { kClassical, kDreadnought, kArchtop, kSolid, kSingleCut, kBassBody, kBanjo, kSitar, kShamisen };
   struct Finger { float x, y, y1, press; };  // (mm: its tip, the last string it lies on, 1 pressed .. 0 waiting)
   using Fingers = std::array<Finger, 4>;
   struct Key { float t, y; };                // (where a finger or the pick is, in time)
@@ -62,9 +62,12 @@ class PluckTile {
   Map mapOf(const LapPose& p) const;
   void makeSprite();
   void drawSprite(video::Canvas& cv, const Map& m) const;
+  void drawSitar(video::Canvas& cv) const;
+  void drawShamisen(video::Canvas& cv) const;
   void drawBody(video::Canvas& cv) const;  // (all that does not move on the instrument)
   float fretX(float f) const { return full_ * std::exp2(-f / 12); }        // (frets from the nut itself)
   float stringY(int s, float x) const;     // string s at rest
+  float startOf(int s) const;              // where it begins at the neck's side (mm): a banjo's fifth, a sitar's chikari shorter
   float push(int s, float cents) const;    // how far aside a bend pushes it (mm)
   void leftHand();
   void rightHand();

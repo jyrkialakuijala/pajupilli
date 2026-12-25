@@ -14,6 +14,7 @@
 #include "sfx.h"
 #include "banjoplan.h"
 #include "bellmoves.h"
+#include "heldhands.h"
 #include "kotoplan.h"
 #include "performer.h"
 #include "rattle.h"
@@ -163,13 +164,14 @@ class ModalModel : public Tube {
   std::vector<float> partOut_;
 };
 
-class ModalPlayer : public Performer, public PluckingHands, public StrikingHands {
+class ModalPlayer : public Performer, public PluckingHands, public StrikingHands, public HeldHands {
  public:
   double bendCents() const override;  // (sitar 500 c upward meend; koto 200 c whole-tone oshide; others 100 c)
   explicit ModalPlayer(ModalModel& m);
-  void handsNow(PluckFrame* f) const override;  // (the banjo's)
+  void handsNow(PluckFrame* f) const override;  // (the banjo's, the sitar's, the shamisen's)
   bool struckShape(StruckShape* s) const override;  // (the vibraphone's)
   void struckNow(StruckFrame* f) const override;
+  bool heldNow(std::vector<float>* v) const override;  // (the koto's)
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
   // (The reverse cymbal with its strokes by velocity: the key's row sets its swell's level as the row
@@ -276,6 +278,7 @@ class ModalPlayer : public Performer, public PluckingHands, public StrikingHands
   int kotoLastKey_ = -1, kotoLastFinger_ = kKotoThumb;
   int kotoFingerFor(int midi, double now);
   void kotoStroke(int si, int vib, int finger, double amp, int key);
+  int kotoStruck_ = 0, kotoStruckOn_ = 0, kotoStruckBy_ = 0;  // (-out_mp4: how many strokes, the last one's string and finger)
   size_t kotoAt_ = 0;
   int kotoOpen_[13] = {};
   double kotoJi_[13] = {};      // each open string's tuning (c): the tuner's, then nudged by the band

@@ -1996,6 +1996,31 @@ def bells_move():
         check('tubes and carillon bells alone: the same bits', len(out[0]) > 1000 and out[0] == out[1])
 
 
+def held_tiles():
+    """-out_mp4's tiles of what is held, hung, squeezed or sung (src/heldtile.h): a short piece of each family draws the tiles named,
+    no drum kit beside them, and the sound of a video is the sound without one."""
+    import struct, tempfile
+    def piece(notes):  # [(channel, program or None, key)], together, 0.5 s
+        t = b''.join(bytes([0, 0xc0 | c, p]) for c, p, _ in notes if p is not None)
+        t += b''.join(bytes([0, 0x90 | c, k, 90]) for c, _, k in notes) + b'\x83\x60' + b''.join(bytes([0x80 | c, k, 0, 0]) for c, _, k in notes)[:-1]
+        t += b'\x00\xff\x2f\x00'
+        return b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(t)) + t
+    for who, notes, want in (('free reeds', [(0, 21, 65), (1, 23, 69), (2, 22, 72)], ('accordion', 'bandoneon', 'harmonica')),
+                             ('zithers', [(0, 107, 62), (1, 15, 69), (2, 108, 72)], ('koto', 'dulcimer', 'kalimba')),
+                             ('hand percussion', [(9, None, 85), (9, None, 54), (9, None, 56), (9, None, 70)], ('castanets', 'tambourine', 'cowbell', 'maracas')),
+                             ('choir and bells', [(0, 52, 62), (1, 14, 48), (2, 112, 84)], ('choir', 'church-bells', 'tinkle-bell'))):
+        with tempfile.TemporaryDirectory() as td:
+            mid, wav, mp4 = (os.path.join(td, n) for n in ('p.mid', 'p.wav', 'v.mp4'))
+            open(mid, 'wb').write(piece(notes))
+            run(['-play', mid, '-o', wav])
+            r = run(['-play', mid, '-out_mp4', mp4])
+            m = re.search(r'held, hung, squeezed or sung: (.*)', r.stderr)
+            names = m.group(1).split(', ') if m else []
+            check(f'held tiles: {who}', os.path.exists(mp4) and sorted(names) == sorted(want) and 'the drum kit' not in r.stderr, ', '.join(names))
+            same = os.path.exists(wav) and os.path.exists(mp4[:-3] + 'wav') and open(wav, 'rb').read() == open(mp4[:-3] + 'wav', 'rb').read()
+            check(f'held tiles: {who}, the sound of the video the same bits', same)
+
+
 def held_move(): bodies_move('held')
 def freereeds_move(): bodies_move('reeds')
 def bowed_move(): bodies_move('bowed')
@@ -13867,7 +13892,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, castanets_turn, bells_move, held_move, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

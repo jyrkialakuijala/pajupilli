@@ -211,6 +211,7 @@ class Ensemble {
   // fsFeed), rest their axis below the horizontal at rest. A drum's or a cymbal's parts, at places of their own, are carried and turned
   // together with it (src/drummoves.h).
   void moveTogether(std::unique_ptr<Mover> m, double rest) { mover_ = std::move(m), bodySet_ = {}, bodyRest_ = rest; }
+  const Mover* mover() const { return mover_.get(); }  // (-out_mp4; null: they do not move together)
   Performer& player(int i) { return f_[i].v->player(); }
   Tube& model(int i) { return f_[i].v->model(); }
   void placeParts();  // (the rooms take the parts a model has taken on since: Tube::spreadOn)  // (an organ's plan talks to its player)

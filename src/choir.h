@@ -133,6 +133,7 @@ class SingerModel : public Tube {
   int part() const { return part_; }
   struct Controls { double f0 = 220, vowel = 3, lung = 0, breath = 0.2, vibDepth = 0, vibRate = 5, gain = 1, hum = 0, effort = 1; };
   void setControls(const Controls& c) { c_ = c; }
+  const Controls& controls() const { return c_; }  // (-out_mp4)
   // Silent long enough, it is not computed (asleep); a note wakes it, the air at rest.
   void wake();
   bool asleep() const { return asleep_; }
@@ -166,6 +167,8 @@ class SingerPlayer : public Performer {
   // its key's level in a file; live keeps the physics alone. The ensemble that drives it says which.
   void setKeyRows(bool on) { keyRows_ = on; }
   bool projectSounding() const override { return cur_ >= 0 && !releasing_; }
+  const SingerModel& singer() const { return m_; }  // (-out_mp4)
+  double jawNow() const { return jawNow_; }
   // The knobs (live's K1..K8 as k 0..7, -seq's "knob K X"): K2 the vowel's colour, dark to bright
   // (u ʊ ɔ ɑ e i over the knob: ɑ at 0.6); K3 the voice's openness (0 closed and breathy, 0.5 as
   // the variant sings, 1 the jaw open and the tone clear). Untouched, the variant's own vowel.
@@ -208,6 +211,7 @@ class SingerPlayer : public Performer {
   double clock_ = 0, lastOnAt_ = -1, pulseAt_ = -1, pulseLen_ = 0, pulseDepth_ = 0, glideTau_ = 0.035;
   double nextBreath_ = 10, breathEnd_ = 0, dClock_ = 1e9;
   double onsetLogAt_ = -1, onsetT50_ = -1;  // (PJ_CHOIR_ONSETLOG)
+  double jawNow_ = 0;                        // (as last set)
   double onsetMul_ = 1, offAt_ = -1e9;       // (the onset's speed, x the variant's attack: noteOn; the last let go)
 };
 

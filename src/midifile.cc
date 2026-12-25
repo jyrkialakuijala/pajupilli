@@ -12573,6 +12573,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           ++it->second.played;
           if (ch == 9 && keysVideoEnabled()) keysVideoDrum(e.t - startT, e.a, e.b, it->second.inst->name);  // (-out_mp4: the kit)
           if (ch != 9 && keysVideoEnabled()) {  // (-out_mp4: a keyboard's key, src/keysvideo.h)
+            keysVideoHeldNote(e.t - startT, it->first, e.a, pk, e.b);
             const char* fam = it->second.inst->family;
             if (!std::strcmp(fam, "bass") && std::strcmp(it->second.inst->name, "contrabass") != 0 && it->second.ens->size() > 0) {  // (a bass on its fingerboard: its key, and what the hands did)
               keysVideoBassNote(e.t - startT, ch, e.a, pk, e.b, it->second.inst->name);
@@ -12590,7 +12591,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           auto it = noteOwner.find(ch * 128 + e.a);
           if (it == noteOwner.end()) continue;
           if (ch != 9) band.off(ch, e.a);
-          if (ch != 9) keysVideoNoteOff(e.t - startT, ch, e.a);
+          if (ch != 9) keysVideoNoteOff(e.t - startT, ch, e.a), keysVideoHeldNoteOff(e.t - startT, ch, e.a);
           Part& np = parts[it->second];
           if (ch != 9 && keysVideoEnabled() && np.ens && np.ens->size() > 0)  // (a bass's hands, played since its key: the fingerboard's)
             if (auto* sb = dynamic_cast<SlurringBass*>(&np.ens->player(0)))
@@ -12936,7 +12937,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       });
       if (keysVideoEnabled() && (n / kBlock) % 4 == 0)  // (-out_mp4: the woodwinds' keys, breath and pose, each 5.3 ms)
         for (auto& [id, p] : parts)
-          if (id / 128 != 9) keysVideoWind((n + kBlock) / double(kRate), id, *p.ens), keysVideoString((n + kBlock) / double(kRate), id, *p.ens), keysVideoPlucked((n + kBlock) / double(kRate), id, *p.ens), keysVideoStruck((n + kBlock) / double(kRate), id, *p.ens);
+          if (keysVideoHeld((n + kBlock) / double(kRate), id, *p.ens); id / 128 != 9) keysVideoWind((n + kBlock) / double(kRate), id, *p.ens), keysVideoString((n + kBlock) / double(kRate), id, *p.ens), keysVideoPlucked((n + kBlock) / double(kRate), id, *p.ens), keysVideoStruck((n + kBlock) / double(kRate), id, *p.ens);
       // The other parts' sound at the pianos (PianoModel, PJ_PIANO_AIR): each part's sound as its listener had it (its
       // fader as last set, Pa at the listener / PJ_OUT), brought back to 1 m by the listener's distance and out to the
       // piano by 1 / PJ_PIANO_AIR_R (1.5 m: a singer, a saxophone beside the piano), into the piano's room for its next

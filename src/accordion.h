@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "freereed.h"
+#include "heldhands.h"
 #include "performer.h"
 #include "rng.h"
 #include "tube.h"
@@ -124,8 +125,12 @@ class AccordionModel : public Tube {
   std::vector<float> side_, sideOut_;
 };
 
-class AccordionPlayer : public Performer {
+class AccordionPlayer : public Performer, public HeldHands {
  public:
+  bool heldNow(std::vector<float>* v) const override {  // (-out_mp4)
+    *v = {float(pos_), float(m_.direction()), float(m_.bellows())};
+    return true;
+  }
   double bendCents() const override { return 0; }  // (the wheel the bellows' bend down, not cents)
   explicit AccordionPlayer(AccordionModel& m);
   void noteOn(int midi, int velocity) override;

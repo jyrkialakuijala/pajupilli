@@ -59,7 +59,7 @@ class BellRinging : public Mover {
  public:
   struct Stroke { double t; int key; bool church; double hard; };  // (s; the sounding key; 0 .. 1)
 
-  BellRinging(const BellSeats& seats, const std::vector<Stroke>& strokes, uint64_t seed) : bells_(size_t(seats.n)) {
+  BellRinging(const BellSeats& seats, const std::vector<Stroke>& strokes, uint64_t seed) : seats_(seats), bells_(size_t(seats.n)) {
     const double aim = std::clamp(knob("PJ_AIM", 1), 0.0, 1.5);
     swing_ = std::clamp(knob("PJ_BELL_SWING", 50), 0.0, 80.0) * M_PI / 180 * aim;
     reach_ = std::clamp(knob("PJ_HANDBELL_REACH", 0.4), 0.0, 1.0) * aim;
@@ -88,6 +88,20 @@ class BellRinging : public Mover {
     const Pose& p = bells_[size_t(j)].set;
     at[0] += float(p.x), at[1] += float(p.y), at[2] += float(p.z);
     if (lobe) lobe[0] = float(p.mx), lobe[1] = float(p.my), lobe[2] = float(p.mz);
+    return true;
+  }
+
+  // (-out_mp4, src/belltile.cc: bell j as it is now: its key, where its mouth is from its rest (m) and which way it looks, the time
+  // since its last stroke (s; < 0: none yet) and how hard that was)
+  struct Seen { int key = 0; bool church = false; double x = 0, y = 0, z = 0, mx = 0, my = 0, mz = -1, since = -1, hard = 0; };
+  int bells() const { return int(bells_.size()); }
+  bool has(int key) const { return seats_.of[key & 127] >= 0; }  // (one of these bells sounds that key)
+  bool seen(int j, Seen* s) const {
+    const Bell& b = bells_[size_t(j)];
+    if (b.s.empty()) return false;
+    const Stroke& k = b.s[b.at > 0 ? b.at - 1 : 0].s;
+    const Pose p = b.set;
+    *s = {k.key, k.church, p.x, p.y, p.z, p.mx, p.my, p.mz, b.at > 0 ? SongClock::get().now - k.t : -1.0, k.hard};
     return true;
   }
 
@@ -184,6 +198,7 @@ class BellRinging : public Mover {
     return {r * 0.4 * b.askew * out, r * out, r * up, std::cos(tilt) * std::sin(b.askew), std::cos(tilt) * std::cos(b.askew), std::sin(tilt)};
   }
 
+  BellSeats seats_;
   std::vector<Bell> bells_;
   double swing_, reach_;
 };

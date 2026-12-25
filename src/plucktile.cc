@@ -22,7 +22,7 @@ const Rgb kSkin = c8(244, 224, 200), kSkinDeep = c8(206, 168, 138);
 bool pluckTileFits(const std::string& n) {
   for (const char* k : {"nylon-guitar", "flamenco-guitar", "steel-guitar", "slide-guitar", "jazz-guitar", "clean-guitar", "muted-guitar",
                         "overdriven-guitar", "distortion-guitar", "electric-bass", "pick-bass", "slap-bass-1", "slap-bass-2",
-                        "fretless-bass", "banjo"})
+                        "fretless-bass", "banjo", "sitar", "shamisen"})
     if (n == k) return true;
   return false;
 }
@@ -31,12 +31,14 @@ PluckTile::PluckTile(PluckPart part, float x, float y, float w, float h, const T
     : part_(std::move(part)), th_(th), x_(x), y_(y), w_(w), h_(h), n_(std::min(part_.shape.strings, PluckFrame::kStrings)), full_(1000 * part_.shape.scale) {
   const std::string& n = part_.shape.name;
   body_ = n == "nylon-guitar" || n == "flamenco-guitar" ? kClassical : n == "steel-guitar" || n == "slide-guitar" ? kDreadnought
-        : n == "jazz-guitar" ? kArchtop : n == "distortion-guitar" ? kSingleCut : n == "banjo" ? kBanjo : n.find("bass") != std::string::npos ? kBassBody : kSolid;
+        : n == "jazz-guitar" ? kArchtop : n == "distortion-guitar" ? kSingleCut : n == "banjo" ? kBanjo : n == "sitar" ? kSitar : n == "shamisen" ? kShamisen : n.find("bass") != std::string::npos ? kBassBody : kSolid;
   bridgeGap_ = body_ == kClassical ? 11.6f : body_ == kBassBody ? (n_ > 4 ? 17.5f : 19.0f) : 10.6f;
   nutGap_ = body_ == kClassical ? 8.8f : body_ == kBassBody ? 10.0f : 7.4f;
-  pluckAt_ = body_ == kClassical || body_ == kDreadnought ? 135 : body_ == kArchtop ? 150 : body_ == kBanjo ? 62 : body_ == kBassBody ? 140 : 105;
-  const float left = body_ == kBassBody ? -165 : body_ == kDreadnought || body_ == kArchtop ? -238 : body_ == kBanjo ? -150 : -195;
-  const float right = full_ + (body_ == kBassBody ? 225 : 185), half = body_ == kArchtop ? 222 : 205;
+  if (body_ == kSitar) bridgeGap_ = 9.5f, nutGap_ = 9.5f;
+  if (body_ == kShamisen) bridgeGap_ = 11.0f, nutGap_ = 7.6f;
+  pluckAt_ = body_ == kSitar ? 165 : body_ == kShamisen ? 48 : body_ == kClassical || body_ == kDreadnought ? 135 : body_ == kArchtop ? 150 : body_ == kBanjo ? 62 : body_ == kBassBody ? 140 : 105;
+  const float left = body_ == kBassBody ? -165 : body_ == kDreadnought || body_ == kArchtop ? -238 : body_ == kBanjo ? -150 : body_ == kSitar ? -170 : body_ == kShamisen ? -110 : -195;
+  const float right = full_ + (body_ == kBassBody ? 225 : body_ == kSitar ? 245 : 185), half = body_ == kArchtop ? 222 : body_ == kSitar ? 185 : body_ == kShamisen ? 150 : 205;
   for (const PluckFrame& f : part_.frames) moves_ = moves_ || f.moves;
   const float room = moves_ ? 55 : 0;  // (to move in, mm)
   scale_ = std::min(w_ / (right - left + 2 * room), h_ / (2 * half + 1.2f * room));
@@ -121,7 +123,9 @@ void PluckTile::drawSprite(Canvas& cv, const Map& m) const {
 
 float PluckTile::stringY(int s, float x) const { return (float(s) - 0.5f * float(n_ - 1)) * lerp(bridgeGap_, nutGap_, x / full_); }
 
-float PluckTile::push(int s, float cents) const { return (s >= n_ / 2 ? -1.0f : 1.0f) * std::clamp(0.045f * cents, -11.0f, 11.0f); }
+float PluckTile::startOf(int s) const { return body_ == kBanjo && s == 0 ? fretX(5) : body_ == kSitar && s < 2 ? (s ? 450.0f : 600.0f) : full_; }
+
+float PluckTile::push(int s, float cents) const { return body_ == kSitar ? -std::clamp(0.055f * cents, 0.0f, 34.0f) : (s >= n_ / 2 ? -1.0f : 1.0f) * std::clamp(0.045f * cents, -11.0f, 11.0f); }
 
 // The fingers over the whole piece: which holds what, at each change of what is held; then eased (~25 ms), read 40 ms
 // ahead, so that a finger is there as its string is struck.
@@ -301,7 +305,77 @@ void PluckTile::drawStill(Canvas& cv) const {
   if (!moves_) drawBody(cv);
 }
 
+// The sitar: its gourd and its table, the wide neck with its arched frets, the sympathetic strings under them, the upper gourd.
+void PluckTile::drawSitar(Canvas& cv) const {
+  const Rgb teak = c8(122, 64, 36), dark = c8(74, 38, 24), bone = c8(238, 230, 210), brass = c8(214, 178, 104);
+  auto round = [&](float x, float y, float r, Rgb top, Rgb low, float alpha = 1, float feather = 1) { const P q = place(x, y); cv.disc(q.x, q.y, r * scale_, top, low, alpha, feather); };
+  round(38, 10, 166, c8(0, 0, 0), c8(0, 0, 0), 0.30f, 22 * scale_ + 1);
+  round(790, 8, 92, c8(0, 0, 0), c8(0, 0, 0), 0.25f, 16 * scale_ + 1);
+  round(785, 0, 92, c8(188, 120, 60), c8(96, 50, 28));  // (the upper gourd, behind the neck)
+  round(765, -28, 34, c8(255, 226, 170), c8(255, 226, 170), 0.16f, 40 * scale_ + 1);
+  round(28, 0, 165, c8(170, 98, 52), c8(84, 42, 26));
+  quad(cv, smoothOutline(std::vector<P>{{120, -118}, {190, -62}, {262, -43}, {262, 43}, {190, 62}, {120, 118}}, 6), teak, 0.12f);
+  round(24, 0, 146, bone, scale(bone, 0.82f)), round(24, 0, 142.5f, dark, dark), round(24, 0, 140, c8(206, 146, 86), c8(170, 110, 62));
+  for (int i = 0; i < 20; ++i) { const float a = 2 * float(M_PI) * (float(i) + 0.5f) / 20; if (std::cos(a) < 0.9f) round(24 + 128 * std::cos(a), 128 * std::sin(a), 3.4f, c8(96, 44, 28), c8(96, 44, 28)); }
+  // The neck, hollowed, its bone edges; the head with its carved end.
+  const float end = full_ + 195;
+  quad(cv, {{228, -45}, {end - 25, -43}, {end, -26}, {end + 14, 0}, {end, 26}, {end - 25, 43}, {228, 45}}, teak, 0.10f);
+  quad(cv, {{228, -38}, {full_, -37}, {full_, 37}, {228, 38}}, scale(dark, 0.95f), 0.05f);
+  for (float y : {-41.0f, 41.0f}) quad(cv, {{232, y - 1.6f}, {end - 30, y - 1.6f}, {end - 30, y + 1.6f}, {232, y + 1.6f}}, bone, 0, 0.9f);
+  auto rod = [&](P a, P b, float r, Rgb c, float alpha) {
+    Veil v(cv);
+    const float q = std::max(0.5f, r * scale_);
+    v.segment(place(a.x, a.y), place(b.x, b.y), q + 1, [&](float d2, float) { return std::clamp(q - std::sqrt(d2) + 0.5f, 0.0f, 1.0f); });
+    v.apply([&](float* p, float m) { Canvas::blend(p, c, alpha * m); });
+  };
+  for (int i = 0; i < 11; ++i) {  // (the tarafs, under the frets, each to its own peg)
+    const float y = -30 + 6.0f * float(i), x = 330 + 38.0f * float(i);
+    rod({-6, 0.8f * y}, {x, y}, 0.35f, c8(226, 214, 184), 0.45f), round(x, y, 2.2f, bone, scale(bone, 0.7f));
+    rod({x, 43}, {x, 58}, 3.0f, dark, 1), round(x, 60, 5.0f, scale(teak, 1.2f), dark);
+  }
+  for (int f = 1; f <= 19; ++f) {
+    if (f == 1 || f == 8 || f == 13) continue;  // (tied on for the raga's notes)
+    const float x = fretX(float(f));
+    if (x < 246) break;
+    rod({x + 3, 45}, {x + 3, -43}, 2.4f, c8(0, 0, 0), 0.35f), rod({x, 45}, {x, -45}, 2.0f, brass, 1), rod({x - 0.7f, 30}, {x - 0.7f, -36}, 0.7f, c8(255, 246, 214), 0.8f);
+  }
+  for (int i = 0; i < 5; ++i) {  // (the main strings' pegs)
+    const bool side = i > 2;
+    const float x = side ? 0 : full_ + 38 + 48.0f * float(i);
+    if (side) { const float px = i == 3 ? 600.0f : 450.0f; rod({px, -43}, {px, -66}, 4, dark, 1), round(px, -70, 9, scale(teak, 1.25f), dark), round(px, -43, 2.6f, bone, bone); continue; }
+    rod({x, -42}, {x, -66}, 4, dark, 1), round(x, -72, 10, scale(teak, 1.25f), dark);
+  }
+  for (float x : {full_ - 2, full_ + 13}) quad(cv, {{x, -30}, {x + 4, -30}, {x + 4, 32}, {x, 32}}, bone, 0.1f);
+  quad(cv, smoothOutline(std::vector<P>{{-13, -36}, {13, -36}, {13, 36}, {-13, 36}}, 3), bone, 0.12f);  // (the jawari)
+  quad(cv, {{-134, -13}, {-112, -9}, {-112, 9}, {-134, 13}}, bone, 0.1f);
+}
+
+// The shamisen: a small square body skinned on both sides, a long bare neck, three long pegs.
+void PluckTile::drawShamisen(Canvas& cv) const {
+  const Rgb karin = c8(126, 54, 34), skin = c8(240, 232, 212), ivory = c8(244, 238, 222);
+  const std::vector<P> body = smoothOutline(std::vector<P>{{-88, -72}, {-74, -92}, {26, -98}, {124, -90}, {136, -72}, {139, 0}, {136, 72}, {124, 90}, {26, 98}, {-74, 92}, {-88, 72}, {-91, 0}}, 5);
+  std::vector<P> shade;
+  for (const P& p : body) { P q = place(p.x, p.y); q.x += 7 * scale_, q.y += 11 * scale_; shade.push_back(q); }
+  fillOutline(cv, shade, 20, [&](int x, int y, float cover, float) { Canvas::blend(cv.px(x, y), c8(0, 0, 0), 0.30f * cover); });
+  quad(cv, body, karin, 0.22f);
+  std::vector<P> in;
+  for (const P& p : body) in.push_back({24 + (p.x - 24) * 0.93f, p.y * 0.92f});
+  quad(cv, in, skin, 0.05f);
+  quad(cv, smoothOutline(std::vector<P>{{-10, -96}, {62, -98}, {58, -74}, {-6, -74}}, 5), c8(58, 72, 104), 0.12f);  // (the forearm's cover)
+  quad(cv, {{128, -14.5f}, {full_ + 6, -12.5f}, {full_ + 6, 12.5f}, {128, 14.5f}}, karin, 0.30f);
+  quad(cv, {{full_ - 2, -13}, {full_ + 3, -13}, {full_ + 3, 13}, {full_ - 2, 13}}, ivory, 0.1f);
+  quad(cv, smoothOutline(std::vector<P>{{full_ + 3, -11}, {full_ + 70, -13}, {full_ + 118, -20}, {full_ + 150, -40}, {full_ + 160, -28}, {full_ + 142, 2}, {full_ + 110, 13}, {full_ + 60, 12}, {full_ + 3, 11}}, 5), karin, 0.18f);
+  for (int i = 0; i < 3; ++i) {
+    const float x = full_ + 34 + 32.0f * float(i), s = i == 1 ? 1.0f : -1.0f;
+    quad(cv, {{x - 3, s * 8}, {x + 3, s * 8}, {x + 8, s * 74}, {x - 8, s * 74}}, ivory, 0.25f);
+  }
+  quad(cv, {{-3.5f, -19}, {3.5f, -19}, {3.5f, 19}, {-3.5f, 19}}, c8(214, 196, 150), 0.1f);
+  quad(cv, smoothOutline(std::vector<P>{{-96, -10}, {-62, -13}, {-62, 13}, {-96, 10}}, 3), c8(196, 44, 48), 0.15f);
+}
+
 void PluckTile::drawBody(Canvas& cv) const {
+  if (body_ == kSitar) { drawSitar(cv); return; }
+  if (body_ == kShamisen) { drawShamisen(cv); return; }
   const std::string& name = part_.shape.name;
   const Rgb ebony = c8(38, 32, 31), rosewood = c8(66, 43, 34), metal = c8(196, 198, 202), ivory = c8(232, 224, 204);
   std::vector<P> o;
@@ -485,18 +559,19 @@ void PluckTile::drawBody(Canvas& cv) const {
 void PluckTile::drawStrings(Canvas& cv, const PluckFrame& f) const {
   const float capo = float(part_.shape.capo);
   for (int s = 0; s < n_; ++s) {
-    const float start = body_ == kBanjo && s == 0 ? fretX(5) : full_;
-    const float stop = std::min(start, full_ * std::exp2(-(capo + std::max(0.0f, f.fret[s]) + (body_ == kBanjo && s == 0 ? 5.0f : 0.0f)) / 12));
+    const float start = startOf(s);
+    const bool pale = body_ == kBanjo || body_ == kShamisen;
+    const float stop = std::min(start, body_ == kSitar && s < 2 ? start : full_ * std::exp2(-(capo + std::max(0.0f, f.fret[s]) + (body_ == kBanjo && s == 0 ? 5.0f : 0.0f)) / 12));
     const bool fretted = f.down[s] && f.fret[s] > 0.3f;
     const float aside = fretted ? push(s, f.bend[s]) : 0;
     const float swing = std::pow(std::clamp(f.swing[s] / swingPeak_, 0.0f, 1.3f), 0.6f);
-    const float heavy = body_ == kBassBody ? 1.25f - 0.17f * s : body_ == kBanjo ? (s == 1 ? 0.6f : 0.4f) : 0.72f - 0.085f * s;
+    const float heavy = body_ == kBassBody ? 1.25f - 0.17f * s : body_ == kBanjo ? (s == 1 ? 0.6f : 0.4f) : body_ == kSitar ? (s == 2 || s == 3 ? 0.8f : 0.5f) : body_ == kShamisen ? 0.95f - 0.2f * s : 0.72f - 0.085f * s;
     const float thin = std::max(0.62f, heavy * scale_), wide = 0.42f * bridgeGap_ * swing * scale_;
-    const Rgb metal = body_ == kClassical && s > 2 ? c8(236, 226, 206) : body_ == kBanjo ? c8(250, 248, 242) : c8(218, 212, 200);
+    const Rgb metal = body_ == kClassical && s > 2 ? c8(236, 226, 206) : body_ == kBanjo ? c8(250, 248, 242) : body_ == kShamisen ? c8(250, 236, 196) : c8(218, 212, 200);
     const P saddle = place(0, stringY(s, 0)), end = place(stop, stringY(s, stop) + aside), nut = place(start, stringY(s, start));
     Veil line(cv);
     auto even = [&](float d2, float) { return std::clamp(thin - std::sqrt(d2) + 0.5f, 0.0f, 1.0f); };
-    if (body_ == kBanjo) {  // (their shadows on the pale head)
+    if (pale) {  // (their shadows on the pale head)
       Veil under(cv);
       under.segment(P{saddle.x, saddle.y + 2.2f * scale_}, P{place(178, 0).x, lerp(saddle.y, end.y, std::min(1.0f, 178 / stop)) + 2.2f * scale_}, thin + 2, [&](float d2, float) { return std::clamp((thin + 0.6f - std::sqrt(d2)) / 1.4f + 0.5f, 0.0f, 1.0f); });
       under.apply([&](float* p, float m) { Canvas::blend(p, c8(58, 44, 34), 0.75f * m); });
@@ -513,7 +588,7 @@ void PluckTile::drawStrings(Canvas& cv, const PluckFrame& f) const {
                   [&](float d2, float a) { return std::clamp(lerp(r0, r1, a) - std::sqrt(d2) + 0.5f, 0.0f, 1.0f); });
       }
       const float a = 0.60f * std::min(1.0f, 1.5f * swing);
-      v.apply([&](float* p, float m) { Canvas::blend(p, body_ == kBanjo ? c8(255, 196, 92) : c8(255, 214, 140), a * m); });
+      v.apply([&](float* p, float m) { Canvas::blend(p, pale ? c8(255, 196, 92) : c8(255, 214, 140), a * m); });
     }
   }
 }
@@ -543,7 +618,7 @@ void PluckTile::drawFinger(Canvas& cv, P tip, P tip1, P base, float r, float alp
   lay(off, 5);
   v.apply([&](float* p, float m) { Canvas::blend(p, c8(0, 0, 0), 0.32f * alpha * m); });
   lay(P{0, 0}, 1.1f);
-  const Rgb c = body_ == kBanjo ? mix(c8(132, 100, 80), c8(238, 134, 58), light * light) : mix(kSkinDeep, kSkin, 0.45f + 0.55f * light);  // (against the banjo's pale head)
+  const Rgb c = body_ == kBanjo || body_ == kShamisen ? mix(c8(132, 100, 80), c8(238, 134, 58), light * light) : mix(kSkinDeep, kSkin, 0.45f + 0.55f * light);  // (against the banjo's pale head)
   v.apply([&](float* p, float m) { Canvas::blend(p, c, 0.94f * alpha * m); });
   cv.disc(tip.x, tip.y, 0.62f * R, mix(c, c8(255, 250, 240), 0.55f), c, 0.8f * alpha * (0.4f + 0.6f * light));  // (the nail)
 }
@@ -593,6 +668,12 @@ void PluckTile::drawRight(Canvas& cv, double t) const {
   }
   if (const float a = shown(kGroupPick, t); a > 0.01f) {
     const float y = actorY(pick_, t, stringY(0, pluckAt_) - 14);
+    if (body_ == kShamisen) {  // (the bachi, broad as a hand)
+      drawFinger(cv, place(pluckAt_ - 62, y - 66), place(pluckAt_ - 62, y - 66), place(pluckAt_ - 128, y - 128), 13, 0.95f * a, 0.5f);
+      quad(cv, {{pluckAt_ + 10, y + 3}, {pluckAt_ - 50, y - 62}, {pluckAt_ - 88, y - 102}, {pluckAt_ - 97, y - 92}, {pluckAt_ - 62, y - 50}, {pluckAt_ - 34, y + 34}}, c8(250, 244, 226), 0.25f, a);
+      drawFinger(cv, place(pluckAt_ - 66, y - 60), place(pluckAt_ - 66, y - 60), place(pluckAt_ - 128, y - 104), 10, a, 0.9f);
+      return;
+    }
     drawFinger(cv, place(pluckAt_ - 12, y - 13), place(pluckAt_ - 12, y - 13), place(pluckAt_ - 62, y - 62), 7.2f, 0.9f * a, 0.5f);
     quad(cv, smoothOutline(std::vector<P>{{pluckAt_, y + 4}, {pluckAt_ - 9, y - 9}, {pluckAt_ - 7, y - 17}, {pluckAt_ + 7, y - 17}, {pluckAt_ + 9, y - 9}}, 5), c8(228, 122, 74), 0.25f, a);
     drawFinger(cv, place(pluckAt_ - 2, y - 17), place(pluckAt_ - 2, y - 17), place(pluckAt_ - 50, y - 72), 6.6f, a, 0.9f);

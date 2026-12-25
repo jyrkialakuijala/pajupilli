@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "freereed.h"
+#include "heldhands.h"
 #include "performer.h"
 #include "rng.h"
 #include "tube.h"
@@ -104,6 +105,8 @@ class HarmonicaModel : public Tube {
   // x the rate, 0: never, as before 2026-12-03, when the lungs filled or emptied only by playing).
   void nose(double dt, double to, double rate);
   double hands() const { return handA_; }
+  double lips(int h) const { return lip_[h]; }  // (a hole open under the lips, 0 .. 1)
+  double slide() const { return slide_; }
   bool asleep() const;
   long violations() const { return violations_; }
   double testResponse() const override { return last_; }
@@ -167,8 +170,13 @@ class HarmonicaModel : public Tube {
   HalfBand down_;
 };
 
-class HarmonicaPlayer : public Performer {
+class HarmonicaPlayer : public Performer, public HeldHands {
  public:
+  bool heldNow(std::vector<float>* v) const override {  // (-out_mp4)
+    *v = {float(m_.holesCount()), float(m_.breath()), float(m_.hands()), float(m_.slide())};
+    for (int h = 0; h < m_.holesCount(); ++h) v->push_back(float(m_.lips(h)));
+    return true;
+  }
   explicit HarmonicaPlayer(HarmonicaModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

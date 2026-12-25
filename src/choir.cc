@@ -564,7 +564,7 @@ void SingerPlayer::render(float* out, int n) {
       if (kMen) jaw = j2 * (1 - smooth(std::fabs(j2), 0.12, 0.25));
       else if (std::fabs(j2) < 0.2) jaw = j2 * (1 - std::fabs(j2) / 0.2);
     }
-    m_.singer().setJaw(jaw + jawJit_ + openJaw);
+    m_.singer().setJaw(jawNow_ = jaw + jawJit_ + openJaw);
     // The level: the seat's; a strong voice +4 dB at f and ff.
     // (and in a file the variant's key row, gmkeys, at the note sung: never reached before
     // 2026-12-03, the choir's keys going to its singers past the ensemble's key gains, so the rows

@@ -166,6 +166,8 @@ class Performer {
   const LapPose* swaying() const { return lap_ ? &lap_->pose() : nullptr; }
   static constexpr double kLapRest = -8 * 3.14159265358979 / 180;  // (the top leaned back a little: its axis over the horizontal)
   void project(const float* out, int n);
+  // (-out_mp4: where a player so turned faces now, radians: below the horizontal, to a side; false: not turned)
+  bool facing(double* down, double* side) const { *down = projDown_[1], *side = projSideS_[1]; return project_; }
   // (project's: a note being sung or played now, not its release; a player that keeps its note elsewhere says so)
   virtual bool projectSounding() const { return note_ >= 0 && blowing_; }
   void setDynamics(double d) { if (std::isfinite(d)) dyn_ = d; }      // 0 pp .. 1 ff (breath, lip opening)

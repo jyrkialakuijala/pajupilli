@@ -35,6 +35,9 @@
 #include "stringtile.h"
 #include "plucktile.h"
 #include "strucktile.h"
+#include "heldtile.h"
+#include "bellmoves.h"
+#include "choir.h"
 #include "guitarinst.h"
 #include "jazzguitar.h"
 #include "ebass.h"
@@ -94,6 +97,13 @@ std::map<int, KPlucked> gPlucked;
 // The mallets', the bells', the timpani's and the harp's.
 struct KStruck { StruckPart part; bool played = false, fits = true; };
 std::map<int, KStruck> gStruck;
+// What is held, hung, squeezed or sung, by part (4 x its id; + 1 its church bells), and the keys of all parts but the drums'.
+struct KHeld { HeldPart part; int skip = 0; bool fits = true; };
+std::map<int, KHeld> gHeld;
+struct KHeldKey { HeldNote n; int raw; };
+std::map<int, std::vector<KHeldKey>> gHeldKeys;
+// (the drum kit's own cymbals: no tiles of theirs, but their swinging is the picture's too)
+bool kitCymbal(const std::string& n) { return n == "crash-cymbal" || n == "crash-cymbal-2" || n == "ride-cymbal" || n == "ride-cymbal-2" || n == "china-cymbal" || n == "splash-cymbal"; }
 std::string gTitle, gComposer;
 bool gScore = false;
 
@@ -117,7 +127,7 @@ void keysVideoBegin(const std::string& title, const std::string& composer, bool 
   if (!gOn) return;
   std::lock_guard<std::mutex> lock(gMutex);
   gNotes.clear(), gPedal.clear(), gOpen.clear(), gReg.clear(), gSwell.clear(), gSung.clear();
-  gBass.clear(), gBassOpen.clear(), gDrums.clear(), gWinds.clear(), gStrings.clear(), gPlucked.clear(), gStruck.clear();
+  gBass.clear(), gBassOpen.clear(), gDrums.clear(), gWinds.clear(), gStrings.clear(), gPlucked.clear(), gStruck.clear(), gHeld.clear(), gHeldKeys.clear();
   gTitle = title, gComposer = composer, gScore = score;
 }
 
@@ -361,6 +371,9 @@ void keysVideoStruck(double t, int id, Ensemble& part) {
   f.t = t;
   p->struckNow(&f);
   p->takeStrikes(&f.touches);
+  // (what rings as a church bell has a tile of its own)
+  if (const auto* bells = dynamic_cast<const BellRinging*>(part.mover()))
+    f.touches.erase(std::remove_if(f.touches.begin(), f.touches.end(), [&](const StruckTouch& q) { return bells->has(k.part.shape.low + q.piece); }), f.touches.end());
   k.played = k.played || !f.touches.empty();
 }
 
@@ -386,6 +399,10 @@ void keysVideoPlucked(double t, int id, Ensemble& part) {
       s.strings = b->tuning().strings, s.frets = b->bass().frets(), s.scale = float(b->bass().spec().scale);
     } else if (auto* f = dynamic_cast<FretlessBassModel*>(&m)) {
       s.strings = f->bass().spec().strings, s.scale = float(f->bass().spec().scale), s.fretless = true;
+    } else if (s.name == "sitar") {
+      s.strings = 6, s.frets = 0, s.scale = 0.88f, s.fretless = true;  // (its frets, tied on and arched, the tile's own)
+    } else if (s.name == "shamisen") {
+      s.strings = 3, s.frets = 0, s.scale = 0.80f, s.fretless = true;
     } else {
       s.strings = 5, s.frets = 22, s.scale = 0.67f;
     }
@@ -399,8 +416,102 @@ void keysVideoPlucked(double t, int id, Ensemble& part) {
   k.played = k.played || !f.touches.empty();
 }
 
+void keysVideoHeld(double t, int id, Ensemble& part) {
+  if (!gOn) return;
+  static const bool kHeld = knob("PJ_NOTES_HELD", 1) > 0;
+  if (!kHeld) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  KHeld& h = gHeld[4 * id];
+  if (!h.fits) return;
+  if (h.part.name.empty()) {
+    if (part.wholeChoir()) h.part.name = "choir";
+    else if (part.size() > 0) h.part.name = part.model(0).instrument().name;
+    const bool bells = dynamic_cast<const BellRinging*>(part.mover()) != nullptr;
+    // (the drums' instruments on a melodic channel, a melody's on the drums': only where they belong; no handbells that stand still)
+    if (!(bells || (h.part.name != "tinkle-bell" && h.part.name != "church-bells" && heldTileFits(h.part.name)) || (id / 128 == 9 && kitCymbal(h.part.name)))) { h.fits = false; return; }
+    if (bells) h.part.name = "tinkle-bell";
+  }
+  const bool choir = h.part.name == "choir";
+  if (choir && h.skip++ % 4) return;  // (many singers, slow to move: every 21 ms)
+  HeldFrame f;
+  f.t = t;
+  if (part.mover()) f.pose = part.mover()->pose();
+  else if (part.size() > 0 && part.player(0).swaying()) f.pose = *part.player(0).swaying();
+  if (const auto* bells = dynamic_cast<const BellRinging*>(part.mover())) {
+    HeldFrame c = f;
+    for (int j = 0; j < bells->bells(); ++j) {
+      BellRinging::Seen b;
+      const bool is = bells->seen(j, &b);
+      for (int church = 0; church < 2; ++church) {
+        std::vector<float>& v = church ? c.v : f.v;
+        if (is && b.church == (church == 1)) v.insert(v.end(), {float(b.key), float(church), float(b.x), float(b.y), float(b.z), float(b.mx), float(b.my), float(b.mz), float(b.since), float(b.hard)});
+        else v.insert(v.end(), {0, float(church), 0, 0, 0, 0, 0, -1, -1, 0});
+      }
+    }
+    KHeld& bell = gHeld[4 * id + 1];
+    bell.part.name = "church-bells";
+    bell.part.frames.push_back(std::move(c));
+  } else if (choir) {
+    part.eachPlayer([&](Performer& p) {
+      const auto* s = dynamic_cast<const SingerPlayer*>(&p);
+      if (!s) return;
+      const SingerModel::Controls& q = s->singer().controls();
+      double down = 0, side = 0;
+      s->facing(&down, &side);
+      f.v.insert(f.v.end(), {float(s->singer().part()), s->projectSounding() ? 1.0f : 0.0f, float(q.lung), float(q.vowel), float(s->jawNow()), float(down), float(side)});
+    });
+  } else if (part.size() > 0) {
+    if (const auto* p = dynamic_cast<const HeldHands*>(&part.player(0))) p->heldNow(&f.v);
+  }
+  h.part.frames.push_back(std::move(f));
+}
+
+void keysVideoHeldNote(double t, int id, int raw, int key, int vel) {
+  if (!gOn) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  gHeldKeys[id].push_back({{std::max(0.0, t), -1, key, std::pow(float(std::clamp(vel, 1, 127)) / 127, 0.8f)}, raw});
+}
+
+void keysVideoHeldNoteOff(double t, int ch, int raw) {
+  if (!gOn) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  for (auto it = gHeldKeys.lower_bound(128 * ch); it != gHeldKeys.end() && it->first < 128 * (ch + 1); ++it) {
+    std::vector<KHeldKey>& k = it->second;
+    for (size_t i = k.size(), n = 0; i-- > 0 && n < 256; ++n)
+      if (k[i].raw == raw && k[i].n.off < 0) { k[i].n.off = std::max(k[i].n.t + 0.02, t); return; }
+  }
+}
+
+namespace {
+// The held instruments' parts with their strokes: those that sound at all.
+std::vector<HeldPart> heldParts() {
+  std::vector<HeldPart> all;
+  for (const auto& [at, h] : gHeld) {
+    if (!h.fits || h.part.frames.empty() || (at / 4 / 128 == 9 && kitCymbal(h.part.name))) continue;
+    HeldPart p;
+    p.name = h.part.name;
+    if (at / 4 / 128 == 9) {
+      for (const KDrum& d : gDrums)
+        if (d.inst == p.name) p.notes.push_back({d.t, d.t + 0.1, d.key, std::pow(float(d.vel) / 127, 0.8f)});
+    } else if (const auto it = gHeldKeys.find(at / 4); it != gHeldKeys.end()) {
+      for (const KHeldKey& k : it->second) p.notes.push_back(k.n);
+    }
+    bool rings = !p.notes.empty();
+    if (p.name == "church-bells" || p.name == "tinkle-bell")  // (its own bells, not the others')
+      rings = std::any_of(h.part.frames.begin(), h.part.frames.end(), [](const HeldFrame& f) { for (size_t k = 8; k < f.v.size(); k += 10) if (f.v[k] >= 0) return true; return false; });
+    if (!rings) continue;
+    std::stable_sort(p.notes.begin(), p.notes.end(), [](const HeldNote& a, const HeldNote& b) { return a.t < b.t; });
+    p.frames = h.part.frames;
+    all.push_back(std::move(p));
+  }
+  return all;
+}
+}  // namespace
+
 bool keysVideoHasNotes() {
   std::lock_guard<std::mutex> lock(gMutex);
+  for (const auto& [id, keys] : gHeldKeys)
+    if (const auto it = gHeld.find(4 * id); it != gHeld.end() && it->second.fits && !it->second.part.frames.empty() && !keys.empty()) return true;
   for (const auto& [id, k] : gStruck)
     if (k.fits && k.played) return true;
   for (const auto& [id, k] : gPlucked)
@@ -648,6 +759,7 @@ struct Scene {
   std::vector<std::shared_ptr<const StringTile>> strings;  // (among the winds' tiles)
   std::vector<std::shared_ptr<const PluckTile>> plucked;
   std::vector<std::shared_ptr<const StruckTile>> struck;
+  std::vector<std::shared_ptr<const HeldTile>> held;
   struct Square { float x0, y0, x1, y1; };
   std::vector<Square> squares;  // (a family's each, where there are several)
   bool windsAlone = false;
@@ -809,7 +921,7 @@ struct KitView {
   bool on = false, brushes = false;
   enum Type { kDrum, kSnare, kKick, kCymbal, kHat };
   struct Hit { double t; float v, hx, hy; int key; bool brush; };
-  struct Piece { int type; float cx, cy, r, w = 0, h = 0; float decay = 1; std::vector<Hit> hits; int lugs = 8; bool china = false; };
+  struct Piece { int type; float cx, cy, r, w = 0, h = 0; float decay = 1; std::vector<Hit> hits; int lugs = 8; bool china = false; std::vector<HeldFrame> sway; };
   std::vector<Piece> pieces;  // drawn in order (the kick under the toms, the cymbals over all)
   float u = 1, dx = 540, dy = 1100;  // the scale; where the drummer sits
   struct HatState { double t; int key; };
@@ -1102,6 +1214,11 @@ void drawKit(const KitView& k, Canvas& cv, bool rest, double t, const Theme& th)
       else drawDrum(cv, p, u, shell);
       continue;
     }
+    if (p.type == KitView::kCymbal && !p.sway.empty()) {  // (swinging on its stand as it does in the room: src/drummoves.h; the hall is up here)
+      const auto f = std::lower_bound(p.sway.begin(), p.sway.end(), t, [](const HeldFrame& q, double v) { return q.t < v; });
+      const LapPose& q = f == p.sway.end() ? p.sway.back().pose : f->pose;
+      tiltOn(cv, p.cx, p.cy, p.r, float(std::atan2(q.bow, -q.neck)), std::min(0.5f, 3.4f * float(std::hypot(q.bow, q.neck))));
+    }
     // (the strokes alive now)
     auto from = std::lower_bound(p.hits.begin(), p.hits.end(), t - std::max(0.6, 3.0 * p.decay), [](const KitView::Hit& h, double v) { return h.t < v; });
     if (p.type == KitView::kHat) {  // (the top cymbal: open or closed by the pedal, struck)
@@ -1158,7 +1275,7 @@ void drawKit(const KitView& k, Canvas& cv, bool rest, double t, const Theme& th)
       }
       if (p.type == KitView::kCymbal) {  // (it tilts and swings back, rings, the stick's mark where it struck)
         const float phi = std::atan2(it->hy, it->hx) + 0.9f * std::sin(2 * float(M_PI) * 2.6f * a) * std::exp(-a / 0.9f);
-        tiltOn(cv, p.cx, p.cy, p.r, phi, std::min(0.35f, 0.32f * v * std::exp(-a / (0.5f * p.decay))));
+        if (p.sway.empty()) tiltOn(cv, p.cx, p.cy, p.r, phi, std::min(0.35f, 0.32f * v * std::exp(-a / (0.5f * p.decay))));
         cv.halo(p.cx + 0.45f * p.r * std::cos(phi), p.cy + 0.45f * p.r * std::sin(phi), 0.3f * p.r, 0.3f * p.r, c8(255, 236, 190), 0.30f * v * std::exp(-a / p.decay));
         if (a < 0.16f) cv.disc(hx, hy, 2.4f * u, c8(40, 30, 20), c8(40, 30, 20), 0.65f * (1 - a / 0.16f));
         continue;
@@ -1354,6 +1471,7 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
   for (const auto& w : s.strings) w->draw(cv, t);
   for (const auto& w : s.plucked) w->draw(cv, t);
   for (const auto& w : s.struck) w->draw(cv, t);
+  for (const auto& w : s.held) w->draw(cv, t);
   if (s.windsAlone) return;
   const float line = float(L.line);
   // (the notes seen: begun before t + fall, not over before t)
@@ -1579,23 +1697,39 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     for (const auto& [id, k] : gStruck)
       if (k.fits && k.played) struck.push_back(k.part);
   }
-  // One family's square alone (to be set beside others later): PJ_NOTES_GROUP=woodwinds, brass, percussion, plucked, strings.
+  // (what is held, hung, squeezed or sung; its strokes are not the kit's, and a kit with none of its own is not drawn beside them)
+  std::vector<HeldPart> held;
+  std::map<std::string, std::vector<HeldFrame>> swaying;
+  {
+    std::lock_guard<std::mutex> lock(gMutex);
+    held = heldParts();
+    for (const auto& [at, h] : gHeld)
+      if (h.fits && kitCymbal(h.part.name)) swaying[h.part.name] = h.part.frames;
+  }
+  drums.erase(std::remove_if(drums.begin(), drums.end(), [&](const KDrum& d) { return std::any_of(held.begin(), held.end(), [&](const HeldPart& p) { return p.name == d.inst; }); }), drums.end());
+  if (!(winds.empty() && strings.empty() && plucked.empty() && struck.empty() && held.empty() && s.notes.empty() && bassNotes.empty()) &&
+      std::none_of(drums.begin(), drums.end(), [](const KDrum& d) { return d.key >= 35 && d.key <= 59 && d.key != 39 && d.key != 54 && d.key != 56 && d.key != 58; }))
+    drums.clear();
+  // One family's square alone (to be set beside others later): PJ_NOTES_GROUP=woodwinds, brass, percussion, plucked, strings, voices.
   if (const char* only = std::getenv("PJ_NOTES_GROUP"); only && *only) {
     const std::string g = only;
     auto brass = [](const WindPart& w) { return w.shape.valves != 0 || w.shape.family == "trombone"; };
     auto keep = [&](const char* name, size_t n) { return g == name && n > 0; };
     const size_t nBrass = size_t(std::count_if(winds.begin(), winds.end(), brass)), nHarp = size_t(std::count_if(struck.begin(), struck.end(), [](const StruckPart& p) { return p.shape.name == "harp"; }));
-    if (keep("woodwinds", winds.size() - nBrass) || keep("brass", nBrass) || keep("percussion", struck.size() - nHarp) || keep("plucked", plucked.size() + nHarp) || keep("strings", strings.size())) {
+    static const char* const kFamily[6] = {"woodwinds", "brass", "percussion", "plucked", "strings", "voices"};
+    const size_t nHeld = size_t(std::count_if(held.begin(), held.end(), [&](const HeldPart& p) { return g == kFamily[heldTileFamily(p.name)]; }));
+    if (nHeld > 0 || keep("woodwinds", winds.size() - nBrass) || keep("brass", nBrass) || keep("percussion", struck.size() - nHarp) || keep("plucked", plucked.size() + nHarp) || keep("strings", strings.size())) {
       winds.erase(std::remove_if(winds.begin(), winds.end(), [&](const WindPart& w) { return g != (brass(w) ? "brass" : "woodwinds"); }), winds.end());
       struck.erase(std::remove_if(struck.begin(), struck.end(), [&](const StruckPart& p) { return g != (p.shape.name == "harp" ? "plucked" : "percussion"); }), struck.end());
+      held.erase(std::remove_if(held.begin(), held.end(), [&](const HeldPart& p) { return g != kFamily[heldTileFamily(p.name)]; }), held.end());
       if (g != "plucked") plucked.clear();
       if (g != "strings") strings.clear();
       s.notes.clear(), s.sung.clear(), bassNotes.clear(), drums.clear();
     } else {
-      std::fprintf(stderr, "-out_mp4: PJ_NOTES_GROUP=%s: none here to draw (woodwinds, brass, percussion, plucked, strings); all drawn\n", only);
+      std::fprintf(stderr, "-out_mp4: PJ_NOTES_GROUP=%s: none here to draw (woodwinds, brass, percussion, plucked, strings, voices); all drawn\n", only);
     }
   }
-  const bool tiles = !winds.empty() || !strings.empty() || !plucked.empty() || !struck.empty();
+  const bool tiles = !winds.empty() || !strings.empty() || !plucked.empty() || !struck.empty() || !held.empty();
   for (const KNote& n : s.notes) s.console = s.console || (n.organDiv >= 0 && knob("PJ_NOTES_CONSOLE", 1) > 0);
   s.windsAlone = tiles && s.notes.empty() && bassNotes.empty() && drums.empty();
   if (s.notes.empty() && bassNotes.empty() && drums.empty() && !tiles) return false;
@@ -1836,6 +1970,8 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     int china = ride;
     if (any({52})) china = add(KitView::kCymbal, 388, 48, 54, 1.8f), k.pieces.back().china = true;
     const int splash = any({55}) ? add(KitView::kCymbal, -92, 24, 34, 1.0f) : crash;
+    for (const auto& [piece, name] : std::initializer_list<std::pair<int, const char*>>{{splash, "splash-cymbal"}, {china, "china-cymbal"}, {crash2, "crash-cymbal-2"}, {crash, "crash-cymbal"}, {ride, any({51, 53}) ? "ride-cymbal" : "ride-cymbal-2"}})
+      if (const auto it = swaying.find(name); it != swaying.end()) k.pieces[size_t(piece)].sway = it->second;
     {
       float bx0 = 1e9f, bx1 = -1e9f, by0 = 1e9f, by1 = -1e9f;
       for (const KitView::Piece& p : k.pieces) {
@@ -2097,7 +2233,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     std::stable_sort(strings.begin(), strings.end(), [&](const StringPart& a, const StringPart& b) { return high(a) < high(b); });
     // Each family a square: the woodwinds, the brass, the percussion, the plucked strings, the bowed ones.
     struct Item { float aspect; std::string label; std::function<void(float, float, float, float)> make; };
-    std::vector<Item> family[5];
+    std::vector<Item> family[6];
     const Theme& paper = *s.th;
     for (WindPart& w : winds) {
       const std::string& f = w.shape.family;
@@ -2112,9 +2248,14 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       family[3].push_back({PluckTile::aspect(), windLabel(p.shape.name), [&](float x, float y, float tw, float th) { s.plucked.push_back(std::make_shared<const PluckTile>(std::move(p), x, y, tw, th, paper)); }});
     for (StringPart& p : strings)
       family[4].push_back({StringTile::aspect(p.shape.name), StringTile::label(p.shape.name) + (p.shape.section && p.shape.name == "contrabass" ? "es" : p.shape.section ? "s" : ""), [&](float x, float y, float tw, float th) { s.strings.push_back(std::make_shared<const StringTile>(std::move(p), x, y, tw, th, paper)); }});
+    for (HeldPart& p : held) {
+      const float shape = heldTileAspect(p);
+      const std::string label = windLabel(heldTileLabel(p));
+      family[heldTileFamily(p.name)].push_back({shape, label, [&](float x, float y, float tw, float th) { s.held.push_back(makeHeldTile(std::move(p), x, y, tw, th)); }});
+    }
     constexpr size_t kMost = 12;
     std::vector<int> shown;
-    for (int g = 0; g < 5; ++g) {
+    for (int g = 0; g < 6; ++g) {
       if (family[g].size() > kMost) {
         std::fprintf(stderr, "-out_mp4: %zu parts in one square, the first %zu drawn\n", family[g].size(), kMost);
         family[g].erase(family[g].begin() + long(kMost), family[g].end());
@@ -2227,6 +2368,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     for (const auto& w : s.strings) w->drawStill(bg);
     for (const auto& w : s.plucked) w->drawStill(bg);
     for (const auto& w : s.struck) w->drawStill(bg);
+    for (const auto& w : s.held) w->drawStill(bg);
     s.background = std::move(bg.data());
   }
   // The title card and the watermark (their own .ass beside the words; a plain name in the temporary folder).
@@ -2272,8 +2414,8 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       char end[32];
       std::snprintf(end, sizeof end, "%d:%02d:%02d.%02d", ms / 360000, ms / 6000 % 60, ms / 100 % 60, ms % 100);
       // (one woodwind alone: the card at its left, where the bassoon's lungs leave the paper free)
-      const int cardX = s.windsAlone && s.winds.size() + s.strings.size() + 2 * s.plucked.size() + 2 * s.struck.size() == 1 ? 300 : int(0.5f * (L.left + L.right));
-      const char* const margins = s.windsAlone && s.winds.size() + s.strings.size() + 2 * s.plucked.size() + 2 * s.struck.size() == 1 ? "0,540,0" : "0,0,0";
+      const int cardX = s.windsAlone && s.winds.size() + s.strings.size() + 2 * s.plucked.size() + 2 * s.struck.size() + 2 * s.held.size() == 1 ? 300 : int(0.5f * (L.left + L.right));
+      const char* const margins = s.windsAlone && s.winds.size() + s.strings.size() + 2 * s.plucked.size() + 2 * s.struck.size() + 2 * s.held.size() == 1 ? "0,540,0" : "0,0,0";
       const std::string fx = "\\fad(900,1600)\\1c" + col + "\\3c" + shade + "\\bord1.2\\blur2\\3a&HB0&";
       int y = s.console ? s.bandBottom + 40 : 66;
       const std::string t = card && titleWorthShowing(title, score) ? assText(title) : "";
@@ -2336,8 +2478,8 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   static const bool kFastStart = knob("PJ_MP4_FASTSTART", 0) > 0;
   const char* movflags = kFastStart ? "+faststart" : "frag_keyframe+empty_moov+default_base_moof";
   const char* fragDur = kFastStart ? "0" : "2000000";
-  const char* const held = std::getenv("PJ_THREADS");
-  const std::string coders = held && std::atoi(held) > 0 ? std::to_string(std::atoi(held)) : "0";  // (0: as many as it likes)
+  const char* const asked = std::getenv("PJ_THREADS");
+  const std::string coders = asked && std::atoi(asked) > 0 ? std::to_string(std::atoi(asked)) : "0";  // (0: as many as it likes)
   const char* args[] = {"ffmpeg", "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
                         "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", size.c_str(), "-framerate", rate.c_str(), "-i", "pipe:0",
                         "-i", wav.c_str(), "-vf", vf.c_str(),
@@ -2371,6 +2513,11 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     std::string names;
     for (const auto& w : s.struck) names += (names.empty() ? "" : ", ") + w->name();
     std::fprintf(stderr, "-out_mp4: the percussion and the harp: %s\n", names.c_str());
+  }
+  if (!s.held.empty()) {
+    std::string names;
+    for (const auto& w : s.held) names += (names.empty() ? "" : ", ") + w->name();
+    std::fprintf(stderr, "-out_mp4: held, hung, squeezed or sung: %s\n", names.c_str());
   }
   if (!s.plucked.empty()) {
     std::string names;

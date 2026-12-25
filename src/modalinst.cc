@@ -1595,6 +1595,7 @@ static double pluckSlip(double amp) {
 // way it moves (the thumb's the lower, away; the others' the higher), taking from it, if it rang
 // with its key let go, as a re-pluck takes. PJ_KOTO_FINGERS=0: one stroke for all (the index's place, as before).
 void ModalPlayer::kotoStroke(int si, int vib, int finger, double amp, int key) {
+  ++kotoStruck_, kotoStruckOn_ = si, kotoStruckBy_ = finger;  // (-out_mp4)
   static const bool kOn = knob("PJ_KOTO_FINGERS", 1) != 0;
   static const double kRest = std::clamp(knob("PJ_KOTO_REST", 0.6), 0.0, 1.0), kRepluck = std::clamp(knob("PJ_KOTO_REPLUCK", 0.6), 0.0, 1.0);
   struct F { double x, w, angle, rise, hold, slip, force; };
@@ -2082,8 +2083,39 @@ int ModalPlayer::pickString(int midi) const {
   return best;
 }
 
-// (-out_mp4: the banjo's strings, the short fifth first)
+// (-out_mp4: the koto's strings, HeldHands)
+bool ModalPlayer::heldNow(std::vector<float>* v) const {
+  if (m_.type() != ModalModel::kKoto) return false;
+  v->clear();
+  for (int s = 0; s < 13; ++s) {
+    const int vib = m_.strings[size_t(s)].vib;
+    const double ratio = kotoRatio_[vib] > 0 ? kotoRatio_[vib] : 1;
+    v->push_back(keyOf_[vib] >= 0 ? float(std::max(0.0, 12 * std::log2(ratio) + lastCents_[vib] / 100)) : 0.0f);
+    v->push_back(float(std::sqrt(std::max(0.0, s_.energy(vib)))));
+    v->push_back(float(kotoOpen_[s]));
+  }
+  v->insert(v->end(), {float(kotoStruck_), float(kotoStruckOn_), float(kotoStruckBy_)});
+  return true;
+}
+
+// The string of the picture (from the player's lowest) for the model's: the sitar's played strings alone, its main one the last.
+static int sitarShown(int si) { static const int kAt[6] = {5, 4, 2, 3, 0, 1}; return si < 6 ? kAt[si] : -1; }
+
+// (-out_mp4: the banjo's strings, the short fifth first; the sitar's; the shamisen's)
 void ModalPlayer::handsNow(PluckFrame* f) const {
+  if (m_.type() == ModalModel::kSitar || m_.type() == ModalModel::kShamisen) {
+    const bool sitar = m_.type() == ModalModel::kSitar;
+    for (int s = 0; s < std::min(sitar ? 6 : 3, int(m_.strings.size())); ++s) {
+      const ModalModel::Str& st = m_.strings[size_t(s)];
+      const int at = sitar ? sitarShown(s) : s;
+      f->fret[at] = st.fStop > 0 ? float(std::max(0.0, 12 * std::log2(st.fStop / st.f0))) : 0.0f;
+      f->down[at] = f->fret[at] > 0.3f && keyOf_[st.vib] >= 0;
+      // (pulled aside, the sitar's meend: what it sounds over the fret it is on)
+      if (sitar && f->down[at] && st.fStop > 0) f->bend[at] = float(std::max(0.0, 1200 * std::log2(hz(keyOf_[st.vib]) / st.fStop) + lastCents_[st.vib]));
+      f->swing[at] = float(std::sqrt(std::max(0.0, s_.energy(st.vib))) / std::max(20.0, st.fStop > 0 ? st.fStop : st.f0));
+    }
+    return;
+  }
   if (m_.type() != ModalModel::kBanjo) return;
   for (int s = 0; s < std::min(5, int(m_.strings.size())); ++s) {
     const ModalModel::Str& st = m_.strings[size_t(s)];
@@ -2449,6 +2481,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
         else if (up) s_.pluck(vib, 0.75 * F, rise, 0.001, slip, M_PI - angle);
         else s_.pluck(vib, F, rise, 0.001, slip, angle);
         if (t == ModalModel::kBanjo) plucked(si, PluckTouch::kFingers);  // (-out_mp4)
+        else plucked(t == ModalModel::kSitar ? sitarShown(si) : si, PluckTouch::kPick, up ? -1 : 1);
         const double prevStroke = strokeAt_;
         strokeAt_ = clock_;
         strokeVel_ = velocity;
