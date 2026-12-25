@@ -2142,7 +2142,7 @@ new [O]: a before and after renders the commit before.
      (`PJ_REG_PITCH_SPEED`), so the leap has no glide; the pitch's overshoot is the folds' own.
      **The yodel** is on where it is recognised: by the syllables (three quarters of them a yodel's, with two
      kinds of the core ones: hol, jo, di, ri, ho, djo, lü ...; both open and closed vowels), by the piece's
-     name (Jodel, Jodler, yodel, Juchzer, Juuz, Zäuerli), or `PJ_SINGER_YODEL=1` (0: never). The syllables are
+     name (Jodel, Jodler, yodel, Juchzer, Juuz, Zäuerli; its title, names and file, not the folders it is in), or `PJ_SINGER_YODEL=1` (0: never). The syllables are
      then read the German way. Each note's mechanism: its key against the voice's flip place (a key under the
      zone's middle for a man, three for a woman), the vowel (i, ü, u: 2.5 keys towards falsetto; a, o: 2.5
      towards chest), a leap of a fourth or more (2 keys its way), a step keeping the mechanism it is in (1.5).

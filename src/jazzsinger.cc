@@ -1499,7 +1499,7 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
     std::vector<std::string> text(note_.size());
     for (size_t i = 0; i < note_.size() && i < syllOf_.size() && i < newSyl_.size(); ++i)
       if (newSyl_[i] && syllOf_[i] >= 0 && size_t(syllOf_[i]) < lyr_.size()) text[i] = lyr_[size_t(syllOf_[i])].text;
-    reg_ = registerPlan(&note_, ph, text, about_, style_ != kAuto && styleRow().classicalSchool,
+    reg_ = registerPlan(&note_, ph, text, name_, style_ != kAuto && styleRow().classicalSchool,
                         RegisterVoice{kVoices[voice_].name, kVoices[voice_].kneeHz, kVoices[voice_].knee2Hz, kVoices[voice_].woman, ensemble_ >= 3,
                                       style_ != kAuto ? styleRow().registers : -1, style_ != kAuto ? styleRow().regManTop : 0.4f,
                                       style_ != kAuto ? styleRow().regZoneKeys : 0.0f, style_ != kAuto ? styleRow().regHeadSq : 1.0f,
@@ -2339,7 +2339,7 @@ int JazzSinger::practiseDynamics(const char* outPath) {
         js.forcePress_ = ladder[k];
         js.forceAdduct_ = float(probeAdduct), js.forceOpen_ = float(probeOpen);
         if (kPractiseMix) {
-          js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.about_, true,
+          js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.name_, true,
                                  RegisterVoice{v.name, v.kneeHz, v.knee2Hz, v.woman, false, js.styleRow().registers, js.styleRow().regManTop,
                                                js.styleRow().regZoneKeys, js.styleRow().regHeadSq, 0, std::string()}, js.salt_);
           js.practiseLoss_ = true;
@@ -2614,7 +2614,7 @@ int JazzSinger::practiseVowels(const char* outPath) {
         // fundamental, came 4 dB over its neighbours in Après un rêve; PJ_SINGER_VOWELS_MIX=0: as before)
         static const bool kMix = knobD("PJ_SINGER_VOWELS_MIX", 1) > 0;
         if (kMix)
-          js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.about_, true,
+          js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.name_, true,
                                  RegisterVoice{v.name, v.kneeHz, v.knee2Hz, v.woman, false, js.styleRow().registers, js.styleRow().regManTop,
                                                js.styleRow().regZoneKeys, js.styleRow().regHeadSq, 0, std::string()}, js.salt_);
         std::vector<double> vowelMs(1, 1600.0), restMs(1, 0.0), at, first;
@@ -2742,7 +2742,7 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
     static const bool kMix = knobD("PJ_SINGER_INTONE_MIX", 1) > 0;
     if (kMix) {
       const VoiceType& vt = kVoices[vi];
-      js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.about_, true,
+      js.reg_ = registerPlan(&js.note_, {{0, 1}}, {std::string()}, js.name_, true,
                              RegisterVoice{vt.name, vt.kneeHz, vt.knee2Hz, vt.woman, false, js.styleRow().registers, js.styleRow().regManTop,
                                            js.styleRow().regZoneKeys, js.styleRow().regHeadSq, 0, std::string()}, js.salt_);
     }
@@ -3163,7 +3163,7 @@ void JazzSinger::plan(Style style) {
     if (voice_ < 0) {
       std::vector<std::string> words;
       for (const SungNote& s : note_) words.push_back(s.lyric);
-      yodel = yodelPiece(about_, words);
+      yodel = yodelPiece(name_, words);
     }
     for (int vi = 0; vi < kNVoices; ++vi) {
       if (voice_ >= 0 && vi != voice_) continue;

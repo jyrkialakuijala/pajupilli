@@ -120,7 +120,8 @@ const struct SingerDelivery& deliveryRow(int delivery);  // (its row: src/singer
 
 // The plan for a singer's part, or nothing when the registers are off and the part is no yodel. notes: the part's
 // notes (a yodel's natural scale moves their cents); phrases: each phrase's first note and count; text: each
-// note's syllable as written (empty: none, or a melisma going on); about: the piece's title and names; classical:
+// note's syllable as written (empty: none, or a melisma going on); about: the piece's title, names and
+// file name, without its folders; classical:
 // the singing style is a classical one (Baroque, Classical, Romantic). Says what it chose on stderr.
 std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, const std::vector<std::pair<int, int>>& phrases,
                                                  const std::vector<std::string>& text, const std::string& about, bool classical,
@@ -150,7 +151,7 @@ float registerPitchSpeed();
 
 // Whether the words are a yodel's syllables (jo, ho, hol, di, ri, li, lü, ü ...), and why.
 bool yodelSyllables(const std::vector<std::string>& text, std::string* why);
-// Whether the piece is a yodel by its name (about: the title and names) or its syllables, as registerPlan finds it
+// Whether the piece is a yodel by its name (about: as registerPlan's) or its syllables, as registerPlan finds it
 // (PJ_SINGER_YODEL 1: always, 0: never).
 bool yodelPiece(const std::string& about, const std::vector<std::string>& text);
 

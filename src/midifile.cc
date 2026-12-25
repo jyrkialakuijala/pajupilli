@@ -11766,7 +11766,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (lo.find(std::string(" ") + w + " ") != std::string::npos) { singStyle = JazzSinger::kOpera; break; }
         }
       }
-      p.singer->setAbout(aboutStr);  // (a Latin American manner by the piece's name: src/sing_latam.h)
+      // (a Latin American manner by the piece's name: src/sing_latam.h; a yodel by it without the folders, where a
+      // collection's "yodel" would make one of every song in it)
+      p.singer->setAbout(aboutStr, path.substr(path.rfind('/') + 1) + " " + song.title + " " + song.names);
       // (how many lead singers the piece has, for a gospel choir's lead and response: src/sing_soul.h)
       soulSingers() = int(std::count_if(parts.begin(), parts.end(), [](const auto& q) { return q.first / 128 != 9 && std::strcmp(q.second.inst->name, "voice-lead") == 0; }));
       p.singer->setManner(africanChoirManner(id, &notes));  // (its share of an African choir's manner: src/sing_african.h)

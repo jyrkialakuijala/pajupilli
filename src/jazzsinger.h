@@ -236,9 +236,10 @@ class JazzSinger {
   void setBassPlace(bool bassPart, bool soloAbove) { bassPart_ = bassPart; soloAbove_ = soloAbove; }
   // How many lead singers sing the piece: one of three or more is a choir's singer, not a soloist (its vibrato).
   void setEnsemble(int singers) { ensemble_ = singers; }
-  // What the piece is called (its title, names and file name; before setScore): a Latin American manner is
+  // What the piece is called (its title, names and file's path; before setScore): a Latin American manner is
   // recognised by it and the words' language (src/sing_latam.h). latam(): the manner chosen (after setScore).
-  void setAbout(const std::string& about) { about_ = about; }
+  // name: the same without the path's folders, for what a folder's name must not decide (a yodel).
+  void setAbout(const std::string& about, const std::string& name) { about_ = about; name_ = name; }
   const LatamPlan& latam() const { return latam_; }
   bool singsBass() const { return bassSyl_; }
   // Which singer of the rendering this is (before setScore; 0: the first, or the only one): the choices drawn by
@@ -518,7 +519,7 @@ class JazzSinger {
   mutable std::vector<double> sungLen_;  // take(): how long each note's word sounded in the sound it returned, from its vowel's beginning (s; -1: not known)
   int ensemble_ = 1;
   std::shared_ptr<class HindPlan> hind_;  // (a raga's gestures, src/sing_hindustani.h; null: none)
-  std::string about_;  // (setAbout)
+  std::string about_, name_;  // (setAbout)
   std::shared_ptr<const struct RussianManner> russian_;  // (Russian or Church Slavonic words in the Orthodox choir's or the romance's manner, src/sing_russian.h; null: none)
   std::shared_ptr<class JapanManner> japan_;  // (Japanese words in the min'yÅ or enka manner, src/sing_japan.h; none: as before)
   LatamPlan latam_;    // (a Latin American manner, src/sing_latam.h; kind kNone: the default)

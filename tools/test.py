@@ -12337,7 +12337,8 @@ def registers_yodel():
     folds' closed share of the cycle (PUHUJA_STRING_TRACE's area) follows the mechanism (a tenor's A4 in falsetto
     hardly closes) and the level (a baritone's D3 closes for longer at fortissimo than at pianissimo); a part of
     yodel syllables is recognised, read the German way, and its notes sung thick or thin by pitch and vowel with
-    flips between; PJ_SINGER_YODEL=0 and other words leave the singer as it was (no plan, no log line)."""
+    flips between; PJ_SINGER_YODEL=0 and other words leave the singer as it was (no plan, no log line). The file's
+    name makes a yodel, its folder's does not."""
     def score(part, notes, tempo=60, clef='F', line=4):
         xs = ''
         for key, text, dur, dyn in notes:
@@ -12363,16 +12364,18 @@ def registers_yodel():
     with tempfile.TemporaryDirectory() as d:
         def sing(name, part, notes, env, tempo=60):
             path = os.path.join(d, name + '.musicxml')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             open(path, 'w', encoding='utf-8').write(score(part, notes, tempo))
             e = {'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PUHUJA_STRING_TRACE': os.path.join(d, name + '.str'), **env}
             return run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env=e), os.path.join(d, name + '.str')
         jobs = {'plain': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la'}), 'falsetto': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': 'falsetto'}),
                 'pp': ('Baritone', [(50, 'la', 8, 'pp')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1'}), 'ff': ('Baritone', [(50, 'la', 8, 'ff')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1'}),
-                'tune': ('Tenor', yodel, {'PJ_REG_LOG': '1'}), 'tune_off': ('Tenor', yodel, {'PJ_SINGER_YODEL': '0'}), 'lied': ('Tenor', lied, {})}
+                'tune': ('Tenor', yodel, {'PJ_REG_LOG': '1'}), 'tune_off': ('Tenor', yodel, {'PJ_SINGER_YODEL': '0'}), 'lied': ('Tenor', lied, {}),
+                'yodel songs/lied': ('Tenor', lied, {}), 'lied_jodler': ('Tenor', lied, {})}
         out = {}
         def work(name):
             part, notes, env = jobs[name]
-            out[name] = sing(name, part, notes, env, 150 if name.startswith('tune') or name == 'lied' else 60)
+            out[name] = sing(name, part, notes, env, 150 if name.startswith('tune') or 'lied' in name else 60)
         threads = [threading.Thread(target=work, args=(n,)) for n in jobs]
         for t in threads: t.start()
         for t in threads: t.join()
@@ -12397,6 +12400,10 @@ def registers_yodel():
     check('yodel: PJ_SINGER_YODEL=0, and a Lied\'s words: no yodel\'s register plan',
           r0.returncode == 0 and noYodel(r0.stderr) and rl.returncode == 0 and noYodel(rl.stderr) and 'in its words, German' in rl.stderr,
           (re.search(r'in its words, \w+', rl.stderr) or re.search(r'$', '')).group(0))
+    rd, rn = out['yodel songs/lied'][0], out['lied_jodler'][0]
+    check('yodel: the file\'s name ("lied_jodler") makes one, its folder\'s ("yodel songs") does not',
+          rd.returncode == 0 and noYodel(rd.stderr) and rn.returncode == 0 and 'a yodel, by the piece\'s name' in rn.stderr,
+          (re.search(r'\(registers:[^\n]*', rd.stderr) or re.search(r'$', '')).group(0)[:160])
 
 def soul_manner():
     """The blues, gospel and soul manner of the lead singer (src/sing_soul.h; 2026-12-08): a twelve-bar blues with
