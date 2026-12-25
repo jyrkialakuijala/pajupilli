@@ -4008,7 +4008,8 @@ through its rotary speaker (`src/tonewheel.cc`, `src/rotary.cc`, `src/tonewheelp
   - damped at 1.8 (`PJ_ROTARY_ZETA`): it eases in and barely passes its speed.
 
   The horn, lighter on its own motor, reacts faster: it reaches its fast speed in ~0.9 s and its
-  slow one in ~1 s; the drum takes ~2.8 and ~3.1 s. The speeds are 0.8/6.7 Hz (horn) and the drum
+  slow one in ~1 s; the drum takes ~4 s up and
+  coasts down for ~8 s (`PJ_ROTARY_DRUMCOAST`, 2: twice what it was before 2026-12-25; 1: ~4 s). The speeds are 0.8/6.7 Hz (horn) and the drum
   1.6 × slower, 0.5/4.2 Hz (`PJ_ROTARY_RATIO`; the published 122 measurements give ~1.17 ×,
   0.67/5.7 Hz: `PJ_ROTARY_RATIO=1.17`), each cabinet ±3 %. The two rotors turn opposite ways, the
   horn counter-clockwise seen from above, the drum clockwise, so their Doppler swings and beams
@@ -4025,6 +4026,10 @@ through its rotary speaker (`src/tonewheel.cc`, `src/rotary.cc`, `src/tonewheelp
     is 1.6 % from 5/4, 1.307 2.0 % from 4/3, 1.418 1.2 % from 7/5), the closest misses
     0.6-0.9 % from 8/7, 10/7, 11/9, 13/10, 12/11; scaled to centre on the usual speeds (the
     cross ratios unchanged) (`PJ_ROTARY_SPEEDS`);
+  - its drum's own time to run down (centre × 0.97, left × 1.18, right × 0.86, back × 1.06: the
+    bearing's friction and the belt's drag) and, less apart, to run up (× 1.03, 0.96, 1.05, 0.98:
+    the motor), so that the drums do not change speed side by side (`PJ_ROTARY_DRUMRUN` scales the
+    differences, 0: alike);
   - its manuals, its place and its speed (`PJ_ROTARY_MIX`, shares of upper, lower, pedals):
     | rotary speaker | place | upper | lower | pedals | speed |
     |---|---|---|---|---|---|

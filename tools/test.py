@@ -8125,6 +8125,33 @@ def tonewheel():
         same_.append(open(wav, 'rb').read())
         os.remove(wav)
     check('tonewheel: four Rotaries by default', same_[0] == same_[1] != same_[2])
+    # (each drum its own time to run down, and to run up with less between them: the owner, 2026-12-25; the time to 95 % of the change
+    # over what its speed alone would give, the four with the differences scaled to 0)
+    import struct
+    vlq_ = lambda n: bytes([0x80 | n >> 7, n & 0x7f]) if n > 127 else bytes([n])
+    trk_ = b'\x00\xc0\x10\x00\xb0\x01\x7f\x00\x90\x30\x50' + vlq_(7680) + b'\xb0\x01\x00' + vlq_(12480) + b'\x80\x30\x00\x00\xff\x2f\x00'
+    mid_ = wav + '.mid'
+    open(mid_, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk_)) + trk_)
+    took_ = {}
+    for run_ in ('1', '0'):
+        r_ = run(['-play', mid_, '-room', 'dry', '-o', wav], env={'PJ_ROTARY_LOG': '1', 'PJ_ROTARY_LOG2': '1', 'PJ_ROTARY_DRUMRUN': run_, 'PJ_TONEWHEEL_FASTSHARE': '0'})
+        os.remove(wav)
+        first_, rest_ = ([list(map(float, l_[l_.index(tag_):].split()[2::2])) for l_ in r_.stderr.splitlines() if tag_ in l_] for tag_ in ('rotary t ', 'rotary2 t '))
+        rest_.sort(key=lambda q_: q_[0])  # (the left, the right, the back at each time)
+        took_[run_] = []
+        for rows_ in (first_, rest_[0::3], rest_[1::3], rest_[2::3]):
+            t_, w_ = np.array([q_[0] for q_ in rows_]), np.array([q_[2] for q_ in rows_])
+            lo_, hi_ = w_[0], np.median(w_[(t_ > 7) & (t_ < 7.9)])
+            up_ = t_[np.argmax(w_ > lo_ + 0.95 * (hi_ - lo_))]
+            after_ = t_ > 8.5
+            took_[run_].append((up_, t_[after_][np.argmax(w_[after_] < lo_ + 0.05 * (hi_ - lo_))] - 8))
+    os.remove(mid_)
+    downs_ = [q_[1] for q_ in took_['1']]
+    check('tonewheel: the drums coast down for 6 to 11 s (the owner: "twice longer")', 6 < min(downs_) and max(downs_) < 11, ' '.join(f'{q_:.1f}' for q_ in downs_) + ' s')
+    more_ = np.array(took_['1']) / np.array(took_['0'])
+    spread_ = more_.max(0) / more_.min(0)
+    check('tonewheel: each drum its own time to run down, less apart up', 1.15 < spread_[1] < 1.6 and 1.02 < spread_[0] < 1.2 and spread_[0] < spread_[1],
+          'up ' + ' '.join(f'{q_[0]:.1f}' for q_ in took_['1']) + ' s, down ' + ' '.join(f'{q_[1]:.1f}' for q_ in took_['1']) + f' s; x{spread_[0]:.2f} and x{spread_[1]:.2f} apart beyond their speeds')
     # Each Rotary its own mix of the manuals: the upper mostly in the centre one, the lower in the
     # left and right, the pedals in the one behind (three tracks: upper 0-2 s, lower 3-5 s, pedals
     # 6-8 s; each cabinet's input level logged).
@@ -8535,7 +8562,7 @@ def tonewheel():
     check('tonewheel: the lower comping over the pedals on 008880080 (the percussion\'s stand-in), the left hand\'s bass not',
           a_[1] and shape(a_[0]) == '00xxx00x0' and not b_[1], f'{a_[0]} / {b_[0]}')
     # The rotors' slow PI speed control: slow to fast at 1 s, back at 6 s (CC82): the horn up in
-    # ~1 s, the drum in ~4 s, both down again, neither far past its speed.
+    # ~1 s, the drum in ~4 s, both down again (the drum coasting twice as long as before 2026-12-25, the owner's), neither far past its speed.
     ev_ = [(0, [0xC0, 16]), (0, [0xB0, 82, 60]), (0, [0x90, 72, 100]), (1920, [0xB0, 82, 127]), (9600, [0xB0, 82, 60]),
            (9600, [0x80, 72, 0])]
     trk_ = b''.join(vlq(d) + bytes(e_) for d, e_ in ev_) + b'\x00\xff\x2f\x00'
@@ -8554,8 +8581,8 @@ def tonewheel():
     hd, dd = first(1, 6.0, lambda v: v < 1.2), first(2, 6.0, lambda v: v < 0.7)
     hmax = max(r__[1] for r__ in rows if 1 < r__[0] < 6)
     hmin = min(r__[1] for r__ in rows if r__[0] > 6)
-    check('tonewheel: the Rotary\'s rotors by a slow PI control (the horn ~1 s, the drum ~4 s, little overshoot)',
-          0.5 < hu < 1.5 and 2.5 < du < 6 and 0.5 < hd < 2 and 2.5 < dd < 7 and hmax < 7.2 and hmin > 0.4,
+    check('tonewheel: the Rotary\'s rotors by a slow PI control (the horn ~1 s, the drum ~4 s up and ~8 s down, little overshoot)',
+          0.5 < hu < 1.5 and 2.5 < du < 6 and 0.5 < hd < 2 and 5 < dd < 14 and hmax < 7.2 and hmin > 0.4,
           f'up: horn {hu:.1f} s, drum {du:.1f} s; down: horn {hd:.1f} s, drum {dd:.1f} s; horn {hmin:.2f}..{hmax:.2f} Hz')
     # A nudge of the slow Rotary in the middle of a long held note (a 4 s D5 at 2..6 s): the horn
     # swells a little faster around its middle, then slow again.

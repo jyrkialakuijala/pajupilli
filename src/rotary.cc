@@ -224,14 +224,15 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     // coasting, gentler (2 and 0.7); the brake firmer. Damped at 1.8 (PJ_ROTARY_ZETA): it eases
     // in and settles, barely past its speed (a PI on a mass undershoots more than its damping
     // says: at 0.85 the horn dipped to 0 on its way down to its slow speed). The horn reaches
-    // its fast speed in ~1 s, the drum in ~4-5 s.
+    // its fast speed in ~1 s, the drum in ~4-5 s; the drum coasts down in ~7-10.
     static const double zeta = knob("PJ_ROTARY_ZETA", 1.8);
-    auto rotor = [this, zeta = zeta](double& w, double& integ, double target, double wn, double wnDown, double maxAcc) {
+    auto rotor = [this, zeta = zeta](double& w, double& integ, double target, double wn, double wnDown, double maxAcc, double down, double upward) {
       const bool up = target > w;
-      const double n = up ? wn : wnDown;
+      const double run = up ? upward : down;  // (its own time x this: the same curve, longer or shorter)
+      const double n = (up ? wn : wnDown) / run;
       const double e = target - w, kp = 2 * zeta * n, ki = n * n;
       double a = kp * e + ki * (integ + e * dt_);
-      const double lim = brake_ && !up ? 2 * maxAcc : maxAcc;
+      const double lim = (brake_ && !up ? 2 * maxAcc : maxAcc) / run;
       const bool limited = std::fabs(a) > lim;
       a = std::clamp(a, -lim, lim);
       if (!limited) integ += e * dt_;
@@ -240,8 +241,11 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     static const double hWn = knob("PJ_ROTARY_HORNWN", 3.0), hWnDown = knob("PJ_ROTARY_HORNWNDOWN", 2.0);
     static const double dWn = knob("PJ_ROTARY_DRUMWN", 0.8), dWnDown = knob("PJ_ROTARY_DRUMWNDOWN", 0.7);
     static const double hAcc = knob("PJ_ROTARY_HORNACC", 6), dAcc = knob("PJ_ROTARY_DRUMACC", 1.2);
-    rotor(hornW_, hornI_, hT, hWn, hWnDown, hAcc * accH_);
-    rotor(drumW_, drumI_, dT, dWn, dWnDown, dAcc * accD_);
+    // (the drum coasts down for twice as long as it did: the owner, 2026-12-25, "they should keep rotating twice longer"; the brake
+    // stops it as before)
+    static const double kCoast = std::clamp(double(knob("PJ_ROTARY_DRUMCOAST", 2)), 0.1, 10.0);
+    rotor(hornW_, hornI_, hT, hWn, hWnDown, hAcc * accH_, 1, 1);
+    rotor(drumW_, drumI_, dT, dWn, dWnDown, dAcc * accD_, runDown_ * (brake_ ? 1.0 : kCoast), runUp_);
     static const bool kLog = std::getenv("PJ_ROTARY_LOG") != nullptr;
     if (kLog && log_ && std::fmod(t_, 0.1) < dt_) say(stderr, "rotary t %.2f horn %.3f drum %.3f\n", t_, hornW_, drumW_);
     static const bool kLog2 = std::getenv("PJ_ROTARY_LOG2") != nullptr;  // (the second cabinet's)

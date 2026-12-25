@@ -436,6 +436,12 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
       }
     }
     if (kCount == 1) speed[0] = 1;
+    // Each drum its own time to run down, and with less between them to run up (the owner, 2026-12-25: "how long it takes for each drum
+    // to rotate down could be slightly different (also how long it takes to speed up the rotations, but less variation there)"): down
+    // it is the bearing's friction and the belt's drag, no two alike; up the motor. x the usual time, about 1 on average, in another
+    // order than their speeds, so that they do not come down side by side. PJ_ROTARY_DRUMRUN scales it (0: alike).
+    static const double kRun = std::clamp(double(knob("PJ_ROTARY_DRUMRUN", 1)), 0.0, 4.0);
+    static const double kDown[4] = {0.97, 1.18, 0.86, 1.06}, kUp[4] = {1.03, 0.96, 1.05, 0.98};
     // (x toward the listener, y to the left, m; the facing, degrees)
     const double place[4][3] = {{0, 0, 0}, {0.3, 2.0, 25}, {0.3, -2.0, -25}, {-5.0, 0.3, 10}};
     // Which manuals each plays (upper, lower, pedals): the centre's the upper (75 %, the others
@@ -458,6 +464,7 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
       cab_[c].les.setup(fs, streamSeed(Stream::kRotaryOrganFlaws, serial, 0, uint32_t(c)), streamSeed(Stream::kRotaryOrganParts, serial, 0, uint32_t(c)),
                         kCount > 1 ? kSpread : 0.0, c == 0, speed[c], 1.20, 1.17);
       if (kCount > 1) {
+        cab_[c].les.drumRun(std::pow(kDown[c], kRun), std::pow(kUp[c], kRun));
         cab_[c].x = place[c][0];
         cab_[c].y = place[c][1];
         cab_[c].rot = place[c][2] * M_PI / 180;

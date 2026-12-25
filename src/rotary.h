@@ -5,7 +5,7 @@
 //   - The amp: the driver and the push-pull pair as a soft, slightly asymmetric clip whose drive
 //     follows the organ's expression; its supply sags under a loud passage.
 //   - The rotors: each speeds up and slows down by its own inertia (the horn ~0.5 s up, 0.8 s
-//     down; the drum ~3.5 s up, 2.5 s down), so a speed change is a gesture, the drum lagging.
+//     down; the drum ~4 s up, ~8 s down), so a speed change is a gesture, the drum lagging.
 //   - The horn: one mouth on a 0.17 m arm. To each microphone its direct path and two wall
 //     reflections (image sources turning with it), each a delay line read at the moving distance
 //     (the Doppler) and weighted by the mouth's directivity in three bands (the highs beam), plus
@@ -35,6 +35,8 @@ class Rotary {
   // microphones and running noise; its parts' spread.
   void setup(double fs, uint64_t flaws, uint64_t parts, double spread = 0, bool log = true, double speed = 1, double ratioSlow = 0,
              double ratioFast = 0);
+  // The drum's own time to run down and to run up, x the usual (its bearing's friction and its belt; its motor's pull).
+  void drumRun(double down, double up) { runDown_ = down, runUp_ = up; }
   // (it is built and drawn at its first sample, process)
   // Other seeds, its other arguments as they were (the voice's instance, known after the model is
   // built: src/voice.h seed). Before the first sample.
@@ -85,6 +87,7 @@ class Rotary {
     }
   };
   double fs_ = 48000, dt_ = 1 / 48000.0;
+  double runDown_ = 1, runUp_ = 1;  // (drumRun)
   double spread_ = 0, speed_ = 1, ratioSlow_ = 0, ratioFast_ = 0;  // (setup's, for build)
   uint64_t flaws_ = 0, parts_ = 0;
   bool built_ = false;
