@@ -320,6 +320,7 @@ Sfx::Sfx(Type t, double fs) : t_(t), fs_(fs), dt_(1 / fs), set_(fs) {
         c.a1 = float(2 * r * std::cos(2 * math::kPi * f / fs));
         c.a2 = float(-r * r);
         c.b0 = float(1 - r);
+        c.soft = 1;
         c.y1 = c.y2 = 0;
         // ~40 % seek the beat (each as keenly as he will), the rest keep
         // their own: faster, uncoupled.
@@ -432,7 +433,12 @@ void Sfx::bravo(double strength) {
   rng_ = keep;
 }
 
-void Sfx::noteOn(int midi, double vel) {
+static double applauseTail() {
+  static const double t = std::clamp(knob("PJ_APPLAUSE_TAIL", 2.0), 0.1, 10.0);
+  return t;
+}
+
+void Sfx::noteOn(int midi, double vel, double keyVel) {
   if (t_ == kPhone) {
     // The key's velocity: how fast the ring current comes up (0.3 s soft ..
     // 15 ms hard), so how soon the arm swings fully; not how loud. (The
@@ -454,6 +460,7 @@ void Sfx::noteOn(int midi, double vel) {
   }
   key_ = midi;
   vel_ = std::clamp(vel, 0.02, 1.0);
+  keyVel_ = keyVel < 0 ? vel_ : keyVel;
   held_ = true;
   clock_ = 0;
   switch (t_) {
@@ -503,8 +510,13 @@ void Sfx::noteOn(int midi, double vel) {
       for (int i = 0; i < int(cl_.size()); ++i) {
         Clapper& c = cl_[i];
         c.on = i < n;
+        c.soft = 1;
         c.stopAt = 1e9;
-        c.ph = 1 - 0.5 * u01() * c.rate / 4;  // they join within a beat or two
+        // They join one after another, each at his own moment: exponential, PJ_APPLAUSE_JOIN s the mean, the last within four
+        // times it (0: all within 0.125 s, as before 2026-12-25: a first clap of the whole hall together).
+        static const double kJoin = std::clamp(knob("PJ_APPLAUSE_JOIN", 0.35), 0.0, 3.0);
+        const double u = u01();
+        c.ph = 1 - c.rate * (kJoin > 0 ? kJoin * std::min(-std::log(std::max(u, 1e-9)), 4.0) : 0.125 * u);
         c.beat = c.rate;
       }
       break;
@@ -554,9 +566,16 @@ void Sfx::noteOff(int midi) {
   }
   if (midi != key_) return;
   held_ = false;
-  if (t_ == kApplause)
+  if (t_ == kApplause) {
+    // The end (the owner, 2026-12-25: "no one should stand out, all of them should stop more or less the same time, better a fade
+    // out"): everyone claps on while the hall fades, over PJ_APPLAUSE_TAIL s, and all stop together.
+    letGo_ = clock_;
+    double sum = 0;
+    int n = 0;
     for (Clapper& c : cl_)
-      if (c.on) c.stopAt = clock_ + 1.5 * u01();
+      if (c.on) c.stopAt = clock_ + applauseTail(), sum += c.amp, ++n;
+    clapMean_ = n ? sum / n : 1;
+  }
 }
 
 bool Sfx::flightAt(double* x, double* z) const {
@@ -930,6 +949,14 @@ float Sfx::sample(float* side) {
         clapCtl_ = kBlk - 1;
         double zr = 0, zi = 0;
         int nz = 0;
+        // How keenly the beat is sought: PJ_APPLAUSE_SYNC (0: each in his own time; 1, with PJ_APPLAUSE_JOIN 0: before 2026-12-25), and
+        // in a long applause of at least a moderate velocity (from 57, wholly from 70) up to PJ_APPLAUSE_SYNC_LATE from the 15th second
+        // on, over 10 s more: a part of the hall finds a common beat, the rest go on in their own time.
+        static const double kSync = std::clamp(knob("PJ_APPLAUSE_SYNC", 0.0), 0.0, 2.0), kLate = std::clamp(knob("PJ_APPLAUSE_SYNC_LATE", 0.45), 0.0, 2.0);
+        const double sync = std::max(kSync, kLate * std::clamp((clock_ - 15) / 10, 0.0, 1.0) * std::clamp((keyVel_ - 0.45) / 0.1, 0.0, 1.0));
+        // (the fast ones tire: a quarter slower in the end, by a 20 s time constant)
+        static const double kTire = std::clamp(knob("PJ_APPLAUSE_TIRE", 0.25), 0.0, 0.6);
+        const double tired = 1 - kTire * (1 - std::exp(-clock_ / 20));
         for (Clapper& c : cl_)
           if (c.on && c.k > 0) {
             c.cph = std::cos(2 * math::kPi * c.ph);
@@ -954,7 +981,7 @@ float Sfx::sample(float* side) {
               }
             if (n) pull /= n;
             pull += 0.5 * (zi * c.cph - zr * c.sph);  // |Z| sin(arg Z - a)
-            dph = std::max(dph + c.k / (2 * math::kPi) * pull * kBlk * dt_, 0.0);
+            dph = std::max(dph + sync * c.k / (2 * math::kPi) * pull * kBlk * dt_, 0.0);
           }
           if (c.ph + dph >= 1) {
             if (clock_ >= c.stopAt) {
@@ -964,8 +991,15 @@ float Sfx::sample(float* side) {
             // (Its sample within the block: t counts up from minus that.)
             if (c.t > 0.015) ringing_.push_back(int(i));
             c.t = -(1 - c.ph) / dph * kBlk * dt_;
+            // (The fade: by the cube of the time left, -18 dB half way; who claps louder than most, near the front, comes down to
+            // the others' mean in the first third of it, so that nobody is heard alone.)
+            c.soft = 1;
+            if (c.stopAt < 1e8) {
+              const double u = std::clamp((clock_ - letGo_) / applauseTail(), 0.0, 1.0);
+              c.soft = float((1 - u) * (1 - u) * (1 - u) * std::pow(std::min(1.0, clapMean_ / c.amp), std::min(1.0, 3 * u)));
+            }
             c.ph += dph - 1;
-            c.beat = c.rate * (1 + 0.08 * urand()) * (0.9 + 0.2 * vel_);  // the next beat's jitter
+            c.beat = c.rate * (c.k > 0 ? 1.0 : tired) * (1 + 0.08 * urand()) * (0.9 + 0.2 * vel_);  // the next beat's jitter
           } else {
             c.ph += dph;
           }
@@ -976,7 +1010,7 @@ float Sfx::sample(float* side) {
       for (size_t r = 0; r < ringing_.size();) {
         Clapper& c = cl_[ringing_[r]];
         float x = 0;
-        if (c.t >= 0 && c.t < 0.0006) x = c.amp * urand() * float(1 - c.t / 0.0006);
+        if (c.t >= 0 && c.t < 0.0006) x = c.amp * c.soft * urand() * float(1 - c.t / 0.0006);
         c.t += dt_;
         const float o = c.b0 * x + c.a1 * c.y1 + c.a2 * c.y2;
         c.y2 = c.y1;

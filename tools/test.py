@@ -1998,6 +1998,48 @@ def clash_sizes():
         check('concert cymbals: as loud at every size, over four strokes from soft to hard (within 1.5 dB)', max(lev) - min(lev) < 1.5, f'{lev} LUFS')
 
 
+def applause():
+    """The applause (src/sfx.cc; the owner, 2026-12-25): each in his own time; let go, the hall fades out together, no one clap standing
+    out; a common beat only in a long one, after 15 s, and struck at least moderately."""
+    import struct, tempfile
+    import numpy as np
+    def vl(n):
+        o = [n & 127]
+        while n > 127:
+            n >>= 7
+            o.insert(0, n & 127 | 128)
+        return bytes(o)
+    def render(td, vel, secs, env=None):
+        t = b'\x00\xc0\x7e' + bytes([0, 0x90, 60, vel]) + vl(int(960 * secs)) + bytes([0x80, 60, 0]) + b'\x00\xff\x2f\x00'
+        mid, wav = os.path.join(td, 'a.mid'), os.path.join(td, 'a.wav')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(t)) + t)
+        run(['-play', mid, '-o', wav], env=env or {})
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', wav, '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'], capture_output=True).stdout
+        x = np.frombuffer(raw, '<f4').astype(float)
+        return x, (x[:len(x) // 480 * 480].reshape(-1, 480) ** 2).mean(1)  # (and its power, each 0.01 s)
+    def beat(e, a, b):  # the depth of the strongest beat, 1.6 .. 3.2 Hz
+        s = e[a * 100:b * 100]
+        s = s / s.mean() - 1
+        w = np.hanning(len(s))
+        f = np.fft.rfftfreq(len(s), 0.01)
+        return float((np.abs(np.fft.rfft(s * w)) * 2 / w.sum())[(f > 1.6) & (f < 3.2)].max())
+    with tempfile.TemporaryDirectory() as td:
+        _, e = render(td, 90, 6)
+        parts = [e[600 + 25 * k:625 + 25 * k] for k in range(7)]
+        crest = [round(float(10 * np.log10(p.max() / p.mean())), 1) for p in parts]
+        level = [round(float(10 * np.log10(p.mean())), 1) for p in parts]
+        check('applause: let go, it fades out together, no clap over 7 dB above the rest', max(crest) < 7 and all(b < a for a, b in zip(level, level[1:])) and level[6] < level[0] - 20,
+              f'dB over the mean {crest}, level {level}')
+        x, e = render(td, 90, 34)
+        y, g = render(td, 90, 34, {'PJ_APPLAUSE_SYNC_LATE': '0'})
+        n = 15 * 48000
+        check('applause: no common beat before 15 s, a partial one after 25 s', np.array_equal(x[:n], y[:n]) and beat(e, 25, 34) > 1.2 * beat(g, 25, 34),
+              f'depth at 25-34 s {beat(e, 25, 34):.2f}, without {beat(g, 25, 34):.2f}')
+        x, _ = render(td, 45, 22)
+        y, _ = render(td, 45, 22, {'PJ_APPLAUSE_SYNC_LATE': '0'})
+        check('applause: a soft one finds no common beat', len(x) == len(y) and np.array_equal(x, y))
+
+
 def castanets_turn():
     """The castanets turn from facing the audience towards 90 degrees, the further the more playful the piece (src/drummoves.h
     CastanetTurn; the owner, 2026-12-24): a light, lively run in C major against a hard one in C minor; a long run swings over."""
@@ -13943,7 +13985,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

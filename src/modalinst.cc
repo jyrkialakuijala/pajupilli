@@ -2297,7 +2297,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       m_.sfx->bravo(v);
       return;
     }
-    m_.sfx->noteOn(midi, std::min(1.0, v * dyn));
+    m_.sfx->noteOn(midi, std::min(1.0, v * dyn), v);
     return;
   }
   // A key already sounding: let it go first.

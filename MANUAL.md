@@ -4511,8 +4511,12 @@ noise, the tail rotor, the turbine; spinning up and down; it circles 60 m round 
 30 m up, at 35 m/s: nearer and farther, brighter and darker, the Doppler's pitch, left and right;
 `PJ_HELI_FLY=0`: in one place, as before 2026-12-03), `applause` (an audience of up to 960
 clappers in 40 rows, each with their own hands, the air between the palms a resonance as Peltola et
-al. measured; most keep their own rhythm, some seek the beat: slower, their phases pulled toward
-their nearest fellow seekers' and the hall's, so a rhythm emerges in the wash as Neda et al. found;
+al. measured; each keeps their own rhythm and joins at their own moment, `PJ_APPLAUSE_JOIN` (0.35) s
+the mean; in a long one, struck at least moderately (from velocity 57, wholly from 70), some seek
+a beat from the 15th second on, their phases pulled toward their nearest fellow seekers' and the
+hall's, a partial rhythm in the wash as Neda et al. found: `PJ_APPLAUSE_SYNC_LATE` (0.45), and
+`PJ_APPLAUSE_SYNC` (0) for a beat from the start; the fast ones tire, `PJ_APPLAUSE_TIRE` (0.25); let go,
+the whole hall fades out together over `PJ_APPLAUSE_TAIL` (2) s;
 the key sets the crowd's size), `gunshot` (the bullet's N-wave, then the muzzle blast as Friedlander's
 wave and its ground reflection; lower keys a larger calibre; each shot heard from its own place,
 4–12 m off, the ears and the gun at their own heights: the crack's lead, the reflection's delay and

@@ -67,7 +67,7 @@ class Sfx {
     rng_.reseed(streamSeed(Stream::kSfxNoiseVoice, s));
     shoutRng_.reseed(streamSeed(Stream::kSfxShoutVoice, s));
   }
-  void noteOn(int midi, double vel);
+  void noteOn(int midi, double vel, double keyVel = -1);  // keyVel: the key's own, 0..1, before the channel's volume (-1: vel)
   void noteOff(int midi);
   float sample(float* side);  // one sample (pressure-like); its left-right difference
   void reset();
@@ -83,7 +83,7 @@ class Sfx {
   double fs_, dt_;
   Rng rng_{271828};
   int key_ = 60;
-  double vel_ = 0.5, clock_ = 0;
+  double vel_ = 0.5, clock_ = 0, keyVel_ = 0.5, letGo_ = 1e9, clapMean_ = 1;
   bool held_ = false;
   ModalSet set_;
   Singer singer_;
@@ -161,6 +161,7 @@ class Sfx {
   struct Clapper {
     double rate, ph, beat, t, k, stopAt;
     float a1, a2, b0, y1, y2, amp, pan, x;
+    float soft;  // the strength left as the applause fades out
     double cph, sph;  // cos, sin of 2 pi ph (this block's)
     int nb[6];
     bool on;
