@@ -12410,7 +12410,11 @@ def registers_yodel():
             open(path, 'w', encoding='utf-8').write(score(part, notes, tempo))
             e = {'PJ_PLAY_RINGOUT': '0', 'PJ_ORNAMENTS': '0', 'PUHUJA_STRING_TRACE': os.path.join(d, name + '.str'), **env}
             return run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')], env=e), os.path.join(d, name + '.str')
-        jobs = {'plain': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la'}), 'falsetto': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': 'falsetto'}),
+        # (thick: the mix off, on by default for a classical style since 2026-12-12; mixed: as he sings it by default)
+        jobs = {'thick': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS_MIX': '0'}), 'mixed': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la'}),
+                'pp_even': ('Baritone', [(50, 'la', 8, 'pp')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1', 'PJ_REG_SQ': '0'}),
+                'ff_even': ('Baritone', [(50, 'la', 8, 'ff')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1', 'PJ_REG_SQ': '0'}),
+                'falsetto': ('Tenor', [(69, 'la', 8, 'mf')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': 'falsetto'}),
                 'pp': ('Baritone', [(50, 'la', 8, 'pp')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1'}), 'ff': ('Baritone', [(50, 'la', 8, 'ff')], {'PJ_SINGER_LANG': 'la', 'PJ_SINGER_REGISTERS': '1'}),
                 'tune': ('Tenor', yodel, {'PJ_REG_LOG': '1'}), 'tune_off': ('Tenor', yodel, {'PJ_SINGER_YODEL': '0'}), 'lied': ('Tenor', lied, {}),
                 'yodel songs/lied': ('Tenor', lied, {}), 'lied_jodler': ('Tenor', lied, {})}
@@ -12421,12 +12425,15 @@ def registers_yodel():
         threads = [threading.Thread(target=work, args=(n,)) for n in jobs]
         for t in threads: t.start()
         for t in threads: t.join()
-        cq = {n: closed(out[n][1]) for n in ('plain', 'falsetto', 'pp', 'ff')}
-    check('registers: a tenor\'s A4 as built closes for about a third of the cycle; in falsetto (PJ_SINGER_REGISTERS=falsetto) hardly at all',
-          0.25 < cq['plain'][0] < 0.45 and cq['falsetto'][0] < 0.2 and cq['falsetto'][1] > 0.01,
-          f'closed share {cq["plain"][0]:.2f} as built, {cq["falsetto"][0]:.2f} in falsetto (its glottis opens to {cq["falsetto"][1]:.3f} cm^2)')
-    check('registers: the thick fold\'s closed phase follows the level (PJ_SINGER_REGISTERS=1): a baritone\'s D3 closes for longer at ff than at pp',
-          cq['ff'][0] > cq['pp'][0] + 0.07 and cq['ff'][0] > 0.38, f'closed share {cq["pp"][0]:.2f} at pp, {cq["ff"][0]:.2f} at ff')
+        cq = {n: closed(out[n][1]) for n in ('thick', 'mixed', 'falsetto', 'pp', 'ff', 'pp_even', 'ff_even')}
+    check('registers: a tenor\'s A4 in the thick fold (PJ_SINGER_REGISTERS_MIX=0) closes for about a third of the cycle, in the mix (the default) for less, in falsetto (PJ_SINGER_REGISTERS=falsetto) hardly at all',
+          0.25 < cq['thick'][0] < 0.45 and cq['falsetto'][0] + 0.05 < cq['mixed'][0] < cq['thick'][0] - 0.05 and cq['falsetto'][0] < 0.2 and cq['falsetto'][1] > 0.01,
+          f'closed share {cq["thick"][0]:.3f} thick, {cq["mixed"][0]:.3f} in the mix, {cq["falsetto"][0]:.3f} in falsetto (its glottis opens to {cq["falsetto"][1]:.3f} cm^2)')
+    # (the limits are for the singers' fold coupling of 3.5, PJ_SINGER_FOLD_SHEAR, 2026-12-24: pp 0.335, ff 0.403, and
+    # 0.343, 0.368 with the squeeze not following the level. At the coupling of 2026-12-08, 6.5, the span was 0.12.)
+    span, even = cq['ff'][0] - cq['pp'][0], cq['ff_even'][0] - cq['pp_even'][0]
+    check('registers: the thick fold\'s closed phase follows the level (PJ_SINGER_REGISTERS=1): a baritone\'s D3 closes for longer at ff than at pp, by more than with PJ_REG_SQ=0',
+          span > 0.05 and span > even + 0.025 and cq['ff'][0] > 0.38, f'closed share {cq["pp"][0]:.3f} at pp, {cq["ff"][0]:.3f} at ff; PJ_REG_SQ=0: {cq["pp_even"][0]:.3f}, {cq["ff_even"][0]:.3f}')
     r = out['tune'][0]  # (the file's name must not say it: a piece's name alone makes a yodel)
     m = {int(a): (b, float(c), 'a flip' in e) for a, b, c, e in re.findall(r'\(register: note (\d+) at [\d.]+ s key \d+ "(\w+)": m ([\d.]+) from [\d.]+(.*)\)', r.stderr)}
     want = [0, 1, 1, 0, 0, 0, 1, 1, 0, 0]
