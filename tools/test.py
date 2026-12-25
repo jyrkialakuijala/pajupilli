@@ -1958,6 +1958,46 @@ def drums_move():
     moves_in_room('clash cymbals', 48, [], (57, 59, 57), 'PJ_DRUM_MOVE', heard=1.0, rooms=rooms, drums=True)
 
 
+def clash_sizes():
+    """The concert cymbals by the orchestra (src/cymbal.h clashSize; the owner, 2026-12-25): 46 cm with 4 different orchestral
+    instruments or fewer, 51 cm from 5, the clash's weight growing to 12; as loud at every size over the strokes from soft to
+    hard (one stroke is not: the heavy pair is softer struck softly, louder struck hard)."""
+    import struct, tempfile
+    kinds = (40, 41, 42, 43, 56, 57, 58, 60, 68, 70, 71, 73, 72, 47)
+    def piece(td, n, clashes):  # n instruments' short notes, then the clashes, 4 s apart (3840 ticks)
+        ch = [c + (c > 8) for c in range(n)]
+        t = b'\x00\xc9\x30' + b''.join(bytes([0, 0xc0 | c, kinds[i]]) for i, c in enumerate(ch))
+        t += b''.join(bytes([0, 0x90 | c, 60, 1]) for c in ch) + b''.join(bytes([10 if i == 0 else 0, 0x80 | c, 60, 0]) for i, c in enumerate(ch))
+        t += b''.join(bytes([0, 0x99, 57, v, 0x9e, 0x00, 0x89, 57, 0]) for v in clashes) + b'\x00\xff\x2f\x00'
+        mid = os.path.join(td, 'c.mid')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(t)) + t)
+        return mid
+    def chosen(td, n):  # what the program says it chose; stopped there, before it plays
+        p = subprocess.Popen([FLUTE, '-play', piece(td, n, (104,)), '-o', os.path.join(td, 'n.wav')], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        try:
+            for line in p.stderr:
+                m = re.search(r'the concert cymbals: (\d+) cm, the clash.s weight x([\d.]+): (\d+) orchestral', line)
+                if m:
+                    return int(m[1]), float(m[2]), int(m[3])
+        finally:
+            p.kill()
+            p.wait()
+            p.stderr.close()
+    with tempfile.TemporaryDirectory() as td:
+        got = [chosen(td, n) for n in (2, 4, 5, 8, 12, 14)]
+        check('concert cymbals: 46 cm to 4 orchestral instruments, 51 cm from 5, the weight growing to 12',
+              got == [(46, 1.0, 2), (46, 1.0, 4), (51, 1.0, 5), (51, 2.2, 8), (51, 6.0, 12), (51, 6.0, 14)], f'(cm, weight, instruments): {got}')
+        lev, wav = [], os.path.join(td, 'c.wav')
+        for size in (0, 1, 1.5, 2):
+            one = []
+            for v in (60, 84, 104, 122):
+                run(['-play', piece(td, 0, (v,)), '-o', wav], env={'PJ_CLASH_SIZE': str(size)})
+                x = subprocess.run(['ffmpeg', '-hide_banner', '-i', wav, '-af', 'ebur128', '-f', 'null', '-'], capture_output=True, text=True).stderr
+                one.append(float(re.findall(r'I:\s+(-?[\d.]+) LUFS', x)[-1]))
+            lev.append(round(sum(one) / 4, 1))
+        check('concert cymbals: as loud at every size, over four strokes from soft to hard (within 1.5 dB)', max(lev) - min(lev) < 1.5, f'{lev} LUFS')
+
+
 def castanets_turn():
     """The castanets turn from facing the audience towards 90 degrees, the further the more playful the piece (src/drummoves.h
     CastanetTurn; the owner, 2026-12-24): a light, lively run in C major against a hard one in C minor; a long run swings over."""
@@ -2008,7 +2048,11 @@ def held_tiles():
     for who, notes, want in (('free reeds', [(0, 21, 65), (1, 23, 69), (2, 22, 72)], ('accordion', 'bandoneon', 'harmonica')),
                              ('zithers', [(0, 107, 62), (1, 15, 69), (2, 108, 72)], ('koto', 'dulcimer', 'kalimba')),
                              ('hand percussion', [(9, None, 85), (9, None, 54), (9, None, 56), (9, None, 70)], ('castanets', 'tambourine', 'cowbell', 'maracas')),
-                             ('choir and bells', [(0, 52, 62), (1, 14, 48), (2, 112, 84)], ('choir', 'church-bells', 'tinkle-bell'))):
+                             ('choir and bells', [(0, 52, 62), (1, 14, 48), (2, 112, 84)], ('choir', 'church-bells', 'tinkle-bell')),
+                             ('what is blown', [(0, 75, 72), (1, 76, 60), (2, 79, 76), (3, 109, 74)], ('panflute', 'bottle', 'ocarina', 'bagpipe')),
+                             ('small percussion and a scene', [(0, 10, 86), (1, 116, 40), (2, 122, 60), (9, None, 58), (9, None, 71), (9, None, 76)],
+                              ('music-box', 'taiko', 'seashore', 'vibraslap', 'pea-whistle', 'wood-blocks')),
+                             ('a soloist and an organ', [(0, 85, 74), (1, 19, 62)], ('soloist', 'organ-pipes'))):
         with tempfile.TemporaryDirectory() as td:
             mid, wav, mp4 = (os.path.join(td, n) for n in ('p.mid', 'p.wav', 'v.mp4'))
             open(mid, 'wb').write(piece(notes))
@@ -13892,7 +13936,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

@@ -1811,6 +1811,18 @@ the plucked strings' square: the koto (its ji where the tuning puts them, the th
 aside for a meend), the shamisen with its bachi, the hammered dulcimer, the kalimba and the mbira. The voices have a square of their own
 (`PJ_NOTES_GROUP=voices`): each singer of the choir, the mouth as its vowel and jaw have it, lit as strongly as the lungs press.
 
+The rest of the tiles (2026-12-25; `src/blowntile.cc`, `src/solotile.cc`, `src/scenetile.cc`, `src/handtile.cc`). In the woodwinds'
+square: the bagpipe, its bag drawn in as the arm presses, the drones lit while they sound, the chanter's air down to its first open
+hole; the pan flute, the ocarina, the blown bottles, more water in the higher ones. A solo singer (`voice-lead`) stands in the voices'
+square, the women in a concert gown, the men in white tie and tails: the lungs in the chest filled by each phrase's breath and
+emptied by the phrase, the folds in the throat apart for the breath and together for the tone, the mouth by the vowel sung, the arms
+opening slowly with the voice's strength, the stance turned as the sound is; more than four soloists are drawn as a choir. In the
+percussion's: the orchestra's bass drum and snare drum, the taiko, the woodblocks, the vibraslap, the bell tree, the finger snap, the
+pea whistle, the charrasca, the music box with its pinned cylinder and comb. The sound effects have a square of their own
+(`PJ_NOTES_GROUP=effects`): the seashore, the rain, the bird, the telephone, the helicopter, the applause, the shot. Beside the church
+organ's console stand its front pipes, the Pedal's in the outer towers, each lit at its mouth while its key sounds
+(`PJ_NOTES_HELD=0`: none). A drum kit or a bass with no keyboard's part and no voice has no keyboard drawn over it: it takes the page.
+
 **-out_mp4, the mallets, the bells, the timpani and the harp** (2026-12-24; `src/strucktile.h`; `PJ_NOTES_STRUCK=0`: none). The
 vibraphone, the marimba, the xylophone and the glockenspiel from above, the low bars at the left; a bar glows as it sounds, dark at
 its two nodes, the vibraphone's opening and closing with its fan, its felt red while it lies on the bars. Two mallets, or four where
@@ -1876,6 +1888,12 @@ quarter of it in a furious or a serious one (minor, struck hard, slow); `PJ_CAST
 audience for each clash, then each plate goes `PJ_CLASH_OPEN` (0.8 m) out and up, turning 90 degrees to face the audience: half the way
 left every `PJ_CLASH_HALF` (0.5 s), ever slower for as long as it sounds. They are two cymbals, one in each hand, each its own plate and
 simulation (`PJ_CLASH_PAIR=0`: one plate standing for both, held still).
+
+**The concert cymbals' size** (2026-12-25; the owner's ear): the pair is chosen by the orchestra, counted as the different orchestral
+instruments of the piece (strings, brass, woodwinds, timpani). Up to 4: 46 cm (18"), as before. From 5: 51 cm (20"), about 2.5 kg a
+plate, and from 5 to 12 ever more of the plates' weight in the clash (its moving mass x 1 to 6, its stiffness x 1 to 0.5): a longer,
+brighter wash. Over the strokes from soft to hard every size is as loud (within
+1 dB), but the heavy clash has the wider range: up to 5 dB softer struck softly, up to 4 dB louder struck hardest. `PJ_CLASH_SIZE` names one for every piece: 0 the 46 cm pair, 1 to 2 the 51 cm.
 
 **-out_mp4, the bowed strings** (2026-12-24; `src/stringtile.h`; `PJ_NOTES_STRINGS=0`: none). The violin, the fiddle, the
 viola, the cello and the bowed double bass (`contrabass`) have tiles beside the winds': the instrument from the front, to
@@ -5094,7 +5112,7 @@ The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is th
   as for a piano with an upright bass (`PJ_KIT_JAZZ=0`: by the band alone, as before).
 - Orchestra (48; GS and General MIDI 2, not XG's 48): timpani on 41..53 (F2..F3, at their
   pitch), the concert bass drum (the 22", damped), the concert snare under sticks, castanets
-  (39), the concert cymbals (57, 59: the crashes, until a pair clashed by hand is built), its own
+  (39), the concert cymbals (57, 59: a pair clashed by hand, sized by the orchestra), its own
   hi-hat and ride on 27..30 and GS's sticks and clicks on 31..34.
 - Power (16): the studio kick, and the snare's 1980s gate whatever the band (the backbeat's own
   rules still hold).

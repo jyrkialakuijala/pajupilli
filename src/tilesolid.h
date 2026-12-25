@@ -184,6 +184,19 @@ class Stage {
   float ce_, se_, from_, s_ = 1, ox_ = 0, oy_ = 0;
 };
 
+// A flat panel through its corners, lit from above; smooth: its corners rounded (smoothOutline's steps).
+inline void solidPanel(const Stage& st, Canvas& cv, const std::vector<V3>& p, Rgb c, float gloss, float alpha = 1, int smooth = 0) {
+  std::vector<Dot> o;
+  for (V3 q : p) o.push_back(st.at(q));
+  if (smooth) o = smoothOutline(o, smooth);
+  float y0 = 1e9f, y1 = -1e9f;
+  for (const Dot& d : o) y0 = std::min(y0, d.y), y1 = std::max(y1, d.y);
+  fillOutline(cv, o, 1.2f, [&](int x, int y, float cover, float d) {
+    const float a = 2 * (float(y) + 0.5f - y0) / std::max(1.0f, y1 - y0) - 1, edge = 1 + 0.20f * std::exp(-std::max(0.0f, d) / 1.6f);
+    Canvas::blend(cv.px(x, y), mix(video::scale(c, edge * (1.08f - 0.16f * (a + 1))), c8(255, 246, 230), gloss * std::exp(-9 * (a + 0.6f) * (a + 0.6f))), alpha * cover);
+  });
+}
+
 // A finger, its tip at `tip`, fading towards the hand that is not drawn.
 inline void fingerOn(Canvas& cv, Dot tip, Dot base, float r, float alpha, float light) {
   if (alpha < 0.02f) return;

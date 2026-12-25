@@ -66,6 +66,7 @@
 #include "keysout.h"
 #include "director.h"
 #include "fingering.h"
+#include "cymbal.h"
 #include "drumkit.h"
 #include "bars.h"
 #include "player.h"
@@ -3460,6 +3461,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       long first = -1, last = 0;
       int kicks = 0, onBeat = 0;
       std::vector<int> kv;
+      std::set<int> orchKinds;
+      int clashes = 0;
       for (const Event& e : song.ev) {
         const int ch = e.status & 15, kind = e.status & 0xf0;
         if (kind == 0xc0) pr16[ch] = e.a;
@@ -3467,6 +3470,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (ch == 9) {
           if (first < 0) { first = long(e.tick); drumProg = pr16[9]; }
           last = long(e.tick);
+          clashes += orchestraKit(kitProg(pr16[9])) && (e.a == 57 || e.a == 59);
           if (e.a == 35 || e.a == 36) {
             ++kicks;
             kv.push_back(e.b);
@@ -3479,6 +3483,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         chan[ch] = true;
         horn[ch] |= p >= 56 && p <= 71;
         orch[ch] |= (p >= 40 && p <= 60) || (p >= 68 && p <= 75);
+        if ((p >= 40 && p <= 60) || (p >= 68 && p <= 75)) orchKinds.insert(p);
         ks.brassSection |= p == 61;
         // Resolve bass program via forProgram() (PJ_KICK_BASS_SYNC=1, OrchestraReview Guitars p.2082):
         // when jazzBand swaps GM 33/35 to double-bass (gJazzUpright), report upright bass rather than
@@ -3504,6 +3509,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         ks.kickVel = kv[kv.size() / 2];
       }
       ks.kickOnBeat = kicks ? double(onBeat) / kicks : 0;
+      clashSize() = clashSizeFor(int(orchKinds.size()));
+      if (clashes > 0)
+        std::fprintf(stderr, "  (the concert cymbals: %d cm, the clash's weight x%.1f: %zu orchestral instruments; PJ_CLASH_SIZE %.2f)\n", clashSize() >= 1 ? 51 : 46,
+                     std::pow(6.0, std::max(0.0, clashSize() - 1)), orchKinds.size(), clashSize());
       if (first >= 0) {
         std::string why;
         if (!chosenKick()) chosenKick() = chooseKick(ks, &why);

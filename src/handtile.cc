@@ -30,6 +30,12 @@ class HandTile : public HeldTile {
         {"bongo", -270, -200, 270, 190, &HandTile::lapDrums},        {"conga", -420, -560, 420, 330, &HandTile::lapDrums},
         {"timbale", -420, -300, 420, 260, &HandTile::lapDrums},      {"darbuka", -260, -260, 260, 260, &HandTile::darbuka},
         {"surdo", -390, -480, 390, 460, &HandTile::lapDrums},        {"cuica", -230, -260, 230, 230, &HandTile::lapDrums},
+        {"concert-bass-drum", -640, -600, 700, 520, &HandTile::bassDrum}, {"concert-snare", -290, -400, 290, 330, &HandTile::snare},
+        {"taiko", -450, -540, 450, 480, &HandTile::taiko},           {"wood-blocks", -260, -130, 260, 220, &HandTile::blocks},
+        {"woodblock", -290, -130, 290, 220, &HandTile::blocks},      {"vibraslap", -250, -170, 260, 220, &HandTile::vibraslap},
+        {"bell-tree", -230, -360, 330, 400, &HandTile::bellTree},    {"finger-snap", -140, -190, 140, 110, &HandTile::snap},
+        {"pea-whistle", -190, -160, 210, 150, &HandTile::whistle},   {"charrasca", -250, -150, 280, 260, &HandTile::charrasca},
+        {"music-box", -320, -270, 320, 220, &HandTile::musicBox},
         {"tam-tam", -620, -640, 620, 600, &HandTile::tamtam},        {"suspended-cymbal", -330, -330, 330, 250, &HandTile::suspended},
     };
     for (const Way& k : kWays)
@@ -54,7 +60,7 @@ class HandTile : public HeldTile {
  private:
   static float raisedFor(const std::string& n) {
     return n == "clash-cymbals" || n == "tam-tam" || n == "castanets" || n == "triangle" ? 6.0f : n == "bongo" || n == "conga" || n == "timbale" || n == "surdo" || n == "cuica" ? 34.0f
-         : n == "suspended-cymbal" ? 24.0f : 16.0f;
+         : n == "suspended-cymbal" ? 24.0f : n == "concert-snare" || n == "music-box" ? 36.0f : n == "concert-bass-drum" ? 8.0f : n == "bell-tree" ? 10.0f : 16.0f;
   }
   // The strokes of some keys alone.
   template <class Is>
@@ -407,6 +413,206 @@ class HandTile : public HeldTile {
       stage_.rod(cv, pt(20, 26), pt(66, 46) + V3{-s * 10, 0, 0}, 11, 8.5f, video::scale(skin, 1.03f), 0.12f);
     }
     stage_.flash(cv, at({0, 30, 20}), 95, 0.75f * h);
+  }
+
+  // The big drums: the gran cassa on its stand, its head to the player's side; the snare on its tripod; the taiko on its stand.
+  void bassDrum(Canvas& cv, double t) const {
+    const Beat b = beat(t);
+    const V3 a = unit({0.62f, 0.76f, 0.10f}), c{-110, -120, 0};
+    for (float s : {-1.0f, 1.0f}) stage_.rod(cv, {s * 330 - 60, 40, -560}, {s * 210 - 60, 0, -330}, 13, 13, kDarkWood, 0.2f);
+    stage_.rod(cv, {-410, 40, -560}, {290, 40, -560}, 14, 14, kDarkWood, 0.2f);
+    drum(cv, c, a, {{0, 440}, {16, 432}, {380, 432}, {400, 442}}, c8(142, 74, 42), c8(196, 150, 92), b, 0.22f, false);
+    const V3 on = c + 402 * a + V3{20, 20, -30};
+    stick(cv, on, {150, 130, 70}, on + V3{310, 60, -170}, lifted(b, 0.22f), 11, kStick, 52, c8(236, 230, 216));
+  }
+  void snare(Canvas& cv, double t) const {
+    const V3 up{0, 0.10f, 0.995f};
+    // (its two sticks by turns)
+    const Beat b = beat(t);
+    for (int i = 0; i < 3; ++i) { const float th = 2.1f * float(i) + 0.5f; stage_.rod(cv, {0, 0, -180}, {190 * std::cos(th), 150 * std::sin(th), -380}, 8, 8, kSteel, 0.3f); }
+    stage_.rod(cv, {0, 0, -190}, {0, 0, -60}, 10, 10, kSteel, 0.4f);
+    drum(cv, {0, 0, -70}, up, {{0, 178}, {12, 174}, {128, 174}, {142, 180}}, c8(150, 88, 48), c8(206, 176, 112), b, 0.30f, false);
+    for (int i = 0; i < 8; ++i) { const float th = kPi * (0.08f + 0.84f * float(i) / 7); stage_.rod(cv, V3{176 * std::cos(th), 176 * std::sin(th), -58}, V3{176 * std::cos(th), 176 * std::sin(th), 58}, 3.4f, 3.4f, c8(214, 206, 188), 0.5f); }
+    for (int i = 0; i < 2; ++i) {
+      const float s = i ? 1.0f : -1.0f;
+      const bool mine = b.last >= 0 && (b.last & 1) == i;
+      const V3 on = V3{s * 26, 30, 74};
+      Beat q = b;
+      if (!mine) q.since = std::max(q.since, 0.12f);
+      else q.until = std::max(q.until, 0.12f);
+      stick(cv, on, {s * 20, -10, 130}, on + V3{s * 190, 250, 120}, lifted(q, 0.08f), 7, kStick, 0, kStick);
+    }
+  }
+  void taiko(Canvas& cv, double t) const {
+    const Beat b = beat(t);
+    const V3 a = unit({0, 0.80f, 0.60f}), c{0, -150, -130};
+    for (float s : {-1.0f, 1.0f}) stage_.rod(cv, {s * 330, 80, -470}, {s * 250, -40, 40}, 22, 18, kDarkWood, 0.15f);
+    stage_.rod(cv, {-330, 80, -430}, {330, 80, -430}, 18, 18, kDarkWood, 0.15f);
+    drum(cv, c, a, Stage::rounded({{0, 262}, {150, 318}, {300, 330}, {450, 318}, {600, 268}}, 0, 4), c8(132, 44, 30), c8(44, 32, 30), b, 0.25f, false);
+    // (the tacks that hold the skin)
+    const V3 top = c + 592 * a, e{1, 0, 0}, f = cross(a, e);
+    for (int i = 0; i < 28; ++i) { const float th = 2 * kPi * float(i) / 28; stage_.ball(cv, top + 262 * std::cos(th) * e + 262 * std::sin(th) * f, 7.5f, c8(70, 62, 60), 0.5f); }
+    for (int i = 0; i < 2; ++i) {
+      const float s = i ? 1.0f : -1.0f;
+      const bool mine = b.last >= 0 && (b.last & 1) == i;
+      Beat q = b;
+      if (!mine) q.since = std::max(q.since, 0.3f);
+      else q.until = std::max(q.until, 0.3f);
+      const V3 on = c + 608 * a + V3{s * 62, 0, 14};
+      stick(cv, on, {s * 40, 70, 210}, on + V3{s * 250, 190, 90}, lifted(q, 0.16f), 15, kStick, 0, kStick);
+    }
+  }
+  // Temple-like blocks on a rail, the low ones large, each with its slit; one for each pitch there is.
+  void blocks(Canvas& cv, double t) const {
+    std::vector<int> keys;
+    for (const HeldNote& n : part_.notes)
+      if (std::find(keys.begin(), keys.end(), n.key) == keys.end()) keys.push_back(n.key);
+    // (the kit's 76 is the high block, 77 the low; a melody's go up with the key)
+    const bool kit = part_.name == "wood-blocks";
+    std::sort(keys.begin(), keys.end(), [&](int a, int b) { return kit ? a > b : a < b; });
+    if (keys.size() > 10) {  // (ten at the most: by their share of the way up)
+      std::vector<int> few;
+      for (int i = 0; i < 10; ++i) few.push_back(keys[size_t(i) * (keys.size() - 1) / 9]);
+      keys = few;
+    }
+    const int n = int(keys.size());
+    if (!n) return;
+    const float gap = std::min(170.0f, 460.0f / float(n));
+    stage_.rod(cv, {-0.5f * gap * float(n) - 10, 20, -52}, {0.5f * gap * float(n) + 10, 20, -52}, 7, 7, kSteel, 0.4f);
+    for (int i = 0; i < n; ++i) {
+      const int lo = i ? (keys[size_t(i - 1)] + keys[size_t(i)]) / 2 : 0;
+      const int hi = i + 1 < n ? (keys[size_t(i)] + keys[size_t(i + 1)]) / 2 : 127;
+      const Beat b = beatOf(t, [&](int k) { return kit || n < 10 ? k == keys[size_t(i)] : k > lo && k <= hi; });
+      const float u = n > 1 ? float(i) / float(n - 1) : 0.5f, w = 0.42f * gap * (1.1f - 0.30f * u), z = 40 * (1 - 0.35f * u), x = (float(i) - 0.5f * float(n - 1)) * gap, h = hit(b) * force(b);
+      const Rgb c = mix(mix(c8(150, 78, 40), c8(206, 148, 86), u), c8(255, 220, 150), 0.45f * h);
+      stage_.flash(cv, {x, 0, 0}, 1.1f * w, 0.7f * h);
+      solidPanel(stage_, cv, {{x - w, -40, z}, {x + w, -40, z}, {x + w, 40, z}, {x - w, 40, z}}, video::scale(c, 1.12f), 0.15f);
+      solidPanel(stage_, cv, {{x - w, 40, z}, {x + w, 40, z}, {x + w, 40, -z}, {x - w, 40, -z}}, c, 0.18f);
+      stage_.rod(cv, {x - 0.78f * w, 42, -0.15f * z}, {x + 0.78f * w, 42, -0.15f * z}, 0.13f * z, 0.13f * z, c8(36, 20, 14), 0);
+      if (b.since < 0.5f || b.until < 0.35f) {
+        const V3 on{x, 0, z + 4};
+        stick(cv, on, {10, -10, 90}, on + V3{60, 150, 120}, lifted(b), 5, kStick, 13, c8(168, 52, 46));
+      }
+    }
+  }
+  void vibraslap(Canvas& cv, double t) const {
+    const Beat b = beat(t);
+    const float ring = force(b) * (b.since < 1e5f ? std::exp(-b.since / 0.55f) : 0.0f), wob = 9 * ring * std::sin(2 * kPi * 13 * std::min(b.since, 10.0f));
+    const V3 ball{-150, 0, 70 + wob}, box{140, 0, -20 - 0.4f * wob}, bend{-20, 40, -110};
+    stage_.rod(cv, ball, bend + V3{-34, 0, 26}, 5, 5, kSteel, 0.5f), stage_.rod(cv, bend + V3{-34, 0, 26}, bend + V3{34, 0, 8}, 5, 5, kSteel, 0.5f), stage_.rod(cv, bend + V3{34, 0, 8}, box, 5, 5, kSteel, 0.5f);
+    stage_.flash(cv, box, 90, 0.8f * ring);
+    const Rgb c = mix(kWood, c8(255, 220, 150), 0.4f * ring);
+    solidPanel(stage_, cv, {{70, -34, 34 - wob}, {220, -34, 34 - wob}, {220, 34, 34 - wob}, {70, 34, 34 - wob}}, video::scale(c, 1.12f), 0.2f);
+    solidPanel(stage_, cv, {{70, 34, 34 - wob}, {220, 34, 34 - wob}, {220, 34, -34 - wob}, {70, 34, -34 - wob}}, c, 0.2f);
+    for (int i = 0; i < 5; ++i) stage_.rod(cv, {92 + 26.0f * float(i), 36, -12 - wob + 3 * ring * std::sin(150 * std::min(b.since, 10.0f) + float(i))}, {92 + 26.0f * float(i), 36, 14 - wob}, 2.5f, 2.5f, kGold, 0.5f);
+    stage_.ball(cv, ball, 34, c8(178, 58, 44), 0.5f);
+    const float up = lifted(b, 0.1f);
+    fingerOn(cv, stage_.at(ball + V3{0, 10, 40 + 60 * up}), stage_.at(ball + V3{-90, 10, 150 + 60 * up}), 13 * stage_.scale(), 1 - 0.6f * up, 0.6f);
+  }
+  // The bell tree: its bowls nested on a rod, the beater drawn down them, each lit as it passes.
+  void bellTree(Canvas& cv, double t) const {
+    const Beat b = beat(t);
+    constexpr int kN = 22;
+    const float take = 1.1f, pass = b.since / take * float(kN);
+    stage_.rod(cv, {0, 0, -330}, {0, 0, 350}, 5, 5, kSteel, 0.4f);
+    for (int i = kN - 1; i >= 0; --i) {
+      const float u = float(i) / float(kN - 1), r = 34 + 66 * u, z = 300 - 27.0f * float(i), since = (pass - float(i)) * take / float(kN);
+      const float lit = b.last >= 0 && since > 0 ? force(b) * std::exp(-since / 0.9f) : 0;
+      stage_.lathe(cv, {0, 0, z - 0.42f * r}, {0, 0, 1}, Stage::rounded({{0, r}, {0.2f * r, 0.93f * r}, {0.38f * r, 0.6f * r}, {0.46f * r, 0.14f * r}}, 0, 3), [&](float) { return mix(kGold, c8(255, 244, 206), 0.75f * lit); }, 0.6f);
+      if (lit > 0.3f) stage_.flash(cv, {0, 20, z}, r, 0.30f * lit);
+    }
+    const float where = b.last >= 0 && b.since < take ? b.since / take : 0, up = b.last >= 0 && b.since < take ? 0.0f : lifted(b, 0.2f), r = 34 + 66 * where;
+    stick(cv, {0.8f * r, 0.5f * r, 300 - 27 * float(kN - 1) * where}, {60, 30, 50}, V3{0.8f * r + 190, 80, 340 - 27 * float(kN - 1) * where}, up, 5, kStick, 13, c8(222, 214, 196));
+  }
+  void snap(Canvas& cv, double t) const {
+    const Carried at(poseAt(t));
+    const Beat b = beat(t);
+    const float up = lifted(b, 0.09f), h = hit(b, 0.08f) * force(b);
+    // (a fist seen from the thumb's side: the fingers folded into the palm; the middle one held against the thumb, then down with the rest)
+    const Rgb skin = c8(236, 204, 176);
+    const float down = b.last >= 0 ? up : 0;
+    stage_.rod(cv, at({52, 0, -160}), at({30, 0, -66}), 32, 38, video::scale(skin, 0.86f), 0.05f);
+    stage_.rod(cv, at({34, -6, -52}), at({26, -6, -2}), 42, 34, video::scale(skin, 0.90f), 0.05f);
+    auto finger = [&](float x, float z, float fold, float r, float light) {  // (its knuckle; 1: folded onto the palm, 0: held up to the thumb's tip)
+      const V3 k = at({x + 22, 0, z}), m = at(lerpTo({x - 34, 6, z + 34}, {x - 36, 6, z + 8}, fold)), e = at(lerpTo({x - 62, 12, z + 8}, {x - 12, 20, z - 14}, fold));
+      stage_.rod(cv, k, m, r + 1.5f, r, video::scale(skin, light), 0.08f), stage_.rod(cv, m, e, r, r - 2, video::scale(skin, 1.05f * light), 0.08f);
+    };
+    finger(20, -58, 1, 11, 0.80f), finger(18, -36, 1, 12, 0.86f), finger(16, 20, 0.55f, 12, 0.88f), finger(16, -10, down, 12, 0.96f);
+    // (the thumb, its tip where the middle finger's was)
+    stage_.rod(cv, at({12, 22, -74}), at({-26, 26, -34}), 17, 14, skin, 0.08f), stage_.rod(cv, at({-26, 26, -34}), at({-48 + 6 * down, 24, 0 + 14 * down}), 14, 11, skin, 0.08f);
+    stage_.flash(cv, at({-44, 26, 4}), 62, 0.85f * h);
+  }
+  static V3 lerpTo(V3 a, V3 b, float u) { return a + u * (b - a); }
+  void whistle(Canvas& cv, double t) const {
+    const Beat b = beat(t);
+    const bool isLong = b.last >= 0 && part_.notes[size_t(b.last)].key == 72;
+    const float len = isLong ? 0.75f : 0.2f, on = b.last >= 0 ? 1 - ease((b.since - len) / 0.05f) : 0, wob = 2 * kPi * 9 * std::min(b.since, 10.0f);
+    const Rgb steel = mix(kSteel, c8(255, 226, 160), 0.35f * on);
+    const V3 c{-20, 0, -8};
+    stage_.flash(cv, c + V3{10, 0, 60}, 70, 0.6f * on);
+    stage_.lathe(cv, c + V3{0, -24, 0}, {0, 1, 0}, {{0, 52}, {4, 56}, {44, 56}, {48, 52}}, [&](float) { return steel; }, 0.5f);
+    solidPanel(stage_, cv, {{-14, 25, 48}, {128, 25, 48}, {128, 25, 20}, {30, 25, 14}}, steel, 0.4f);
+    solidPanel(stage_, cv, {{-14, -25, 48}, {128, -25, 48}, {128, 25, 48}, {-14, 25, 48}}, video::scale(steel, 1.12f), 0.4f);
+    solidPanel(stage_, cv, {{6, -18, 49}, {34, -18, 49}, {34, 18, 49}, {6, 18, 49}}, c8(24, 24, 28), 0);
+    stage_.disc(cv, c + V3{0, 25, 0}, {0, 1, 0}, 40, [&](int x, int y, float cover, float a, float d) { Canvas::blend(cv.px(x, y), video::scale(c8(74, 78, 86), 1 - 0.3f * (a + d)), cover); });
+    // (the pea, thrown round inside)
+    stage_.ball(cv, c + V3{24 * on * std::cos(wob), 27, on > 0.02f ? 24 * on * std::sin(wob) - 20 * (1 - on) : -22.0f}, 13, c8(206, 160, 98), 0.3f);
+    for (int k = 0; k < 4 && on > 0.02f; ++k) {
+      const float u = std::fmod(3 * b.since + 0.25f * float(k), 1.0f);
+      stage_.flash(cv, {190 - 62 * u, 25, 34}, 9, 0.6f * on * std::sin(kPi * u), c8(180, 210, 236));
+    }
+    stage_.rod(cv, {-78, 0, -20}, {-96, 0, -34}, 6, 6, steel, 0.5f), stage_.rod(cv, {-96, 0, -34}, {-150, 10, -150}, 3, 3, c8(170, 44, 44), 0.1f);
+  }
+  // The charrasca: a notched steel tube, a thin rod drawn along it down and up.
+  void charrasca(Canvas& cv, double t) const {
+    const Carried at(poseAt(t));
+    const Beat b = beat(t);
+    const V3 c = at({-190, 0, -40}), a = unit(at.way({1, 0.10f, 0.22f}));
+    stage_.lathe(cv, c, a, {{0, 26}, {4, 28}, {376, 28}, {380, 26}}, [&](float u) { return u > 0.12f && u < 0.9f ? video::scale(kSteel, 0.82f + 0.18f * std::sin(190 * u)) : kSteel; }, 0.5f);
+    const float u = std::clamp(b.since / 0.10f, 0.0f, 1.0f), where = b.last < 0 ? 0 : (b.last & 1 ? u : 1 - u);
+    const V3 q = c + lerp(70, 320, where) * a + V3{0, 14, 30};
+    stick(cv, q, {0, 0, 18}, q + V3{80, 40, 150}, u < 1 ? 0.0f : 0.5f, 3.2f, kSteel, 0, kSteel);
+    stage_.flash(cv, q, 48, 0.75f * force(b) * (1 - u));
+  }
+  // The music box: its pinned cylinder turning under the comb, a pin lifting each tooth as it sounds.
+  void musicBox(Canvas& cv, double t) const {
+    int lo = 127, hi = 0;
+    for (const HeldNote& n : part_.notes) lo = std::min(lo, n.key), hi = std::max(hi, n.key);
+    if (hi < lo) return;
+    while (hi - lo < 24) --lo, ++hi;
+    const int n = hi - lo + 1;
+    const float W = 230, step = 2 * W / float(n);
+    auto X = [&](int k) { return -W + (float(k - lo) + 0.5f) * step; };
+    const Rgb box = c8(104, 54, 34);
+    solidPanel(stage_, cv, {{-290, -170, -70}, {290, -170, -70}, {290, -170, 118}, {-290, -170, 118}}, video::scale(box, 0.8f), 0.12f);  // (its lid, open)
+    solidPanel(stage_, cv, {{-268, -168, -56}, {268, -168, -56}, {268, -168, 98}, {-268, -168, 98}}, c8(120, 30, 40), 0.05f);
+    solidPanel(stage_, cv, {{-290, -170, -70}, {290, -170, -70}, {290, 170, -70}, {-290, 170, -70}}, c8(58, 32, 24), 0);
+    // (a turn takes 12 s; the pins come up to the teeth as their notes do)
+    constexpr float kTurn = 12, kR = 56;
+    const V3 c{0, -62, -30};
+    stage_.lathe(cv, c - V3{W + 16, 0, 0}, {1, 0, 0}, {{0, kR - 6}, {4, kR}, {2 * W + 28, kR}, {2 * W + 32, kR - 6}}, [&](float) { return kGold; }, 0.45f);
+    const auto from = std::lower_bound(part_.notes.begin(), part_.notes.end(), t - 0.30 * kTurn, [](const HeldNote& q, double v) { return q.t < v; });
+    for (auto it = from; it != part_.notes.end() && it->t < t + 0.40 * kTurn; ++it) {
+      const float th = 2 * kPi * float(it->t - t) / kTurn;  // (0 at the teeth, the player's side; coming over the top)
+      const V3 way{0, std::cos(th), std::sin(th)};
+      if (stage_.near(way) < 0) continue;
+      stage_.ball(cv, c + V3{X(it->key), 0, 0} + (kR + 1) * way, std::min(3.4f, 0.42f * step), it->t <= t && t - it->t < 0.25 ? c8(255, 240, 200) : c8(250, 226, 160), 0.7f);
+    }
+    // The comb: its bass teeth long, the treble's short.
+    solidPanel(stage_, cv, {{-W - 8, 78, -28}, {W + 8, 78, -28}, {W + 8, 140, -28}, {-W - 8, 140, -28}}, c8(150, 154, 164), 0.3f);
+    std::vector<float> ring(size_t(n), 0.0f);
+    std::vector<float> up(size_t(n), 0.0f);
+    for (auto it = std::upper_bound(part_.notes.begin(), part_.notes.end(), t, [](double v, const HeldNote& q) { return v < q.t; }); it != part_.notes.begin() && t - (it - 1)->t < 4; --it)
+      ring[size_t((it - 1)->key - lo)] = std::max(ring[size_t((it - 1)->key - lo)], (it - 1)->force * std::exp(-float(t - (it - 1)->t) / 1.0f));
+    for (auto it = std::upper_bound(part_.notes.begin(), part_.notes.end(), t, [](double v, const HeldNote& q) { return v < q.t; }); it != part_.notes.end() && it->t - t < 0.12; ++it) up[size_t(it->key - lo)] = 1 - float(it->t - t) / 0.12f;
+    for (int k = lo; k <= hi; ++k) {
+      const float r = ring[size_t(k - lo)], z = -26 + 7 * up[size_t(k - lo)] + 2 * r * std::sin(90 * float(std::fmod(t, 100.0)) + float(k));
+      const Rgb q = mix(c8(206, 210, 218), c8(255, 208, 120), std::min(1.0f, 1.1f * r));
+      stage_.rod(cv, {X(k), 84, -24}, {X(k), -2, z}, 0.40f * step, 0.34f * step, q, 0.5f);
+      if (r > 0.03f) stage_.flash(cv, {X(k), 6, z}, 20, 0.65f * r);
+    }
+    solidPanel(stage_, cv, {{-290, 170, -70}, {290, 170, -70}, {290, 170, -128}, {-290, 170, -128}}, box, 0.18f);
+    for (float s : {-1.0f, 1.0f}) solidPanel(stage_, cv, {{s * 290, -170, -70}, {s * 290, 170, -70}, {s * 276, 170, -70}, {s * 276, -170, -70}}, video::scale(box, 1.1f), 0.1f);
   }
 
   void lapDrums(Canvas& cv, double t) const {

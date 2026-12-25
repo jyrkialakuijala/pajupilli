@@ -6632,7 +6632,16 @@ void JazzSinger::sing(Phrase& p) {
   if (keysVideoEnabled() && salt_ < 128) {  // (-out_mp4: the line it sang, its pitch heard from its own sound: src/keysvideo.h)
     std::vector<KeysSungSpan> spans;
     for (int j = 0; j < n && j < int(bestAt.size()); ++j)
-      if (bestAt[j] >= 0) spans.push_back({p.start + bestAt[j], bestMs[j] / 1000, note_[size_t(p.first + j)].key + note_[size_t(p.first + j)].cents / 100.0});
+      if (bestAt[j] >= 0) {
+        const size_t i = size_t(p.first + j);
+        KeysSungSpan q{p.start + bestAt[j], bestMs[j] / 1000, note_[i].key + note_[i].cents / 100.0};
+        const LyricSyl* l = !lyr_.empty() && i < syllOf_.size() && syllOf_[i] >= 0 ? &lyr_[size_t(syllOf_[i])] : nullptr;
+        if (l ? !l->nucleus.empty() : i < syl_.size()) {
+          const Ph a = l ? l->nucleus.front() : phOf(syl_[i].nucleus), b = l ? l->nucleus.back() : a;
+          for (int e = 0; e < 2; ++e) q.f1[e] = float(Synth::tableFormant(e ? b : a, 0)), q.f2[e] = float(Synth::tableFormant(e ? b : a, 1));
+        }
+        spans.push_back(q);
+      }
     keysVideoSungPhrase(salt_, p.pcm.data(), p.pcm.size(), p.start, kFs, spans);
   }
   p.lead = lead;
@@ -6678,6 +6687,8 @@ void JazzSinger::render(float* out, int n) {
         dst = std::min(dst, std::lround((n0.on - (n0.inBar + 1.0) * n0.beatLen) * kFs));
       dst = std::max({dst, at_, std::lround(lastEnd_ * kFs)});
       const long cut = std::max(0L, dst - s0), shift = std::min(0L, dst - s0);  // (cut from its beginning; or moved earlier)
+      if (keysVideoEnabled() && salt_ < 128)
+        keysVideoSungBreath(salt_, voiceName(), (s0 + shift + std::min(cut, B)) / kFs, (s0 + shift + B) / kFs, note_[p.first + p.count - 1].off, p.fill0, p.fill1);
       // When the breath is moved earlier (shift < 0), split before the ~40 ms pre-onset lead-in
       // (PJ_SINGER_BREATH_CLEAR) so the lead-in stays attached to the first phone and the stationary
       // phrase fades in cleanly instead of stepping at sample B.
@@ -6921,6 +6932,10 @@ void JazzSinger::render(float* out, int n) {
   if (kHearOnly >= 0 && uint32_t(kHearOnly) != salt_) {
     std::fill(out, out + n, 0.0f);
     std::fill(chestBlk_.begin(), chestBlk_.end(), 0.0f);
+  }
+  if (keysVideoEnabled() && salt_ < 128) {
+    double down = 0, side = 0;
+    if (pose(&down, &side)) keysVideoSungPose(salt_, at_ / kFs, down, side);
   }
   at_ += n;
   turn(n);

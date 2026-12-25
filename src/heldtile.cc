@@ -10,7 +10,7 @@ using namespace video;
 
 namespace {
 
-// (family: keysvideo.cc's squares: 0 woodwinds, 2 percussion, 3 plucked, 5 voices)
+// (family: keysvideo.cc's squares: 0 woodwinds, 2 percussion, 3 plucked, 5 voices, 6 scenes, 7 the organ's pipes)
 struct Kind { const char* name; int family; float aspect; const char* label; std::unique_ptr<HeldTile> (*make)(HeldPart, float, float, float, float); };
 const Kind kKinds[] = {
     {"castanets", 2, 1.0f, "", makeHandTile},      {"clash-cymbals", 2, 1.7f, "cymbals", makeHandTile},
@@ -25,6 +25,20 @@ const Kind kKinds[] = {
     {"timbale", 2, 1.5f, "timbales", makeHandTile}, {"darbuka", 2, 0.9f, "", makeHandTile},
     {"surdo", 2, 1.0f, "", makeHandTile},          {"cuica", 2, 0.9f, "cu\xc3\xad" "ca", makeHandTile},
     {"tam-tam", 2, 1.0f, "tam-tam", makeHandTile}, {"suspended-cymbal", 2, 1.1f, "suspended cymbal", makeHandTile},
+    {"concert-bass-drum", 2, 1.2f, "bass drum", makeHandTile}, {"concert-snare", 2, 0.9f, "snare drum", makeHandTile},
+    {"taiko", 2, 0.8f, "", makeHandTile},          {"wood-blocks", 2, 1.5f, "woodblocks", makeHandTile},
+    {"woodblock", 2, 1.6f, "woodblocks", makeHandTile}, {"vibraslap", 2, 1.3f, "", makeHandTile},
+    {"bell-tree", 2, 0.7f, "bell tree", makeHandTile}, {"finger-snap", 2, 0.9f, "finger snap", makeHandTile},
+    {"pea-whistle", 2, 1.3f, "whistle", makeHandTile}, {"charrasca", 2, 1.3f, "", makeHandTile},
+    {"music-box", 2, 1.3f, "music box", makeHandTile},
+    {"bagpipe", 0, 0.95f, "", makeBlownTile},      {"panflute", 0, 1.3f, "pan flute", makeBlownTile},
+    {"ocarina", 0, 1.3f, "", makeBlownTile},       {"soprano-ocarina", 0, 1.3f, "ocarina", makeBlownTile},
+    {"bass-ocarina", 0, 1.3f, "bass ocarina", makeBlownTile}, {"bottle", 0, 1.6f, "bottles", makeBlownTile},
+    {"soloist", 5, 0.58f, "", makeSoloTile},
+    {"seashore", 6, 1.5f, "", makeSceneTile},      {"fx-rain", 6, 1.5f, "rain", makeSceneTile},
+    {"helicopter", 6, 1.5f, "", makeSceneTile},    {"bird-tweet", 6, 1.2f, "bird", makeSceneTile},
+    {"telephone", 6, 1.2f, "", makeSceneTile},     {"applause", 6, 1.5f, "", makeSceneTile},
+    {"gunshot", 6, 1.4f, "", makeSceneTile},       {"organ-pipes", 7, 0.9f, "", makePipesTile},
     {"church-bells", 2, 1.5f, "church bells", makeBellTile}, {"tinkle-bell", 2, 1.4f, "handbells", makeBellTile},
     {"steel-drums", 2, 1.2f, "steel pan", makeBellTile},
     {"accordion", 0, 1.35f, "", makeBellowsTile},  {"bandoneon", 0, 1.6f, "bandone\xc3\xb3n", makeBellowsTile},
@@ -45,7 +59,7 @@ const Kind* kindOf(const std::string& n) {
 bool heldTileFits(const std::string& n) { return kindOf(n) != nullptr; }
 float heldTileAspect(const HeldPart& p) { return kindOf(p.name)->aspect; }
 int heldTileFamily(const std::string& n) { return kindOf(n)->family; }
-std::string heldTileLabel(const HeldPart& p) { const Kind* k = kindOf(p.name); return *k->label ? k->label : k->name; }
+std::string heldTileLabel(const HeldPart& p) { const Kind* k = kindOf(p.name); return !p.label.empty() ? p.label : *k->label ? k->label : k->name; }
 std::unique_ptr<HeldTile> makeHeldTile(HeldPart p, float x, float y, float w, float h) { const Kind* k = kindOf(p.name); return k->make(std::move(p), x, y, w, h); }
 
 size_t HeldTile::frameAt(double t) const {

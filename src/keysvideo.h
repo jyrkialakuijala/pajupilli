@@ -69,7 +69,8 @@ bool keysVideoHasNotes();
 // 3.5 semitones of each note's (so no octave is mistaken): the video draws it as a line falling onto the piano
 // with the keys' notes, at its place in the piano's scale, the vibrato a wave, a scoop or a glide as sung, its
 // width by the voice's level.
-struct KeysSungSpan { double at, len, midi; };
+// (f1, f2: its vowel's first two formants (Hz) as it begins and as it ends: how open the mouth, how wide; 0: not known)
+struct KeysSungSpan { double at, len, midi; float f1[2] = {0, 0}, f2[2] = {0, 0}; };
 // A band's bass and drums (a jazz trio's, a band's): the bass on a fingerboard strip under the keyboard, its
 // stopping fingers and its plucking hand; the drums as the kit seen from above, each piece struck as it is.
 // keysVideoBassNote: a bass key at t (the played key); keysVideoBassTouch: what the hands did for it (src/bassplan.h
@@ -93,6 +94,11 @@ void keysVideoHeld(double t, int id, Ensemble& part);
 void keysVideoHeldNote(double t, int id, int raw, int key, int vel);
 void keysVideoHeldNoteOff(double t, int ch, int raw);
 void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0, double fs, const std::vector<KeysSungSpan>& notes);
+
+// Its phrase: the breath in from `from` to `to`, the lungs after it and at the phrase's end (of the vital capacity), the end; and how it
+// stands as the room hears it (radians, down and to a side).
+void keysVideoSungBreath(uint32_t singer, const char* voice, double from, double to, double end, double fill0, double fill1);
+void keysVideoSungPose(uint32_t singer, double t, double down, double side);
 
 // The video: frames piped to ffmpeg with the sound; words: a karaoke .ass to burn in (a plain path; "": none),
 // wordsTop: its highest row's top (of 1080). True if written.

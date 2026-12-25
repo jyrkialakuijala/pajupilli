@@ -72,6 +72,11 @@ std::vector<std::pair<double, std::string>> gReg;  // the organ's registrations,
 std::vector<std::pair<double, float>> gSwell;      // ... its swell box's opening
 struct SungPoint { double t; float midi, db; };
 std::map<uint32_t, std::vector<SungPoint>> gSung;  // the singers' pitch as sung, by singer
+// ... their vowels, their phrases' breaths and how they stand (the soloists' tiles).
+struct SungBreath { double from, to, end; float fill0, fill1; };
+struct SungPose { double t; float down, side; };
+struct KSinger { std::string voice; std::vector<KeysSungSpan> spans; std::vector<SungBreath> breaths; std::vector<SungPose> poses; };
+std::map<uint32_t, KSinger> gSingers;
 // The band's bass (on its fingerboard) and drums (the kit).
 struct KBass {
   double on = 0, off = -1;
@@ -126,7 +131,7 @@ bool keysVideoEnabled() { return gOn; }
 void keysVideoBegin(const std::string& title, const std::string& composer, bool score) {
   if (!gOn) return;
   std::lock_guard<std::mutex> lock(gMutex);
-  gNotes.clear(), gPedal.clear(), gOpen.clear(), gReg.clear(), gSwell.clear(), gSung.clear();
+  gNotes.clear(), gPedal.clear(), gOpen.clear(), gReg.clear(), gSwell.clear(), gSung.clear(), gSingers.clear();
   gBass.clear(), gBassOpen.clear(), gDrums.clear(), gWinds.clear(), gStrings.clear(), gPlucked.clear(), gStruck.clear(), gHeld.clear(), gHeldKeys.clear();
   gTitle = title, gComposer = composer, gScore = score;
 }
@@ -228,6 +233,23 @@ void keysVideoSungPhrase(uint32_t singer, const float* pcm, size_t n, double t0,
   std::lock_guard<std::mutex> lock(gMutex);
   std::vector<SungPoint>& all = gSung[singer];
   all.insert(all.end(), pts.begin(), pts.end());
+  std::vector<KeysSungSpan>& spans = gSingers[singer].spans;
+  spans.insert(spans.end(), notes.begin(), notes.end());
+}
+
+void keysVideoSungBreath(uint32_t singer, const char* voice, double from, double to, double end, double fill0, double fill1) {
+  if (!gOn) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  KSinger& k = gSingers[singer];
+  k.voice = voice;
+  k.breaths.push_back({from, std::max(from, to), end, float(fill0), float(fill1)});
+}
+
+void keysVideoSungPose(uint32_t singer, double t, double down, double side) {
+  if (!gOn) return;
+  std::lock_guard<std::mutex> lock(gMutex);
+  std::vector<SungPose>& p = gSingers[singer].poses;
+  if (p.empty() || t - p.back().t >= 0.02) p.push_back({t, float(down), float(side)});
 }
 
 void keysVideoBassNote(double t, int ch, int raw, int key, int vel, const char* inst) {
@@ -462,6 +484,17 @@ void keysVideoHeld(double t, int id, Ensemble& part) {
     });
   } else if (part.size() > 0) {
     if (const auto* p = dynamic_cast<const HeldHands*>(&part.player(0))) p->heldNow(&f.v);
+    else
+      for (int q = 0; q < part.size(); ++q) {  // (what is blown: of the voices that sound the one with the most breath, a bagpipe's chanter before its drones; else the first)
+        const auto* wind = dynamic_cast<const WindPlayer*>(&part.player(q));
+        if (!wind) continue;
+        WindFrame w;
+        wind->windNow(&w);
+        if (!f.v.empty() && !(w.on && (f.v[0] < 1 || w.lung > f.v[1]))) continue;
+        const int holes = std::clamp(part.model(q).holeOpenings(w.open, WindFrame::kHoles), 0, WindFrame::kHoles);
+        f.v = {w.on ? 1.0f : 0.0f, w.lung, w.moves ? w.down : 0, w.moves ? w.side : 0};
+        f.v.insert(f.v.end(), w.open, w.open + holes);
+      }
   }
   h.part.frames.push_back(std::move(f));
 }
@@ -505,6 +538,87 @@ std::vector<HeldPart> heldParts() {
     all.push_back(std::move(p));
   }
   return all;
+}
+
+// The solo singers' parts, a frame each 1/60 s: what src/solotile.cc draws. More than four: a choir (src/choirtile.cc).
+std::vector<HeldPart> soloParts(double secs) {
+  std::vector<HeldPart> all;
+  static const bool kHeld = knob("PJ_NOTES_HELD", 1) > 0;
+  if (!kHeld) return all;
+  static const char* const kVoice[] = {"profondo", "bass", "baritone", "tenor", "countertenor", "contralto", "mezzo", "soprano", "coloratura"};
+  static const int kPartOf[] = {0, 0, 1, 2, 3, 3, 4, 5, 5};
+  std::map<std::string, int> twins;
+  int who = 0;
+  for (const auto& [id, pts] : gSung) {
+    const auto it = gSingers.find(id);
+    if (pts.empty() || it == gSingers.end() || it->second.voice.empty()) continue;
+    std::vector<SungPoint> P = pts;
+    std::stable_sort(P.begin(), P.end(), [](const SungPoint& a, const SungPoint& b) { return a.t < b.t; });
+    std::vector<KeysSungSpan> V = it->second.spans;
+    std::stable_sort(V.begin(), V.end(), [](const KeysSungSpan& a, const KeysSungSpan& b) { return a.at < b.at; });
+    const std::vector<SungBreath>& B = it->second.breaths;
+    const std::vector<SungPose>& Q = it->second.poses;
+    std::vector<float> db;
+    for (const SungPoint& q : P) db.push_back(q.db);
+    std::nth_element(db.begin(), db.begin() + long((db.size() - 1) * 85 / 100), db.end());  // (one loud top note does not make the rest small)
+    const float loud = db[(db.size() - 1) * 85 / 100];
+    const int kind = int(std::find(std::begin(kVoice), std::end(kVoice), it->second.voice) - std::begin(kVoice));
+    HeldPart part;
+    part.name = "soloist", part.label = it->second.voice == "bass" ? "bass voice" : it->second.voice;
+    if (twins[part.label]++) part.label += " " + std::to_string(twins[part.label]);
+    part.notes.push_back({P.front().t, P.back().t, int(std::lround(P.front().midi)), 1});
+    size_t p = 0, v = 0, b = 0, q = 0;
+    float level = 0, mouth = 0, wide = 0.5f, arms = 0;
+    constexpr float dt = 1.0f / 60;
+    auto toward = [&](float& x, float to, float tau) { x += (to - x) * (1 - std::exp(-dt / tau)); };
+    for (long i = 0; double(i) * dt <= secs + 0.1; ++i) {
+      const double t = double(i) * dt;
+      while (p + 1 < P.size() && P[p + 1].t <= t) ++p;
+      while (v + 1 < V.size() && V[v + 1].at <= t + 0.04) ++v;  // (the mouth a little before the note)
+      while (b + 1 < B.size() && B[b + 1].from <= t) ++b;
+      while (q + 1 < Q.size() && Q[q + 1].t <= t) ++q;
+      const bool voiced = P[p].t <= t && t - P[p].t < 0.03;
+      toward(level, voiced ? std::clamp(1 + (P[p].db - loud) / 36, 0.05f, 1.0f) : 0, 0.035f);
+      float lungs = 0.35f, in = 0;
+      if (!B.empty()) {
+        const SungBreath& a = B[b];
+        const float before = b ? B[b - 1].fill1 : a.fill1;
+        if (t < a.from) lungs = before;
+        else if (t < a.to) { const float u = float((t - a.from) / std::max(1e-3, a.to - a.from)); lungs = lerp(before, a.fill0, ease(u)), in = std::sin(float(M_PI) * u); }
+        else lungs = lerp(a.fill0, a.fill1, float(std::clamp((t - a.to) / std::max(0.1, a.end - a.to), 0.0, 1.0)));
+      }
+      if (!V.empty() && t >= V[v].at - 0.04 && t < V[v].at + V[v].len && V[v].f1[0] > 0) {
+        const float u = ease(float((t - V[v].at) / std::max(0.05, V[v].len) - 0.55) / 0.35f), f1 = lerp(V[v].f1[0], V[v].f1[1], u), f2 = lerp(V[v].f2[0], V[v].f2[1], u);
+        toward(mouth, std::clamp((f1 - 180) / 560, 0.12f, 1.0f), 0.03f), toward(wide, std::clamp((f2 - 700) / 1500, 0.0f, 1.0f), 0.04f);
+      } else {
+        toward(mouth, 0, 0.05f);
+      }
+      toward(arms, std::clamp(1.7f * (level - 0.42f), 0.0f, 1.0f), 1.1f);  // (the gesture: slow, after the line)
+      HeldFrame f;
+      f.t = t;
+      const float down = Q.empty() ? 0 : Q[q].down, side = Q.empty() ? 0 : Q[q].side;
+      f.v = {kind >= 5 ? 1.0f : 0.0f, voiced ? P[p].midi : 0.0f, level, lungs, in, mouth, wide, down, side, arms, float(who)};
+      part.frames.push_back(std::move(f));
+    }
+    // (a choir's singer: its part, singing, its lungs' pressure, its vowel 0 u .. 5 i, its jaw, its turns)
+    part.piece = kPartOf[std::min(kind, 8)];
+    all.push_back(std::move(part));
+    ++who;
+  }
+  if (all.size() <= 4) return all;
+  HeldPart choir;
+  choir.name = "choir";
+  for (size_t i = 0; i < all[0].frames.size(); ++i) {
+    HeldFrame f;
+    f.t = all[0].frames[i].t;
+    for (const HeldPart& p : all) {
+      const std::vector<float>& v = p.frames[i].v;
+      f.v.insert(f.v.end(), {float(p.piece), v[2] > 0.03f ? 1.0f : 0.0f, 1000 * v[2], 5 * v[6], v[5], v[7], v[8]});
+    }
+    choir.frames.push_back(std::move(f));
+  }
+  choir.notes = all[0].notes;
+  return {choir};
 }
 }  // namespace
 
@@ -763,6 +877,7 @@ struct Scene {
   struct Square { float x0, y0, x1, y1; };
   std::vector<Square> squares;  // (a family's each, where there are several)
   bool windsAlone = false;
+  bool noKeys = false;  // (a kit or a bass with no keyboard's part and no voice: no keyboard over them)
   int panel = 0;
 };
 
@@ -1547,7 +1662,8 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
   }
   // The keyboard; the console's manuals, top to bottom (each under the one above's overhang), the pedalboard.
   const int top = L.kbTop, bottom = L.kbBottom;
-  if (!s.console && s.twoManuals) {  // (the upper manual first, behind; the lower under its overhang)
+  if (s.noKeys) {
+  } else if (!s.console && s.twoManuals) {  // (the upper manual first, behind; the lower under its overhang)
     const int mid = (top + bottom) / 2;
     const int bh = int(0.63f * float(mid - top));
     drawKeyboard(cv, s, top, mid, bh, depth[0], tint[0]);
@@ -1592,8 +1708,8 @@ void drawFrame(const Scene& s, double t, Canvas& cv) {
     }
   }
   // The felt strip at the hit line, and the light of the strikes over it.
-  cv.rect(L.left - 3, line, L.right + 3, float(top), s.th->felt, 1.0f);
-  cv.rect(L.left - 3, line, L.right + 3, line + 1, mix(s.th->felt, c8(255, 255, 255), 0.18f), 1.0f);
+  if (!s.noKeys) cv.rect(L.left - 3, line, L.right + 3, float(top), s.th->felt, 1.0f);
+  if (!s.noKeys) cv.rect(L.left - 3, line, L.right + 3, line + 1, mix(s.th->felt, c8(255, 255, 255), 0.18f), 1.0f);
   for (const Strike& st : strikes) cv.glow(st.x, line, std::max(14.0f, 1.3f * st.w), 22.0f, st.c, std::min(0.5f, st.a));
   // The sustain pedal's depth: a line under the keys.
   if (s.hasPedal) {
@@ -1703,20 +1819,32 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   {
     std::lock_guard<std::mutex> lock(gMutex);
     held = heldParts();
+    for (HeldPart& p : soloParts(wavSeconds(wav))) held.push_back(std::move(p));
     for (const auto& [at, h] : gHeld)
       if (h.fits && kitCymbal(h.part.name)) swaying[h.part.name] = h.part.frames;
   }
   drums.erase(std::remove_if(drums.begin(), drums.end(), [&](const KDrum& d) { return std::any_of(held.begin(), held.end(), [&](const HeldPart& p) { return p.name == d.inst; }); }), drums.end());
+  // (an orchestra's percussion, of whose kit the bass drum alone is left, whichever drum it sounds on: the gran cassa on its stand)
+  if (!drums.empty() && std::all_of(drums.begin(), drums.end(), [](const KDrum& d) { return d.key == 35 || d.key == 36; }) &&
+      std::any_of(held.begin(), held.end(), [](const HeldPart& p) { return p.name == "concert-snare" || p.name == "clash-cymbals"; })) {
+    HeldPart cassa;
+    cassa.name = "concert-bass-drum";
+    for (const KDrum& d : drums) cassa.notes.push_back({d.t, d.t + 0.1, d.key, std::pow(float(d.vel) / 127, 0.8f)});
+    std::stable_sort(cassa.notes.begin(), cassa.notes.end(), [](const HeldNote& x, const HeldNote& y) { return x.t < y.t; });
+    cassa.frames.emplace_back();
+    held.push_back(std::move(cassa));
+    drums.clear();
+  }
   if (!(winds.empty() && strings.empty() && plucked.empty() && struck.empty() && held.empty() && s.notes.empty() && bassNotes.empty()) &&
       std::none_of(drums.begin(), drums.end(), [](const KDrum& d) { return d.key >= 35 && d.key <= 59 && d.key != 39 && d.key != 54 && d.key != 56 && d.key != 58; }))
     drums.clear();
-  // One family's square alone (to be set beside others later): PJ_NOTES_GROUP=woodwinds, brass, percussion, plucked, strings, voices.
+  // One family's square alone (to be set beside others later): PJ_NOTES_GROUP=woodwinds, brass, percussion, plucked, strings, voices, effects.
   if (const char* only = std::getenv("PJ_NOTES_GROUP"); only && *only) {
     const std::string g = only;
     auto brass = [](const WindPart& w) { return w.shape.valves != 0 || w.shape.family == "trombone"; };
     auto keep = [&](const char* name, size_t n) { return g == name && n > 0; };
     const size_t nBrass = size_t(std::count_if(winds.begin(), winds.end(), brass)), nHarp = size_t(std::count_if(struck.begin(), struck.end(), [](const StruckPart& p) { return p.shape.name == "harp"; }));
-    static const char* const kFamily[6] = {"woodwinds", "brass", "percussion", "plucked", "strings", "voices"};
+    static const char* const kFamily[8] = {"woodwinds", "brass", "percussion", "plucked", "strings", "voices", "effects", "organ"};
     const size_t nHeld = size_t(std::count_if(held.begin(), held.end(), [&](const HeldPart& p) { return g == kFamily[heldTileFamily(p.name)]; }));
     if (nHeld > 0 || keep("woodwinds", winds.size() - nBrass) || keep("brass", nBrass) || keep("percussion", struck.size() - nHarp) || keep("plucked", plucked.size() + nHarp) || keep("strings", strings.size())) {
       winds.erase(std::remove_if(winds.begin(), winds.end(), [&](const WindPart& w) { return g != (brass(w) ? "brass" : "woodwinds"); }), winds.end());
@@ -1726,8 +1854,17 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
       if (g != "strings") strings.clear();
       s.notes.clear(), s.sung.clear(), bassNotes.clear(), drums.clear();
     } else {
-      std::fprintf(stderr, "-out_mp4: PJ_NOTES_GROUP=%s: none here to draw (woodwinds, brass, percussion, plucked, strings, voices); all drawn\n", only);
+      std::fprintf(stderr, "-out_mp4: PJ_NOTES_GROUP=%s: none here to draw (woodwinds, brass, percussion, plucked, strings, voices, effects); all drawn\n", only);
     }
+  }
+  // The church organ's front pipes beside its console, those that speak lit.
+  if (std::any_of(s.notes.begin(), s.notes.end(), [](const KNote& n) { return n.organDiv >= 0; }) && knob("PJ_NOTES_CONSOLE", 1) > 0 && knob("PJ_NOTES_HELD", 1) > 0) {
+    HeldPart pipes;
+    pipes.name = "organ-pipes", pipes.label = "the pipes";
+    for (const KNote& n : s.notes)
+      if (n.organDiv >= 0) pipes.notes.push_back({n.on, n.off, (n.key & 127) + 256 * n.organDiv, 1});
+    std::stable_sort(pipes.notes.begin(), pipes.notes.end(), [](const HeldNote& a, const HeldNote& b) { return a.t < b.t; });
+    held.push_back(std::move(pipes));
   }
   const bool tiles = !winds.empty() || !strings.empty() || !plucked.empty() || !struck.empty() || !held.empty();
   for (const KNote& n : s.notes) s.console = s.console || (n.organDiv >= 0 && knob("PJ_NOTES_CONSOLE", 1) > 0);
@@ -1883,7 +2020,9 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   // (an upright stands at the right, the whole height of the picture, the keys and the kit beside it)
   const bool standing = s.bass && s.bass->upright && knob("PJ_NOTES_UPRIGHT", 1) > 0;
   const float standW = standing ? 330 : 0;
-  const int kitH = s.kit ? 292 : 0, boardH = s.bass && !standing ? 112 : 0;
+  s.noKeys = s.notes.empty() && s.sung.empty() && (s.kit || s.bass);
+  constexpr int kPageTop = 150;  // (no keyboard: the band from under the title down)
+  const int boardH = s.bass && !standing ? (s.noKeys ? 150 : 112) : 0, kitH = !s.kit ? 0 : s.noKeys ? L.H - 60 - kPageTop - (boardH ? boardH + 40 : 0) : 292;
   const int bandH = kitH + boardH + (kitH && boardH ? 12 : 0) + (kitH || boardH ? 22 : 0);
   {
     int lo = 127, hi = 0;
@@ -1919,6 +2058,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     if (s.twoManuals) L.kbTop = L.kbBottom - int(1.5f * float(L.kbBottom - L.kbTop));  // (two manuals, each 3/4 as deep)
     if (bandH) L.blackH = int(0.63f * (L.kbBottom - L.kbTop));
     if (!bandH) L.blackH = int(0.63f * whiteH);
+    if (s.noKeys) L.kbTop = L.kbBottom = !s.kit && boardH ? (L.H - boardH) / 2 : kPageTop;
     L.line = L.kbTop - 5;
     L.pps = L.line / s.fall;
   }
@@ -1943,7 +2083,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
   if (s.kit) {
     KitView& k = *s.kit;
     // (laid out at the scale 1 about 0, then fitted into its place: under the keys, beside a standing bass)
-    const float ky0 = float(L.H - 12 - kitH), ky1 = float(L.H - 12), kx0 = 14, kx1 = standing ? L.right + 6 : float(L.W) - 14;
+    const float ky0 = float(L.H - (s.noKeys ? 48 : 12) - kitH), ky1 = float(L.H - (s.noKeys ? 48 : 12)), kx0 = 14, kx1 = standing ? L.right + 6 : float(L.W) - 14;
     const float cx = 0, u = 1;
     std::map<int, int> used;
     for (const KDrum& d : drums) ++used[d.key];
@@ -1978,8 +2118,8 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
         const float hx = p.type == KitView::kKick ? p.w : p.r + 6, hy = p.type == KitView::kKick ? p.h : p.r + 6;
         bx0 = std::min(bx0, p.cx - hx), bx1 = std::max(bx1, p.cx + hx), by0 = std::min(by0, p.cy - hy), by1 = std::max(by1, p.cy + hy + 6);
       }
-      const float f = k.u = std::min({(ky1 - ky0) / (by1 - by0), (kx1 - kx0) / (bx1 - bx0), 1.25f});
-      const float ox = 0.5f * (kx0 + kx1) - f * 0.5f * (bx0 + bx1), oy = ky1 - f * by1;
+      const float f = k.u = std::min({(ky1 - ky0) / (by1 - by0), (kx1 - kx0) / (bx1 - bx0), s.noKeys ? 1.9f : 1.25f});
+      const float ox = 0.5f * (kx0 + kx1) - f * 0.5f * (bx0 + bx1), oy = ky1 - f * by1 - (s.noKeys ? 0.5f * std::max(0.0f, ky1 - ky0 - f * (by1 - by0)) : 0);
       for (KitView::Piece& p : k.pieces) p.cx = ox + f * p.cx, p.cy = oy + f * p.cy, p.r *= f, p.w *= f, p.h *= f;
       k.dx = ox, k.dy = ky1 + 40 * f;
     }
@@ -2233,7 +2373,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     std::stable_sort(strings.begin(), strings.end(), [&](const StringPart& a, const StringPart& b) { return high(a) < high(b); });
     // Each family a square: the woodwinds, the brass, the percussion, the plucked strings, the bowed ones.
     struct Item { float aspect; std::string label; std::function<void(float, float, float, float)> make; };
-    std::vector<Item> family[6];
+    std::vector<Item> family[8];
     const Theme& paper = *s.th;
     for (WindPart& w : winds) {
       const std::string& f = w.shape.family;
@@ -2255,7 +2395,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     }
     constexpr size_t kMost = 12;
     std::vector<int> shown;
-    for (int g = 0; g < 6; ++g) {
+    for (int g = 0; g < 8; ++g) {
       if (family[g].size() > kMost) {
         std::fprintf(stderr, "-out_mp4: %zu parts in one square, the first %zu drawn\n", family[g].size(), kMost);
         family[g].erase(family[g].begin() + long(kMost), family[g].end());
@@ -2317,7 +2457,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
     }
     if (nSquares > 1) std::fprintf(stderr, "-out_mp4: %d squares, a family each\n", nSquares);
   }
-  if (s.windsAlone) L.line = L.H, L.kbTop = L.kbBottom = L.H;  // (no keys: the paper to the bottom)
+  if (s.windsAlone || s.noKeys) L.line = L.H, L.kbTop = L.kbBottom = L.H;  // (no keys: the paper to the bottom)
   const int width = L.W + s.panel;
   // The background: the paper's gradient, light falling off to the corners, a fixed matte grain, a hairline at
   // every C (middle C a little clearer); the panel under the keys.
@@ -2335,7 +2475,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
         float* p = bg.px(x, y);
         p[0] = c.r + g, p[1] = c.g + g, p[2] = c.b + g;
       }
-    for (int k = L.lo; k <= L.hi && !s.windsAlone; ++k)
+    for (int k = L.lo; k <= L.hi && !s.windsAlone && !s.noKeys; ++k)
       if (k % 12 == 0) bg.rect(L.x0[k] - 0.5f, float(s.bandBottom), L.x0[k] + 0.5f, float(L.line), guide, k == 60 ? 0.085f : 0.05f);
     if (s.console) {  // (the jambs: dark wood shelves stepped one over the next, a black nameplate with two screws on each)
       bg.rect(0, 0, float(L.W), float(s.bandBottom), scale(s.th->panel, 0.85f), 1.0f);
@@ -2399,7 +2539,7 @@ bool keysVideoRender(const std::string& wav, const std::string& mp4, const std::
         const double all = wavSeconds(wav) + 1;
         const long cs = std::lround(all * 100);
         const int top = s.console ? s.bandBottom : 0;
-        if (!s.windsAlone) std::fprintf(f, "Dialogue: 0,0:00:00.00,%ld:%02ld:%02ld.%02ld,Mark,,0,0,0,,{\\an5\\pos(%d,%d)\\fsp22\\1c%s\\1a%s}PAJUPILLI\n", cs / 360000,
+        if (!s.windsAlone && !s.noKeys) std::fprintf(f, "Dialogue: 0,0:00:00.00,%ld:%02ld:%02ld.%02ld,Mark,,0,0,0,,{\\an5\\pos(%d,%d)\\fsp22\\1c%s\\1a%s}PAJUPILLI\n", cs / 360000,
                      cs / 6000 % 60, cs / 100 % 60, cs % 100, int(0.5f * (L.left + L.right)), (top + L.line) / 2, s.th->light ? "&H000000&" : "&HFFFFFF&", s.th->light ? "&HED&" : "&HF2&");
       }
       if (s.bass && !s.bass->standing) {  // (the open strings' names by the nut)

@@ -93,6 +93,12 @@ struct CymbalSpec {
 // plus orchestral (OrchestraReview Percussion #6): 6 tam-tam 36", 7 suspended-cymbal 18", 8 clash-cymbals 18" (the left hand's), 9 the
 // right hand's, a plate of its own.
 CymbalSpec cymbalSpec(int which);
+// The orchestra's pair of cymbals (the owner, 2026-12-25: 46 cm for a small orchestra, 51 cm for a symphony orchestra, struck with the
+// most weight in the biggest): 0 the 46 cm pair; 1 the 51 cm; to 2, the same with ever more of the plates' weight in the clash. Set
+// for the piece before its players are built (-play), by how many different orchestral instruments it has: 4 or fewer 0, 5 .. 12
+// from 1 to 2. PJ_CLASH_SIZE: one size for every piece; 1.5 where no piece says.
+double& clashSize();
+double clashSizeFor(int kinds);
 
 class Cymbal {
  public:

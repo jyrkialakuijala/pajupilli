@@ -31,6 +31,17 @@ double sphere(double R, double H) { return R * R / (2 * H); }
 
 bool cymbal(const Instrument& inst) { return whichOf(inst) >= 0; }
 
+double& clashSize() {
+  static double size = std::clamp(knob("PJ_CLASH_SIZE", 1.5), 0.0, 2.0);
+  return size;
+}
+
+double clashSizeFor(int kinds) {
+  static const char* const named = std::getenv("PJ_CLASH_SIZE");
+  if (named && *named) return clashSize();
+  return kinds <= 4 ? 0 : 1 + std::min(1.0, (kinds - 5) / 7.0);
+}
+
 CymbalSpec cymbalSpec(int which) {
   CymbalSpec s;
   PlateSpec& p = s.plate;
@@ -177,6 +188,13 @@ CymbalSpec cymbalSpec(int which) {
       break;
     }
   }
+  // The orchestra's pair by the orchestra (clashSize): 46 cm in a small one, 51 cm from a symphony orchestra up; the thickness, the
+  // dome's shape and the bell's share kept, the weight with the area (2.0 and 2.5 kg a plate).
+  if ((which == 8 || which == 9) && clashSize() >= 1) {
+    const double x = 0.254 / p.radius;
+    p.radius *= x, p.domeRadius *= x, s.bellR *= x;
+    for (double& f : s.bellF) f /= x;
+  }
   // The bloom (PlateSpec::bloomRate): the edge-struck cymbals' cascade on a hard stroke.
   // Its threshold each plate's core energy at a velocity ~70 stroke on the edge (75: crashes
   // 0.040 J, splash 0.022, china 0.035), x PJ_CYM_BLOOME (1): a softer stroke stays linear. Over
@@ -243,6 +261,9 @@ CymbalSpec cymbalSpec(int which) {
   s.press = knob("PJ_CYM_PRESS", s.press);
   s.taper = knob("PJ_CYM_THICK", s.taper);
   s.gain = knob("PJ_CYM_GAIN", s.gain);
+  // (the orchestra's pair as loud at every size, by its loudness over three clashes at velocities 84, 104 and 122: measured 0.2 dB up at
+  // clashSize 1, 1.4, 3.2, 3.9 and 6.1 dB at 1.25 .. 2; the balance with the orchestra stays what it was)
+  if ((which == 8 || which == 9) && clashSize() >= 1) s.gain *= std::pow(10.0, -(0.2 + 5.9 * (clashSize() - 1)) / 20);
   return s;
 }
 
@@ -1010,17 +1031,20 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
     // 18" orchestral clash cymbals (piatti): key 58 chokes to the chest; otherwise a bronze-on-bronze
     // glancing edge crash with two overlapping micro-clashes over 5-14 ms. (The contact's stiffness is not bronze on
     // bronze's by Hertz, several times the stick's, but softer than the stick's: it stands for two thin edges that give under each other.)
+    // (the plates meet with more of their weight in the larger orchestras: clashSize 1 to 2, the contacts' moving mass x 1 .. 6, their
+    // stiffness x 1 .. 0.5; by ear, estimates)
+    const double more = std::clamp(clashSize() - 1, 0.0, 1.0), kM = std::pow(6.0, more), kK = std::pow(0.5, more);
     if (k == 58) {
       noteChoke_ = 1;
     } else {
-      c.mallet(1.05 * speed, (0.92 + 0.03 * ur()) * R, th, 0.045, 2.0e8);
-      pending_.push_back({0.004 + 0.003 * ur(), 0.72 * speed, (0.88 + 0.05 * ur()) * R, th + 0.7 + 0.5 * ur(), 0.035, 1.8e8, &c});
-      pending_.push_back({0.010 + 0.005 * ur(), 0.48 * speed, (0.84 + 0.06 * ur()) * R, th - 0.9 - 0.5 * ur(), 0.028, 1.5e8, &c});
+      c.mallet(1.05 * speed, (0.92 + 0.03 * ur()) * R, th, kM * 0.045, kK * 2.0e8);
+      pending_.push_back({0.004 + 0.003 * ur(), 0.72 * speed, (0.88 + 0.05 * ur()) * R, th + 0.7 + 0.5 * ur(), kM * 0.035, kK * 1.8e8, &c});
+      pending_.push_back({0.010 + 0.005 * ur(), 0.48 * speed, (0.84 + 0.06 * ur()) * R, th - 0.9 - 0.5 * ur(), kM * 0.028, kK * 1.5e8, &c});
       if (Cymbal* o = m_.other()) {
         // The other plate takes each of the same blows, at the same moments and speeds, on a place of its own: the pair meets a
         // little askew, one edge further in than the other.
         const double Ro = o->plate().radius(), tho = th + 0.25 * (ur() - 0.5);
-        o->mallet(1.05 * speed, (0.86 + 0.04 * ur()) * Ro, tho, 0.045, 2.0e8);
+        o->mallet(1.05 * speed, (0.86 + 0.04 * ur()) * Ro, tho, kM * 0.045, kK * 2.0e8);
         const size_t n = pending_.size();
         for (size_t i = n - 2; i < n; ++i) {
           PendingHit h = pending_[i];

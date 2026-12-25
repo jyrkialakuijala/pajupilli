@@ -18,7 +18,8 @@ struct HeldFrame {
 struct HeldNote { double t, off; int key; float force; };  // (off < 0: not let go yet; force 0 .. 1)
 
 struct HeldPart {
-  std::string name;
+  int piece = 0;                  // (a soloist's part in a choir: 0 bass .. 5 soprano)
+  std::string name, label;        // (label: said in place of the kind's own)
   std::vector<HeldFrame> frames;  // in time order
   std::vector<HeldNote> notes;    // the strokes or the keys, in time order
 };
@@ -28,6 +29,8 @@ struct HeldPart {
 //   the harmonica: its holes, the breath (Pa, + blown, - drawn), the hands' opening (m), the slide (0 .. 1), each hole's lips (0 .. 1);
 //   the koto: for each string how far it is pressed up (semitones), how strongly it sounds, its pitch when open (MIDI), and last the
 //   strokes so far, the last one's string and finger (KotoFinger).
+//   the blown ones (the bagpipe, the pan flute, the ocarina, the bottles; keysVideoHeld): 1 while blowing, the breath or the bag (Pa),
+//   the aim down and to a side (radians), each hole's opening (0 .. 1).
 class HeldHands {
  public:
   virtual ~HeldHands() = default;

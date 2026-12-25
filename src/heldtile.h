@@ -5,6 +5,9 @@
 //   - the church bells swinging from their beam, the handbells rung, the steel pan with its lit notes (src/belltile.cc);
 //   - the accordion, the bandoneon, their bellows as far open as the player has them; the harmonica in the hands (src/bellowstile.cc);
 //   - the koto, the hammered dulcimer, the kalimba and the mbira (src/zithertile.cc);
+//   - the bagpipe, its bag pressed, its drones and its chanter; the pan flute, the ocarina, the bottles (src/blowntile.cc);
+//   - the solo singer, in a gown or a tailcoat, the lungs, the folds and the mouth as they are sung with (src/solotile.cc);
+//   - the sound effects' small scenes, the church organ's front pipes (src/scenetile.cc);
 //   - the choir, a row of singers, each mouth as open as it sings (src/choirtile.cc).
 #pragma once
 
@@ -41,13 +44,17 @@ class HeldTile {
 
 bool heldTileFits(const std::string& name);
 float heldTileAspect(const HeldPart& part);
-std::string heldTileLabel(const HeldPart& part);
+std::string heldTileLabel(const HeldPart& part);  // (a soloist's: the voice, HeldPart::label)
 int heldTileFamily(const std::string& name);  // (the square it stands in: keysvideo.cc's; 0 woodwinds .. 5 voices)
 std::unique_ptr<HeldTile> makeHeldTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeHandTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeBellTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeBellowsTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeZitherTile(HeldPart part, float x, float y, float w, float h);
+std::unique_ptr<HeldTile> makeBlownTile(HeldPart part, float x, float y, float w, float h);
+std::unique_ptr<HeldTile> makeSoloTile(HeldPart part, float x, float y, float w, float h);
+std::unique_ptr<HeldTile> makeSceneTile(HeldPart part, float x, float y, float w, float h);
+std::unique_ptr<HeldTile> makePipesTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeChoirTile(HeldPart part, float x, float y, float w, float h);
 
 }  // namespace pajupilli
