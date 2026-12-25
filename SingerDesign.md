@@ -1363,6 +1363,11 @@ new [O]: a before and after renders the commit before.
      highest to all of it 3 under), so the voice below is as it was. Probed on keys 72 .. 81, five vowels,
      three pressures: all within 5 cents. The dynamics practised again with it: every key of the mezzo now in
      tune down to 23 dB and more under the usual breath (the top two keys had 4 to 6 dB).
+   - Built and heard 2026-12-25 (the owner: after is better): the soprano's subharmonic at the -45 dB asked for on 2026-11-27
+     (`PJ_SINGER_SUB` 0.0014, from 0.0135; 0: none). The old amount had come to sound at -28 dB (the middle of C4 to C6 at forte,
+     two vowels; the loudest tenth over -21), on F#4 to C#5 the most: 22 of 125 notes with the half pitch clearly there, none
+     with 0. Now -46 and -39. Not the fold coupling: 2.5 for 4.375 gave the same. Left: at forte F#5 "ah", "eh" 30 to 40 cents
+     sharp, C#5 "oh" 20, with or without it.
    - Built and heard 2026-12-24 (the owner: after is better): the same shield at the countertenor's top (`PJ_SINGER_TOP_SHIELD_CT` 0.75, none on A4,
      all of it from C#5; 0: as before). On D5, D#5 and E5 the tract's first resonance ("ah", "eh", "oh") held the folds 30 to
      100 cents flat or in a cycle twice as long. Notes with no pitch, over 15 c off or with the half pitch over -25 dB, five

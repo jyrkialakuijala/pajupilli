@@ -220,7 +220,7 @@ const VoiceType* gVoiceTry = nullptr;  // (the practice: a voice's folds being t
 // the alternation (7 cents at 0.12, 30 at 0.24), which the singer aims above (subCents).
 double subOf(const VoiceType& vt) {
   static const double kSub = knobD("PJ_SINGER_SUB", -1);
-  return kSub >= 0 ? kSub : !std::strcmp(vt.name, "soprano") ? 0.0135 : 0.0;  // (about -45 dB; the author: "remove the subharmonic or put it at -45 db", after hearing -20)
+  return kSub >= 0 ? kSub : !std::strcmp(vt.name, "soprano") ? 0.0014 : 0.0;  // (about -45 dB, the middle of C4 to C6 at forte; the author: "remove the subharmonic or put it at -45 db", after hearing -20. 0.0135 until 2026-12-25: by now -28, and -18 to -22 on F#4 to C#5)
 }
 double subCents(const VoiceType& vt, double grit = 0) { const double x = subOf(vt) + grit; return 520 * x * x; }  // (grit: a delivery's growl, src/sing_registers.h)
 
