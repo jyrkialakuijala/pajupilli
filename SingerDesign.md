@@ -1363,11 +1363,20 @@ new [O]: a before and after renders the commit before.
      highest to all of it 3 under), so the voice below is as it was. Probed on keys 72 .. 81, five vowels,
      three pressures: all within 5 cents. The dynamics practised again with it: every key of the mezzo now in
      tune down to 23 dB and more under the usual breath (the top two keys had 4 to 6 dB).
+   - Built and heard 2026-12-25 (the owner: after is better): the soprano's shield 0.55, from 0.75 (`PJ_SINGER_SHIELD_SOP`), and on
+     "ah" and "oh" up again from G5 to 0.95 at A#5, by the square of the way (`PJ_SINGER_SHIELD_SOP_AH`; 0.65 on G#5, 0.78 on A5).
+     At 0.75 her loud G5 and G#5 swung in a cycle twice as long (the half pitch -8 to -20 dB) and F#5 sang 20 to 40 cents
+     sharp; at 0.55 throughout, G#5 broke on "oh" (140 cents flat), at 0.6 on "ah" (74). C4 to C6, five vowels and a mixed line, three
+     orders, p, mf, f: 1350 notes, none over 15 c off, none with a half pitch (at 0.75, p and f, two orders: 4 and 6 of 500).
+     Her high notes after a rest, from a semitone below, a third above, a fourth below: 165 clean (3 bad before). A line of high
+     notes only is sung too softly to show the fault: test it in lines that climb. Left: A5 "ah" joined to G#5 "ah" 16 cents
+     sharp (22 before). Her intonation table is a semitone off on most keys with the ear off (tuned for older folds), but
+     sung without it she is the same: the ear has the pitch within 0.1 s.
    - Built and heard 2026-12-25 (the owner: after is better): the soprano's subharmonic at the -45 dB asked for on 2026-11-27
      (`PJ_SINGER_SUB` 0.0014, from 0.0135; 0: none). The old amount had come to sound at -28 dB (the middle of C4 to C6 at forte,
      two vowels; the loudest tenth over -21), on F#4 to C#5 the most: 22 of 125 notes with the half pitch clearly there, none
-     with 0. Now -46 and -39. Not the fold coupling: 2.5 for 4.375 gave the same. Left: at forte F#5 "ah", "eh" 30 to 40 cents
-     sharp, C#5 "oh" 20, with or without it.
+     with 0. Now -46 and -39. Not the fold coupling: 2.5 for 4.375 gave the same. The sharp F#5 at
+     forte: the shield, above.
    - Built and heard 2026-12-24 (the owner: after is better): the same shield at the countertenor's top (`PJ_SINGER_TOP_SHIELD_CT` 0.75, none on A4,
      all of it from C#5; 0: as before). On D5, D#5 and E5 the tract's first resonance ("ah", "eh", "oh") held the folds 30 to
      100 cents flat or in a cycle twice as long. Notes with no pitch, over 15 c off or with the half pitch over -25 dB, five

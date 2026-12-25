@@ -376,7 +376,10 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // (then: "why is profondo still with shield -- I thought soprano needed to stay with shield": the profondo and
   // the countertenor too. Only the soprano and the coloratura keep it.)
   const bool high = !std::strcmp(vt.name, "soprano") || !std::strcmp(vt.name, "coloratura");
-  s.setTractShield(kShieldAll > -8 ? kShieldAll : high ? 0.75f : 0.0f, kShieldHz);
+  // (2026-12-25, the soprano's less, PJ_SINGER_SHIELD_SOP, 0.55; 0.75: as before: at 0.75 her G5 and G#5 at forte swung in a
+  // cycle twice as long, the half pitch -13 to -20 dB, and F#5 sang 20 to 40 cents sharp. "Ah" and "oh" from G5 up: more, below.)
+  static const float kShieldSop = float(knobD("PJ_SINGER_SHIELD_SOP", 0.55));
+  s.setTractShield(kShieldAll > -8 ? kShieldAll : !std::strcmp(vt.name, "soprano") ? kShieldSop : high ? 0.75f : 0.0f, kShieldHz);
   // (a held note holds still: the pitch line planned with little smoothing, or it wandered 20 to 30 cents)
   static const float kPitchEps = float(knobD("PJ_SINGER_PITCH_EPS", 0.0002));
   s.setPitchSmoothing(kPitchEps);
@@ -5717,6 +5720,13 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           const float u = std::clamp((n.key - (kVoices[voice_].hi - 7)) / 4.0f, 0.0f, 1.0f);
           if (u > 0) topShield = kTopShield * u * u * (3 - 2 * u);
         }
+        // (the soprano's "ah" and "oh" from G5 up: the G#5 broke, "ah" 74 cents flat at 0.6, "oh" 140 at 0.55, and an "ah" on A5
+        // joined to it sang 42 sharp at 0.55:
+        // PJ_SINGER_SHIELD_SOP_AH, 0.95, reached at A#5, by the square of the way up from her own at F#5: 0.65 on G#5,
+        // which at 0.68 has a faint half pitch, 0.78 on A5.)
+        static const float kShieldSopAh = float(knobD("PJ_SINGER_SHIELD_SOP_AH", 0.95)), kShieldSopLow = float(knobD("PJ_SINGER_SHIELD_SOP", 0.55));
+        if (!std::strcmp(vname, "soprano") && (syl_[p.first + j].nucleus == 'a' || syl_[p.first + j].nucleus == 'o') && n.key > 78)
+          topShield = kShieldSopLow + (kShieldSopAh - kShieldSopLow) * std::pow(std::clamp((n.key - 78) / 4.0f, 0.0f, 1.0f), 2.0f);
         // (the intonation practice: the pressure outright, so that the table is by the pressure blown, which the
         // line's support, the pulse and a way's dip move in a song: plainBreath_)
         // (the lungs heard in the tone (6.6, step 3): at a high lung volume the trachea pulls the larynx down and the
