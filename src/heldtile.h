@@ -8,6 +8,7 @@
 //   - the bagpipe, its bag pressed, its drones and its chanter; the pan flute, the ocarina, the bottles (src/blowntile.cc);
 //   - the solo singer, in a gown or a tailcoat, the lungs, the folds and the mouth as they are sung with (src/solotile.cc);
 //   - the sound effects' small scenes, the church organ's front pipes (src/scenetile.cc);
+//   - the tonewheel organ, its rotary speakers round it, each horn and drum at its own speed (src/leslietile.cc);
 //   - the choir, a row of singers, each mouth as open as it sings (src/choirtile.cc).
 #pragma once
 
@@ -55,6 +56,7 @@ std::unique_ptr<HeldTile> makeBlownTile(HeldPart part, float x, float y, float w
 std::unique_ptr<HeldTile> makeSoloTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeSceneTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makePipesTile(HeldPart part, float x, float y, float w, float h);
+std::unique_ptr<HeldTile> makeLeslieTile(HeldPart part, float x, float y, float w, float h);
 std::unique_ptr<HeldTile> makeChoirTile(HeldPart part, float x, float y, float w, float h);
 
 }  // namespace pajupilli

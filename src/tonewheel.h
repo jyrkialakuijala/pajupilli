@@ -36,6 +36,7 @@
 #include <string>
 #include <vector>
 
+#include "heldhands.h"
 #include "rotary.h"
 #include "performer.h"
 #include "tube.h"
@@ -98,6 +99,7 @@ class TonewheelModel : public Tube {
   void setRotaryBoost(double b) { for (Cab& c : cab_) c.les.setBoost(b); }
   void setThin(double t) { thin_ = t; }  // (a trill: the manuals toward their 8' and 4' alone, 0..1)
   bool rotaryFast() const { return cab_[0].les.fast(); }
+  void seen(std::vector<float>* v) const;  // (what src/leslietile.cc draws)
   double hornHz() const { return cab_[0].les.hornHz(); }
   bool asleep() const { return false; }  // (the wheels never stop)
   double testResponse() const override { return last_; }
@@ -212,8 +214,9 @@ class TonewheelModel : public Tube {
   std::vector<float> earlyL_, earlyR_;
 };
 
-class TonewheelPlayer : public Performer {
+class TonewheelPlayer : public Performer, public HeldHands {
  public:
+  bool heldNow(std::vector<float>* v) const override;  // (src/leslietile.cc)
   explicit TonewheelPlayer(TonewheelModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;

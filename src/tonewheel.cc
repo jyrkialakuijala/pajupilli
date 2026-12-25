@@ -410,21 +410,21 @@ TonewheelModel::TonewheelModel(const Instrument& inst) : Tube(inst) {
     microA2_ = (1 - al) / a0;
   }
   {
-    // The cabinets (PJ_ROTARY_COUNT, 1-4): each its parts off nominal (+-7 %, PJ_ROTARY_SPREAD),
+    // The cabinets (PJ_ROTARY_COUNT, 1-4; 4, the owner's: one alone, 2026-12-12 to -25, was a mistake): each its parts off nominal (+-7 %, PJ_ROTARY_SPREAD),
     // its own speed and horn-to-drum ratio, its own place and facing in the room. Their speeds
     // (tools/rotary_ratios.py --four --q 11: four factors whose every cross ratio stays furthest
     // from the fractions up to N/11, the simple ones the most: none within 1.2 % of one over 1 .. 5,
     // the closest misses 0.6-0.9 % from 8/7, 10/7, 11/9, 13/10, 12/11; scaled to centre on the
     // usual speeds, which keeps every cross ratio):
-    //   1: x 1.172 (when four cabinets are used; x 1 as the single-cabinet default), the published
+    //   1: x 1.172 (one cabinet alone: x 1), the published
     //      122's ratios (1.20 on slow, 1.17 on fast), in the middle, facing the listener;
     //   2: x 1.081, the published 122's ratios (1.20 on slow, 1.17 on fast), 2 m to the left,
     //      turned 25 degrees left;
     //   3: x 0.953, published ratios, 2 m to the right, turned 25 degrees right;
     //   4: x 0.827, published ratios, 5 m further back, a little left, turned 10 degrees left.
-    // PJ_ROTARY_SPEEDS="a,b,c,d" sets them. One cabinet (default): as built (no spread, x 1),
+    // PJ_ROTARY_SPEEDS="a,b,c,d" sets them. One cabinet: as built (no spread, x 1),
     // with the published 122 ratios (horn 6.67/0.80 Hz, drum 5.70/0.67 Hz).
-    static const int kCount = std::clamp(int(knob("PJ_ROTARY_COUNT", 1)), 1, 4);
+    static const int kCount = std::clamp(int(knob("PJ_ROTARY_COUNT", 4)), 1, 4);
     static const double kSpread = knob("PJ_ROTARY_SPREAD", 0.07);
     double speed[4] = {1.1724, 1.0811, 0.9534, 0.8271};
     if (const char* e = std::getenv("PJ_ROTARY_SPEEDS")) {
@@ -1291,6 +1291,23 @@ void TonewheelPlayer::noteOffManual(int div, int midi) {
   for (int d = 0; d < 8 && kHeldDiv; ++d)
     if (mask & (1u << d)) { heldDiv_[midi & 127] = d; break; }
   m_.release(div, midi);
+}
+
+void TonewheelModel::seen(std::vector<float>* v) const {
+  const size_t n = reg_.rotary ? cab_.size() : 0;
+  v->assign({float(n), n && cab_[0].les.braked() ? 2.0f : n && cab_[0].les.fast() ? 1.0f : 0.0f, float(expr_)});
+  for (int div : {int(kUpper), int(kLower)})
+    for (int d = 0; d < 9; ++d) v->push_back(float(pos_[div][d]));
+  v->push_back(float(pos_[kPedal][0])), v->push_back(float(pos_[kPedal][1]));
+  for (size_t c = 0; c < n; ++c) {
+    const Rotary& r = cab_[c].les;
+    v->insert(v->end(), {float(cab_[c].x), float(cab_[c].y), float(cab_[c].rot), float(r.hornAngle()), float(r.drumAngle()), float(r.hornHz()), float(r.drumTurn()), float(r.hornLevel()), float(r.drumLevel())});
+  }
+}
+
+bool TonewheelPlayer::heldNow(std::vector<float>* v) const {
+  m_.seen(v);
+  return true;
 }
 
 void TonewheelPlayer::setRotary(int state) {

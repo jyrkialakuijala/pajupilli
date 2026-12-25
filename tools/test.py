@@ -2088,6 +2088,7 @@ def held_tiles():
         t += b'\x00\xff\x2f\x00'
         return b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(t)) + t
     for who, notes, want in (('free reeds', [(0, 21, 65), (1, 23, 69), (2, 22, 72)], ('accordion', 'bandoneon', 'harmonica')),
+                             ('the tonewheel organ', [(0, 16, 64), (0, None, 67)], ('drawbar-organ',)),
                              ('zithers', [(0, 107, 62), (1, 15, 69), (2, 108, 72)], ('koto', 'dulcimer', 'kalimba')),
                              ('hand percussion', [(9, None, 85), (9, None, 54), (9, None, 56), (9, None, 70)], ('castanets', 'tambourine', 'cowbell', 'maracas')),
                              ('choir and bells', [(0, 52, 62), (1, 14, 48), (2, 112, 84)], ('choir', 'church-bells', 'tinkle-bell')),
@@ -8115,6 +8116,13 @@ def tonewheel():
     check('tonewheel: several Rotaries, each its own (the second 0.92 x the first, the published horn/drum ratio)',
           0.89 < sp_ < 0.95 and 1.10 < ra_ < 1.30,
           f'the second\'s horn {sp_:.2f} x the first\'s; its horn/drum {ra_:.2f} (the first\'s {c1[0][1] / c1[0][2]:.2f})')
+    # (four unless told otherwise: the owner, 2026-12-25, "the default should be four leslies, if otherwise, it is a bug")
+    same_ = []
+    for count_ in (None, '4', '1'):
+        run(['-inst', 'tonewheel', '-seq', 'on 60 90 wait 0.3 off 60', '-o', wav], env={'PJ_ROTARY_COUNT': count_} if count_ else {})
+        same_.append(open(wav, 'rb').read())
+        os.remove(wav)
+    check('tonewheel: four Rotaries by default', same_[0] == same_[1] != same_[2])
     # Each Rotary its own mix of the manuals: the upper mostly in the centre one, the lower in the
     # left and right, the pedals in the one behind (three tracks: upper 0-2 s, lower 3-5 s, pedals
     # 6-8 s; each cabinet's input level logged).

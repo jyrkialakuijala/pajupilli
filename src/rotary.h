@@ -51,6 +51,13 @@ class Rotary {
   bool braked() const { return brake_; }
   double hornHz() const { return hornW_; }
   double drumHz() const { return drumW_; }
+  // For the picture (-out_mp4, src/leslietile.cc), read only: the rotors' angles (rad, 0 to the front, then to the left; the drum turns
+  // the other way), how strongly each is fed (the mean of the amplitude over 0.05 s).
+  double hornAngle() const { return hornPh_; }
+  double drumAngle() const;
+  double drumTurn() const;  // (the drum's speed with its way, Hz)
+  double hornLevel() const { return hornMeter_; }
+  double drumLevel() const { return drumMeter_; }
   // One sample of the console signal in; left and right out.
   void process(float in, float& left, float& right, float* rays = nullptr);
   // The cabinet radiating into the room: the sound leaving it toward kRays directions round it
@@ -92,6 +99,7 @@ class Rotary {
   double osUp_[4][2] = {}, osDown_[4][2] = {};
   double outDc_ = 0, aOut_ = 0;  // (the output transformer: what it does not pass, its step)
   double hornW_ = 0.8, drumW_ = 0.67, hornPh_ = 0, drumPh_ = 0;
+  double hornMeter_ = 0, drumMeter_ = 0;
   double hornI_ = 0, drumI_ = 0;  // (the speed controls' integrals)
   double hornSlow_, hornFast_, drumSlow_, drumFast_;
   double hornR_ = 0.17, drumR_ = 0.20, accH_ = 1, accD_ = 1;  // (the rotors' radii; their motors' strength x)

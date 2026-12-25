@@ -45,6 +45,8 @@ const Kind kKinds[] = {
     {"harmonica", 0, 1.6f, "", makeBellowsTile},   {"blues-harmonica", 0, 1.6f, "harmonica", makeBellowsTile},
     {"koto", 3, 2.6f, "", makeZitherTile},         {"dulcimer", 3, 1.7f, "hammered dulcimer", makeZitherTile},
     {"kalimba", 3, 0.9f, "", makeZitherTile},      {"mbira", 3, 0.9f, "", makeZitherTile},
+    {"drawbar-organ", 7, 0.8f, "tonewheel organ", makeLeslieTile}, {"percussive-organ", 7, 0.8f, "tonewheel organ", makeLeslieTile},
+    {"rock-organ", 7, 0.8f, "tonewheel organ", makeLeslieTile},
     {"choir", 5, 2.0f, "", makeChoirTile},         {"voice-oohs", 5, 2.0f, "choir", makeChoirTile},
 };
 

@@ -191,6 +191,13 @@ double Rotary::normal() {
   return std::sqrt(-2 * std::log(a)) * std::cos(2 * M_PI * rng_.unit());
 }
 
+static double drumWay() {
+  static const double way = knob("PJ_ROTARY_SAMEWAY", 0) > 0 ? 1.0 : -1.0;
+  return way;
+}
+double Rotary::drumAngle() const { return drumWay() * drumPh_; }
+double Rotary::drumTurn() const { return drumWay() * drumW_; }
+
 void Rotary::process(float in, float& left, float& right, float* rays) {
   if (!built_) build();
   const double kHornR = hornR_, kDrumR = drumR_;
@@ -308,6 +315,7 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   // The crossover.
   const double lo = biquad(amp, xa_, xb_, lp1_);
   double hi = biquad(amp, xhb_, xb_, hp1_);
+  hornMeter_ += 20 * dt_ * (std::fabs(hi) - hornMeter_), drumMeter_ += 20 * dt_ * (std::fabs(lo) - drumMeter_);  // (seen, not heard)
   for (int i = 0; i < kHornEq; ++i) hi = biquad(hi, hornEqB_[i], hornEqA_[i], hornEqS_[i]);  // (the horn's response)
   // The horn's own wind: air swished off the spinning horn, a hiss of 1.5-5 kHz growing with
   // the square of its speed, sent out through the horn (so it swirls with it).
@@ -366,7 +374,7 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   // (the two rotors turn opposite ways, as in a 122: the horn counter-clockwise seen from above,
   // the drum clockwise; their Doppler shifts and beams sweep against each other. PJ_ROTARY_SAMEWAY=1:
   // both one way)
-  static const double kDrumDir = knob("PJ_ROTARY_SAMEWAY", 0) > 0 ? 1.0 : -1.0;
+  static const double kDrumDir = drumWay();
   const double hc = std::cos(hornPh_), hs = std::sin(hornPh_), dc = std::cos(drumPh_), ds = kDrumDir * std::sin(drumPh_);
   const double hx = kHornR * hc, hy = kHornR * hs;
   // The horn's images in the inside of its compartment (743 wide, 524 deep, ~300 mm high, the horn

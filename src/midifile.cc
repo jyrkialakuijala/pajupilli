@@ -12454,6 +12454,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               CompassScope compassScope(&hp.ens->compass());
               pl->noteOnManual(div, e.a, tv != hp.hplan->velocity.end() ? tv->second : e.b);
               keysVideoNoteOn(e.t - startT, ch, e.a, e.a, e.b, e.track, div == TonewheelModel::kPedal ? 1 : div == TonewheelModel::kLower ? 2 : 0, false);
+              keysVideoHeldNote(e.t - startT, it->first, e.a, e.a + 256 * (div == TonewheelModel::kPedal ? 2 : div == TonewheelModel::kLower ? 1 : 0), e.b);  // (its console: src/leslietile.cc)
               hp.ens->keyed_ = true;  // (its leak and hum from here on: src/instrument.h silentBeforeKey)
               hp.tonewheelDiv[ch * 128 + e.a] = div;
               auto rl = hp.hplan->release.find({ch * 128 + e.a, long(e.tick)});  // (to be let go early)

@@ -1823,6 +1823,12 @@ pea whistle, the charrasca, the music box with its pinned cylinder and comb. The
 organ's console stand its front pipes, the Pedal's in the outer towers, each lit at its mouth while its key sounds
 (`PJ_NOTES_HELD=0`: none). A drum kit or a bass with no keyboard's part and no voice has no keyboard drawn over it: it takes the page.
 
+The tonewheel organ (`drawbar-organ`, `percussive-organ`, `rock-organ`; `src/leslietile.cc`): the console from the player's side, its
+drawbars as far out as they are drawn, the keys of both manuals and the pedals lit, the swell pedal, the speed switch (left slow, middle
+stopped, right fast); round it as many rotary speakers as play (`PJ_ROTARY_COUNT`, 4), where the listener has them: in front mostly the
+upper manual, left and right the lower, behind the pedals. Each is cut open: the horn with its dummy bell above, the drum with its
+scoop below, at the angles and the speeds heard, a light behind each the longer the faster, glowing as loudly as it plays.
+
 **-out_mp4, the mallets, the bells, the timpani and the harp** (2026-12-24; `src/strucktile.h`; `PJ_NOTES_STRUCK=0`: none). The
 vibraphone, the marimba, the xylophone and the glockenspiel from above, the low bars at the left; a bar glows as it sounds, dark at
 its two nodes, the vibraphone's opening and closing with its fan, its felt red while it lies on the bars. Two mallets, or four where
@@ -4016,12 +4022,12 @@ through its rotary speaker (`src/tonewheel.cc`, `src/rotary.cc`, `src/tonewheelp
   - its manuals, its place and its speed (`PJ_ROTARY_MIX`, shares of upper, lower, pedals):
     | rotary speaker | place | upper | lower | pedals | speed |
     |---|---|---|---|---|---|
-    | centre | in front | 75 % | 12.5 % | 12.5 % | × 1.172 (the fastest), horn/drum 1.6 |
+    | centre | in front | 75 % | 12.5 % | 12.5 % | × 1.172 (the fastest) |
     | left | 2 m left, turned 25° | 12.5 % | 75 % | 12.5 % | × 1.081 |
     | right | 2 m right, turned −25° | 12.5 % | 75 % | 12.5 % | × 0.953 |
     | back | 5 m behind | 12.5 % | 12.5 % | 75 % | × 0.827 |
 
-    (the three others with the published 122's horn/drum ratios, 1.20 on slow, 1.17 on fast).
+    (all with the published 122's horn/drum ratios, 1.20 on slow, 1.17 on fast).
     Each manual's shares are scaled so its whole power over the four is as before: the balance
     kept. Each rotary speaker has its own channel of the console's amplification (the expression's bass,
     the tone, the valve stage, its overload): each amplifier distorts its own mix. The back wall
