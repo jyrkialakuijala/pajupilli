@@ -230,7 +230,24 @@ Sanders found that a vibrato moves all of a tone's harmonics alike in cents [rea
 fingers rock together, but nobody has measured that.
 
 pajupilli: `BowPlayer::tunePure` (`PJ_DS_PURE`, since 2026-12-05) tunes the loudest meeting partials by ear,
-weighted by the bridge's passing them. It is left as it is.
+weighted by the bridge's passing them. It went 80-90 % of the way to the ratio, and the ear that keeps a single
+note in tune was off, so loud low pairs sat 10-33 c from theirs.
+
+Since 2026-12-25 (`PJ_DS_INTONE`, 1; 0: as before) "in tune" is a ratio of whole numbers, not a place in equal
+temperament (the owner's correction):
+
+- Two stopped strings: 6:5, 5:4, 4:3, 3:2, 8:5, 5:3 or 2:1 in full. Both notes are compared with what else is
+  sounding (`bandPull`) and the pair moves as one, by at most 15 c, so its own ratio stays.
+- Nothing else sounding: a note already held stays; a pair begun together stands where one of its notes makes a
+  fifth, fourth or octave with an open string.
+- Seconds, sevenths and tritones: no ratio between the two; each note goes by the orchestra or the open strings.
+- One string open: the finger follows it.
+- The orchestra is told where each string of the pair really is (`Ensemble::keyCents`), and tunes to that.
+
+Measured over 21 pairs without vibrato, from the ratio: mean 1.1 c, largest 5.2 c (before: 3.9 and 33.2). Over 58
+with vibrato: median 2.4 c at the first hearing, 0.6 c once settled. Very loud low pairs may still begin 10-25 c
+off for half a second. In the ratio the upper note is 0.6-1.8 dB softer than before (violin 62+66, cello 43+52,
+velocity 90). Contrabass and section seats are as they were.
 
 ## 8. The model
 

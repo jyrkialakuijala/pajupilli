@@ -2843,71 +2843,75 @@ def solo_strings():
         x = x.astype(float)
         return fs, x.mean(1) if x.ndim > 1 else x
 
-    def lev(fs, x, k, t0=0.5, t1=1.4, H=2):
-        # the note's first H harmonics (none shared with the other note's for these pairs), dB; its pitch
+    def lev(fs, x, k, other=0, t0=0.5, t1=1.4, H=2):
+        # the note's first H harmonics (none shared with the other note's for these pairs), dB; its pitch, cents
         seg = x[int(t0 * fs):int(t1 * fs)]
         N = 16 * len(seg)
         S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), N))
         f = np.fft.rfftfreq(N, 1 / fs)
         f0 = 440 * 2 ** ((k - 69) / 12)
-        tot, cents = 0, 0
+        tot = 0
         for h in range(1, H + 1):
             m = (f > h * f0 * 2 ** (-40 / 1200)) & (f < h * f0 * 2 ** (40 / 1200))
             i = np.where(m)[0][np.argmax(S[m])]
             tot += S[i] ** 2
-            if h == 1:
-                cents = 1200 * np.log2(f[i] / f0)
-        return 10 * np.log10(tot + 1e-30), cents
+        return 10 * np.log10(tot + 1e-30), 1200 * np.log2(pitch(x, fs, k, other, t0, t1) / f0)
+
+    def pitch(x, fs, k, other, t0, t1):
+        # The string's pitch, Hz: the median over its harmonics 1 .. 10 (each h-th's peak / h), those within 25 Hz of one
+        # of the other note's left out. Not the fundamental's peak alone: where the bow turns, the cello's body and
+        # stage, resonant near 130 .. 180 Hz, move the fundamental's phase, and it read E3 +16.5 c and C3 -25 c where
+        # every other harmonic of the same periodic string stood at +7 and +2 c (2026-12-25).
+        seg = x[int(t0 * fs):int(t1 * fs)]
+        N = 16 * len(seg)
+        S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), N))
+        f = np.fft.rfftfreq(N, 1 / fs)
+        fn, fo = 440 * 2 ** ((k - 69) / 12), 440 * 2 ** ((other - 69) / 12)
+        got = []
+        for h in range(1, 11):
+            if abs(h * fn - max(1, round(h * fn / fo)) * fo) < 25:
+                continue
+            m = (f > h * fn * 2 ** (-50 / 1200)) & (f < h * fn * 2 ** (50 / 1200))
+            got.append(f[np.where(m)[0][np.argmax(S[m])]] / h)
+        return float(np.median(got))
 
     # (no vibrato, no tremor: a peak's pitch read cleanly; the sympathetic strings' unison pull aside)
     env = {'PJ_ARCO_VIB': '0', 'PJ_ARCO_TREMOR': '0'}
-    # (tempered, PJ_DS_PURE=0: the two strings under one bow, each at its own place; tuned by ear below)
+    # (PJ_DS_PURE=0: each string at its own place, as alone, to compare the levels; their tuning below)
     for inst, a, b in (('violin', 62, 66), ('violin', 69, 72), ('viola', 60, 64), ('cello', 48, 52), ('cello', 43, 52)):
         fs, ds = render(inst, f'on {a} 90 on {b} 90 wait 1.5 off {a} off {b} wait 0.3', dict(env, PJ_DS_PURE='0'))
         la0, _ = lev(fs, render(inst, f'on {a} 90 wait 1.5 off {a} wait 0.3', env)[1], a)
         lb0, _ = lev(fs, render(inst, f'on {b} 90 wait 1.5 off {b} wait 0.3', env)[1], b)
-        (la, ca), (lb, cb) = lev(fs, ds, a), lev(fs, ds, b)
+        (la, _), (lb, _) = lev(fs, ds, a, b), lev(fs, ds, b, a)
         # (the violin's D4 under F#4 is stopped on the G string, alone it is the open D: +4.8 dB apart. The
         # feet's contact, PJ_DS_IMD, once raised it 0.2 .. 1.1 dB more at kappa 1 .. 4: the other string's
         # steady load, the bow's, worked as a gain on this one's partials; only the strings' vibrations
         # meet there now (Bass::dsFeet), and it is +4.8 at any kappa)
-        check(f'{inst}: double stop {a}+{b} sounds both, in tune (within 10 c), each within 5 dB of alone',
-              abs(ca) <= 10 and abs(cb) <= 10 and abs(la - la0) <= 5 and abs(lb - lb0) <= 5,
-              f'{ca:+.1f} {cb:+.1f} c, {la - la0:+.1f} {lb - lb0:+.1f} dB')
-    # A double stop tuned by ear (BowPlayer::tunePure, PJ_DS_PURE): the partials the two notes share (a
-    # third's 5:4, a sixth's 5:3, a minor third's 6:5, a minor sixth's 8:5) beat under 2.5 Hz once held,
-    # where tempered they beat 5 .. 32 Hz (4.9 the cello's C3 + E3); the lower note where it was (within 5 c: the owner,
-    # 2026-12-05, "we can have 5 c tuning mistake on double stops"; the cello's nonlinear top pulls the pair together 3-5 c).
-    def f0(x, fs, k, t0, t1):
-        seg = x[int(t0 * fs):int(t1 * fs)]
-        N = 32 * len(seg)
-        S = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), N))
-        f = np.fft.rfftfreq(N, 1 / fs)
-        fn = 440 * 2 ** ((k - 69) / 12)
-        m = (f > fn * 2 ** (-50 / 1200)) & (f < fn * 2 ** (50 / 1200))
-        return f[np.where(m)[0][np.argmax(S[m])]]
-    for inst, a, b, p, q in (('violin', 62, 66, 5, 4), ('violin', 65, 74, 5, 3), ('violin', 69, 72, 6, 5), ('violin', 64, 72, 8, 5),
-                             ('viola', 60, 64, 5, 4), ('cello', 48, 52, 5, 4), ('cello', 43, 52, 5, 3), ('cello', 45, 53, 8, 5)):
-        seq = f'on {a} 80 on {b} 80 wait 2.5 off {a} off {b} wait 0.2'
-        beats = []
-        for e in (dict(env, PJ_DS_PURE='0'), env):
-            fs, x = render(inst, seq, e)
-            fl, fh = f0(x, fs, a, 0.8, 2.4), f0(x, fs, b, 0.8, 2.4)
-            beats.append((p * fl - q * fh, fl))
-        (b0, l0), (b1, l1) = beats
-        # (judged in cents, the owner's tolerance, 2026-12-05: "we can have 5 c tuning mistake on double stops": the
-        # interval within 5 c of pure. The beat in Hz was the measure before; the same 5 c beat 1.5 Hz on the cello's
-        # G2 + E3 and 5 Hz on the violin's A4 + C5 (its 6:5 partials at 2.6 kHz), so 2.5 Hz asked a high pair for 1.6 c and
-        # a low one for 8: with the bow in bands (PJ_BOW_NEW) the violin's F4 + D5 and A4 + C5 held -3.5 Hz and -4.5 Hz,
-        # 3.4 c and 2.9 c off pure, from one render to the next as the bands' chaos draws it)
-        off = 1200 * np.log2(p * l1 / (p * l1 - b1))  # (the interval's error: b = p fl - q fh, so q fh = p fl - b)
-        check(f'{inst}: double stop {a}+{b} tuned by ear: its {p}:{q} partials within 5 c of pure (tempered over 4 Hz apart), the lower kept',
-              abs(off) < 5 and abs(b0) > 4 and abs(1200 * np.log2(l1 / l0)) < 5,
-              f'{b0:+.1f} -> {b1:+.2f} Hz ({off:+.1f} c), lower {1200 * np.log2(l1 / l0):+.1f} c')
+        check(f'{inst}: double stop {a}+{b} sounds both, each within 5 dB of alone',
+              abs(la - la0) <= 5 and abs(lb - lb0) <= 5,
+              f'{la - la0:+.1f} {lb - lb0:+.1f} dB')
+    # In tune: the two strings sounding a whole-number ratio (the owner, 2026-12-25: with strings in tune "means an integer
+    # to integer ratio of frequency that sounds good together with the orchestra, not tet-12 in tune, particularly so with
+    # double stops"), within 5 c of it (2026-12-05: "we can have 5 c tuning mistake on double stops"). Nothing here is
+    # judged against the equal-tempered scale; tempered (PJ_DS_PURE=0) the same pairs are off their ratios. The loud low
+    # ones: the bow presses the string sharp, and no ear brought it back in a double stop before (PJ_DS_INTONE=0: 10 .. 33 c).
+    # BowPlayer::justPair (two stopped strings), tunePure (one of them open: the finger follows it).
+    for inst, a, b, p, q, v, was in (('violin', 62, 66, 5, 4, 80, 'PJ_DS_PURE'), ('violin', 65, 74, 5, 3, 80, 'PJ_DS_PURE'), ('violin', 69, 72, 6, 5, 80, 'PJ_DS_PURE'),
+                                     ('violin', 64, 72, 8, 5, 80, 'PJ_DS_PURE'), ('viola', 60, 64, 5, 4, 80, 'PJ_DS_PURE'), ('cello', 48, 52, 5, 4, 80, 'PJ_DS_PURE'),
+                                     ('cello', 43, 52, 5, 3, 80, 'PJ_DS_PURE'), ('cello', 45, 53, 8, 5, 80, 'PJ_DS_PURE'),
+                                     ('cello', 38, 46, 8, 5, 122, 'PJ_DS_INTONE'), ('cello', 39, 46, 3, 2, 112, 'PJ_DS_INTONE')):
+        off, hz = [], []
+        for e in (dict(env, **{was: '0'}), env):
+            fs, x = render(inst, f'on {a} {v} on {b} {v} wait 2.5 off {a} off {b} wait 0.2', e)
+            fl, fh = pitch(x, fs, a, b, 0.8, 2.4), pitch(x, fs, b, a, 0.8, 2.4)
+            off.append(1200 * np.log2(q * fh / (p * fl)))
+            hz.append((fl, fh))
+        check(f'{inst}: double stop {a}+{b} at v{v} within 5 c of the ratio {p}:{q} (with {was}=0 over 7 c off)', abs(off[1]) < 5 and abs(off[0]) > 7,
+              f'{hz[1][0]:.2f} : {hz[1][1]:.2f} Hz, {off[0]:+.1f} -> {off[1]:+.1f} c off')
     # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
     # either way: one string)
     fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)
-    lv = {k: lev(fs, q, k, 0.9, 1.5, 1)[0] for k in (55, 62, 71, 79)}
+    lv = {k: lev(fs, q, k, 0, 0.9, 1.5, 1)[0] for k in (55, 62, 71, 79)}
     top = min(lv[71], lv[79])
     check('violin: a four-note chord leaves its top two sounding (the lower two 15 dB under)',
           max(lv[55], lv[62]) < top - 15, ' '.join(f'{k}:{v:.0f}' for k, v in lv.items()))
@@ -2962,6 +2966,22 @@ def solo_strings():
     for k, d in lo:
         div.append((b, k, 72, d * 0.97))
         b += d
+    # With the orchestra: the pair placed by both its notes against what else sounds, its own ratio kept. (An organ holding
+    # G major's G B D, tempered pipes: the cello's B2 + G3, 8:5, one tempered interval 13.7 c narrower, meets it between.)
+    with tempfile.TemporaryDirectory() as d:
+        trk, last = b'\x00\xff\x51\x03\x0f\x42\x40\x00\xc0\x2a\x00\xc1\x13', 0
+        for t, on, ch, k, v in sorted([(480 * t, on, ch, k, v if on else 0) for ch, keys, t0, t1, v in ((1, (55, 59, 62), 0, 5, 70), (0, (47, 55), 1, 4, 90))
+                                       for k in keys for t, on in ((t0, 1), (t1, 0))]):
+            trk += vlq(t - last) + bytes([(0x90 if on else 0x80) | ch, k, v])
+            last = t
+        trk += b'\x00\xff\x2f\x00'
+        w = os.path.join(d, 'o.mid')
+        open(w, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+        err = run(['-play', w, '-o', os.path.join(d, 'o.wav')], env={'PJ_DS_PURE_LOG': '1'}).stderr
+    m = re.search(r'ds just: .* keys 47 55 ratio 8:5, orchestra (\S+) c \(w (\S+)\) (\S+) c \(w (\S+)\), to (\S+) (\S+) c', err)
+    g = [float(x) for x in m.groups()] if m else None
+    check('-play: a cello double stop over an organ: heard against it, the pair moved as one, its ratio 8:5 kept',
+          g is not None and g[1] > 0 and g[3] > 0 and abs(g[5] - g[4] - 13.7) < 0.2 and -13.7 < g[4] < 0, m.group(0)[-110:] if m else err[-200:])
     pad = [(8 * i, k, 70, 7.8) for i, c in enumerate([(60, 64, 67, 72), (57, 64, 69, 72), (60, 65, 69, 77), (59, 62, 67, 74)]) for k in c]
     line = [(i * 0.5, k, 80, 0.48) for i, k in enumerate([69, 71, 73, 74, 76, 74, 73, 71, 69, 67, 66, 64])]
     with tempfile.TemporaryDirectory() as d:

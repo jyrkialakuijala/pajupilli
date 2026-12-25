@@ -1151,7 +1151,10 @@ roll and the body. A double stop's second listen (`PJ_DS_PURE_STEADY`, 1; 0: as 
 periods as periods, a release one tuned period on from the last counted (an extra slip within half a period is not
 one, a missed release counts two): the violin's open D under F#4 left the hair 89-95 times in 0.3 s for its 88
 periods, read 2-8 % sharp and was never trusted, or, in a draw with fewer extra slips, misread by 10 c and moved the
-finger the wrong way; now read within 2 c, the pair at v72-v88 within 0.1-1.5 c of pure (was 1.4-2.4).
+finger the wrong way; now read within 2 c, the pair at v72-v88 within 0.1-1.5 c of pure (was 1.4-2.4). A solo violin's,
+viola's or cello's double stops tune by whole-number ratios, not by equal temperament (`PJ_DS_INTONE`, 1; 0: as
+before): thirds, fourths, fifths, sixths and octaves in full between the two strings, the pair moved as one to the
+orchestra, or, alone, to the open strings (research/double_stops.md, section 7).
 
 `-inst orchestra-hit` (GM 56) scores
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,

@@ -236,7 +236,9 @@ double Ensemble::keyCents(int key) const {
   }
   const int o = owner_[key];
   if (o < 0 || f_[o].earNote < 0) return 0;
-  return f_[o].sent;
+  // (a bowed player's double stop: each of its two notes where that string has it, BowPlayer::justPair)
+  const double own = f_[o].v->player().tuning(pitch_[key]);
+  return own != 0 ? own : f_[o].sent;
 }
 
 }  // namespace pajupilli

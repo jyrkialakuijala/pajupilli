@@ -276,6 +276,8 @@ std::vector<bool> planBassSlaps(const std::vector<BassSlapNote>& notes, int div,
 //     before 2026-12-05, a key let go within 100 ms plucked and every key 100 ms late for it.
 class BowPlayer : public BassPlayer {
  public:
+  void setBand(const SoundingSet* band, int self) override { band_ = band, bandSelf_ = self; }
+  double tuning(int key) const override;
   explicit BowPlayer(BassModel& m);
   void noteOn(int midi, int velocity) override;
   void noteOff(int midi) override;
@@ -411,6 +413,10 @@ class BowPlayer : public BassPlayer {
   void joinStop(int s);    // string s begins as one of a double stop (its landing, its share)
   void dropStop(int s);    // ... ends as one
   void tunePure(double bdt);  // a double stop's two notes tuned by ear against their partials' beating (PJ_DS_PURE)
+  bool stopIntoned(int s) const;
+  bool tunesJust() const;
+  bool hearsBand() const;
+  void justPair(int lo, int hi, double ear, double earMoved, double bdt);
   void intone(double bdt);    // a single stopped note held in tune by ear (PJ_BOW_PITCH_EAR): tone_
   void breakChord();       // more than two strings under the bow: after a moment, the top two
   bool joinKey(int midi, int velocity, int planS);  // a key joining the strings sounding (planNext)
@@ -579,6 +585,14 @@ class BowPlayer : public BassPlayer {
   // aim's cents summed over the listening (the bend asked, the finger's own aside), its steps; the releases' line
   // (n, sum t, sum k, sum t^2, sum t k) and the string's count when last looked; the hand's last correction a string)
   double tone_[4] = {}, toneTo_[4] = {}, toneT_[4] = {}, toneAim_[4] = {}, toneAimN_[4] = {}, toneReg_[4][5] = {}, toneMem_[4] = {};
+  double toneLast_[4] = {-1, -1, -1, -1}, toneIdx_[4] = {}, toneOff_[4] = {};  // (a double stop's: the last period counted, its number, the worst release off it)
+  // (justPair: the orchestra, this part's channel; the ensemble's ear last seen; a string tuned in a pair, the open strings'
+  // ring in its finger's place; the pair's upper note against its lower beyond the tempered, its aims, its own place)
+  const SoundingSet* band_ = nullptr;
+  int bandSelf_ = -1;
+  unsigned dsBandVersion_ = ~0u;
+  double dsEar_ = 0, dsRing_[4] = {}, dsStep_ = 0, dsAim_[2] = {}, dsHome_[2] = {}, dsBandAt_ = 0;
+  bool dsHeld_[4] = {};
   double toneAimW_[4][4] = {};  // (the aim x t, x t^2, and t, t^2 summed: weighted as the ear hears, PJ_BOW_PITCH_EAR_MATCH)
   // (PJ_BOW_PITCH_EAR_LOUD: the instrument's sound under the chin, its power a block eased ~4 ms, and each string's aim
   // eased alike (the same lag); over the ear's window the aim x loudness x t, x t^2, the loudness x t, x t^2, the eased

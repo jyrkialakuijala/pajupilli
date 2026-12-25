@@ -10,6 +10,7 @@
 #include <cstring>
 #include <iterator>
 
+#include "band.h"
 #include "director.h"
 #include "knob.h"
 #include "popmode.h"
@@ -2452,8 +2453,15 @@ void BowPlayer::tunePure(double bdt) {
   static const double kPure = knob("PJ_DS_PURE", 1), kWin = knob("PJ_DS_PURE_WIN", 25), kPre = knob("PJ_DS_PURE_PRE", 0.5),
                       kTau = knob("PJ_DS_PURE_TAU", 0.05), kHalf = knob("PJ_DS_PURE_HALF", 0.01);
   static const bool kLog = knob("PJ_DS_PURE_LOG", 0) > 0;
+  // (what the ensemble's ear gives this player's one line, kept from the strings of a pair tuned by justPair: they have
+  // the orchestra in their own aims)
+  const double ear = hearsBand() ? earCents_ : 0.0, earMoved = ear - dsEar_;
+  dsEar_ = ear;
+  for (int s = 0; s < 4; ++s)
+    if (dsHeld_[s]) dsPure_[s] -= earMoved, dsPureTo_[s] -= earMoved;
   for (int s = 0; s < 4; ++s)
     if (!on_[s] || harm_[s] || key_[s] != dsPureKey_[s]) {  // (a new note: the finger placed anew)
+      dsHeld_[s] = false, dsRing_[s] = 0;
       dsPure_[s] = dsPureTo_[s] = 0;
       dsPureKey_[s] = on_[s] && !harm_[s] ? key_[s] : -1;
     }
@@ -2471,6 +2479,10 @@ void BowPlayer::tunePure(double bdt) {
   }
   const int lo = key_[str[0]] <= key_[str[1]] ? str[0] : str[1], hi = lo == str[0] ? str[1] : str[0];
   const Bass& b = m_.bass();
+  if (tunesJust() && key_[lo] > open_[lo] && key_[hi] > open_[hi]) {
+    justPair(lo, hi, ear, earMoved, bdt);
+    return;
+  }
   if (key_[lo] != dsPairLo_ || key_[hi] != dsPairHi_) {  // (a new pair: heard, the finger to move chosen)
     dsPairLo_ = key_[lo];
     dsPairHi_ = key_[hi];
@@ -2480,7 +2492,7 @@ void BowPlayer::tunePure(double bdt) {
       const double len = slurT_[s] < 0.1 && key_[s] > open_[s] && !harm_[s] ? stopLength(b, s, key_[s] - open_[s]) : b.length(s);
       // (the note meant: without the top register's lift, which only makes up what the short string loses)
       const double lift = key_[s] > open_[s] && !harm_[s] ? topLift(b.spec(), key_[s] - open_[s]) : 0.0;
-      return b.spec().strings[s].f0 * b.openLength(s) / len * std::exp2(dsPure_[s] / 1200 - lift / 12);
+      return b.spec().strings[s].f0 * b.openLength(s) / len * std::exp2((dsPure_[s] + (tunesJust() && key_[s] > open_[s] ? ear : 0.0)) / 1200 - lift / 12);
     };
     const double fl = freq(lo), fh = freq(hi);
     const double fz = b.spec().bridgeFz, qz = b.spec().bridgeQz;
@@ -2510,9 +2522,13 @@ void BowPlayer::tunePure(double bdt) {
     dsLastRel_[0] = dsLastRel_[1] = -1, dsIdx_[0] = dsIdx_[1] = 0;
     dsRelLo_ = b.releases(lo), dsRelHi_ = b.releases(hi);
     if (bm > 0 && mover >= 0) {
-      const double g = kPure * best / (best + kHalf);
+      const double g = tunesJust() ? kPure : kPure * best / (best + kHalf);  // (PJ_DS_INTONE: the whole ratio)
       dsG_ = g;
       dsPureTo_[mover] = dsPure_[mover] + (mover == hi ? -1 : 1) * g * dev;
+      if (tunesJust()) {  // (the open string's now, not the orchestra's, which hears the open string: tuning)
+        if (keyAge(mover) < 0.3 && !dsHeld_[mover]) dsRing_[mover] = ringPlaced(b.spec(), b.spec().strings[mover].f0 * std::exp2((key_[mover] - open_[mover] + b.spec().openFlat[mover]) / 12));
+        dsHeld_[mover] = true;
+      }
       const double beat = bm * fl * std::fabs(std::exp2(dev / 1200) - 1);
       dsHearAt_ = std::clamp(1 / std::max(1e-3, beat), 0.03, 0.2);
       if (keyAge(mover) < 0.03) dsPure_[mover] += kPre * (dsPureTo_[mover] - dsPure_[mover]);
@@ -2584,6 +2600,153 @@ void BowPlayer::tunePure(double bdt) {
   if (kLog) std::fprintf(stderr, "ds pure: %s key %d string %d to %+.1f c\n", who().c_str(), key_[dsMover_], dsMover_, dsPureTo_[dsMover_]);
 }
 
+// Whether the bowed player tunes its double stops by whole-number ratios (PJ_DS_INTONE, 1; 0: as before 2026-12-25), and
+// whether it hears the rest of the band (Performer::setTuning's own conditions; not the contrabass, the band's ground).
+bool BowPlayer::tunesJust() const {
+  static const bool kOn = knob("PJ_DS_INTONE", 1) > 0;
+  return kOn && m_.bass().bowNew() && std::strcmp(inst_.name, "contrabass") != 0;
+}
+bool BowPlayer::hearsBand() const {
+  static const bool kEar = knob("PJ_STRING_EAR", 1) > 0, kBassToo = knob("PJ_STRING_EAR_BASS", 0) > 0;
+  return kEar && ear_ && (kBassToo || std::strcmp(inst_.name, "contrabass") != 0);
+}
+
+// Whether string s, one of two under the bow, is held at its meant pitch by the single notes' ear (intone): both strings
+// stopped. (The bow's pull on the pitch, the cello's low strings 10 .. 31 c up at f and ff, was brought back on a single
+// note only; in a double stop it stayed in both.) With an open string, which no finger can move, the stopped one follows
+// what the open one sounds (tunePure).
+bool BowPlayer::stopIntoned(int s) const {
+  if (!tunesJust() || !ds_[s] || !on_[s]) return false;
+  int n = 0, other = -1;
+  for (int t = 0; t < 4; ++t)
+    if (ds_[t] && on_[t]) {
+      ++n;
+      if (t != s) other = t;
+    }
+  if (n != 2 || harm_[other]) return false;
+  return key_[other] > open_[other] || dsPairLo_ < 0 || dsMover_ != s;
+}
+
+// Two stopped strings in tune (PJ_DS_INTONE; the owner, 2026-12-25: with strings in tune "means an integer to integer
+// ratio of frequency that sounds good together with the orchestra, not tet-12 in tune, particularly so with double
+// stops"). The equal-tempered scale is only the names of the notes here, the zero the cents are counted from:
+//   - between the two strings, the whole-number ratio (tunePure's meetings: 5:4, 6:5, 4:3, 3:2, 8:5, 5:3, 2:1), all of it;
+//   - with the orchestra: each of the two notes heard against all that sounds (bandPull: the partials that meet), and the
+//     pair moved as one to where both ring best with it, the ratio kept;
+//   - as far as there is nothing to hear: a note already sounding stays, the new one is tuned to it; two begun together
+//     stand where the lower (or else the upper) rings with the instrument's open strings in fifths, fourths and octaves;
+//   - a second, a seventh, a tritone, no simple ratio of its own: each note by the orchestra, or by the open strings.
+// The aims go to the fingers through dsPure_; intone brings what the strings sound to them.
+void BowPlayer::justPair(int lo, int hi, double ear, double earMoved, double bdt) {
+  static const double kPre = knob("PJ_DS_PURE_PRE", 0.5), kTau = knob("PJ_DS_PURE_TAU", 0.05), kWin = knob("PJ_DS_PURE_WIN", 25);
+  static const bool kLog = knob("PJ_DS_PURE_LOG", 0) > 0;
+  constexpr double kHeardHalf = 0.0005, kFloor = 3e-4, kLim = 15, kLetBe = 3, kEvery = 0.05;  // (as src/windear.cc)
+  const BassSpec& sp = m_.bass().spec();
+  const int str[2] = {lo, hi};
+  const auto nominal = [&](int s) {
+    const int semis = key_[s] - open_[s];
+    return sp.strings[s].f0 * std::exp2((semis + sp.openFlat[s] + (keyCents(sp.open[s] + semis) - keyCents(sp.open[s])) / 100) / 12);
+  };
+  const bool fresh = key_[lo] != dsPairLo_ || key_[hi] != dsPairHi_;
+  if (fresh) {
+    dsPairLo_ = key_[lo], dsPairHi_ = key_[hi];
+    dsPairT_ = 0;
+    dsMover_ = -1;
+    // (the interval: the meeting heard the loudest, as tunePure weighs it)
+    const double fl = nominal(lo), fh = nominal(hi), fz = sp.bridgeFz, qz = sp.bridgeQz;
+    static constexpr int kP[] = {1, 2, 3, 4, 5, 6, 8};
+    double best = 0;
+    dsM_ = dsN_ = 0, dsStep_ = 0;
+    for (int m : kP)
+      for (int n : kP) {
+        if (m < n || std::gcd(m, n) != 1) continue;
+        const double d = 1200 * std::log2(n * fh / (m * fl)), x = m * fl / fz;
+        const double w = 1 / std::sqrt((1 - x * x) * (1 - x * x) + x * x * qz * qz) / (m * n);
+        if (std::fabs(d) <= kWin && w > best) best = w, dsM_ = m, dsN_ = n, dsStep_ = -d;
+      }
+    // (where the pair stands with nothing else sounding)
+    const bool oldLo = keyAge(lo) - keyAge(hi) >= 0.03, oldHi = keyAge(hi) - keyAge(lo) >= 0.03;
+    double home[2];
+    for (int i = 0; i < 2; ++i) {
+      const int s = str[i];
+      const double ring = ringPlaced(sp, nominal(s));
+      if (i ? oldHi : oldLo) {
+        if (!dsHeld_[s]) dsPure_[s] -= earMoved;  // (the ensemble's ear has just gone over to the new note)
+        home[i] = ear + dsPure_[s] + dsRing_[s];  // (sounding already: where it is)
+      } else {
+        home[i] = ring;
+      }
+      // (the finger stands where it rings with the open strings, stopLength; intone has taken that out of a note it has heard)
+      if (keyAge(s) < 0.3 && !dsHeld_[s]) dsRing_[s] = ring;
+      dsHeld_[s] = true;
+    }
+    if (dsM_ > 0) {
+      const double x = oldLo ? home[0] : oldHi ? home[1] - dsStep_ : home[0] != 0 ? home[0] : home[1] != 0 ? home[1] - dsStep_ : 0.0;
+      home[0] = x, home[1] = x + dsStep_;
+    }
+    for (int i = 0; i < 2; ++i) dsHome_[i] = home[i];
+    dsBandAt_ = 1e9;
+  }
+  dsBandAt_ += bdt;
+  if (dsBandAt_ >= kEvery || (band_ && band_->version() != dsBandVersion_)) {
+    dsBandAt_ = 0;
+    double pull[2] = {}, w[2] = {};
+    if (band_ && hearsBand()) {
+      dsBandVersion_ = band_->version();
+      for (int i = 0; i < 2; ++i) {
+        const int key = key_[str[i]];
+        const double f0 = 440 * std::exp2((key - 69) / 12.0);
+        double pl[16], pw[16], pk[16];
+        BandListener me;
+        for (int k = 1; k <= 16 && k * f0 < 5000; ++k)
+          pl[me.np] = std::log2(double(k)), pw[me.np] = bandPartial(kBandStrings, f0, k), pk[me.np] = k, ++me.np;
+        me.self = bandSelf_, me.f0 = f0, me.pl = pl, me.pw = pw, me.pk = pk, me.pitch = key;
+        const BandNote* own = band_->find(bandSelf_, key);
+        me.at = own ? own->at : band_->now();
+        if (own) me.pitch = own->pitch;
+        pull[i] = bandPull(*band_, me, &w[i]);
+        if (w[i] < kFloor) w[i] = 0;
+      }
+    }
+    double to[2];
+    if (dsM_ > 0) {
+      const double sum = w[0] + w[1], share = sum / (sum + kHeardHalf);
+      const double x = sum > 0 ? (w[0] * pull[0] + w[1] * (pull[1] - dsStep_)) / sum : 0.0;
+      to[0] = share * std::clamp(x, -kLim, kLim) + (1 - share) * dsHome_[0];
+      to[1] = to[0] + dsStep_;
+    } else {
+      for (int i = 0; i < 2; ++i) {
+        const double share = w[i] / (w[i] + kHeardHalf);
+        to[i] = share * std::clamp(pull[i], -kLim, kLim) + (1 - share) * dsHome_[i];
+      }
+    }
+    // (a held pair lets a change under 3 c be; both move or neither, the ratio kept)
+    if (fresh || std::fabs(to[0] - dsAim_[0]) >= kLetBe || std::fabs(to[1] - dsAim_[1]) >= kLetBe) {
+      if (kLog)
+        std::fprintf(stderr, "ds just: %s keys %d %d ratio %d:%d, orchestra %+.1f c (w %.5f) %+.1f c (w %.5f), to %+.1f %+.1f c\n", who().c_str(),
+                     key_[lo], key_[hi], dsM_, dsN_, pull[0], w[0], pull[1], w[1], to[0], to[1]);
+      dsAim_[0] = to[0], dsAim_[1] = to[1];
+    }
+  }
+  const double k = 1 - std::exp(-bdt / kTau);
+  for (int i = 0; i < 2; ++i) {
+    const int s = str[i];
+    dsPureTo_[s] = dsAim_[i] - ear - dsRing_[s];
+    if (fresh && keyAge(s) < 0.03) dsPure_[s] += kPre * (dsPureTo_[s] - dsPure_[s]);
+    dsPure_[s] += k * (dsPureTo_[s] - dsPure_[s]);
+  }
+}
+
+// How a key of a double stop is tuned (cents from equal temperament), for those who tune to it (Ensemble::keyCents); 0:
+// as the ensemble's ear has it.
+double BowPlayer::tuning(int key) const {
+  for (int s = 0; s < 4; ++s)
+    if (tunesJust() && ds_[s] && on_[s] && !harm_[s] && key_[s] == key && key == open_[s]) return -100 * m_.bass().spec().openFlat[s];
+  for (int s = 0; s < 4; ++s)
+    if (dsHeld_[s] && on_[s] && key_[s] == key) return dsEar_ + dsPureTo_[s] + dsRing_[s];
+  return 0;
+}
+
 // The time a string set going anew by the ear is pressed (PJ_SLIP_EAR_RECATCH_T, x (196 Hz / the lowest string)^0.5: the
 // catch's, PJ_BOW_CATCH_T).
 static double reCatchT(const Bass& b) {
@@ -2605,8 +2768,8 @@ static double reCatchT(const Bass& b) {
 // sounded 33 .. 36 c sharp, E2 at v100 .. 115 14 .. 19 c (the finger rolled back 14 .. 19 c), and with a 30 c trust
 // the D2 was never heard and stayed sharp through its note.
 // The next note on the string starts half the last correction there (the hand knows the instrument). Not on an open
-// string or a harmonic, nor while the string is one of a double stop (tunePure's), nor on the contrabass (the
-// ensemble's ear is not its either, PJ_STRING_EAR_BASS).
+// string or a harmonic, nor on a finger tuned to an open string under the same bow (tunePure's; stopIntoned:
+// PJ_DS_INTONE), nor on the contrabass (the ensemble's ear is not its either, PJ_STRING_EAR_BASS).
 void BowPlayer::intone(double bdt) {
   static const double kEar = knob("PJ_BOW_PITCH_EAR", -1), kFrom = knob("PJ_BOW_PITCH_EAR_FROM", 0.3),
                       kWin = knob("PJ_BOW_PITCH_EAR_WIN", 0.25), kGain = knob("PJ_BOW_PITCH_EAR_GAIN", 0.8);
@@ -2641,16 +2804,19 @@ void BowPlayer::intone(double bdt) {
       for (double& v : toneLoudW_[s]) v = 0;
       for (double& v : toneReg_[s]) v = 0;
       toneRel_[s] = b.releases(s);
+      toneLast_[s] = -1, toneOff_[s] = 0;
     }
     tone_[s] += (1 - std::exp(-bdt / 0.06)) * (toneTo_[s] - tone_[s]);
     const unsigned r = b.releases(s);
-    if ((ds_[s] && nds >= 2) || sinceTurn_ < 0.15) {  // (not listening: start again)
+    const bool inStop = ds_[s] && nds >= 2;
+    if ((inStop && !stopIntoned(s)) || sinceTurn_ < 0.15) {  // (not listening: start again)
       toneT_[s] = std::min(toneT_[s], 0.0);
       toneAim_[s] = toneAimN_[s] = 0;
       for (double& v : toneAimW_[s]) v = 0;
       for (double& v : toneLoudW_[s]) v = 0;
       for (double& v : toneReg_[s]) v = 0;
       toneRel_[s] = r;
+      toneLast_[s] = -1, toneOff_[s] = 0;
       continue;
     }
     toneT_[s] += bdt;
@@ -2659,7 +2825,18 @@ void BowPlayer::intone(double bdt) {
       continue;
     }
     double* g = toneReg_[s];
-    for (unsigned k = toneRel_[s]; k != r; ++k) g[0] += 1, g[1] += toneT_[s], g[2] += g[0] - 1, g[3] += toneT_[s] * toneT_[s], g[4] += toneT_[s] * (g[0] - 1);
+    if (inStop) {  // (its periods counted as periods, as tunePure's: a second slip within one is not another)
+      const double hz = b.tunedHz(s);
+      for (unsigned k = toneRel_[s]; k != r; ++k) {
+        const double t = toneT_[s], m = toneLast_[s] < 0 ? 0.0 : std::round((t - toneLast_[s]) * hz);
+        if (toneLast_[s] >= 0 && m < 1) continue;
+        if (toneLast_[s] >= 0) toneOff_[s] = std::max(toneOff_[s], m > 1 ? 1.0 : std::fabs((t - toneLast_[s]) * hz - 1));
+        toneIdx_[s] = toneLast_[s] < 0 ? 0.0 : toneIdx_[s] + m, toneLast_[s] = t;
+        g[0] += 1, g[1] += t, g[2] += toneIdx_[s], g[3] += t * t, g[4] += t * toneIdx_[s];
+      }
+    } else {
+      for (unsigned k = toneRel_[s]; k != r; ++k) g[0] += 1, g[1] += toneT_[s], g[2] += g[0] - 1, g[3] += toneT_[s] * toneT_[s], g[4] += toneT_[s] * (g[0] - 1);
+    }
     toneRel_[s] = r;
     toneAim_[s] += aimCents_[s], toneAimN_[s] += 1;
     {
@@ -2674,7 +2851,12 @@ void BowPlayer::intone(double bdt) {
     }
     if (toneT_[s] < kWin) continue;
     const double den = g[0] * g[3] - g[1] * g[1];
-    const double f = g[0] >= 8 && den > 0 ? (g[0] * g[4] - g[1] * g[2]) / den : 0;
+    // (a double stop's string that lost its one slip a period within the window is not heard: pressed at ff, the cello's
+    // A#2 under D2 read 122.7 Hz for its 117, the violin's F4 over A3 341 Hz for its 351, and the finger went after them.
+    // PJ_DS_INTONE_REG: the farthest a release may come from its period, in periods)
+    static const double kReg = knob("PJ_DS_INTONE_REG", 0.2);
+    const bool steady = !inStop || toneOff_[s] <= kReg;
+    const double f = steady && g[0] >= 8 && den > 0 ? (g[0] * g[4] - g[1] * g[2]) / den : 0;
     const BassSpec& sp = b.spec();
     const int semis = key_[s] - open_[s];
     // (without the offset stopLength places it by to ring with the open strings: a held note is rolled back to the scale,
@@ -2688,7 +2870,7 @@ void BowPlayer::intone(double bdt) {
     const double* aw = toneAimW_[s];
     const double T = toneT_[s], wsum = T * aw[2] - aw[3];
     const double aimC = kMatch && wsum > 1e-9 ? (T * aw[0] - aw[1]) / wsum : toneAim_[s] / std::max(1.0, toneAimN_[s]);
-    const double aim = sp.strings[s].f0 * std::exp2(et / 12 + aimC / 1200);
+    const double aim = sp.strings[s].f0 * std::exp2(et / 12 + (aimC + dsRing_[s]) / 1200);
     const double dev = f > 0 ? 1200 * std::log2(f / aim) - tone_[s] : 1e9;  // (what the finger's own placing gives)
     // (past the old trust, 30 c, a step at most as large as it allowed: a loud note's first window can read its
     // attack, the cello's D2 at v110 +41.5 c where it then sat +24 c over the finger; with a full step it was rolled
@@ -2710,12 +2892,13 @@ void BowPlayer::intone(double bdt) {
     static const bool kLog = knob("PJ_BOW_PITCH_EAR_LOG", 0) > 0;
     if (kLog) {
       const std::string w = who();
-      if (f <= 0) std::fprintf(stderr, "intone: %s string %d key %d: %.0f releases heard, too few, finger stays at %+.1f c\n", w.c_str(), s, key_[s], g[0], toneTo_[s]);
+      if (f <= 0) std::fprintf(stderr, "intone: %s string %d key %d: %.0f releases heard, too few or unsteady (%.2f), finger stays at %+.1f c\n", w.c_str(), s, key_[s], g[0], toneOff_[s], toneTo_[s]);
       else
         std::fprintf(stderr, "intone: %s string %d key %d heard %.2f Hz (%.0f releases) aim %.2f Hz (%+.1f c, loudness %+.2f c), %s %+.1f c\n", w.c_str(), s, key_[s], f, g[0],
                      aim, dev + tone_[s], lead, std::fabs(dev + tone_[s]) < reach ? "finger to" : "not trusted, finger stays at", toneTo_[s]);
     }
     toneT_[s] = 0;
+    toneLast_[s] = -1, toneOff_[s] = 0;
     toneAim_[s] = toneAimN_[s] = 0;
     for (double& v : toneAimW_[s]) v = 0;
     for (double& v : toneLoudW_[s]) v = 0;
