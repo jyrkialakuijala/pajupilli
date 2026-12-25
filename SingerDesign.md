@@ -1372,6 +1372,19 @@ new [O]: a before and after renders the commit before.
      notes only is sung too softly to show the fault: test it in lines that climb. Left: A5 "ah" joined to G#5 "ah" 16 cents
      sharp (22 before). Her intonation table is a semitone off on most keys with the ear off (tuned for older folds), but
      sung without it she is the same: the ear has the pitch within 0.1 s.
+   - Built and heard 2026-12-25: no steps in the singers' lines. The owner, of a baritone's crescendo with `PJ_REG_SQ=2`: better,
+     but "the volume come in 'steps'", as of a control running at 20 ms, "sometimes in the pitch of the singers, too", and
+     in the vowel's colour. After: "now the stepping is gone, never put such steppings back into my synths". Found and mended:
+     the breath stood still at the voice's soft limit and set off at a corner (`PJ_SINGER_DYN_FLOOR_ROUND`, 1.5 dB); the breath
+     paid for the closure went along straight lines between the practised figures (`PJ_REG_SQ_SMOOTH`, a monotone cubic and
+     rounded ends); both now pass a leaky integrator forwards and back (`PJ_SINGER_BREATH_TAU`, 0.1 s): the crescendo's steepest
+     rise 5.0 -> 2.9 dB in 0.1 s. The point 60 ms before a syllable had the mouth, the colour, the ring and the folds'
+     closeness at nothing (`PJ_SINGER_JOIN`, 3: from where the note before ended); by measure the sound at the joins is the same.
+     The mouth, the colour, the ring, the nose and the folds' closeness pass an integrator too (`PJ_SINGER_COLOUR_TAU`, 0.03 s):
+     a mezzo's mouth had gone from 0 to 0.48 in 12 ms between two close notes.
+     The men's cycle jitter, 9 cents rms at 9 to 58 Hz on a held D3, is a quarter (`PJ_SINGER_JITTER_X` 0.25): 3.9 cents.
+     With these the baritone's closure follows the level twice as far (`PJ_REG_SQ` 2; the others 1, not heard with 2).
+     Test: singer_steps.
    - Built and heard 2026-12-25 (the owner: after is better): the soprano's subharmonic at the -45 dB asked for on 2026-11-27
      (`PJ_SINGER_SUB` 0.0014, from 0.0135; 0: none). The old amount had come to sound at -28 dB (the middle of C4 to C6 at forte,
      two vowels; the loudest tenth over -21), on F#4 to C#5 the most: 22 of 125 notes with the half pitch clearly there, none

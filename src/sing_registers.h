@@ -138,7 +138,7 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
 // a mezzo forte's squeeze (PJ_REG_SQ_MF, 0.35: 0 there), and the thin fold's share the key was practised in.
 constexpr int kSqueezeLossSteps = 5;
 constexpr float kSqueezeLossUp[kSqueezeLossSteps] = {-0.12f, 0.1f, 0.6f, 0.85f, 1.0f};
-struct SqueezeLoss { float db[kSqueezeLossSteps] = {0, 0, 0, 0, 0}; float mix = 0; };
+struct SqueezeLoss { float db[kSqueezeLossSteps] = {0, 0, 0, 0, 0}; float mix = 0; bool practise = false; };  // (practise: being measured, each squeeze exactly as asked)
 void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain = nullptr,
                    const SqueezeLoss* loss = nullptr);
 

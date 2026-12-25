@@ -220,7 +220,9 @@ std::shared_ptr<const RegisterPlan> registerPlan(std::vector<SungNote>* notes, c
   auto plan = std::make_shared<RegisterPlan>();
   plan->school = school;
   plan->woman = std::clamp(voice.woman, 0.0f, 1.0f);
-  plan->sqPerDb = float(knob("PJ_REG_SQ", 1) * knob("PJ_REG_SQ_PER_DB", 0.12));
+  // (PJ_REG_SQ: a baritone's closure follows the level twice as far, 2, the others' 1. The owner, 2026-12-25, of a baritone's
+  // line from pp to ff: better, and with the steps gone from the breath (jazzsinger.cc), taken up.)
+  plan->sqPerDb = float(knob("PJ_REG_SQ", std::strcmp(voice.name, "baritone") ? 1 : 2) * knob("PJ_REG_SQ_PER_DB", 0.12));
   const double flipMs = knob("PJ_REG_FLIP_MS", 20), kickC = knob("PJ_REG_KICK_C", 0);
   const bool woman = voice.woman >= 0.5f, counter = !std::strcmp(voice.name, "countertenor");
   // The crossover zone in keys: its two pivots, its middle.
@@ -505,6 +507,31 @@ float registerPitchSpeed() {
   return kSpeed;
 }
 
+namespace {
+// The breath's loss (dB) at a squeeze: a monotone cubic (Fritsch and Carlson 1980, harmonic mean slopes) through the
+// practised figures and nothing at the mezzo forte's squeeze.
+double squeezeLossAt(const SqueezeLoss& loss, double mf, double up) {
+  constexpr int n = kSqueezeLossSteps + 1;
+  double x[n], y[n], s[n - 1], m[n];
+  int k = 0;
+  bool placed = false;
+  for (int i = 0; i < kSqueezeLossSteps; ++i) {
+    if (!placed && kSqueezeLossUp[i] > mf) x[k] = mf, y[k++] = 0, placed = true;
+    x[k] = kSqueezeLossUp[i], y[k++] = loss.db[i];
+  }
+  if (!placed) x[k] = mf, y[k++] = 0;
+  if (up <= x[0]) return y[0];
+  if (up >= x[n - 1]) return y[n - 1];
+  for (int i = 0; i + 1 < n; ++i) s[i] = (y[i + 1] - y[i]) / std::max(1e-6, x[i + 1] - x[i]);
+  m[0] = m[n - 1] = 0;  // (level beyond the ends)
+  for (int i = 1; i + 1 < n; ++i) m[i] = s[i - 1] * s[i] > 0 ? 2 * s[i - 1] * s[i] / (s[i - 1] + s[i]) : 0;
+  int i = 0;
+  while (i + 2 < n && up > x[i + 1]) ++i;
+  const double h = std::max(1e-6, x[i + 1] - x[i]), u = (up - x[i]) / h, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * y[i] + (u3 - 2 * u2 + u) * h * m[i] + (3 * u2 - 2 * u3) * y[i + 1] + (u3 - u2) * h * m[i + 1];
+}
+}  // namespace
+
 void registerShape(const RegisterPlan& plan, int note, double tin, double len, double wantDb, puhuja::Synth::Expr* e, float* breathGain, const SqueezeLoss* loss) {
   if (breathGain) *breathGain = 1;
   if (note < 0 || size_t(note) >= plan.note.size()) return;
@@ -563,7 +590,17 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   // (PJ_REG_SQ_MF at a mezzo forte, PJ_REG_SQ_PER_DB a dB from there, between PJ_REG_SQ_MIN and PJ_REG_SQ_MAX:
   // measured on the baritone's D3, the closed quotient 0.28 at the least, 0.39 at mezzo forte, 0.47 at the most)
   static const double kMf = knob("PJ_REG_SQ_MF", 0.35), kMin = knob("PJ_REG_SQ_MIN", -0.12), kMax = knob("PJ_REG_SQ_MAX", 1.0);
-  const double up = std::clamp(kMf + plan.sqPerDb / 0.12 * 0.085 * wantDb, kMin, kMax);
+  // (PJ_REG_SQ_SMOOTH, 1: the ends rounded, over about 0.1 either side, and the breath's loss below along a curve through
+  // the practised figures: in a crescendo each corner of the straight lines was a step in the level. 0: as before.)
+  static const bool kSmoothOn = knob("PJ_REG_SQ_SMOOTH", 1) > 0;
+  const bool practise = loss && loss->practise, kSmooth = kSmoothOn && !practise;
+  auto softClamp = [](double x, double lo, double hi) {
+    const double w = 0.06;
+    auto plus = [&](double u) { return u > 30 * w ? u : w * std::log1p(std::exp(u / w)); };
+    return lo + plus(x - lo) - plus(x - hi);
+  };
+  const double upRaw = kMf + (practise && plan.sqPerDb > 0 ? 1.0 : plan.sqPerDb / 0.12) * 0.085 * wantDb;
+  const double up = kSmooth ? softClamp(upRaw, kMin, kMax) : std::clamp(upRaw, kMin, kMax);
   const double chest = plan.sqPerDb > 0 ? (up > 0 ? up * (1 - 0.4 * plan.woman) : up) : 0.0;
   e->thin = float(kForceThin >= 0 ? kForceThin : m);
   e->squeeze = float(kForceSq > -90 ? kForceSq : (1 - m) * chest + m * (plan.headSq + r.close + 0.3 * (chest - kMf * (plan.sqPerDb > 0 ? 1 : 0))));
@@ -633,7 +670,9 @@ void registerShape(const RegisterPlan& plan, int note, double tin, double len, d
   if (kLoss > 0 && loss) {
     if (kForceSq < -90 && plan.sqPerDb > 0) {
       double x0 = kMf, y0 = 0, d = 0;
-      if (up <= kMf) {
+      if (kSmooth) {
+        d = squeezeLossAt(*loss, kMf, up);
+      } else if (up <= kMf) {
         d = up <= kSqueezeLossUp[0] ? loss->db[0] : up <= kSqueezeLossUp[1] ? loss->db[0] + (loss->db[1] - loss->db[0]) * (up - kSqueezeLossUp[0]) / (kSqueezeLossUp[1] - kSqueezeLossUp[0])
                                                     : loss->db[1] * (kMf - up) / std::max(1e-6, kMf - kSqueezeLossUp[1]);
       } else {

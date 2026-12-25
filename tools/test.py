@@ -12462,6 +12462,85 @@ def registers_yodel():
           rd.returncode == 0 and noYodel(rd.stderr) and rn.returncode == 0 and 'a yodel, by the piece\'s name' in rn.stderr,
           (re.search(r'\(registers:[^\n]*', rd.stderr) or re.search(r'$', '')).group(0)[:160])
 
+def singer_steps():
+    """No steps in the singers' lines (the owner, 2026-12-25, of a baritone's crescendo heard in steps of volume, pitch and
+    vowel colour: "now the stepping is gone, never put such steppings back into my synths"). The line the voice is given
+    (PJ_SINGER_EXPR_TRACE=2): nothing on it jumps from one point to the next, at a syllable's beginning either; in the
+    sound, a baritone's crescendo from pp to ff climbs without a lurch, and a held note's pitch does not flutter faster
+    than its vibrato. The same with the mends off must fail, so that the test is known to hear them."""
+    import numpy as np
+    def score(part, clef, line, notes):
+        xs = ''
+        for key, text, dur, dyn in notes:
+            if dyn:
+                xs += f'<direction placement="below"><direction-type><dynamics><{dyn}/></dynamics></direction-type></direction>'
+            step, alter = [('C', 0), ('C', 1), ('D', 0), ('D', 1), ('E', 0), ('F', 0), ('F', 1), ('G', 0), ('G', 1), ('A', 0), ('A', 1), ('B', 0)][key % 12]
+            al = f'<alter>{alter}</alter>' if alter else ''
+            xs += (f'<note><pitch><step>{step}</step>{al}<octave>{key // 12 - 1}</octave></pitch><duration>{dur}</duration><voice>1</voice>'
+                   f'<lyric number="1"><syllabic>single</syllabic><text>{text}</text></lyric></note>')
+        return ('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list><score-part id="P1">'
+                f'<part-name>{part}</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions>'
+                f'<time><beats>{sum(n[2] for n in notes) // 4}</beats><beat-type>4</beat-type></time><clef><sign>{clef}</sign><line>{line}</line></clef>'
+                f'</attributes><direction><sound tempo="60"/></direction>{xs}</measure></part></score-partwise>\n')
+    grow = [(50, 'la', 4, 'pp'), (52, 'la', 4, ''), (50, 'la', 8, 'ff'), (53, 'la', 4, ''), (50, 'la', 4, ''), (48, 'la', 4, ''), (45, 'la', 8, ''), (50, 'la', 12, '')]
+    old = {'PJ_SINGER_JOIN': '0', 'PJ_REG_SQ_SMOOTH': '0', 'PJ_SINGER_DYN_FLOOR_ROUND': '0', 'PJ_SINGER_BREATH_TAU': '0', 'PJ_SINGER_COLOUR_TAU': '0', 'PJ_SINGER_JITTER_X': '1'}
+    up = lambda k: [(k + a, v, 4, 'p' if i == 0 else 'f' if i == 3 else '') for i, (a, v) in enumerate(((0, 'la'), (2, 'e'), (4, 'li'), (5, 'o'), (7, 'la'), (0, 'lu')))]
+    jobs = {'grow': ('Baritone', 'F', 4, grow, {}), 'grow_old': ('Baritone', 'F', 4, grow, old), 'held': ('Baritone', 'F', 4, [(50, 'la', 20, 'mf')], {}),
+            'held_old': ('Baritone', 'F', 4, [(50, 'la', 20, 'mf')], old), 'bass': ('Bass', 'F', 4, up(45), {}), 'tenor': ('Tenor', 'F', 4, up(55), {}),
+            'mezzo': ('Mezzo', 'G', 2, up(62), {}), 'soprano': ('Soprano', 'G', 2, up(67), {})}
+    out = {}
+    with tempfile.TemporaryDirectory() as d:
+        def work(name):
+            part, clef, line, notes, env = jobs[name]
+            path, dump = os.path.join(d, name + '.musicxml'), os.path.join(d, name + '.f32')
+            open(path, 'w', encoding='utf-8').write(score(part, clef, line, notes))
+            r = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, name + '.wav')],
+                    env={'PJ_SINGER_LANG': 'la', 'PJ_ORNAMENTS': '0', 'PJ_SINGER_EXPR_TRACE': '2', 'PJ_SINGER_DUMP': dump, **env})
+            pts = [[float(l.split()[1])] + [float(v) for v in l.split()[3::2]] for l in r.stderr.split('\n') if l.startswith('exprline ')]
+            out[name] = (r.returncode, np.array(pts), np.fromfile(dump, np.float32).astype(float) if os.path.exists(dump) else np.zeros(0))
+        threads = [threading.Thread(target=work, args=(n,)) for n in jobs]
+        for t in threads: t.start()
+        for t in threads: t.join()
+    def steepest(p):
+        # (a second: the breath in dB of level, the closure, the colour's shelf in dB, the mouth's opening, the ring; the
+        # last 0.3 s, the voice let go, left out)
+        p = p[p[:, 0] < p[-1, 0] - 0.3]
+        dt = np.maximum(np.diff(p[:, 0]), 1e-3)
+        return [float((abs(np.diff(y)) / dt).max()) for y in (33 * np.log10(np.maximum(p[:, 1], 1e-4)), p[:, 2], p[:, 5], p[:, 4], p[:, 6])]
+    limits = (100, 6, 80, 15, 10)
+    say = lambda v: 'breath %.0f dB/s, closure %.1f/s, colour %.0f dB/s, mouth %.0f/s, ring %.0f/s' % tuple(v)
+    ok = all(c == 0 and len(p) > 50 for c, p, _ in out.values())
+    check('singer steps: every part sung, its line read', ok)
+    if not ok: return
+    worst = np.max([steepest(out[n][1]) for n in ('grow', 'bass', 'tenor', 'mezzo', 'soprano')], axis=0)
+    was = steepest(out['grow_old'][1])
+    check('singer steps: nothing on the voice\'s line jumps, in five voices; with the mends off it does',
+          all(a < b for a, b in zip(worst, limits)) and was[0] > limits[0] and was[2] > limits[2] and was[3] > limits[3], f'{say(worst)}; off: {say(was)}')
+    def climb(x):
+        # (the level over two periods of D3, every 5 ms; the ff note's crescendo, after its l)
+        w = 654
+        c = np.cumsum(np.r_[0, x * x])
+        at = np.arange(0, len(x) - w, 240)
+        L = 10 * np.log10((c[at + w] - c[at]) / w + 1e-9)
+        L = L[(at >= 2.1 * 48000) & (at < 3.6 * 48000)]
+        return float((L[20:] - L[:-20]).max())
+    now, before = climb(out['grow'][2]), climb(out['grow_old'][2])
+    check('singer steps: a baritone\'s crescendo from pp to ff rises under 4 dB in any 0.1 s; with the mends off it does not', now < 4 < before, f'{now:.1f} dB; off {before:.1f}')
+    def flutter(x):
+        # (the third partial's pitch, cents rms from 9 to 58 Hz, through 3 s of the held D3)
+        x = x[int(1.2 * 48000):int(4.4 * 48000)]
+        t = np.arange(len(x)) / 48000
+        f0 = 440 * 2 ** ((50 - 69) / 12)
+        z = x * np.exp(-2j * np.pi * 3 * f0 * t)
+        k = np.hanning(2 * int(48000 / f0) + 1)
+        z = np.convolve(z, k / k.sum(), 'valid')
+        c = (np.gradient(np.unwrap(np.angle(z))) * 48000 / (2 * np.pi) / 3 / f0 * 1731)[::48]
+        w = np.hanning(len(c))
+        P, f = abs(np.fft.rfft((c - c.mean()) * w)) ** 2, np.fft.rfftfreq(len(c), 0.001)
+        return float(np.sqrt(P[(f >= 9) & (f < 58)].sum() / ((w ** 2).sum() * len(c) / 2)))
+    now, before = flutter(out['held'][2]), flutter(out['held_old'][2])
+    check('singer steps: a baritone\'s held D3 flutters under 5 cents (9 to 58 Hz); with the folds\' whole jitter more', now < 5 < before, f'{now:.1f} cents; off {before:.1f}')
+
 def soul_manner():
     """The blues, gospel and soul manner of the lead singer (src/sing_soul.h; 2026-12-08): a twelve-bar blues with
     English words is recognised by its form and sung with blue notes (the minor third over a dominant chord 40 cents
@@ -14000,7 +14079,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

@@ -338,8 +338,9 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // into 3 to 7 % jitter from one cycle to the next, a rough, cracking low voice (the low singers' notes over 3 %: 51
   // of 144 in a sweep of all voices at pp and f; with it off 9, at a quarter 20). A trained singer's cycles vary far
   // less than speech's. PJ_SINGER_SHIMMER_X: the singers' shimmer x this; PJ_SINGER_JITTER_X the same for the
-  // tension's per-cycle jitter (1: as puhuja has them).
-  static const float kShimmerX = float(knobD("PJ_SINGER_SHIMMER_X", 0.25)), kJitterX = float(knobD("PJ_SINGER_JITTER_X", 1));
+  // tension's per-cycle jitter (1: as puhuja has them; 0.25 since 2026-12-25: at 1 a held baritone's D3 wandered 9 cents
+  // rms at 9 to 58 Hz, a tenor's A3 5, heard as steps in the pitch; at 0.25 3 and 2. The owner: "the stepping is gone").
+  static const float kShimmerX = float(knobD("PJ_SINGER_SHIMMER_X", 0.25)), kJitterX = float(knobD("PJ_SINGER_JITTER_X", 0.25));
   s.setCycleVariation(kJitterX, kShimmerX);
   // The slit's viscous drag (2026-12-19; the owner on the new fold physics, STRING_PHYS_FSI: "the old physics sounds
   // better right now, but let's go with the new physics and tune them to work better for us, for singing ... more
@@ -4463,6 +4464,13 @@ double dynPress(const std::vector<const SingerDynRow*>& rows, double key, double
     while (k > 0 && std::fabs(r->cents[k - 1]) <= kFloorC) --k;
     lo = std::max(lo, 1.17 * r->press[k]);  // (half a step of the ladder over it: at the step itself a note may still waver)
   }
+  // (PJ_SINGER_DYN_FLOOR_ROUND, 1.5 dB: the soft limit is come to and left along a curve; at 0 a crescendo out of it
+  // stood still and then set off at once.)
+  static const double kRound = knobD("PJ_SINGER_DYN_FLOOR_ROUND", 1.5);
+  if (kRound > 0) {
+    const double d0 = dynDb(rows, key, lo, tilt), u = (db - d0) / kRound;
+    if (u < 20) db = d0 + kRound * std::log1p(std::exp(u));
+  }
   ++gReach.asked;
   static const bool kReachLog = std::getenv("PJ_SINGER_REACH_LOG") != nullptr;
   if (db <= dynDb(rows, key, lo, tilt)) {
@@ -5399,7 +5407,7 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
       // The practice itself: nothing paid. A voice whose rows were practised before it: none, the registers' own figures.)
       SqueezeLoss squeezeLossHere;
       const SqueezeLoss* squeezeLoss = nullptr;
-      if (practiseLoss_) squeezeLoss = &squeezeLossHere;
+      if (practiseLoss_) squeezeLossHere.practise = true, squeezeLoss = &squeezeLossHere;
       else if (reg_) {
         const std::vector<const SingerDynRow*> all = dynRows(kVoices[voice_].name);
         if (!all.empty() && all.front()->mixed > 0) {
@@ -5521,6 +5529,14 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         if (wa_ && size_t(j) < wantOf_.size()) wantOf_[size_t(j)] += westAfricanMidDb(*wa_, p.first + j);  // (the level the manner means there, so that the hearing below keeps it: src/sing_westafrican.h)
       }
       const float rowX = noteRow[j] ? float(std::pow(noteRow[j]->press, kRowPress)) : 1.0f;
+      // (the point 60 ms before a new syllable knew the breath and the tension only: the mouth's opening, the colour's
+      // shelf, the larynx tube and the folds' closeness stood at nothing there, 5 ms after the note before had them, and
+      // the breath and the tension were the new key's at once: a step in the level, the vowel and the pitch at every
+      // syllable. The owner, 2026-12-25: "I could hear the volume come in 'steps'", "in the pitch of the singers, too",
+      // "the vowel color". PJ_SINGER_JOIN, 3: a syllable sung on from a note leaves from where that note ended, and one
+      // after a rest begins in its own colour; 2: the tension at once, 1: the breath too, 0: as before.)
+      static const int kJoin = int(knobD("PJ_SINGER_JOIN", 3));
+      int bare = -1;  // (the point waiting for the note's first point's colour)
       if (push && (ex.empty() || t0 - 0.06 > ex.back().t)) {
         Synth::Expr e{std::max(0.0, t0 - 0.06), (lined ? sung(n.on - 0.06) : press(n.level, w0) * velPress(n.vel)) * rowX, 0, float(hz)};
         // (the tension known beforehand is there before the note sounds: the intonation as practised, below)
@@ -5530,6 +5546,16 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
         else if (kIntone && !intone.empty() && !noteRow[j]) e.prior = kIntoneX * float(intoneOf(intone, n.key + n.cents / 100.0, syl_[p.first + j].nucleus, e.press, 0));  // (no shelf at this point)
         if (soul_) soulShape(*soul_, p.first + j, 0, len, n.on, &e);  // (a bend's beginning: src/sing_soul.h)
         if (reg_) registerShape(*reg_, p.first + j, -0.06, len, practiseLoss_ ? forceWant_ : lined ? wantNow : 0.0, &e, nullptr, squeezeLoss);  // (the mechanism it comes from: src/sing_registers.h)
+        if (kJoin > 0 && !ex.empty() && e.t - ex.back().t < 0.1) {
+          Synth::Expr from = ex.back();
+          from.t = e.t, from.vibCents = e.vibCents, from.vibHz = e.vibHz;
+          if (soul_) from.cents = e.cents;
+          if (kJoin < 2) from.press = e.press;
+          if (kJoin < 3) from.prior = e.prior;
+          e = from;
+        } else if (kJoin > 0) {
+          bare = int(ex.size());
+        }
         put(e);
       }
       carried = w1;
@@ -5866,6 +5892,13 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           static const float kOperaRing = float(knobD("PJ_SINGER_OPERA_RING", 0.55));
           ex.back().ring = std::max(ex.back().ring, kOperaRing);
         }
+        if (bare >= 0) {
+          Synth::Expr& e = ex[size_t(bare)];
+          const Synth::Expr& to = ex.back();
+          e.open = to.open, e.adduct = to.adduct, e.neutral = to.neutral, e.front = to.front, e.tall = to.tall, e.tilt = to.tilt;
+          e.cover = to.cover, e.ring = to.ring, e.shield = to.shield;
+          bare = -1;
+        }
       }
     }
     if (const char* e = std::getenv("PJ_SINGER_RAW_AT")) {  // (what the voice is asked, every 8th point)
@@ -5887,6 +5920,49 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           e.fry = fryAt(k, note_[size_t(k)].on + (e.t - sungAt[size_t(j)]));
         }
       }
+    }
+    // (PJ_SINGER_BREATH_TAU, 0.1 s: the breath, in dB, and the closure through a leaky integrator forwards and back, so
+    // that neither is late and neither turns a corner; a rest's gap starts it anew. The closure of a yodel or a kept break
+    // is left: its flip is meant to be quick. 0: the points as they are.)
+    static const double kTau = knobD("PJ_SINGER_BREATH_TAU", 0.1);
+    if (kTau > 0 && ex.size() > 2) {
+      const bool flips = reg_ && (reg_->school == RegisterPlan::kYodel || reg_->school == RegisterPlan::kBreak);
+      auto pass = [&](bool back) {
+        double p = 0, q = 0;
+        for (size_t i = 0; i < ex.size(); ++i) {
+          const size_t k = back ? ex.size() - 1 - i : i;
+          const double lp = std::log(std::max(1e-4f, ex[k].press));
+          const double dt = i == 0 ? 1e9 : std::fabs(ex[k].t - ex[back ? k + 1 : k - 1].t);
+          const double w = dt > 0.1 ? 1.0 : 1 - std::exp(-dt / kTau);
+          p += w * (lp - p), q += w * (ex[k].squeeze - q);
+          ex[k].press = float(std::exp(p)), ex[k].squeeze = flips ? ex[k].squeeze : float(q);
+        }
+      };
+      pass(false), pass(true);
+    }
+    // (PJ_SINGER_COLOUR_TAU, 0.03 s: the same for the mouth, the vowel's place, the colour's shelf, the ring, the nose and
+    // the folds' closeness. Where a note follows close on the one before, its first point is a few ms after the other's
+    // last: a mezzo's mouth went from 0 to 0.48 in 12 ms. 0: as they are.)
+    static const double kColourTau = knobD("PJ_SINGER_COLOUR_TAU", 0.03);
+    if (kColourTau > 0 && ex.size() > 2) {
+      for (float Synth::Expr::*c : {&Synth::Expr::open, &Synth::Expr::adduct, &Synth::Expr::neutral, &Synth::Expr::front, &Synth::Expr::tall, &Synth::Expr::tilt, &Synth::Expr::cover, &Synth::Expr::ring,
+                                    &Synth::Expr::nasal}) {
+        for (const bool back : {false, true}) {
+          double p = 0;
+          for (size_t i = 0; i < ex.size(); ++i) {
+            const size_t k = back ? ex.size() - 1 - i : i;
+            const double dt = i == 0 ? 1e9 : std::fabs(ex[k].t - ex[back ? k + 1 : k - 1].t);
+            p += (dt > 0.1 ? 1.0 : 1 - std::exp(-dt / kColourTau)) * (ex[k].*c - p);
+            ex[k].*c = float(p);
+          }
+        }
+      }
+    }
+    {  // (PJ_SINGER_EXPR_TRACE=2: the line as the voice gets it, everything on it: tools/test.py singer_steps)
+      static const bool kLine = knobD("PJ_SINGER_EXPR_TRACE", 0) >= 2;
+      if (kLine)
+        for (const Synth::Expr& e : ex)
+          std::fprintf(stderr, "exprline %.4f press %.4f squeeze %.4f adduct %.3f open %.3f tilt %.2f ring %.3f prior %.1f\n", e.t, e.press, e.squeeze, e.adduct, e.open, e.tilt, e.ring, e.prior);
     }
     s.setExpression(std::move(ex));
   }
