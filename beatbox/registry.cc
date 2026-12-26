@@ -22,7 +22,7 @@ const Instrument kOwn[] = {
     {"pick-bass", 0, 24, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "bass"},
     {"slap-bass-1", 0, 24, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "bass"},
     {"analog-kit", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
-    {"tr-909", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
+    {"PJ909", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
     {"electronic-kit", 0, 36, 52, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
 };
 }  // namespace

@@ -11,9 +11,9 @@
 namespace pajupilli {
 
 bool analogKit(const Instrument& inst) { return std::strcmp(inst.name, "analog-kit") == 0; }
-bool tr909Kit(const Instrument& inst) { return std::strcmp(inst.name, "tr-909") == 0; }
+bool pj909Kit(const Instrument& inst) { return std::strcmp(inst.name, "PJ909") == 0; }
 bool electronicKit(const Instrument& inst) { return std::strcmp(inst.name, "electronic-kit") == 0; }
-bool drumMachine(const Instrument& inst) { return analogKit(inst) || tr909Kit(inst) || electronicKit(inst); }
+bool drumMachine(const Instrument& inst) { return analogKit(inst) || pj909Kit(inst) || electronicKit(inst); }
 
 bool drumMachineKey(bool analog, int key) {
   static const int kAnalog[] = {35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 56, 62, 63, 64, 70, 75};
@@ -925,9 +925,9 @@ float electronicGain(int key) {
 }  // namespace
 
 DrumMachineModel::DrumMachineModel(const Instrument& inst)
-    : Tube(inst), analog_(analogKit(inst) || tr909Kit(inst)), sh_(new Shared(inst.fs)), c_(53) {
+    : Tube(inst), analog_(analogKit(inst) || pj909Kit(inst)), sh_(new Shared(inst.fs)), c_(53) {
   const double fs = inst.fs;
-  const bool is909 = tr909Kit(inst);
+  const bool is909 = pj909Kit(inst);
   const double shiftDb = knob("PJ_DM_SHIFT", shiftDbNow()), shift = std::pow(10.0, shiftDb / 20);
   auto put = [&](int key, Circuit* c) {
     // (the 808's low conga no higher than with the shift before: 1 dB more would peak at 1.67 at velocity 127)

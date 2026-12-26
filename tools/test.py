@@ -89,9 +89,9 @@ def table_rows():
     # organ's or an effect's own; the words of -inst that are no instrument)
     bare = set(('agogo analog-kit applause banjo bird-tweet breath-noise caxixi charrasca concert-bass-drum darbuka drum electric-grand '
                 'electronic-kit fiddle-waveguide fret-noise guitar gunshot helicopter kalimba koto lead mbira orchestra-hit organ-plan pad piano '
-                'pizzicato-strings reverse-cymbal seashore shamisen sitar slow-strings steel-drums strings taiko telephone tinkle-bell tom tr-909 '
+                'pizzicato-strings reverse-cymbal seashore shamisen sitar slow-strings steel-drums strings taiko telephone tinkle-bell tom PJ909 '
                 'tremolo-strings variants vibraphone voice-lead woodblock').split())
-    listed = set(re.findall(r'(?:\d+ |, |: |\n\s+)([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?=[,\n)]| \()', r.stdout + r.stderr))
+    listed = set(re.findall(r'(?:\d+ |, |: |\n\s+)(PJ909|[a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?=[,\n)]| \()', r.stdout + r.stderr))
     rows = set(re.findall(r'^\s+\{"([^"]+)"', open(os.path.join(ROOT, 'src', 'levels_data.h')).read(), re.M))
     check('levels_data.h: no instrument without a trim but the ones known', len(listed) > 100 and not (listed - rows - bare),
           f'{len(listed)} names' + ''.join(', none for ' + n for n in sorted(listed - rows - bare)))

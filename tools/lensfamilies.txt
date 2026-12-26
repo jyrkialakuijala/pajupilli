@@ -27,7 +27,7 @@ duduk: duduk
 dulcimer: dulcimer
 electric-bass: electric-bass pick-bass fretless-bass slap-bass-1 slap-bass-2 +ebass.cc
 electric-piano-1: electric-piano-1 electric-piano-2 electric-piano-reed
-electronic-kit: electronic-kit tr-909 synth-drum
+electronic-kit: electronic-kit PJ909 synth-drum
 english-horn: english-horn oboe wiener-oboe
 flute: flute flute-c piccolo +tube.cc
 fx-atmosphere: fx-atmosphere fx-brightness fx-crystal fx-echoes fx-goblins fx-rain fx-sci-fi fx-soundtrack

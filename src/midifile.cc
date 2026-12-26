@@ -3690,8 +3690,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             kl.keys.push_back(e.a);
             if (!kl.inst) {
               const int kp = kitProg(pk);
-              static const bool kTr909 = knob("PJ_TR909_KIT", 1) > 0;
-              kl.inst = machineKit(kp) == 26 && kTr909 ? "tr-909" : machineKit(kp) >= 25 ? "analog-kit" : kp == 24 && e.a == 36 ? "electronic-kit" : chosenKick() ? chosenKick() : "jazz-kick";
+              static const bool k909 = knob("PJ_909_KIT", 1) > 0;
+              kl.inst = machineKit(kp) == 26 && k909 ? "PJ909" : machineKit(kp) >= 25 ? "analog-kit" : kp == 24 && e.a == 36 ? "electronic-kit" : chosenKick() ? chosenKick() : "jazz-kick";
             }
           }
           kl.jazz = ks.jazz;

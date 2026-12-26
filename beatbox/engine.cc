@@ -366,7 +366,7 @@ struct Voiced {  // an instrument and its player, asleep once it has been silent
   void off(int key) { if (p) p->noteOff(key); }
 };
 
-const char* const kKits[] = {"analog-kit", "tr-909", "electronic-kit"};
+const char* const kKits[] = {"analog-kit", "PJ909", "electronic-kit"};
 const char* const kBasses[] = {"acid-bass", "synth-bass-1", "synth-bass-2", "electric-bass", "pick-bass", "slap-bass-1"};
 const char* const kSynths[] = {"lead-saw", "lead-square", "pad-polysynth", "synth-brass-1", "synth-strings-1", "pad-warm", "fx-crystal", "lead-calliope", "lead-fusion"};
 

@@ -23,7 +23,7 @@
 // through a small room's reverb shut by a gate; the reversed cymbal.
 //   36 kick   38 snare   40 gated snare   41 43 45 47 48 50 toms, low to high   52 reverse cymbal
 //
-// -inst tr-909: the analog machine's keys, voiced toward a TR-909's: not a model of one. The circuits are the 808's with
+// -inst PJ909: the analog machine's keys, voiced toward a TR-909's: not a model of one. The circuits are the 808's with
 // other numbers (the kicks, the snares, the toms, the rim shot and the hats: higher, shorter, brighter; the clap, the
 // cymbal, the cowbell, the congas, the maracas and the claves the 808's as they are). A 909's own kick is a swept oscillator
 // and its hats and cymbals are recordings read from memory. Its keys have the 808's gains (analogGain), not fitted again.
@@ -47,7 +47,7 @@
 namespace pajupilli {
 
 bool analogKit(const Instrument& inst);      // -inst analog-kit (GS TR-808, program 25)
-bool tr909Kit(const Instrument& inst);       // -inst tr-909 (its 808 voicing, program 26 and GS's TR-909, 30)
+bool pj909Kit(const Instrument& inst);       // -inst PJ909 (its 808 voicing, program 26 and GS's TR-909, 30)
 bool electronicKit(const Instrument& inst);  // -inst electronic-kit (GS Electronic, program 24)
 bool drumMachine(const Instrument& inst);    // any drum machine
 // Whether the kit (analog: true; electronic: false) has a sound of its own on this GM key.

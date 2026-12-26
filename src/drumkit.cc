@@ -32,19 +32,19 @@ namespace pajupilli {
 
 
 // The live kit (-inst drums, -pads drums): PJ_KIT names it: brush (the default), standard or sticks, jazz,
-// orchestra, power, room, electronic, analog, tr909 or techno; or a kit program's number, 0 .. 127 as sent.
-// (The names in lower case, as written here.)
+// orchestra, power, room, electronic, analog, PJ909 or techno; or a kit program's number, 0 .. 127 as sent.
+// (The names in upper and lower case as written here.)
 // PJ_KIT's program: -1 unset, -2 not a kit.
 static int askedKit() {
   const char* k = std::getenv("PJ_KIT");
   if (!k || !*k) return -1;
   static const struct { const char* name; int program; } kNames[] = {
-      {"standard", 0}, {"sticks", 0}, {"room", 8}, {"power", 16}, {"electronic", 24}, {"analog", 25}, {"tr909", 26}, {"techno", 26}, {"jazz", 32}, {"brush", 40}, {"orchestra", 48}};
+      {"standard", 0}, {"sticks", 0}, {"room", 8}, {"power", 16}, {"electronic", 24}, {"analog", 25}, {"PJ909", 26}, {"techno", 26}, {"jazz", 32}, {"brush", 40}, {"orchestra", 48}};
   for (const auto& n : kNames)
     if (std::strcmp(k, n.name) == 0) return n.program;
   // (a number: digits alone and 0 .. 127; "130" was taken as 127 and "24x" as 24 without a word)
   if (std::strspn(k, "0123456789") == std::strlen(k) && std::strlen(k) <= 3 && std::atoi(k) <= 127) return std::atoi(k);
-  static const bool said = (std::fprintf(stderr, "PJ_KIT=%s: not a kit (standard, sticks, jazz, brush, orchestra, power, room, electronic, analog, tr909, techno, or 0 .. 127): as if not asked (live the Brush kit; a file its own)\n", k), true);
+  static const bool said = (std::fprintf(stderr, "PJ_KIT=%s: not a kit (standard, sticks, jazz, brush, orchestra, power, room, electronic, analog, PJ909, techno, or 0 .. 127): as if not asked (live the Brush kit; a file its own)\n", k), true);
   (void)said;
   return -2;
 }
@@ -137,10 +137,10 @@ static Drum kitDrum(int k, Kit kit, bool gs, int program) {
     // (2 and 3 are the caxixi's, as the table above leaves them free: they go on to it when it plays)
     if (k < 13 && !(caxixiPlays() && (k == kKeyCaxixi || k == kKeyCaxixi + 1))) return {nullptr, -1};
   }
-  // GS Program 26 TR-909 kit (PJ_TR909_KIT=1, OrchestraReview Drums #12; 0 routes program 26 to analog-kit as before).
-  static const bool kTr909 = knob("PJ_TR909_KIT", 1) > 0;
+  // GS Program 26 TR-909 kit, -inst PJ909 (PJ_909_KIT=1, OrchestraReview Drums #12; 0 routes program 26 to analog-kit as before).
+  static const bool k909 = knob("PJ_909_KIT", 1) > 0;
   if (const int machine = machineKit(program)) {
-    if (drumMachineKey(machine >= 25, k)) return {machine == 26 && kTr909 ? "tr-909" : machine >= 25 ? "analog-kit" : "electronic-kit", k};
+    if (drumMachineKey(machine >= 25, k)) return {machine == 26 && k909 ? "PJ909" : machine >= 25 ? "analog-kit" : "electronic-kit", k};
     kit = Kit::kStandard;
   }
   if (orchestraKit(program)) {

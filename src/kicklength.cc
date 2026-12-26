@@ -40,7 +40,7 @@ double kickAlpha(const char* name) {
 // The drum's ring: the time its slowest low mode takes to fall 30 dB (3.45 nepers).
 static double ringOf(const char* inst, int key) {
   if (std::strcmp(inst, "analog-kit") == 0) return (key == 35 ? 1.6 : 0.75) / 2;  // (the bridged-T's T60s: src/drummachine.cc)
-  if (std::strcmp(inst, "tr-909") == 0) return (key == 35 ? 0.65 : 0.35) / 2;     // (TR-909 punchier kick T60s)
+  if (std::strcmp(inst, "PJ909") == 0) return (key == 35 ? 0.65 : 0.35) / 2;     // (TR-909 punchier kick T60s)
   if (std::strcmp(inst, "electronic-kit") == 0) return 0.11 * 3.45;               // (its VCA's 0.11 s)
   return 3.45 / kickAlpha(inst);
 }
@@ -52,7 +52,7 @@ std::string planKickLength(const KickLengthInput& in) {
   static const int kMode = int(knob("PJ_KICK_LEN", 1));
   char b[400];
   if (!in.inst || in.beats.empty()) return "";
-  const bool machine = std::strcmp(in.inst, "analog-kit") == 0 || std::strcmp(in.inst, "tr-909") == 0 ||
+  const bool machine = std::strcmp(in.inst, "analog-kit") == 0 || std::strcmp(in.inst, "PJ909") == 0 ||
                        std::strcmp(in.inst, "electronic-kit") == 0;
   const bool open = !machine && std::strncmp(in.inst, "jazz-kick", 9) == 0;
   auto no = [&](const char* why) {

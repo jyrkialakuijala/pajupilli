@@ -23,7 +23,7 @@ function run(name, set, secs = 4) {
   if (!ok) failed++;
   console.log(`${ok ? "ok  " : "FAIL"} ${name.padEnd(20)} peak ${db(peak)} dB, rms ${db(rms)} dB, ${cpu.toFixed(1)} % of real time, worst block ${worst.toFixed(2)} of 2.67 ms`);
 }
-["808", "909", "electronic"].forEach((n, k) => { for (const [r, d] of ["kick", "snare", "clap", "rim", "closed hat", "open hat", "low tom", "high tom", "conga", "cowbell", "maracas", "cymbal"].entries()) run(`${n} ${d}`, (e, c) => { e.bb_kit(k); for (let s = 0; s < 16; s += 4) c(r, s, 3); }, 2); });
+["PJ808", "PJ909", "electronic"].forEach((n, k) => { for (const [r, d] of ["kick", "snare", "clap", "rim", "closed hat", "open hat", "low tom", "high tom", "conga", "cowbell", "maracas", "cymbal"].entries()) run(`${n} ${d}`, (e, c) => { e.bb_kit(k); for (let s = 0; s < 16; s += 4) c(r, s, 3); }, 2); });
 ["acid", "synth 1", "synth 2", "fingered", "picked", "slapped"].forEach((n, k) => run(`bass ${n}`, (e, c) => { e.bb_bass(k); for (let s = 0; s < 16; s += 2) c(12 + (s >> 2), s, 3); }));
 ["saw", "square", "polysynth", "brass", "strings", "warm", "crystal", "calliope", "fusion"].forEach((n, k) => run(`synth ${n}`, (e, c) => { e.bb_synth(k); for (let s = 0; s < 16; s += 4) c(20 + (s >> 2), s, 3); }));
 run("everything", (e, c, p) => { e.bb_kit(1); p[18] = 1; for (let s = 0; s < 16; ++s) { for (let r = 0; r < 12; ++r) c(r, s, (s + r) & 3); c(12 + (s & 7), s, 3); if (!(s & 3)) c(20, s, 3), c(23, s, 3); } });

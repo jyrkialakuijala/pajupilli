@@ -276,7 +276,7 @@ extern const Instrument kPlucked[] = {
     {"stick-click", 0, 20, 34, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The drum machines (src/drummachine.cc): GS's TR-808 (25), TR-909 (26) and Electronic (24), each one voice.
     {"analog-kit", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
-    {"tr-909", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
+    {"PJ909", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     {"electronic-kit", 0, 36, 52, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "drum"},
     // The hand clap, claves and wood blocks, surdo, bell tree (src/clap.cc, woodperc.cc, surdo.cc,
     // belltree.cc; research/clap_claves_surdo.md): General MIDI's 39, 75 .. 77; GM2's 86/87, 84.

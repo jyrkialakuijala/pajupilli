@@ -1,6 +1,7 @@
 # Pajupilli beatbox
 
-A beat toy in one web page: three drum kits (808, 909, electronic), six basses and nine synths, all pajupilli's own models built to
+A beat toy in one web page: three drum kits (PJ808, PJ909 and Electronic: pajupilli's
+`analog-kit`, `PJ909` and `electronic-kit`), six basses and nine synths, all pajupilli's own models built to
 WebAssembly, with sixteen styles, feel knobs (laid back, energy, human) and variations that go round in eight bars.
 
 ## Dependencies: only from here to pajupilli

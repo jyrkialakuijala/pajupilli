@@ -5497,6 +5497,8 @@ they do not list are the Standard kit's, as on a GS module (`drumMachineKey()` s
   48/50 high toms (82-222 Hz), 42 closed hat (shuts 46), 44 the same, shorter, 46 open hat, 49
   cymbal (three bands), 56 cowbell (540 + 800 Hz, the fast-then-slow envelope), 62/63/64 congas
   (410, 285, 190 Hz), 70 maracas, 75 claves (2.5 kHz).
+- `-inst PJ909` (`tr-909` until 2026-12-26): the same circuits voiced toward a TR-909, a punchier kick among them; GS programs 26 and
+  30. `PJ_KIT=PJ909` for the live kit; `PJ_909_KIT=0`: the analog kit in its place.
 - `-inst electronic-kit`: the GS "Electronic" set (program 24), the mid-80s analog/digital
   machines: 36 kick (a triangle-core VCO shaped toward a sine, reset by the trigger, falling from
   about 3.5 times 52 Hz in ~30 ms; an attack pulse and noise click), 38 snare (VCOs at 180 and
