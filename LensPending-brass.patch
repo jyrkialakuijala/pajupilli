@@ -1,0 +1,600 @@
+--- a/src/band.h
++++ b/src/band.h
+@@ -65,7 +65,7 @@
+   // rings: the note rings on after its key whatever its family (a koto's strings: nothing stops them).
+   // cents: how the note is tuned against equal temperament, where its instrument is tuned and does not tune by ear
+   // (BandNote::cents); kAsGrand: a piano's as the concert grand's, any other's 0.
+-  // name, sounding: the instrument's, and its key, for how fast its note falls (src/decay_data.h, measured; none: its family's).
++  // name: the instrument's: with pitch, how fast its note falls (src/decay_data.h, measured; none: its family's rate).
+   static constexpr double kAsGrand = 1e9;
+   void on(int ch, int key, int pitch, int velocity, int fam, int ear = 0, bool rings = false, double cents = kAsGrand, const char* name = nullptr);
+   void off(int ch, int key);
+--- a/src/bore.h
++++ b/src/bore.h
+@@ -108,6 +108,7 @@
+     for (int i = 0; i < kRow; ++i) nlM_[i] = i >= from ? 1.0f : 0.0f;
+     dirtyU_ = true;
+   }
++  void scaleNonlinear(double x) { for (float& m : nlM_) m *= float(x); }  // (its nonlinear cells' share)
+   bool nonlinear() const { return nl_; }
+   double dt() const { return dt_; }
+   double dx() const { return dx_; }
+@@ -206,7 +207,7 @@
+   float* nlInvA_ = nlInvAPad_ + 16;
+   alignas(64) float nlK_[kRow + 2] = {};  // the cells' rho v^2 / 2 (+ a shock's viscous pressure)
+   alignas(64) float nlDp_[kRow] = {};     // the step's nonlinear share of dp
+-  alignas(64) float nlM_[kRow] = {};      // 1 where the cell is nonlinear
++  alignas(64) float nlM_[kRow] = {};      // 1 (x scaleNonlinear) where the cell is nonlinear
+   alignas(64) float nlInvS_[kRow] = {};   // 1 / the cell's area
+   alignas(64) float nlInvSt_[kRow] = {};  // 1 / stretch_[i]
+   int foot_ = 0, ec_ = 0, n_ = kVec;
+--- a/src/brass.cc
++++ b/src/brass.cc
+@@ -478,7 +478,7 @@
+ // The lips: research/tuba.md 5 (w 16 mm in a 33 mm cup, H up to 2.5 mm);
+ // the trumpet's and trombone's mass, Q, second mode. Mezzo-forte ~6 Pa/Hz x
+ // 2 (the low notes a few hundred Pa) up to 8 kPa. Brassiness small (B ~0.36:
+-// a cone), read after the valves.
++// a cone), read after the first three valves (the 4th is at 1380.5 mm).
+ const LipParams kTubaLips = {9.0e-6, 3.6, 7.5, 0.016, 0.074, 3.2e-5, 12.0, 300, 8000, 0.88,
+                              1.3, 3.0, 1.05, kTubaValves, 4, nullptr, 0, 0, 0.5, 1300,
+                              0, 0, 1.2, 2.2};
+@@ -591,7 +591,7 @@
+ constexpr auto kFTubaValves = scaleValves(kTubaValves, kFTubaScale);
+ const LipParams kFTubaLips = {8.2e-6, 3.6, 7.5, 0.015, 0.074, 2.9e-5, 11.5, 320, 8500, 0.86,
+                               1.3, 3.0, 1.05, kFTubaValves.data(), 4, nullptr, 0, 0, 0.5 * kFTubaScale, 1300 * kFTubaScale,
+-                              0, 0, 1.2, 2.2};
++                              0, 0, 1.2, 2.2, 0, 0, 0, 0, false, kFTubaScale};
+ const Design kFTubaDesign = {kFTubaBore.data(), int(kFTubaBore.size()), nullptr, 0, kTubaNotes, 0.0,
+                              5234.3 * kFTubaScale, false, nullptr, 0, {}, {}, &kFTubaLips, kTubaAlt};
+ 
+@@ -608,7 +608,7 @@
+   if (f >= 44000.0) chosen = 48000.0;
+   else if (f >= 30000.0) chosen = 32000.0;
+   else if (f >= 22000.0) chosen = 24000.0;
+-  const bool exact = (f == 24000.0 || f == 32000.0 || f == 48000.0);
++  const bool exact = (f == def || f == 24000.0 || f == 32000.0 || f == 48000.0);
+   if (!exact) {
+     static std::mutex mu;
+     static bool warned = false;
+--- a/src/designs.cc
++++ b/src/designs.cc
+@@ -1976,6 +1976,8 @@
+         rangeAt(in, "hole", i + 1, "its depth, mm", g.holes[i].t, 0.1, 100);
+         rangeAt(in, "hole", i + 1, "padH, mm", g.holes[i].padH, 0, 100);
+         rangeAt(in, "hole", i + 1, "cup, mm", g.holes[i].cup, 0, 200);
++        // (a number left out of the row slides the flags into the cup: 1 or 2 mm, less than its hole)
++        if (g.holes[i].cup > 0) rangeAt(in, "hole", i + 1, "cup against half its hole, mm", g.holes[i].cup, 0.5 * g.holes[i].d, 200);
+       }
+       for (int i = 0; i < g.nPipes; ++i) {
+         rangeAt(in, "pipe", i, "len, mm", g.pipes[i].len, 1, 1e4);
+--- a/src/ensemble.h
++++ b/src/ensemble.h
+@@ -296,7 +296,6 @@
+     uint16_t shared[kMaxSec][128] = {};
+     double lastRun[kMaxSec][128] = {};
+   };
+-  bool hitHolds(const Hit& h, int section, int pitch) const;
+   void hitLetGo(const Hit& h, int section, int pitch);
+   void initOrchestra(const RoomSpec* room);
+   void hitOn(int key, int velocity);
+--- a/src/horn.cc
++++ b/src/horn.cc
+@@ -74,7 +74,7 @@
+   kNoise_ = knob("PJ_LIPNOISE", 0.02);    // turbulence in the lip opening, x the flow
+   kSweep_ = knob("PJ_LIPSWEEP", 1);       // the lips' swept flow
+   kGlotNoise_ = knob("PJ_GLOTNOISE", 0.5);
+-  kQ_ = knob("PJ_LIPQ", 1);               // the lips' Q, x the design's
++  kQ_ = knobFrom("PJ_LIPQ", 1, 0, true, "a factor of the lips' Q");               // the lips' Q, x the design's
+   kQExp_ = knob("PJ_LIPQEXP", 0.4);       // ... rising as (fl / 300 Hz)^this above 300 Hz
+   kTractQ_ = knobFrom("PJ_TRACTQ", 6, 0, true, "a resonance's Q");       // the vowel's resonance (Embouchure::tract): its Q
+   kEps_ = knob("PJ_LIPEPS", 0.02) * 1e-3;  // the opening's smoothing near shut (m)
+@@ -97,7 +97,7 @@
+   kStroke_ = lipContactKnob(inst.name, "PJ_VALVESTROKE", bigValves ? 0.018 : wienerHorn ? 0.009 : 0.007, false);
+   kStrokeMin_ = lipContactKnob(inst.name, "PJ_VALVEMIN", bigValves ? 0.012 : 0, false);
+   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
+-  kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
++  kMu_ = knobFrom("PJ_LIPMU", 1, 0, true, "a factor of the lips' mass");             // the lips' mass per area, x the design's
+   kHk_ = knob("PJ_LIPHK", 1);             // their rest opening, x the design's
+   kW_ = knob("PJ_LIPW", 1);               // their width, x the design's
+   // The low register's lips (LipParams::lowHz; 0 Hz: none, as before 2026-12-04): the design's, or these.
+@@ -107,7 +107,7 @@
+   nlLoops_ = knob("PJ_NL_LOOPS", lp_.nlLoops ? 1 : 0) > 0;
+   // The second, inward-striking mode: x the design's resonance ratio (0: none), Q, share.
+   kIn2_ = knob("PJ_LIP2R", 1) * lp_.r2;
+-  kInQ_ = knob("PJ_LIP2Q", 1) * lp_.q2;
++  kInQ_ = knobFrom("PJ_LIP2Q", 1, 0, true, "a factor of the inward lip mode's Q") * lp_.q2;
+   kInA_ = knob("PJ_LIP2A", 1) * lp_.a2;
+   inA_ = kInA_;
+   // The lips at the first cell's centre: the cup's volume there, the throat
+@@ -214,7 +214,7 @@
+     nlGain_ = std::sqrt(sb / sc) * sc / (kRho * kC);
+     // (PJ_TUBA_FF_BRASS=1, PJ_HORN_FF_BRASS=1, OrchestraReview Brass #3: raise tuba/horn side-chain
+     // bell corner (3.6 / 3.2 kHz) and smoothly open ff brassiness radiation above mf pressure (> 1200 /
+-    // 1500 Pa) plus horn cuivre excess above dynHi so ff blooms without moving pp/mf or calibration; 0: prior.)
++    // 2200 Pa, all of it 3300 Pa on) plus horn cuivre excess above dynHi so ff blooms without moving pp/mf or calibration; 0: prior.)
+     const bool tubaFf = std::strcmp(inst.family, "tuba") == 0 && knob("PJ_TUBA_FF_BRASS", 1) > 0;
+     const bool hornFf = std::strcmp(inst.family, "horn") == 0 && knob("PJ_HORN_FF_BRASS", 1) > 0;
+     nlLpA_ = 1 - std::exp(-2 * M_PI * (tubaFf ? 3600.0 : hornFf ? 3200.0 : 2500.0) / fs_);
+@@ -340,6 +340,15 @@
+ // One of a section (research/brass_section.md 11.3): no two instruments and mouthpieces alike.
+ // The cup's volume +-5 %, the lips' Q +-10 % (another player's lips), the brassiness +-12 %
+ // (another bore's taper, another player's loud buzz).
++// The vowel's resonance (Embouchure::tract) at cur_.tractHz: the throat's inertance and loss, a step's share of them.
++void Horn::setTract() {
++  const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
++  const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
++  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
++  tractDtOverMt_ = dt / mt;
++  tractDen_ = 1 + dt * rt / mt;
++}
++
+ void Horn::vary(unsigned seat) {
+   // (the registry's seed for every seat; before 2026-12-11 the first 8 kept a hand-made (0x5eed << 32) | seat, a re-roll)
+   Rng r(streamSeed(Stream::kBrassBuildSeat, seat));
+@@ -350,6 +359,14 @@
+   const double nl = 1 + 0.12 * u();
+   nlK0_ *= nl;
+   nlK_ *= nl;
++  // (those are the side chain's, which the trumpets and trombones do not use since 2026-12-10: PJ_BRASS_NLSEAT=1 gives
++  // each seat's own steepening to its bore and loops. 0, not yet heard: their seats steepen alike)
++  static const bool kNlSeat = knob("PJ_BRASS_NLSEAT", 0) > 0;
++  if (kNlSeat && nlBore_) {
++    bore_.scaleNonlinear(nl);
++    for (int k = 0; k < nValves_; ++k)
++      if (valve_[k].loop) valve_[k].loop->scaleNonlinear(nl);
++  }
+ }
+ 
+ void Horn::setValveCoefs(Valve& v) {
+@@ -380,7 +397,7 @@
+     // A shaded position: "+12" after the valves, mm of tube more (or less).
+     double to = *pattern <= '7' ? lp_.slide[*pattern - '1'] : lp_.slide[7 + *pattern - 'A'];
+     ++pattern;
+-    if (const char* sh = std::strpbrk(pattern, "+-")) to = std::max(0.0, to + std::atof(sh));
++    if (const char* sh = std::strpbrk(pattern, "+-")) to = std::max(0.0, to + lp_.pullScale * std::atof(sh));
+     if (to != slideTo_) {
+       slideFrom_ = slideNow_;
+       slideTo_ = to;
+@@ -402,7 +419,7 @@
+     if (!lp_.slide)
+       if (const char* sh = std::strpbrk(pattern, "+-"))
+         for (int k = nValves_ - 1; k >= 0; --k)
+-          if (down(k)) { extra[k] += std::atof(sh); break; }
++          if (down(k)) { extra[k] += lp_.pullScale * std::atof(sh); break; }
+     for (int k = 0; k < nValves_; ++k) {
+       Valve& v = valve_[k];
+       // (Only out: a loop shorter than its cells would break the Courant limit.)
+@@ -449,13 +466,7 @@
+   cur_.inward = target_.inward;
+   cur_.tract = target_.tract;
+   cur_.tractHz = target_.tractHz;
+-  {
+-    const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
+-    const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
+-    const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
+-    tractDtOverMt_ = dt / mt;
+-    tractDen_ = 1 + dt * rt / mt;
+-  }
++  setTract();
+   cur_.noise = target_.noise;
+   cur_.air = target_.air;
+ }
+@@ -496,7 +507,7 @@
+ }
+ 
+ // Still: the flow and the loss states below ~1 mPa of plane-wave pressure,
+-// the pressure even to ~1 mPa (-160 dB re the bore's few kPa). A shut loop
++// the pressure even to ~1 mPa (-130 dB re the bore's few kPa). A shut loop
+ // keeps the pressure it was cut off at (its air is trapped); stepping a still
+ // loop changes nothing, so it can stand until the valve opens again.
+ bool Horn::still(const Bore& b, double area) {
+@@ -580,13 +591,7 @@
+   cur_.lipQ *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.lipQ, 0.05) / std::max(cur_.lipQ, 0.05)));
+   cur_.tract += (1 - std::exp(-blockDt / 0.004)) * (std::clamp(target_.tract, 0.0, 1.0) - cur_.tract);
+   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
+-  {
+-    const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
+-    const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
+-    const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
+-    tractDtOverMt_ = dt / mt;
+-    tractDen_ = 1 + dt * rt / mt;
+-  }
++  setTract();
+   H_ = std::clamp(kHk_ * lp_.hk / fl * cur_.lipPress, 0.0, 3e-3);  // (a tuba's low notes: 2.5 mm)
+   cur_.inward += (1 - std::exp(-blockDt / 0.02)) * (target_.inward - cur_.inward);
+   inA_ = kInA_ * cur_.inward;
+@@ -789,7 +794,8 @@
+   }
+   for (int s = 0; s < voiceN_; ++s) y = float(voice_[s].run(y));
+   if (muteFfEdge_) {
+-    // Odd-symmetric cavity brassiness at ff (zero DC, linear at pp..mf, feeds 2..6 kHz harmonics at ff).
++    // Odd-symmetric cavity brassiness at ff (zero DC; near linear while 15 d is small,
++    // the harmonics' share greatest about 15 d = 1, and above it nearing a plain gain of 1.18).
+     const double d = y, u = 15.0 * d;
+     y = float(d + (0.18 / 15.0) * std::tanh(u) * std::fabs(u));
+   }
+--- a/src/horn.h
++++ b/src/horn.h
+@@ -127,6 +127,7 @@
+   double slideLen_ = 0;  // the slide's tube in 1st position (m)
+   double slideNow_ = 0, slideFrom_ = 0, slideTo_ = 0, slideT_ = 1, slideDur_ = 0.05;
+   void setSlide(double mm);
++  void setTract();
+   double slideBendCents_ = 0;
+   // Brassiness: the outgoing wave at cell nlCell_, its samples' arrival times
+   // at the bell (earlier the higher the pressure: c + beta u), warped onto the
+--- a/src/hornplayer.cc
++++ b/src/hornplayer.cc
+@@ -2,6 +2,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ 
+@@ -204,7 +205,7 @@
+   // never calibrated and lands some notes on a flat branch of their slot (the horn's G3 -43 c, the
+   // trombone's G#3 -47 c) or none (the horn's F#2, A2). 2: the breath attack kept, with a quicker
+   // rise and the full push.)
+-  // (PJ_HORN_BREATHFIX: the horn's alone, which keeps the breath start; -1: the above; 1 by default since 2026-12-04, heard and approved. 2 (2026-12-04):
++  // (PJ_HORN_BREATHFIX: the horn's alone, which kept the breath start until 2026-12-04; -1: the above; 1 by default since 2026-12-04, heard and approved. 2 (2026-12-04):
+   // over F2..F5 at keys 20 and 32 its A2 at 30-34 speaks (-73 -> -47 dB), G3 lands +3 c (-36..-39), A4 -6 (-17), and
+   // none worse; the soft start rises twice as quickly (to 6 dB of its level: median 0.32 -> 0.16 s). 1, the light "da"
+   // the others play: the same held notes, and the short soft ones speak too (key 28, 0.5 s: as before A2 -72, C3 -70,
+@@ -267,8 +268,25 @@
+ }
+ 
+ void HornPlayer::applyNote(Attack a) {
+-  // PJ_HOLES: any valve combination (experiments).
+-  const char* ov = std::getenv("PJ_HOLES");
++  // PJ_HOLES: any valve combination (experiments), in Horn::setHoles' form, a tube at most 500 mm longer; another is refused.
++  static const std::string kHoles = [] {
++    const char* const e = std::getenv("PJ_HOLES");
++    std::string s = e ? e : "";
++    if (s.empty()) return s;
++    size_t i = (s[0] >= '1' && s[0] <= '7') || (s[0] >= 'A' && s[0] <= 'G') ? 1 : 0;
++    const size_t first = i;
++    while (i < s.size() && (s[i] == 'o' || s[i] == 'x')) ++i;
++    bool ok = i > 0 && i - first <= 4;
++    if (ok && i < s.size()) {
++      const char* end = nullptr;
++      double mm = 0;
++      ok = (s[i] == '+' || s[i] == '-') && parseDoubleC(s.c_str() + i, &end, &mm) && !*end && std::fabs(mm) <= 500;
++    }
++    if (ok) return s;
++    std::fprintf(stderr, "PJ_HOLES=%s is no brass fingering (a slide's 1..7 or A..G, up to four of o and x, then +MM or -MM to 500): not used\n", s.c_str());
++    return std::string();
++  }();
++  const char* const ov = kHoles.c_str();
+   const bool glide = gliding();
+   horn_.setGlide(takeHoleGlide());
+   const bool rested = !blowing_;
+@@ -430,13 +448,14 @@
+   // the legato tongue dips the air while it travels (without it, a smear; a
+   // glide keeps the smear: the glissando).
+   if (a == kSlur && !glide && inst_.design->lip->slide && prevPartial_ == played(note_)->harmonic &&
+-      prevSlideNote_ >= 0 && played(prevSlideNote_) && *played(note_)->holes != *played(prevSlideNote_)->holes) {
++      prevSlideNote_ >= 0 && prevSlideAt_ && *played(note_)->holes != prevSlideAt_) {  // (where the slide was: a glissando's other position is put back above)
+     tongueClosed_ = kSlideTongue_;
+     tongueRelease_ = 0.012;
+     tongueFloor_ = 0.3;
+     tongueClock_ = 0;
+   }
+   prevSlideNote_ = note_;
++  prevSlideAt_ = *played(note_)->holes;
+   prevPartial_ = played(note_)->harmonic;
+   if (a != kSlur) tongueFloor_ = 0;
+   switch (a) {
+@@ -825,6 +844,7 @@
+                                : kReseatOthers;
+     static const double kReseatC = knob("PJ_BRASS_RESEAT_C", 20);
+     static const double kReseatDur = knob("PJ_BRASS_RESEAT_MS", 40) * 1e-3;
++    if (!(kReseat > 0)) reseatArm_ = false;  // (no reseat to come, the muted trumpet's: the held note's, below, need not wait for it)
+     if (kReseat > 0 && reseatArm_ && note_ >= 0) {
+       reseatClock_ += bdt;
+       if (!(ear_ && earClock_ > 0.2)) {
+--- a/src/hornplayer.h
++++ b/src/hornplayer.h
+@@ -4,11 +4,12 @@
+ //     note sounds above it, the bore's resonance pulls it in). Calibrated per
+ //     note at soft, mezzo-forte and loud; the ear corrects it while a note is
+ //     held; the lip bend (pitch bend) moves it.
+-//   - Breath: a mouth pressure that grows with the note (~ 12 Pa per Hz at
+-//     mezzo-forte, Fletcher & Tarnopolsky's threshold x2) and the dynamics.
++//   - Breath: a mouth pressure that grows with the note (LipParams::k, 7 to 12 Pa
++//     per Hz at C4 and mezzo-forte, as f^1.45, within pressLo .. pressHi) and the dynamics.
+ //   - Tongue: "ta" holds the air behind the teeth while the mouth fills, then
+ //     lets it go; "da" is a lighter touch; a slur changes the lips (and the
+-//     valves) on the same breath; a soft key from silence is a breath attack.
++//     valves) on the same breath; a soft key from silence is a light "da" (the
++//     muted trumpet's a breath attack: PJ_BRASS_BREATHFIX, PJ_HORN_BREATHFIX).
+ #pragma once
+ 
+ #include <cstdint>
+@@ -83,6 +84,7 @@
+   double setNow_ = 0, setAperture_ = 0, setFirm_ = 0, setFocus_ = 0, setVowel_ = 0, setVowelAt_ = 0, setT_ = 0.06;
+   // (A practised slur's lead, leadLeft_: the valves go when it runs out; the lips went at the key.)
+   int prevNote_ = -1;
++  char prevSlideAt_ = 0;    // (the slide's position as played for it)
+   int prevSlideNote_ = -1;  // (the last note, for its slide position)
+   int glissAltNote_ = -1, glissAltPrev_ = 0;  // (PJ_TROMB_GLISS: temporary alternate slide position for same-partial glissando)
+   bool ripActive_ = false;  // (PJ_HORN_RIP: horn upward rip walking partials without arrival spike)
+--- a/src/instrument.h
++++ b/src/instrument.h
+@@ -24,6 +24,8 @@
+ 
+ struct NoteInfo {
+   const char* holes;  // exact length nHoles (Boehm flute: +1 optional 17th B-foot C hole on C4..C7), 'o' open, 'x' closed, 'h' half-holed, '1'..'9' tenths open
++                      // (a brass's, Horn::setHoles: a slide's position first, '1'..'7', or 'A'..'G' with the trigger's loop in; then a
++                      // letter a valve, 'x' pressed; then "+12" or "-5", mm of tube more or less)
+   int harmonic;       // which resonance of the fingering sounds (1..9 woodwinds; 1..16 brass). Where a fingering is shaded or vented its
+                       // resonances do not count off so plainly, and the top rows' numbers are the register's: the player reads
+                       // them only for the first or a higher one, and whether one note's is higher than another's
+@@ -180,6 +182,7 @@
+   // before the brassiness's read point is more narrow bore for the wave to steepen in, as the slide is.
+   double lowHz = 0, lowMu = 0, lowW = 0, lowP = 0;
+   bool nlLoops = false;
++  double pullScale = 1;  // the notes' "+MM" pulls x this: an instrument scaled from the one they were written for
+ };
+ 
+ struct Design {
+@@ -292,7 +295,7 @@
+ // gives a lead (the bowed strings' and their sections' timed pizzicato under
+ // PJ_PIZZ_FILE, the fretless and slap basses, the brass section, the tambourine,
+ // the harp: each by its own knob, told there). A file player that sends such notes that much early sets
+-// noteLeadsApplied() = true; the player then lands its sound that much after
++// setNoteLeadsApplied(true) (ScopedNoteLeads; one for the whole process, its scopes not to overlap between threads); the player then lands its sound that much after
+ // the note it gets. The same answer live, when nothing comes early: ask noteLeadsApplied() too.
+ double noteLead(const Instrument& inst);
+ bool noteLeadsApplied();
+--- a/src/instruments.cc
++++ b/src/instruments.cc
+@@ -200,7 +200,7 @@
+   }
+   return true;
+ }
+-static_assert(makeUpsPaired(), "gmlevels_data.h: kGmMakeUpNames entry missing a gmlevels_data.h row or a negative gmkeys_data.h curve");
++static_assert(makeUpsPaired(), "gmlevels_data.h: kGmMakeUpNames entry missing a gmlevels_data.h row or a negative gmkeys_data.h curve, or a level over 12 dB with a deep negative curve not in kGmMakeUpNames");
+ constexpr bool levelsStand() {
+   for (const GmLevel& l : kGmLevels) {
+     int n = 0;
+@@ -231,8 +231,7 @@
+ // The instruments at a common loudness: each one's trim (tools/levels.py),
+ // as a factor. PJ_NOLEVELS: none (the tool measures the untrimmed levels).
+ // (Asked for every voice every block: the last answers kept, by the instrument's address, each
+-// thread its own. A drum's trim holds its kit's gain, drumKitNow: one piece or one live kit a process, set before anything
+-// sounds, so what is kept stays true.)
++// thread its own, until drumTrimEpoch moves: every change of the kit, whose gain a drum's trim holds, must move it.)
+ double levelTrim(const Instrument& inst) {
+   // (PJ_NOLEVELS as the others: 0, "off" or empty leaves the trims on, lens review Ted9e3ca4.)
+   static const bool off = knob("PJ_NOLEVELS", 0) > 0;
+--- a/src/lipcontact.h
++++ b/src/lipcontact.h
+@@ -5,6 +5,8 @@
+ // the player's quiet restart and soft breath start (PJ_BRASS_QUIET 4, PJ_BRASS_BREATHFIX 2); a knob
+ // set still wins, for an A/B of one part. The players' practised tables have their own rows for the
+ // contact ("NAME+contact": velgain_contact.h, slur_data.h), read only while it is on.
++// While the soft contact is on (PJ_BRASS_STEADY=1 too) the horn, the trombone and the tuba play without their ff form
++// (brassFF, below), which is on by default and has an inward share falling (1.5) and a quiet restart of its own.
+ #pragma once
+ 
+ #include <cctype>
+@@ -39,11 +41,10 @@
+ // 7 dB (two amplitudes, the lips closing or not: what the damping had removed); 0.6-0.7, 151-153 ms.
+ struct SteadyLips {
+   const char* inst;
+-  double contact, contactZ, lip2Dyn, contactZSoft;
++  double contact, contactZ;
+ };
+ constexpr SteadyLips kSteadyLips[] = {
+-    {"muted-trumpet", 4, 0.5, 0, 0}, {"trombone", 4, 0.75, 0, 0},
+-    {"horn", 4, 1, 0, 0},            {"tuba", 8, 1, 0, 0},
++    {"muted-trumpet", 4, 0.5}, {"trombone", 4, 0.75}, {"horn", 4, 1}, {"tuba", 8, 1},
+ };
+ 
+ inline double lipContactKnob(const char* inst, const char* k, double def, bool steady = true) {
+@@ -51,9 +52,7 @@
+   if (inst && steady && brassSteady())
+     for (const SteadyLips& s : kSteadyLips)
+       if (std::strcmp(s.inst, base) == 0 && s.contact > 0)
+-        def = !std::strcmp(k, "PJ_LIPCONTACT") ? s.contact : !std::strcmp(k, "PJ_LIPCONTACTZ") ? s.contactZ
+-              : !std::strcmp(k, "PJ_LIP2_DYN") ? s.lip2Dyn
+-              : !std::strcmp(k, "PJ_LIPCONTACTZ_SOFT") ? s.contactZSoft : def;
++        def = !std::strcmp(k, "PJ_LIPCONTACT") ? s.contact : !std::strcmp(k, "PJ_LIPCONTACTZ") ? s.contactZ : def;
+   auto lookupSuffixed = [&](const char* who, double fallback) -> double {
+     if (!who || !*who) return fallback;
+     char buf[96];
+@@ -89,7 +88,7 @@
+ // find its soft and loud slots (PJ_CALWALKSTEPS) and its lips reaching further (PJ_CAL_LIPMAX_FF; mezzo-
+ // forte's search as before: src/calibrate.cc), its own velocity row ("NAME+ff", velgain_data.h) and a trim
+ // that keeps the part's level HEAD's (PJ_FF_DB). Off: PJ_FF=0 for all four, PJ_FF_TROMBONE=0 and so
+-// on for one (PJ_TP_FF=1 keeps the trumpet's with PJ_FF=0). Not a section's seat.
++// on for one, or any PJ_LIPCONTACT over 0 (PJ_TP_FF=1 keeps the trumpet's with PJ_FF=0). Not a section's seat.
+ struct FFForm {
+   const char* inst;
+   double contact, contactZ, velDyn, db, lipMax;
+@@ -139,7 +138,7 @@
+ }
+ // The name the players' tables are read by: "NAME+contact" while the contact is on (slurs.cc takes
+ // the plain rows of a table that has none of its own).
+-// (A brass ff form's own, "NAME+ff", where it was practised: tools/slurs.py with the form on, PJ_FF_NAME=1.)
++// (A brass ff form's own, "NAME+ff", whenever the form is on; before "+land", so a solo trumpet's are these.)
+ // (PJ_SLUR_LAND=1: "NAME+land", the slurs practised to land where the note sits tongued, tools/slurs.py LAND_MS,
+ // 2026-12-04, where they were (the trumpet); slurs.cc falls back to the plain rows. On by default since 2026-12-04: over the
+ // trumpet's 2460 slurs of the grid (every note, DYNS, both speeds) 74 landed 15 c or more off the note tongued and 14 failed
+--- a/src/orchhit.cc
++++ b/src/orchhit.cc
+@@ -108,10 +108,8 @@
+     {"harp", 1, {-12, 0, 12, 24}, 4, 36, 91, 0.18, false},
+ };
+ 
+-bool isStringSection(const Instrument& in) {
+-  return std::strcmp(in.name, "strings") == 0 || std::strcmp(in.name, "slow-strings") == 0 ||
+-         std::strcmp(in.name, "tremolo-strings") == 0 || std::strcmp(in.name, "pizzicato-strings") == 0;
+-}
++// (the table's one row that is a whole section, played by an Ensemble of its own)
++bool isStringSection(const Instrument& in) { return std::strcmp(in.name, "strings") == 0; }
+ 
+ struct ScopedShareStrings {
+   static std::mutex& mu() {
+@@ -151,6 +149,8 @@
+   const double kGain = std::min(1e6, knobFrom("PJ_HIT_GAIN", kOld ? 0.45 : 0.39, 0.0, false, "a hit gain"));
+   lo_ = kOrchestraHit.lo;
+   hi_ = kOrchestraHit.hi;
++  static_assert(std::size(kSections) <= size_t(HitTracker::kMaxSec) && std::size(kOldSections) <= size_t(HitTracker::kMaxSec),
++                "HitTracker::kMaxSec (ensemble.h) must count every section of the hit");
+   hitTrack_.reset(new HitTracker());
+   for (int sec = 0; sec < HitTracker::kMaxSec; ++sec)
+     for (int p = 0; p < 128; ++p) hitTrack_->lastRun[sec][p] = -1e9;
+@@ -193,6 +193,7 @@
+   };
+   for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs))
+     if (only.empty() || only == d.inst) addSection(d);
++  if (!only.empty() && !kids_.empty()) std::fprintf(stderr, "PJ_HIT_ONLY=%s: %zu of the hit's %zu sections\n", only.c_str(), kids_.size(), nDefs);
+   // (PJ_HIT_ONLY naming no section left the orchestra with neither sections nor voices: the next key
+   // fell through Ensemble::keyOn's dispatches onto f_[0] of the empty pool and crashed there. Say so
+   // and play the whole hit, as without PJ_HIT_ONLY.)
+@@ -208,10 +209,6 @@
+   }
+ }
+ 
+-// A key: the tutti's notes per section, as timed events. The run-ups (the page's grace notes into
+-// the chord: piccolo and first flute slur up a quick figure to their note, the piano rolls its chord
+-// from the bottom) take kLead seconds. Played from a file the key comes that much early (noteLead)
+-// and the tutti lands on the beat; live the tutti sounds at once and the runs arrive kLead later.
+ // A key outside the hit's compass (C1..C7): moved by octaves into it, the chord on its own root as the
+ // file's key names it (a B0 hit is the B1 chord, not the C1's); PJ_HIT_FOLD 0: played at the edge key,
+ // as before 2026-12-05.
+@@ -228,16 +225,9 @@
+   return std::clamp(int(k), lo_, hi_);
+ }
+ 
+-// Whether a hit wants this pitch of a section sounding: its stroke due or played and not followed by its own let-go (a
+-// grace note's), or another hit's stroke it shares. A hit whose sections were stopped (PJ_HIT_LEN) wants none of theirs.
+-bool Ensemble::hitHolds(const Hit& h, int section, int pitch) const {
+-  if (h.stopped && kids_[size_t(section)].stops) return false;
+-  for (const auto& sp : h.holding)
+-    if (sp.first == section && sp.second == pitch) return true;
+-  return false;
+-}
+-
+-// A pitch let go by one hit: it ends unless another hit still holds it (O(1) via hitTrack_->held).
++// A pitch let go by one hit: it ends unless another hit still holds it: hitTrack_->held counts, a pitch of a section, the
++// hits whose stroke is due or played and not followed by its own let-go (a grace note's), or who share another's; one whose
++// sections were stopped (PJ_HIT_LEN) holds none of theirs.
+ void Ensemble::hitLetGo(const Hit& /*h*/, int section, int pitch) {
+   if (hitTrack_ && section >= 0 && section < HitTracker::kMaxSec && pitch >= 0 && pitch < 128) {
+     if (hitTrack_->held[section][pitch] > 0) return;
+@@ -245,6 +235,10 @@
+   kids_[size_t(section)].ens->noteOff(pitch);
+ }
+ 
++// A key: the tutti's notes per section, as timed events. The run-ups (the page's grace notes into
++// the chord: piccolo and first flute slur up a quick figure to their note, the piano rolls its chord
++// from the bottom) take kLead seconds. Played from a file the key comes that much early (noteLead)
++// and the tutti lands on the beat; live the tutti sounds at once and the runs arrive kLead later.
+ void Ensemble::hitOn(int key, int velocity) {
+   static const double kLead = noteLead(kOrchestraHit);  // (PJ_HIT_LEAD: the file player brings the key that much early)
+   if (key < lo_ || key > hi_) compassNote(hitFolds() ? Compass::kFolded : Compass::kClamped, key, lo_, hi_);
+@@ -270,18 +264,21 @@
+       if (std::find(notes.begin(), notes.end(), p) == notes.end()) notes.push_back(p);
+     }
+     // (the strings are one block with one compass, so at its ends a whole section could have no note in its own reach: the
+-    // violins none under F#1, the double basses none over F6. The key's own pitch class, then, where that section has it
++    // violins none under G1, the double basses none over E6. The key's own pitch class, then, where that section has it
+     // nearest: the violins from their G up, the basses under E3)
+     static const bool kAllStrings = knob("PJ_HIT_ALL_STRINGS", 1) > 0;  // (0: as before 2026-12-20)
+     if (kAllStrings && s.strings) {
+       if (std::none_of(notes.begin(), notes.end(), [](int p) { return p >= 55; })) notes.push_back(55 + (foldedKey + 5) % 12);
+       if (std::none_of(notes.begin(), notes.end(), [](int p) { return p <= 52; })) notes.push_back(41 + (foldedKey + 7) % 12);
+     }
+-    // (a note another held hit already plays in this section is shared: O(1) lookup via hitTrack_->held/lastRun)
++    // (PJ_HIT_RESTRIKE=0: a wind's, brass's or string's note that another hit holds is shared however long ago it was struck,
++    // as before 2026-12-23: a hit an octave from a held one came without most of its winds and brass)
++    static const bool kRestrike = knob("PJ_HIT_RESTRIKE", 1) > 0;
++    // (a note another held hit already plays in this section, struck with this one, is shared: O(1) lookup via hitTrack_->held/lastRun)
+     if (tr && k < HitTracker::kMaxSec) {
+       for (size_t i = notes.size(); i-- > 0;) {
+         const int p = notes[i];
+-        if (p >= 0 && p < 128 && tr->held[k][p] > 0 && (s.stops || now_ + kLead - tr->lastRun[k][p] < 0.05)) {
++        if (p >= 0 && p < 128 && tr->held[k][p] > 0 && ((s.stops && !kRestrike) || now_ + kLead - tr->lastRun[k][p] < 0.05)) {
+           h.shares.push_back({k, p});
+           h.holding.push_back({k, p});
+           ++tr->held[k][p];
+@@ -375,6 +372,7 @@
+       for (size_t e = h.next; e < h.ev.size(); ++e) {
+         const HitEvent& ev = h.ev[e];
+         if (!ev.on || ev.section < 0 || ev.section >= HitTracker::kMaxSec || ev.pitch < 0 || ev.pitch >= 128) continue;
++        if (tr) tr->lastRun[ev.section][ev.pitch] = -1e9;  // (never played: the next hit is not to take it for struck)
+         if (tr && tr->shared[ev.section][ev.pitch] == 0) continue;
+         // (a grace note, its own let-go still to come: not the stroke another hit holds on to)
+         if (std::any_of(h.ev.begin() + long(e) + 1, h.ev.end(), [&](const HitEvent& o) { return !o.on && o.section == ev.section && o.pitch == ev.pitch; })) continue;
+@@ -403,7 +401,7 @@
+ 
+ void Ensemble::hitRender(float* left, float* right, int n) {
+   if (n <= 0) return;
+-  const double kLen = knobFrom("PJ_HIT_LEN", 0, 0.0, false, "a hit length (s)");  // (> 0: the players stop after this long, a held key or not)
++  const double kLen = knobFrom("PJ_HIT_LEN", 0, 0.0, false, "a hit length (s)");  // (> 0: the players stop this long after the tutti or the run-ups' end, the later, a held key or not)
+   const double kBody = knob("PJ_HIT_OLD", 0) > 0 ? 1.0 : knobFrom("PJ_HIT_BODY", 0.75, 0.0, false, "a hit body scale");
+   std::fill(left, left + n, 0.0f);
+   std::fill(right, right + n, 0.0f);
+--- a/src/performer.cc
++++ b/src/performer.cc
+@@ -168,11 +168,9 @@
+ 
+ double Performer::coverAt(int note, double dyn) const {
+   // (A brass note's lips where the calibration centred them in tune, tenth by tenth of the
+-  // dynamics, between them log-linear, beyond the last reached that one's: the brass section's
+-  // players, lipCurve_, since 2026-12-05; the soloists: PJ_BRASS_LIPCURVE=1, a trial of 2026-12-03 (off: the line from mezzo-forte to the loudest). On, the trumpet, trombone and
+-  // tuba keep within +-2 c from v40 to v110 where the line went +5..+13, but the horn's held F#4
+-  // and A4 at 0.9 waver 21-29 c, the trombone's repeats spread 1.3 dB, the pop section's balance
+-  // falls to +3.2 dB: not yet. Those three were not written down for the line: measure both before deciding. A note
++  // dynamics, between them log-linear, beyond the last reached that one's: the solo trumpet's,
++  // horn's, trombone's and tuba's with their ff form (PJ_FF), the muted trumpet's (PJ_LIPCURVE_MUTED) and the section's
++  // seats' (PJ_LIPCURVE_SECTION): lipCurve_. PJ_BRASS_LIPCURVE 1 or 0: every player's, or none's. A note
+   // whose calibration has no middle point plays the line, on or off.)
+   static const double kCurve = knob("PJ_BRASS_LIPCURVE", -1);  // (1 or 0: the curve or the line for every player; unset: the player's own, lipCurve_)
+   static_assert(Calibration::kCurve == 11, "the lip curve's middle point, index 5, dynamics 0.5, is the anchor below");
+--- a/src/voice.cc
++++ b/src/voice.cc
+@@ -666,17 +666,17 @@
+   const float g = float(outputGain());
+   // (the sound itself, as the parts for the room: one NaN would go on through the whole mix, the resampler's memory and
+   // the beam's bands; so it is stopped as the player gives it)
+-  auto clean = [this](float* x, int m) {
++  auto clean = [this](float* x, int m, const char* stage) {
+     bool ok = true;
+     for (int i = 0; i < m; ++i) ok &= std::fabs(x[i]) < kMaxSample;  // (and what is near enough to overflow in the filters and the gain after it)
+     if (PJ_LIKELY(ok)) return;
+-    sayNotFinite("its main sound");
++    sayNotFinite(stage);
+     std::fill(x, x + m, 0.0f);
+   };
+   if (rs_.identity()) {
+     if (room) model_->setRoom(room, n);
+     player_->render(out, n);
+-    clean(out, n);
++    clean(out, n, "its main sound");
+     player_->project(out, n);  // (a lead turned into the room by its phrases: its beam fed; Performer::projectOn)
+   } else {
+     const int need = rs_.needed(n);
+@@ -697,14 +697,14 @@
+       model_->setRoom(room_.data(), need);
+     }
+     player_->render(in_.data(), need);
+-    clean(in_.data(), need);
++    clean(in_.data(), need, "its main sound");
+     rs_.process(in_.data(), out, n);
+-    clean(out, n);
++    clean(out, n, "its main sound, resampled");
+     if (model_->beamAtOut()) player_->project(out, n);  // (its beam fed at the output's rate)
+   }
+   if (g != 1) {
+     for (int i = 0; i < n; ++i) out[i] *= g;
+-    clean(out, n);
++    clean(out, n, "its main sound after its gain");
+   }
+ }
+ 

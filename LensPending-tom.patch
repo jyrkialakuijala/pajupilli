@@ -1,0 +1,371 @@
+--- a/src/drumkit.h
++++ b/src/drumkit.h
+@@ -130,7 +130,7 @@
+ // PJ_SWIRL=0: none; PJ_SWIRL_MAX: at most this many.
+ // The brush goes from the snare to the cymbal and back where the owner hears it belong (2026-11-29): where the melody comes again, the
+ // bar after a rare crash, where the melody rests (PJ_SWIRL_MOMENTS, how much they weigh; 0: not asked);
+-// and only where not much happens in the melody (PJ_SWIRL_ROOM, the most of melodyActivity over it, 0.5; 1: anywhere).
++// and only where not much happens in the melody (PJ_SWIRL_ROOM, the most melodyActivity over it, its mean, 0.5; 1: anywhere).
+ std::vector<CymbalSwirl> planCymbalSwirls(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, bool gs, double beatsPerBar = 4);
+ 
+ class DrumKit {
+--- a/src/gmkeys_data.h
++++ b/src/gmkeys_data.h
+@@ -315,7 +315,6 @@
+   }
+   return !b[n];
+ }
+-constexpr bool gmSameName(const char* a, const char* b, int n) { return gmSamePrefix(a, b, n); }
+ static_assert(!gmSamePrefix("violin", "", 0) && !gmSamePrefix("violin", "v", -1), "gmSamePrefix must reject n <= 0");
+ static_assert(gmSameName("violin", "violin") && !gmSameName("violin", "viola") && gmSameName("violin", "viola") == gmSameName("viola", "violin"),
+               "gmSameName must be symmetric exact equality");
+@@ -341,7 +340,7 @@
+       if (tn[row + 8] && tn[row + 9]) return false;
+       bool base = false;
+       for (int j = 0; j < N; ++j)
+-        if (tn[0] == kGmKeys[j].name[0] && gmSameName(tn, kGmKeys[j].name, row)) {
++        if (tn[0] == kGmKeys[j].name[0] && gmSamePrefix(tn, kGmKeys[j].name, row)) {
+           base = true;
+           break;
+         }
+--- a/src/rng.h
++++ b/src/rng.h
+@@ -92,12 +92,12 @@
+ #if __has_builtin(__builtin_FILE) && __has_builtin(__builtin_LINE)
+ #define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
+ #else
+-#define PJ_RNG_SITE , const char* file = __FILE__, int line = __LINE__
++#define PJ_RNG_SITE , const char* file = "(a compiler that does not tell the seeding call)", int line = 0
+ #endif
+ #elif defined(__GNUC__)
+ #define PJ_RNG_SITE , const char* file = __builtin_FILE(), int line = __builtin_LINE()
+ #else
+-#define PJ_RNG_SITE , const char* file = __FILE__, int line = __LINE__
++#define PJ_RNG_SITE , const char* file = "(a compiler that does not tell the seeding call)", int line = 0
+ #endif
+ #define PJ_RNG_FWD , file, line
+ #define PJ_RNG_NOTE (drawn_ ? seedAuditDrop(this) : void()), file_ = file, line_ = line, seed_ = seed, drawn_ = false, alike_ = false
+--- a/src/snaregate.cc
++++ b/src/snaregate.cc
+@@ -1,5 +1,6 @@
+ #include "snaregate.h"
+ 
++#include <map>
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdio>
+@@ -35,6 +36,9 @@
+   double onBeat = 0, quiet = 0, drags = 0;    // shares of the strokes: on the backbeat; ghosts; under 70 ms after another
+ };
+ 
++// The 16-quarter window a beat falls in (before the first: -1, -2 ...).
++long windowOf(double beat) { return long(std::floor(std::clamp(beat, -1e9, 1e9) / 16)); }
++
+ Reading read(const DrumGateInput& in) {
+   Reading r;
+   // (two keys at once, a flam: one stroke, the louder)
+@@ -61,25 +65,26 @@
+     quiet += s[i].velocity < ghost;
+     drag += i > 0 && (s[i].beat - s[i - 1].beat) * sec < 0.070;
+   }
+-  const int nw = int(s.back().beat / 16) + 1;
+-  std::vector<std::vector<size_t>> win(nw);
+-  for (size_t i = 0; i < s.size(); ++i) win[std::max(0, int(s[i].beat / 16))].push_back(i);
+-  for (int w = 0; w < nw; ++w) {
+-    if (win[w].empty()) continue;
++  // (only the windows with strokes, however far apart; a stroke a little early on a window's first quarter is that window's)
++  std::map<long, std::vector<size_t>> win;
++  for (size_t i = 0; i < s.size(); ++i)
++    if (std::isfinite(s[i].beat)) win[windowOf(s[i].beat + 0.13)].push_back(i);
++  for (const auto& [w, in16] : win) {
+     ++r.active;  // (every window with a stroke: one of one or two is no backbeat, and counts against it)
+-    if (win[w].size() < 3) continue;
++    if (in16.size() < 3) continue;
+     int bestCover = 0, bestClass = 0, bestMod = 2;
+     for (int mod : {2, 4}) {
++      if (mod == 4 && bestCover >= 70) break;  // (a backbeat with two strokes missing is not half time)
+       for (int c = 0; c < mod; ++c) {
+         bool hit[16] = {};
+-        for (size_t i : win[w]) {
++        for (size_t i : in16) {
+           const double b = s[i].beat - 16.0 * w;
+           const int q = int(std::lround(b));
+           if (q >= 0 && q < 16 && std::fabs(b - q) < 0.13 && q % mod == c && s[i].velocity >= strong) hit[q] = true;
+         }
+         // (... less the share of the window's other quarters struck as hard: a snare on every quarter is no backbeat)
+         bool other[16] = {};
+-        for (size_t i : win[w]) {
++        for (size_t i : in16) {
+           const double b = s[i].beat - 16.0 * w;
+           const int q = int(std::lround(b));
+           if (q >= 0 && q < 16 && std::fabs(b - q) < 0.13 && q % mod != c && s[i].velocity >= strong) other[q] = true;
+@@ -94,7 +99,7 @@
+     }
+     if (bestCover < 70) continue;
+     ++r.backbeat;
+-    for (size_t i : win[w]) {
++    for (size_t i : in16) {
+       const double b = s[i].beat - 16.0 * w;
+       const int q = int(std::lround(b));
+       if (std::fabs(b - q) < 0.13 && q % bestMod == bestClass) { ++on; loud.push_back(s[i].velocity); }
+@@ -220,17 +225,17 @@
+   std::string tno;
+   auto tomNo = [&](bool bad, const char* what) { if (bad && tno.empty()) tno = what; };
+   std::vector<double> tv;
+-  std::vector<int> perWin(size_t(std::max(0.0, in.toms.back().beat) / 16) + 1, 0);
++  std::map<long, int> perWin;  // (only the windows with strokes)
+   for (const DrumStroke& x : in.toms) {
+     tv.push_back(x.velocity);
+-    ++perWin[size_t(std::max(0.0, x.beat) / 16)];
++    if (std::isfinite(x.beat)) ++perWin[windowOf(x.beat)];
+   }
+   const double tMed = median(tv);
+   std::sort(tv.begin(), tv.end());
+   const double tTop = tv[size_t(0.75 * (tv.size() - 1))];
+   int tQuiet = 0, with = 0, busy = 0;
+   for (double v : tv) tQuiet += v < 0.62 * tTop;
+-  for (int c : perWin) { with += c > 0; busy += c >= 10; }
++  for (const auto& [w, c] : perWin) { ++with; busy += c >= 10; }
+   tomNo(in.jazz, "jazz");
+   tomNo(in.classical, "a classical reading");
+   tomNo(in.brushes, "brushes, mallets or a jazz kit");
+@@ -268,7 +273,7 @@
+   }
+   std::snprintf(b, sizeof b, "  (the toms: %s%s%s (%d strokes, median velocity %.0f, %.0f %% quiet, busy in %d of %d windows with them)",
+                 tno.empty() ? (tOn ? "gated" : gGates.close ? "close-miked" : "open") : "open: ", tno.c_str(),
+-                tOn && !tno.empty() ? ", PJ_TOM_GATE=2: gated" : "", nt, tMed,
++                tOn && !tno.empty() ? ", PJ_TOM_GATE=2: gated" : gGates.close && !tno.empty() ? ", PJ_TOM_CLOSE=2: close-miked" : "", nt, tMed,
+                 100.0 * tQuiet / nt, busy, with);
+   say += b;
+   if (tOn) {
+--- a/src/snaregate.h
++++ b/src/snaregate.h
+@@ -18,7 +18,8 @@
+ //   band is another era's (few synths): 1; everywhere the rule holds, in place of the gated reverb: 2.
+ //   PJ_TOM_CLOSE (1): where the toms' rule holds (an amplified band's loud fills) the toms of a rock
+ //   record: close microphones, the desk's presence (src/tom.cc) and the room's late field -9 dB (PJ_TOM_CLOSE_ROOM),
+-//   shut a further PJ_TOM_CLOSE_RANGE (14) dB after the stroke. 0: never, 2: always with sticks. (Without PJ_TOM_GATE.)
++//   shut a further PJ_TOM_CLOSE_RANGE (14) dB after the stroke. 0: never, 2: always with sticks. (With PJ_TOM_GATE
++//   too, the close microphones and the desk stay, and their sound is gated in place of the late field.)
+ //   PJ_TOM_GATE_RANGE (25) dB, _HOLD (1), _RELEASE (1): x each drum's own, _DROP (10) dB, _THRESH (20) dB.
+ #pragma once
+ 
+@@ -45,7 +46,7 @@
+ };
+ // PJ_SNARE_GATE's and PJ_TOM_GATE's verdicts for the piece, kept for drumGate(); to print.
+ std::string planDrumGates(const DrumGateInput& in);
+-// The toms close-miked for the piece (PJ_TOM_CLOSE; before a file is read: no).
++// The toms close-miked for the piece (PJ_TOM_CLOSE, gated by PJ_TOM_GATE or not; before a file is read: no).
+ bool tomsClose();
+ // The piece's gate on an instrument (nullptr: none; before a file is read: none).
+ const DrumGate* drumGate(const char* inst);
+--- a/src/tom.cc
++++ b/src/tom.cc
+@@ -2,6 +2,8 @@
+ 
+ #include "snaregate.h"
+ 
++#include <atomic>
++#include <cstdio>
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+@@ -209,7 +211,7 @@
+   s.batter.airMass = knob("PJ_MTOM_AIR", 1.7);
+   s.batter.stretch = knob("PJ_MTOM_STRETCH", 1.1e6);
+   s.batter.seed = 300 + uint32_t(midi);
+-  s.stickMass = knob("PJ_MTOM_STICKMASS", 0.015);
++  s.stickMass = knobFrom("PJ_MTOM_STICKMASS", 0.015, 0, true, "a stick's mass (kg)");
+   s.stickK = knob("PJ_MTOM_STICKK", 2e8);
+   s.micX = 0.2;
+   s.micZ = knob("PJ_MTOM_MICZ", 0.5);
+@@ -230,7 +232,7 @@
+   // (the kit tuned for the piece, src/kittune.h: the drummer's note for this size)
+   const KitTuning& kt = kitTuning();
+   const int ti = tomIndex(z.name);
+-  s.note = (kt.set && ti >= 0 && kt.tomHz[ti] > 0 ? kt.tomHz[ti] : z.note) * knob("PJ_TOM_TUNE", 1.0);
++  s.note = (kt.set && ti >= 0 && kt.tomHz[ti] > 0 ? kt.tomHz[ti] : z.note) * std::clamp(knobFrom("PJ_TOM_TUNE", 1.0, 0.0, true, "a tuning ratio"), 0.25, 4.0);  // (the search for the tension is as long as the note is high)
+   s.depth = z.deep * 0.0254;
+   s.batter.radius = s.reso.radius = R;
+   s.batter.sigma = knob("PJ_TOM_SIGMA", 0.26);   // coated single ply, 10 mil
+@@ -250,11 +252,13 @@
+   s.batter.lossKnee = s.reso.lossKnee = 2000;
+   s.batter.stretch = knob("PJ_TOM_STRETCH", 1.1e6);
+   s.reso.stretch = knob("PJ_TOM_STRETCH2", 0.8e6);
+-  s.batter.seed = 21 + uint32_t(z.inch);
+-  s.reso.seed = 41 + uint32_t(z.inch);
++  // (the low 16" its own: until 2026-12-23 its heads were the other 16"'s again)
++  const uint32_t low = std::strcmp(z.name, "tom-16-low") == 0 ? 200 : 0;
++  s.batter.seed = 21 + low + uint32_t(z.inch);
++  s.reso.seed = 41 + low + uint32_t(z.inch);
+   s.air.volume = kPi * R * R * s.depth;
+   s.air.vent = knob("PJ_TOM_VENT", 6);
+-  s.stickMass = knob("PJ_TOM_STICKMASS", 0.015);
++  s.stickMass = knobFrom("PJ_TOM_STICKMASS", 0.015, 0, true, "a stick's mass (kg)");
+   s.stickK = knob("PJ_TOM_STICKK", 2e8);
+   s.micZ = knob("PJ_TOM_MICZ", close ? knob("PJ_TOM_CLOSE_MICZ", 0.07) : 0.4);
+   s.under = knob("PJ_TOM_UNDER", 0.5);
+@@ -424,7 +428,7 @@
+   lastSpeed_ = std::fabs(speed);
+   static const bool kVelBright = knob("PJ_TOM_VELBRIGHT", 1) > 0;
+   static const bool kVelK = knob("PJ_TOM_VELK", 1) > 0;
+-  spClick_ = kVelBright ? float(std::pow(std::clamp(lastSpeed_ / 1.5, 0.15, 4.5), 1.35)) : 1.0f;
++  s.click = kVelBright ? float(std::pow(std::clamp(lastSpeed_ / 1.5, 0.15, 4.5), 1.35)) : 1.0f;
+   // (PJ_TOM_VELK=1, OrchestraReview Drums #2: stick-tip Hertz contact stiffness rises with impact
+   // speed, ~0.36x at soft to ~2.0x at hard (1.0x at 1.5 m/s), shortening contact time and lifting
+   // >2 kHz attack brightness monotonically across v24..v127; 0 restores fixed s_.stickK.)
+@@ -492,7 +496,9 @@
+     s.on = s.pend = s.hit = false;
+     s.zs = 1; s.vs = 0; s.x = 0;
+     s.age = 0;
++    s.click = 1.0f;
+   }
++  cur_ = 0;
+   dT_ = -1;
+   if (brush_) brush_->rest(0);
+   pOutB_ = pOutR_ = 0;
+@@ -500,7 +506,6 @@
+   hpC_ = lastC_ = side_ = 0;
+   lastF_ = 0;
+   lastSpeed_ = 1.5;
+-  spClick_ = 1.0f;
+   quiet_ = 0;
+   asleep_ = true;
+ }
+@@ -521,7 +526,7 @@
+   // the end of the sample as the head gives under it (as the hi-hat's).
+   float F = 0;
+   static const bool kSticks = knob("PJ_TOM_STICKS", 1) > 0;
+-  double fSum = 0;
++  double fSum = 0, fClick = 0;  // (the force; and as the click hears it, each stick by its own stroke's speed)
+   const int nb = bat_.modes();
+   const float *qb = bat_.q(), *vb = bat_.v();
+   for (Stick& s : st_) {
+@@ -542,6 +547,7 @@
+     s.zs += dt_ * s.vs;
+     if (f > 0) bat_.push(ph, float(-f));
+     fSum += f;
++    fClick += double(s.click) * float(f);
+     if (kSticks) {
+       s.x = xd;
+       if (f > 0) s.hit = true;
+@@ -601,7 +607,7 @@
+   // once: rho F / (2 pi sigma r)). Under PJ_TOM_VELBRIGHT=1 (OrchestraReview Drums #2),
+   // harder stick strokes shorten Hertz contact time (tc ~ v^-1/5) and lift the >2 kHz click
+   // share monotonically with velocity (0: constant s_.click as before).
+-  const float Fc = float(s_.click) * spClick_ * F + (brush_ ? float(s_.tss) * brush_->force() : 0.0f);
++  const float Fc = float(s_.click) * float(fClick) + (brush_ ? float(s_.tss) * brush_->force() : 0.0f);
+   hpC_ = aC_ * (hpC_ + Fc - lastC_);
+   lastC_ = Fc;
+   const float click = clickK_ * hpC_;
+@@ -609,7 +615,13 @@
+   const float l = g * (y0 + click), r = g * (y1 + click);
+   side_ = 0.5f * (l - r);
+   const float mono = 0.5f * (l + r);
+-  if (!std::isfinite(mono)) { reset(); return 0; }
++  if (!std::isfinite(mono)) {
++    static std::atomic<long> lost{0};  // (silenced here, so the voice never sees it: said here, the first and the hundredth)
++    const long l = ++lost;
++    if (l == 1 || l == 100) std::fprintf(stderr, "a tom's model ran out of numbers (%.1f Hz): set still (%ld by now)\n", s_.note, l);
++    reset();
++    return 0;
++  }
+   if (std::fabs(mono) < 1e-6f && (!s_.frame || std::fabs(side_) < 1e-6f) && !stickOn() && (!brush_ || brush_->up()) && dT_ < 0) {
+     if (++quiet_ > int(0.3 * fs_)) asleep_ = true;
+   } else {
+@@ -619,7 +631,7 @@
+ }
+ 
+ TomModel::TomModel(const Instrument& inst) : Tube(inst), tom_(inst.fs, tomSpec(inst.name)) {
+-  const double db = knob("PJ_TOM_CLOSE_EQ", 13), hz = knob("PJ_TOM_CLOSE_EQHZ", 2600), q = knob("PJ_TOM_CLOSE_EQQ", 0.55);
++  const double db = knob("PJ_TOM_CLOSE_EQ", 13), hz = std::min(knobFrom("PJ_TOM_CLOSE_EQHZ", 2600, 0, true, "a frequency (Hz)"), 0.45 * inst.fs), q = knobFrom("PJ_TOM_CLOSE_EQQ", 0.55, 0, true, "a Q");
+   if (!tomsClose() || db == 0) return;
+   strip_ = true;
+   const double A = std::pow(10.0, db / 40), w = 2 * kPi * hz / inst.fs, al = std::sin(w) / (2 * q), a0 = 1 + al / A;
+@@ -733,10 +745,10 @@
+   // can be (the colour changes with them). The dead stroke's valley sweeps from the heavy grips
+   // to the light ones as the drums rise (F3: 15 g; A3: 9 g), and again from E4: the set lightens
+   // through D#3, crosses the first once, to the heavy side, and lightens again from E4, keeping
+-  // ahead of the second (the small drums played lighter). (Remembered for the next set.)
++  // ahead of the second (the small drums played lighter). (Remembered for the next set of the same compass and rate: the knobs are read once.)
+   static const double kGrips[] = {0.006, 0.0075, 0.009, 0.0105, 0.012, 0.0135, 0.015, 0.0165, 0.018, 0.021, 0.024};
+   constexpr int G = 11;
+-  static const double keep = knob("PJ_MTOM_GRIPKEEP", 0.7), usual = knob("PJ_MTOM_STICKMASS", 0.015);
++  static const double keep = std::min(1.0, knob("PJ_MTOM_GRIPKEEP", 0.7)), usual = knobFrom("PJ_MTOM_STICKMASS", 0.015, 0, true, "a stick's mass (kg)");  // (over 1 no grip would do)
+   static std::mutex mu;
+   static std::map<std::pair<long, int>, std::vector<double>> memo;
+   const int nd = int(d_.size());
+@@ -784,7 +796,6 @@
+     memo[key] = pick;
+   }
+   for (int i = 0; i < nd && i < int(pick.size()); ++i) d_[i]->setStickMass(pick[i]);
+-  bent_.assign(d_.size(), 1.0);
+ }
+ 
+ Tom& MelodicTomModel::drum(int midi) {
+@@ -798,7 +809,6 @@
+ void MelodicTomModel::resetAir() {
+   Tube::resetAir();
+   for (auto& d : d_) d->reset();
+-  bent_.assign(d_.size(), 1.0);
+   last_ = 0;
+   side_.clear();
+ }
+@@ -827,11 +837,10 @@
+ float MelodicTomModel::sample() {
+   static const float g = float(knob("PJ_MTOM_OUT", 1.0 / 8));
+   float y = 0, sd = 0;
+-  if (bent_.size() != d_.size()) bent_.assign(d_.size(), 1.0);
+   for (size_t i = 0; i < d_.size(); ++i) {
+     Tom& d = *d_[i];
+     if (d.asleep()) continue;
+-    if (bent_[i] != bend_) { d.setPitch(bend_); bent_[i] = bend_; }
++    d.setPitch(bend_);  // (nothing done where it is there already; the head keeps its pitch through a reset)
+     const float m = d.sample();
+     y += m;
+     sd += d.side() + pan_[i] * m;
+--- a/src/tom.h
++++ b/src/tom.h
+@@ -111,6 +111,7 @@
+     double zs = 1, vs = 0;       // the stick tip: height over the head's rest (m), speed
+     double sG = 0;               // what the head gives there in one sample, per unit force (m/N)
+     double k = 0;                // stroke Hertz contact stiffness (PJ_TOM_VELK)
++    float click = 1;             // its stroke's share of the click (PJ_TOM_VELBRIGHT)
+     int age = 0;
+     bool on = false;
+     double x = 0;                // its dent last sample (m)
+@@ -123,7 +124,7 @@
+ 
+   bool stickOn() const { return st_[0].on || st_[1].on; }
+   double lastF_ = 0, lastSpeed_ = 1.5;
+-  float spClick_ = 1.0f, aC_ = 0, clickK_ = 0;
++  float aC_ = 0, clickK_ = 0;
+   // The drag: its path and time.
+   double dT_ = -1, dDur_ = 0, dX_ = 0, dY_ = 0, dDx_ = 0, dDy_ = 0, dAng_ = 0;
+   std::vector<float> micB_[2], micR_[2];
+@@ -157,7 +158,7 @@
+ 
+ // The drummer's hand on one tom. Keys: General MIDI's toms (41, 43, 45, 47,
+ // 48, 50: struck with a stick) and the same 24 up (65 .. 74: with a brush,
+-// the Brush kit's); any other key is a stick stroke. Velocity is the speed
++// the Brush kit's); of the others, those under 60 are stick strokes, from 60 up the brush's. Velocity is the speed
+ // (stick 0.1 .. 4 m/s; brush as the snare's). Each stroke lands a little
+ // elsewhere, between the middle and halfway out.
+ class TomPlayer : public Performer {
+@@ -178,7 +179,7 @@
+   Rng rng_{streamSeed(Stream::kTomPlayer)};
+ };
+ 
+-// The melodic tom: a concert tom for each key (concertTomSpec), the set in a
++// The melodic tom: a roto-tom (one head on a frame, no shell) for each key (concertTomSpec), the set in a
+ // row in front of the microphones, the low drums on the left (as the
+ // timpani: src/timpani.cc). Notes ring on; the release is not
+ // damped (a tom is let ring).
+@@ -199,7 +200,6 @@
+   float sample() override;
+   int lo_ = 36;
+   double bend_ = 1;
+-  std::vector<double> bent_;
+   std::vector<std::unique_ptr<Tom>> d_;
+   std::vector<float> pan_;
+   float last_ = 0;
