@@ -49,9 +49,14 @@ Three axes: orchestral to electronic, pads to granular (one plane), clean to bri
 keys at thirds of the octave rounded to the scale, and Virtual pitch, whose next root is a fundamental the ear would infer from what sounds.
 
 A text can lead it instead: lines of a time and values such as `1:28 tension=0.70,solo=0.20`. [GUIDANCE.md](GUIDANCE.md) describes the language.
+[SPATIAL_VIDEO_AMBIENCE.md](SPATIAL_VIDEO_AMBIENCE.md) tells how a program or an AI agent makes music for a video with it, from the picture's emotion and space.
 
 Stop fades out and puts a new engine in the place of the old one (`fresh()`): nothing is left of what was playing. Record takes only what plays. Its file is `pajupilli-ambient-2026-12-26T043321.zip` (from claude.ai, a .wav inside; from a disk the .wav itself), with the local time of saving.
 The latest: `ls -t ~/Downloads/pajupilli-ambient-2* | head -1`.
+
+A rising tension of a composition climbs (`courses()`, `climber()`): an arpeggio in waves, whose intervals over the root go from none to the sharpest (`sharpness()`), and higher pads and
+strings. The culmination and, less, the smaller summits have a glow over what the knobs say: brighter playing, shimmer, a shelf from 4 kHz on, a glitter high up.
+A knob that is held (Brightness, Shimmer) has none of it.
 
 - `engine.cc`: the sound, the harmony, the boredom. `registry.cc`: what the two instruments ask of the rest of pajupilli.
 - `flutenotes_data.h`: the flute's fingerings and calibration, taken from `src/calibrate.cc`: make it again when the flute changes.
@@ -59,6 +64,6 @@ The latest: `ls -t ~/Downloads/pajupilli-ambient-2* | head -1`.
   (`-bright`: the full string style, hard mallets, winds and brass blown hard), and the singers' six vowels, dry; `tones.py pack DIR ...` cuts,
   levels, tunes and loops them into `tones.bin`, which `tones.js` carries beside the page. A singer's vibrato is taken out and given back by the engine.
 - `page.html`: the page, with the presets (`SOUNDS`: the timbre only; `JOURNEYS`: how it moves). `./build.sh` (Emscripten) makes `index.html` and `tones.js` (not in git: it is `tones.bin` as a script; without it the page plays without the orchestra): the two together run from a disk or a server.
-- `node check.mjs [load|tune|sound|wish|progress|bloom|grains|vibrato|bridge|plane|orchestra|swells|follow|electronic|virtual|compose|guide|plans|solo|stop|drums|climax|piccolo|landing|section|voices|company|roots|travel]`: the checks; `-wav=FILE -secs=N -set=steps:13.51,calm:0.6 -hold=steps` renders a file.
+- `node check.mjs [load|tune|sound|wish|progress|bloom|grains|vibrato|bridge|plane|orchestra|swells|follow|electronic|virtual|compose|guide|plans|solo|stop|drums|climax|rise|glow|piccolo|landing|section|voices|company|roots|travel]`: the checks; `-wav=FILE -secs=N -set=steps:13.51,calm:0.6 -hold=steps` renders a file.
 - `guide.mjs`: reads the guidance language, for the page and the checks; `guidance-example.txt`: an example. `node check.mjs -guide=FILE -wav=FILE` renders it.
 - `node keys.mjs`: the contrabass's level by key.

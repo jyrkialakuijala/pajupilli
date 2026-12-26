@@ -411,7 +411,7 @@ struct Recorder {  // (what one kind of voice has just played)
     t.hz = hz, t.ready = t.hz > 0 && g < 1e4f;
   }
 };
-struct Strike { const Tone* tone = nullptr; double at = 0, ratio = 1; float l = 0, r = 0, lp = 0, soft = 1; int node = -1; float direct = 0; };  // (node: its place on the picture's screen)
+struct Strike { const Tone* tone = nullptr; double at = 0, ratio = 1; float l = 0, r = 0, lp = 0, soft = 1; int node = -1; float direct = 0, own = 0; };  // (node: its place on the picture's screen; own: its level, whatever the grains' is)
 struct Mallets { int who = kVibraphone, left = 0, way = 1; double wait = 1, apart = 0.3, hz = 400, force = 0, stay = 0; };  // (one player: a figure, a rest, the next figure on what comes to hand)
 
 // A grain's window is the ear's own shape in time: a Gaussian that rises five times faster than it falls (the owner, 2026-12-26). Its sound
@@ -422,6 +422,7 @@ struct Grain {
   const float *x = nullptr, *soft = nullptr;  // (none: the sine)
   int* users = nullptr;
   double at = 0, ratio = 1, re = 0, im = 0, c = 1, s = 0;  // (the place read; the sine's phasor and its turn a sample)
+  float own = 0;  // (its level, whatever the grains' is)
   double w = 0, up = 1, bend = 1, fall = 1, fallBend = 1;  // (the window, its ratio from sample to sample, and that ratio's own)
   int age = 0, top = 1, len = 1, node = -1;  // (node: its place on the picture's screen, direct its level there)
   float l = 0, r = 0, direct = 0;
@@ -710,7 +711,7 @@ struct Engine {
     for (Hairpin& h : ownSwell) h.to = 0.9 * swells.sym(), h.step(swells), h.t = h.lasts * swells.unit();  // (each somewhere in its own)
     flutist.setCalibration(fluteCalibration());
     flutist.seed(unsigned(root.next() >> 33)), bassist.seed(unsigned(root.next() >> 33));
-    eye.reseed(root.next());  // (after all the others: they are as they were without a picture)
+    eye.reseed(root.next()), stairs.reseed(root.next());  // (after all the others: they are as they were without a picture)
     std::fill(guideLines[kSide], guideLines[kSide] + 3 * (kGuideGrid + 1), -1.0f);
     flutist.setTuning(0);
     flutist.direct(Cue{});  // (its own small vibrato off: Player1::vibrato has it)
@@ -901,11 +902,11 @@ struct Engine {
 
   // ---- What the pads' partials are now
   void spectrum() {
-    const double tilt = 2.3 - 1.7 * P(kBright), hollow = P(kHollow), centre = 1.2 + 2.6 * P(kVowel);  // (centre: octaves over the fundamental)
+    const double tilt = 2.3 - 1.7 * shine(), hollow = P(kHollow), centre = 1.2 + 2.6 * P(kVowel);  // (centre: octaves over the fundamental)
     double e = 0;
     for (int k = 1; k <= kPartials; ++k) {
       const double o = std::log2(double(k)), hump = std::exp(-0.5 * (o - centre) * (o - centre) / 0.16);
-      double a = std::pow(double(k), -tilt) * (1 + 3.0 * P(kBright) * hump + 0.8 * hump);
+      double a = std::pow(double(k), -tilt) * (1 + 3.0 * shine() * hump + 0.8 * hump);
       if (!(k & 1)) a *= 1 - 0.92 * hollow;
       gSpectrum[k - 1] = float(a), e += a * a;
     }
@@ -967,7 +968,7 @@ struct Engine {
     s = Search();
     s.on = true, s.kind = kind, s.leaves = leaves;
     double lo, hi, mid;
-    if (kind == kPad) mid = leaves >= 0 ? pads[leaves].note.hz : centre() * std::exp2(1.1 * dice.sym()), lo = centre() * std::exp2(-1.5), hi = centre() * std::exp2(1.5);
+    if (kind == kPad) mid = (leaves >= 0 ? pads[leaves].note.hz : centre() * std::exp2(1.1 * dice.sym())) * std::exp2(0.4 * rising), lo = centre() * std::exp2(0.6 * rising - 1.5), hi = centre() * std::exp2(0.6 * rising + 1.5);  // (with a rising tension each voice looks for a higher note)
     else if (kind == kFluteVoice && flute.relative) {
       lo = flute.relative == kPiccolo ? 620 : flute.relative == kAltoFlute ? 200 : 135, hi = flute.relative == kPiccolo ? 1150 : flute.relative == kAltoFlute ? 640 : 400;
       mid = fluteLast > lo && fluteLast < hi ? fluteLast : std::sqrt(lo * hi);
@@ -1005,7 +1006,7 @@ struct Engine {
         if (kind == kBassVoice && bassTurn && nextSolo() != 0) fit += in == 2 ? 0.8 : 0;  // (a melody, not a ground)
         else if (kind == kBassVoice && bassTurn) fit = off % std::max(1, o) == 0 || std::abs(off - octaves(std::round(off / stepsNow))) == 0 ? 3 : fit - 2;
       }
-      s.hz[s.n] = hz, s.step[s.n] = a + t, s.lean[s.n++] = fit - 0.6 * far * far - 0.9 * habit;
+      s.hz[s.n] = hz, s.step[s.n] = a + t, s.lean[s.n++] = fit - 0.6 * far * far - 0.9 * habit + (kind == kPad ? 3.5 * rising * std::min(1.0, std::log2(hz / (leaves >= 0 ? pads[leaves].note.hz : centre()))) : 0);  // (a rising tension: upwards)
     }
   }
   void consider() {
@@ -1127,7 +1128,7 @@ double away = 9;
       if (!p.on) { w.player->noteOff(w.key), w.pad = -1; continue; }
       if (P(kElectric) < 0.01) continue;
       w.player->setVibrato(0.7 * shake());
-      w.player->soundController(74, int(std::lround(64 + 70 * (P(kBright) - 0.4))));
+      w.player->soundController(74, int(std::lround(64 + 70 * (shine() - 0.4))));
       float one[kBlock];
       w.player->render(one, n);
       const float* apart = w.model->takeSide(n);  // (its chorus: left less right)
@@ -1156,7 +1157,7 @@ double away = 9;
   bool finished() const { return over && since > 5; }  // (the room has rung out)
 
   // Who plays the note: two of those that have it, mostly the strings and a wind or a reed beside them.
-  double brightly() const { return smooth((P(kBright) - 0.3) / 0.5); }  // (how often a note is played bright)
+  double brightly() const { return smooth((shine() - 0.3) / 0.5); }  // (how often a note is played bright)
   void seat(Pad& p) {
     for (int d = 0; d < 2; ++d) {
       p.desks[d] = Desk(), p.deskGain[d] = p.deskWas[d] = p.bowLp[d] = p.bowLp2[d] = 0;
@@ -1215,9 +1216,9 @@ double away = 9;
         hit(m), --m.left;
         m.wait = m.left ? m.apart * (1 + 0.12 * dust.sym()) * (dust.unit() < 0.12 ? 2 : 1) : (0.2 + 3.5 * dust.unit() * dust.unit()) * (1.4 - amount) * slow;
       }
-    drums(amount, slow), quicken(), piccolos(dry, wet, n, amount);
+    drums(amount, slow), quicken(), climber(), piccolos(dry, wet, n, amount);
     const float level = float(kStrikeGain * std::sin(0.5 * M_PI * struck));
-    const float soft = float(1 - std::exp(-2 * M_PI * 2200 * std::exp2(3 * P(kBright)) / kFs));
+    const float soft = float(1 - std::exp(-2 * M_PI * 2200 * std::exp2(3 * shine()) / kFs));
     for (Strike& q : strikes) {
       if (!q.tone) continue;
       const float* x = q.tone->x.data();
@@ -1225,7 +1226,7 @@ double away = 9;
       for (int s = 0; s < n; ++s) {
         const int k = int(q.at);
         q.lp += (q.soft > 1 ? 1 : soft) * (between(x + k, float(q.at - k)) - q.lp);
-        const float y = (q.soft > 1 ? kStrikeGain : level) * q.lp;
+        const float y = (q.soft > 1 ? kStrikeGain : q.own > 0 ? q.own : level) * q.lp;
         if (q.node >= 0 && screen) screen->in[q.node][s] += 0.6f * q.direct * y;
         else dry[s] += 0.6f * q.l * y, dry[kBlock + s] += 0.6f * q.r * y;
         wet[s] += 0.7f * q.l * y, wet[kBlock + s] += 0.7f * q.r * y;
@@ -1234,6 +1235,112 @@ double away = 9;
     }
   }
   double struck = 0, featureLeft = 0;
+
+  // ---- The arpeggio that climbs while the tension rises: wave after wave, each beginning a note higher than the one
+  // before, faster and louder as it goes. One struck or plucked player for each rise, and at the electronic side short tones of the scale's own
+  // overtones. On the culmination it goes on high up and lightly, up and down: the glitter on the chord.
+  Rng stairs;
+  struct Climb { bool on = false, high = false; int who = -1, way = 1; double foot = 0, hz = 0, wait = 0, top = 0, force = 0, begun = 0, sharp = 0; } stair;
+  double onStair = 0;  // (Hz, the note just struck: for check.mjs)
+  // Its own way from rest to dissonance (the owner, 2026-12-26): it begins on the root and its octaves alone, then come thirds, fourths and fifths,
+  // sixths and small sevenths, and towards the top great sevenths, seconds and ninths, elevenths, the tritone and the small second. The scales
+  // have none of these: a step counts as the interval over the root that it is the nearest to. The mildest go as the sharp ones come.
+  double sharpness(double hz) const {  // (0: the root .. 1)
+    static constexpr double kOver[][2] = {{0, 0}, {112, 1}, {204, 0.78}, {316, 0.24}, {386, 0.2}, {498, 0.28}, {551, 0.86}, {600, 0.95}, {702, 0.3}, {814, 0.5}, {884, 0.45}, {969, 0.55}, {1018, 0.6}, {1088, 0.75}, {1200, 0}};
+    const double o = std::log2(hz / ground()), cents = 1200 * (o - std::floor(o));
+    double near = 1e9, is = 0;
+    for (const auto& x : kOver) if (std::fabs(cents - x[0]) < near) near = std::fabs(cents - x[0]), is = x[1];
+    return is < 0.01 && near > 50 ? 1 : is;  // (a step so near the root is a small second)
+  }
+  double ground() const { return progression().n ? hertz(root) : bass.note.hz > 0 ? bass.note.hz : deep.hz; }
+  // How far on that way it is now: from 0 where this climb began to the tension where it ends, and to 1 when that is the culmination.
+  double sharpen(double begun) const {
+    double end = plan.at, top = plan.lead(Plan::kTension, plan.at);
+    if (plan.at < plan.peak && plan.peak - plan.at < plan.before()) end = plan.peak, top = 1;
+    else for (double t = plan.at; t < plan.at + 40 && t < plan.length - plan.rests && t < end + 6; t += 0.5) {
+      const double x = plan.lead(Plan::kTension, t);
+      if (x > top) top = x, end = t;
+      if (x < top - 0.1) break;
+    }
+    return top * std::clamp((plan.at - begun) / std::max(end - begun, 3.0), 0.0, 1.0);
+  }
+  double nextUp(double hz, int way) const {  // (the chord's next note, for the glitter; without a progression the next of those that sound, in any octave; 0: none)
+    if (progression().n) {
+      const int k = nextTone(int(std::lround(stepsNow * std::log2(hz / anchor))), way, 1);
+      return k > -9999 ? hertz(k) : 0;
+    }
+    Note all[kVoices + 1];
+    double best = 0;
+    for (int i = sounding(all) - 1; i >= 0; --i) {
+      const double o = way * std::log2(all[i].hz / hz), x = all[i].hz * std::exp2(way * (std::ceil(0.03 - o)));  // (at least 0.03 octaves away)
+      if (best <= 0 || way * (x - best) < 0) best = x;
+    }
+    return best;
+  }
+  double nextStair(double hz, double sharp) const {  // (the scale's next note upwards that is allowed at this stage, or the root itself in the next octave)
+    const double base = ground(), home = base * std::exp2(std::floor(std::log2(hz / base) + 0.02) + 1);  // (later on it passes by the root)
+    for (int k = int(std::floor(stepsNow * std::log2(hz / anchor) + 0.05)) + 1; ; ++k) {
+      const double x = hertz(k), is = sharpness(x);
+      if (x > home * 0.98 && (sharp < 0.4 || x > 2 * hz)) return home;
+      if (x > hz * 1.01 && is <= sharp && is >= sharp - 0.5) return x;
+    }
+  }
+  void climber() {
+    Climb& c = stair;
+    const double full = smooth((P(kBloom) - 0.1) / 0.35), force = std::max(rising, 0.8 * summit) * full;
+    const bool high = summit > 0.35 && plan.at >= plan.peak;
+    onStair = 0;
+    if (!playing || solo || landed() || force < (c.on ? 0.08 : 0.2)) { c.on = false; return; }
+    if (!c.on || (high && !c.high)) {
+      static constexpr int kWho[] = {kHarp, kVibraphone, kCelesta, kMarimba, kPizzicato, kMusicBox, kGlockenspiel};
+      static constexpr double kOften[2][7] = {{0.4, 0.17, 0.12, 0.12, 0.12, 0.07, 0}, {0.25, 0.05, 0.35, 0, 0, 0.1, 0.25}};
+      double all = 0;
+      for (int i = 0; i < 7; ++i) all += gPlays[kWho[i]] ? kOften[high][i] : 0;
+      double at = stairs.unit() * all;
+      c = Climb(), c.on = true, c.high = high;
+      for (int i = 0; i < 7; ++i) if (gPlays[kWho[i]] && kOften[high][i] > 0) { c.who = kWho[i]; if ((at -= kOften[high][i]) < 0) break; }
+      c.begun = plan.at;
+      const double low = (high ? 950 : c.who == kMarimba || c.who == kPizzicato ? 140 : 200) * std::exp2(0.3 * stairs.sym()), base = ground();
+      c.foot = high ? low : base * std::exp2(std::round(std::log2(low / base))), c.hz = high ? low : 0.99 * c.foot;  // (it begins on the root)
+      c.top = c.foot * std::exp2(1.3 + 0.5 * stairs.unit()), c.wait = high ? 0.35 : 0.1;
+    }
+    if ((c.wait -= kDt) > 0) return;
+    c.sharp = c.high ? 0 : sharpen(c.begun);
+    double hz = c.high ? nextUp(c.hz, c.way) : nextStair(c.hz, c.sharp);
+    if (hz <= 0) { c.wait = 0.3; return; }
+    if (c.high) {
+      if (hz > 3400 || hz < 900) c.way = hz > 3400 ? -1 : 1, hz = nextUp(c.hz, c.way);
+      else if (stairs.unit() < 0.12) c.way = -c.way;
+    } else if (hz > c.top) {  // (the next wave, a note higher; at the very top it stays with short ones)
+      const double foot = nextStair(c.foot, c.sharp);
+      if (foot < 900 && foot < 1.5 * c.foot) c.foot = foot;  // (while there is the root alone it begins there again)
+      c.top = std::min(3200.0, c.foot * std::exp2(1.3 + 0.5 * stairs.unit())), hz = c.foot;  // (1.3 .. 1.8 octaves)
+    }
+    if (hz <= 0) { c.wait = 0.3; return; }
+    c.hz = onStair = hz, c.force += -0.4 * c.force + 0.3 * stairs.sym();
+    const double along = c.high ? 0.3 : std::clamp(std::log2(hz / c.foot) / std::log2(c.top / c.foot), 0.0, 1.0);
+    const double loud = (quietly & 64 ? 0 : kClimb) * force * (1 + 0.6 * struck) * (c.high ? 0.6 : 0.7 + 0.45 * along) * std::exp2(0.6 * c.force) * std::min(1.2, std::pow(700 / hz, 0.35)), wire = smooth(P(kElectric));
+    c.wait = (c.high ? 0.085 : 0.24 - 0.1 * rising - 0.05 * P(kPace)) * (1 + 0.06 * stairs.sym()) * (!c.high && along <= 0 ? 1.25 : 1);
+    const double side = 0.6 * std::sin(2.3 * std::log2(hz));
+    if (wire < 0.97 && c.who >= 0) {
+      double away = 9;
+      const Tone* t = toneFor(c.who, hz, stairs.unit() < brightly(), &away);
+      if (t && away < 0.55) for (Strike& q : strikes) {
+        if (q.tone) continue;
+        q = Strike(), q.tone = t, q.ratio = hz / t->hz * (t->fs / kFs), q.own = float(kStrikeGain), struckNow |= 1LL << c.who;
+        seatIn(&q, loud * std::sqrt(1 - wire), side);
+        break;
+      }
+    }
+    if (wire > 0.03) for (int k = 1; k <= 3; ++k) for (Grain& g : grains) {
+      if (g.on) continue;
+      const double f = hz * std::exp2(partialOctaves(k, stepsNow, P(kSpectral), hz, deep)), turn = 2 * M_PI * f / kFs;
+      if (f > 9000) break;
+      g = Grain(), g.shape(kFs * 0.022 / k), g.c = std::cos(turn), g.s = std::sin(turn), g.re = 1, g.im = 0, g.own = 1;
+      seatIn(&g, 0.3 * loud * std::sqrt(wire) * std::pow(double(k), -1.6 + 0.8 * shine()), side), g.on = true;
+      break;
+    }
+  }
 
   // ---- The strings as a section: four parts, first and second violins, violas and cellos, long joined notes. Their notes
   // are chosen together (voices()): the melody moves the most, the others hold what is common or go the shortest way, now and then one stays
@@ -1246,7 +1353,7 @@ double away = 9;
   int partStep[kParts] = {}, melody = 0, melodyWay = 1;
   double melodyLeft = 0, melodyRest = 5, melodyLevel = 0;
   bool melodyOn = false, atHome = false;  // (atHome: voiced for the last chord)
-  double climb() const { return plan.on ? std::max(plan.build(plan.at), 0.8 * plan.lush(plan.at)) : 0; }
+  double climb() const { return plan.on ? std::max({plan.build(plan.at), 0.8 * plan.lush(plan.at), 0.7 * rising}) : 0; }
   void section(float* dry, float* wet, int n) {
     const bool may = playing && !solo && gPlays[kSection] && wired() < 0.95 && P(kBloom) > (melodyOn ? 0.12 : 0.25), must = plan.on && (climb() > 0.25 || led);
     if (melodyOn && !may) { melodyOn = false, melodyRest = 3; for (Line& l : desk) l.end(); }
@@ -1280,7 +1387,7 @@ double away = 9;
       }
       if (!desk[i].sounds()) continue;
       alignas(64) float one[kBlock];
-      desk[i].render(one, n, 0.5 * shake(), std::clamp(0.7 * swellOf(kStrings) + 0.9 * climb() + (plan.on ? plan.intensity(plan.at) - 0.5 : 0), -1.0, 1.4), P(kBright), rosin);
+      desk[i].render(one, n, 0.5 * shake(), std::clamp(0.7 * swellOf(kStrings) + 0.9 * climb() + (plan.on ? plan.intensity(plan.at) - 0.5 : 0), -1.0, 1.4), shine(), rosin);
       const float g = (quietly & 4 ? 0 : float(kSectionGain * melodyLevel)) * kPart[i], a = g * (0.5f - 0.5f * kSide[i]) * 1.4f, b = g * (0.5f + 0.5f * kSide[i]) * 1.4f;
       const Way to = way(dry, i);
       for (int s = 0; s < n; ++s) to.l[s] += 0.75f * to.g * a * one[s], to.r[s] += 0.75f * to.g * b * one[s], wet[s] += 0.5f * to.wetL * a * one[s], wet[kBlock + s] += 0.5f * to.wetR * b * one[s];
@@ -1435,7 +1542,7 @@ double away = 9;
     if (!piccolo.sounds()) return;
     if (piccolo.on) struckNow |= 1LL << kPiccolo;
     alignas(64) float one[kBlock];
-    piccolo.render(one, n, 0, c.force, P(kBright), chirps);
+    piccolo.render(one, n, 0, c.force, shine(), chirps);
     const Way to = way(dry, 0);
     for (int s = 0; s < n; ++s) {
       const float x = (quietly & 1 ? 0 : kPiccoloGain * (flourish ? 1.7f : 1)) * one[s];
@@ -1980,7 +2087,28 @@ double away = 9;
     for (int i = 0; i < n; ++i) *d++ = float(plan.start[i] / plan.length), *d++ = float(plan.steps[i]);
     d = drawn + 826, d[0] = float(plan.length - plan.rests), d[1] = float(plan.climb), d[2] = float(plan.landing);
   }
+  // ---- A rising tension and the culminations, as they are heard. rising: 0 .. 1, how much the tension goes up from 2 s ago to 5 s from now
+  // (in a composition its course is known), and the build to the culmination; the pads and the strings go higher with it, and an arpeggio
+  // climbs (climber()). glow: 1 on the culmination, less on the smaller summits, where the tension and the intensity are both high: brighter,
+  // with more shimmer and more of the highest octaves, over what the knobs say; they stay as they are, and one that is held is left alone.
+  double rising = 0, glow = 0, summit = 0;
+  void courses() {
+    double up = 0, top = 0, most = 0;
+    if (plan.on && playing && !solo && !landed()) {
+      auto tense = [&](double t) { return plan.lead(Plan::kTension, std::clamp(t, 0.0, plan.length - plan.rests)); };
+      const double free = 1 - Plan::rise((plan.at - plan.length + plan.rests + 36 * plan.close) / 8);  // (not to the landing: the turn there has its own dissonance)
+      up = smooth((tense(plan.at + 5) - tense(plan.at - 2) - 0.1) / 0.4) * free;
+      if (plan.at < plan.peak) up = std::max(up, 0.9 * plan.build(plan.at));
+      most = Plan::rise((plan.at - plan.peak + 2.5) / 2.5) * (1 - Plan::rise((plan.at - plan.peak - 5) / 14));
+      top = std::max(most, 0.6 * free * smooth((std::sqrt(tense(plan.at) * plan.intensity(plan.at)) - 0.55) / 0.35));
+    }
+    rising += (up - rising) * kDt / 0.6, glow += (top - glow) * kDt / 0.5, summit += (most - summit) * kDt / 0.3;
+  }
+  double shine() const { return gHeld[kBright] ? P(kBright) : P(kBright) + (1 - P(kBright)) * (0.2 * rising * (1 - glow) + 0.6 * glow); }  // (the brightness as heard)
+  double glitter() const { return gHeld[kShimmer] ? P(kShimmer) : P(kShimmer) + std::max(0.0, 0.95 - P(kShimmer)) * 0.8 * glow; }
+
   void onward() {  // (once a block)
+    courses();
     if (!plan.on || !playing) return;
     plan.at += kDt;
     if (plan.at >= plan.peak && plan.at - kDt < plan.peak) clash(kClash), boom(kBoom * grand());
@@ -2052,7 +2180,7 @@ double away = 9;
       if (pads[i].on && pads[i].held) { ++held; if ((stray(pads[i].note) || (landed() && shaky(pads[i]))) && (astray < 0 || pads[i].age > pads[astray].age)) astray = i; if (oldest < 0 || pads[i].age - pads[i].stays > pads[oldest].age - pads[oldest].stays) oldest = i; }
     const int want = padsWanted();
     const double slow = std::exp2(2.4 * (0.5 - P(kPace)));
-    nextEvent = (held < want ? 0.9 : 2.6) * slow * (0.5 + dice.unit());
+    nextEvent = (held < want ? 0.9 : 2.6) * slow * (1 - 0.45 * rising) * (0.5 + dice.unit());
     if (led && astray >= 0) {  // (in a turn the new chord first, quickly)
       nextEvent = 0.06 + 0.12 * dice.unit();
       if (held > want + 1) pads[astray].held = false;
@@ -2334,7 +2462,7 @@ double away = 9;
       if (!g.on) continue;
       const float* x = g.ratio > 1.8 && g.soft ? g.soft : g.x;
       for (int s = 0; s < n && g.age < g.len; ++s) {
-        float y = level * g.window();
+        float y = (g.own > 0 ? g.own : level) * g.window();
         if (x) {
           const int k = int(g.at);
           y *= between(x + k, float(g.at - k)), g.at += g.ratio;
@@ -2374,7 +2502,7 @@ double away = 9;
     auto place = [&] { seatIn(g, lean, side), g->on = true; };
     if (dust.unit() < 0.6 * wire) {  // a Gabor function: on the note or one of its overtones (as the pads' are tuned), shorter the higher, as the ear's bands are wide
       int k = 1;
-      while (k < 9 && dust.unit() < 0.25 + 0.45 * P(kBright)) ++k;
+      while (k < 9 && dust.unit() < 0.25 + 0.45 * shine()) ++k;
       const double f = std::min(9000.0, hz * std::exp2(partialOctaves(k, stepsNow, P(kSpectral), hz, deep))), band = (4.37e-3 * 700 + 1) / (4.37e-3 * f + 1);
       const double turn = 2 * M_PI * f / kFs, phase = M_PI * dust.sym();
       *g = Grain(), g->shape(std::max(rise * std::pow(band, 0.6), 12.0));
@@ -2425,7 +2553,7 @@ double away = 9;
     const double goal = p.held ? 1 : 0, tau = p.held ? p.attack : p.release;
     p.env1 += (goal - p.env1) * std::min(1.0, 2 * kDt / tau), p.env += (p.env1 - p.env) * std::min(1.0, 2 * kDt / tau);
     if (!p.held && p.env < 2e-5) { p.on = false; return; }
-    const double f0 = p.note.hz, shimmer = P(kShimmer), apartHz = 0.05 + 1.1 * P(kWidth) * P(kWidth);
+    const double f0 = p.note.hz, shimmer = glitter(), apartHz = 0.05 + 1.1 * P(kWidth) * P(kWidth);
     p.drift += -p.drift * kDt / 3 + std::sqrt(2 * kDt / 3) * life.sym() * 1.2;  // (cents, about 1)
     const double base = padBase(p),
                  q = kDt / (1.4 - shimmer), kick = std::sqrt(2 * q) * 1.732;
@@ -2474,7 +2602,7 @@ double away = 9;
       const double end = d.tone->len - 1, back = d.tone->len - d.tone->head;
       const double loud = swellOf(d.tone->who);
       const float gain1 = float(kDeskGain * base * std::sqrt(bows) * std::pow(10.0, (kSwellDb * loud - kSwellEven) / 20));
-      const float open = float(1 - std::exp(-2 * M_PI * std::min(16000.0, (1500 + 2 * f0) * std::exp2(3 * P(kBright) + 1.3 * loud)) / kFs));  // (louder is brighter, too)
+      const float open = float(1 - std::exp(-2 * M_PI * std::min(16000.0, (1500 + 2 * f0) * std::exp2(3 * shine() + 1.3 * loud)) / kFs));  // (louder is brighter, too)
       p.deskGain[&d - p.desks] += 0.5f * (gain1 - p.deskGain[&d - p.desks]);
       const float g = p.deskGain[&d - p.desks], was = p.deskWas[&d - p.desks], dg = (g - was) / float(kBlock);
       for (int s = 0; s < n; ++s) {
@@ -2486,7 +2614,7 @@ double away = 9;
       }
       p.deskWas[&d - p.desks] = g;
     }
-    const float soft = float(1 - std::exp(-2 * M_PI * std::min(16000.0, 1100 * std::exp2(4.2 * P(kBright)) + f0) / kFs));  // (the Brightness: how hard they play)
+    const float soft = float(1 - std::exp(-2 * M_PI * std::min(16000.0, 1100 * std::exp2(4.2 * shine()) + f0) / kFs));  // (the Brightness: how hard they play)
     for (int s = 0; s < n; ++s) {
       float l = 0, r = 0;
       for (int half = 0; half < 2; ++half) {
@@ -2526,11 +2654,11 @@ double away = 9;
       flutist.setDynamics(std::max(0.16, 0.36 + 0.5 * swell + 0.15 * swellOf(kPlayers) + 0.3 * (P(kBright) - 0.4))), flute.render(one, n);
       if (flute.line.sounds()) {
         alignas(64) float two[kBlock];
-        flute.line.render(two, n, 0.7 * shake(), swellOf(kPlayers), P(kBright), life);
+        flute.line.render(two, n, 0.7 * shake(), swellOf(kPlayers), shine(), life);
         const float g = flute.relative == kPiccolo ? 0.09f : flute.relative == kBassFlute ? 0.6f : 0.34f;
         for (int s = 0; s < n; ++s) one[s] += g * two[s];
       }
-      if (flute.synth.sounds()) flute.synth.add(one, n, stepsNow, P(kSpectral), P(kBright), flute.bend, 0.036, deep);
+      if (flute.synth.sounds()) flute.synth.add(one, n, stepsNow, P(kSpectral), shine(), flute.bend, 0.036, deep);
       heard[kFluteVoice].hear(one, n, flute.note.hz, flute.on && flute.age > 0.35 && flute.note.slid >= 1 && n == kBlock);
       for (int s = 0; s < n; ++s) { const float x = kFluteGain * one[s]; dry[s] += 0.85f * x, dry[kBlock + s] += 0.62f * x, wet[s] += 0.42f * x, wet[kBlock + s] += 0.55f * x; }
     }
@@ -2557,7 +2685,7 @@ double away = 9;
     push += ((plan.on ? std::pow(10.0, 9 * ((landed() && !plan.guided ? Plan::kHome : plan.intensity(plan.at)) - 0.5) / 20) : over ? push : 1) - push) * kDt / 0.8;
     behind += ((flute.on && flute.line.on && flute.relative == kBassFlute ? 0.6 : 1) - behind) * kDt / 1.2;
     if (cello.sounds()) {
-      cello.render(one, n, shake(), swellOf(kCello), P(kBright), bowing);
+      cello.render(one, n, shake(), swellOf(kCello), shine(), bowing);
       const float g = float(kCelloGain * (1 - 0.6 * wired()));
       for (int s = 0; s < n; ++s) { const float x = g * one[s]; dry[s] += 0.8f * x, dry[kBlock + s] += 0.5f * x, wet[s] += 0.42f * x, wet[kBlock + s] += 0.42f * x; }
     }
@@ -2577,16 +2705,21 @@ double away = 9;
     else if (guided() && plan.at < 3) lastly += (Plan::rise(plan.at / 3) - lastly) * kDt / 0.02;  // (it fades in)
     else if (!over) lastly += (1 - lastly) * kDt / 0.3;
     if (!over && lastly > 0.999) gain += (std::clamp(0.09 / std::sqrt(loud + 1e-5), 0.12, 2.2) - gain) * kDt / (loud > 0.012 ? 1.5 : 5);  // (a slow hand on the level)
+    const float air = gHeld[kBright] ? 0 : float(0.8 * glow);
     for (int s = 0; s < n; ++s) {
       fade += ((open ? 1 : 0) - fade) / (kFs * (open ? 0.05 : 0.25));
       const float g = float((lastWas + (lastly - lastWas) * s / n) * (pushWas + (push - pushWas) * s / n) * gain * fade * 1.6 * P(kVolume) * P(kVolume));
-      for (int c = 0; c < 2; ++c) gOut[c * kBlock + s] = 0.95f * std::tanh(g * dry[c * kBlock + s]);
+      for (int c = 0; c < 2; ++c) {  // (a shelf from about 4 kHz on: up to 5 dB more on the culmination)
+        const float x = dry[c * kBlock + s];
+        airLp[c] += 0.408f * (x - airLp[c]);
+        gOut[c * kBlock + s] = 0.95f * std::tanh(g * (x + (airWas + (air - airWas) * s / n) * (x - airLp[c])));
+      }
     }
-    pushWas = push, lastWas = lastly;
+    pushWas = push, lastWas = lastly, airWas = air;
   }
   static constexpr float kFluteGain = 1.35f, kBassGain = 2.0f, kGrainGain = 4.0f, kDeskGain = 7.0f, kStrikeGain = 1.0f, kCelloGain = 0.6f, kPiccoloGain = 0.33f, kSectionGain = 0.62f;
-  static constexpr double kClash = 2.2, kBoom = 3.0;
-  float bassEven = kBassGain;
+  static constexpr double kClash = 2.2, kBoom = 3.0, kClimb = 0.6;
+  float bassEven = kBassGain, airLp[2] = {}, airWas = 0;
 
   void view() {
     const float head[kHead] = {float(now), float(bored), float(tension), float(wish), float(stepsNow), float(places), float(gone), float(anchor), float(ringFull), float(lastGrain), float(progression().n ? chordAt : -1), float((flute.electric ? 1 : 0) + (bass.electric ? 2 : 0))};
@@ -2643,6 +2776,7 @@ API int am_part(int i) { return gE->partStep[i & 3]; }
 API double am_partial(int pad, int k) { const Pad& p = gE->pads[pad % kPads]; return p.on && p.held && p.age > 5 && p.note.tuning == gE->tuning && gE->toneOf(p.note.step) ? p.note.hz * std::exp2(p.place[k % kPartials]) : 0; }  // (Hz, as it sounds)
 API double am_ground() { return gE->deep.hz; }  // (the root that the overtones are drawn to)
 API void am_soloist(int who) { gE->soloist = std::clamp(who, 0, int(Engine::kSolos) - 1); }  // (contrabass, cello, bass flute, sweeping synthesizer, basso profondo)
+API float am_climb(int what) { return what == 0 ? float(gE->onStair) : what == 1 ? float(gE->rising) : what == 2 ? float(gE->glow) : float(gE->sharpness(std::max(gE->onStair, 1.0))); }  // (for check.mjs: the arpeggio's note, struck in this block; how much the tension rises; the glow; that note's sharpness over the root)
 API float am_piccolo() { return gE->piccolo.on ? float(gE->piccolo.note.hz) : 0; }  // (for check.mjs)
 API void am_play(int on) {
   if (on) fresh();

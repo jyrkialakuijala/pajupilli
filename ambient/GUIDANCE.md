@@ -11,6 +11,7 @@ such as a film, a talk or a walk. The synthesizer still chooses the notes, chord
     2:50 tension=0.05,brightness=0.10,electronic=0.05,grains=0.05,motion=0.05,solo=0.90
 
 `guidance-example.txt` is a whole one.
+How a program or an AI agent uses it for a video: [SPATIAL_VIDEO_AMBIENCE.md](SPATIAL_VIDEO_AMBIENCE.md).
 
 ## Lines
 
@@ -33,7 +34,6 @@ A mistake is refused, with the number of its line; nothing is guessed.
 | `grains` | pads, long notes | granular: short notes and particles, struck and plucked players |
 | `motion` | slow chords, few new notes | chords change often, many new notes |
 | `solo` | the whole ensemble, loudest | the soloist alone, quietest |
-
 | `side` | the light is on the left | on the right |
 | `height` | at the bottom | at the top |
 | `spread` | in one point | all over the picture |
@@ -65,6 +65,12 @@ holds; after the last, its last. A name that is in no cue is 0.3 throughout (but
 - **The culmination** is the cue with the lowest `solo`; if there are several, the one of them with the highest `tension`. Only cues between 10 %
   and 95 % of the length count. There comes the cymbal crash, prepared by the build-up before it, with one of the climax chords.
   If `electronic` is low there (under about 0.5) and `solo` is, too, a long timpani roll leads to it, and a concert bass drum is struck on it.
+- **A rising `tension`** (by more than about 0.1 in 7 s) is heard as a climb. An arpeggio goes up in waves, faster and louder as it rises: at first the root of the
+  chord alone, in its octaves, then intervals near thirds, fourths and fifths, then sixths and small sevenths, and towards the top great sevenths,
+  seconds and ninths, elevenths, the tritone and the small second. How far it gets follows the `tension` where the rise ends; before the culmination it goes all the way.
+  The pads and the strings climb, too. It needs others than the soloist: with `solo` at 0.9 or more there is hardly any of it.
+- **Brilliance**: on the culmination everything is brighter than `brightness` says, with more shimmer, more of the octaves over 4 kHz, and a quick glitter high up on the chord;
+  it goes away in some 20 s. Other places where `tension` is high and `solo` low have some of it.
 - **The landing**: the last chord begins 20 s before the end, or halfway from the culmination to the end if that is later. It fades to silence
   exactly at the last cue, whatever `solo` says there.
   A cue after the landing is still named on the page, but its `tension`, `motion` and `solo` are hardly heard: the chord is consonant and stays.
