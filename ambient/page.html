@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pajupilli ambient</title>
+<meta name="claude:search" content="A generative ambient synthesizer in the browser: slow pads, a flute and a bowed contrabass in microtonal scales such as 8.19 or 13.51 equal steps to the octave, with spectral tuning. It plays chord progressions such as 2-5-1 in those scales, grows from the contrabass alone to wild clouds of grains and back, changes its sound presets by itself, and drifts on without returning; or composes a piece of a given length with its culmination at a given time. A spiral shows the scale, the chord and the notes on a dark wine-red ground. Records a WAV file.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500&display=swap">
+<style>
+:root { color-scheme: dark; --bg: #29121c; --deep: #1f0c15; --line: #6b3f4e; --ink: #f7e6dc; --dim: #cda9a6; --pad: #f2c3a4; --flute: #bfe4e4; --bass: #d9849a; --hot: #ff7350; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.45 Jost, "Century Gothic", Futura, system-ui, sans-serif; overflow-x: clip; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px max(16px, 3vw) 48px; display: grid; gap: 8px 44px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+h1 { font-weight: 300; font-size: clamp(30px, 4vw, 42px); line-height: 1.05; margin: 0 auto 0 0; }
+h2 { font-weight: 400; font-size: 21px; margin: 0 0 6px; } h3 { font-weight: 400; font-size: 17px; margin: 10px 0 2px; }
+.key { min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 22px; background: none; cursor: pointer; touch-action: manipulation; }
+.key:hover { border-color: var(--dim); } .key[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+#record[aria-pressed=true] { background: var(--hot); border-color: var(--hot); color: #1f0c15; }
+figure { margin: 0; position: relative; }
+#spiral { display: block; width: 100%; aspect-ratio: 1; max-height: 74vh; }
+#play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 104px; height: 104px; border-radius: 50%; border: 0; background: var(--pad); color: var(--deep); font-size: 20px; font-weight: 500; cursor: pointer; }
+#play.on { width: 64px; height: 64px; background: var(--bg); color: var(--dim); font-size: 15px; font-weight: 400; }
+figcaption { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px 20px; color: var(--dim); font-size: 15px; }
+figcaption span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); margin-right: 7px; }
+#road { display: flex; gap: 3px; margin: 14px 0 2px; height: 48px; overflow: hidden; justify-content: flex-end; }
+#road div { flex: 0 1 92px; position: relative; font-size: 17px; color: var(--dim); }
+#road div:last-child { flex: 1 0 170px; color: var(--ink); }
+#road i { display: block; height: 5px; margin-bottom: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--dim) var(--w, 100%), #4a2634 0); }
+#road div:last-child i { background: linear-gradient(90deg, var(--hot) var(--w), #4a2634 0); }
+#status { color: var(--dim); min-height: 24px; margin: 0; font-size: 15px; }
+section { padding: 16px 0 4px; }
+.row { display: grid; grid-template-columns: minmax(0, 118px) minmax(0, 1fr) 56px 44px; align-items: center; gap: 0 10px; min-height: 44px; }
+.row.wide { grid-template-columns: minmax(0, 118px) minmax(0, 1fr) 56px; }
+.row output { text-align: right; white-space: nowrap; color: var(--dim); font-variant-numeric: tabular-nums; }
+input[type=range] { appearance: none; width: 100%; height: 32px; margin: 0; background: none; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--c, var(--pad)) calc(var(--v) * 100%), var(--line) 0); }
+input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--c, var(--pad)) calc(var(--v) * 100%), var(--line) 0); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -8.5px; border-radius: 50%; border: 0; background: var(--c, var(--pad)); }
+input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; border: 0; background: var(--c, var(--pad)); }
+.pin { width: 44px; height: 44px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.pin svg { width: 18px; height: 18px; fill: none; stroke: var(--line); stroke-width: 2; } .pin[aria-pressed=true] svg { stroke: var(--ink); } .pin .shut { display: none; } .pin[aria-pressed=true] .shut { display: inline; } .pin[aria-pressed=true] .open { display: none; }
+.span { position: relative; height: 40px; }
+.span input { position: absolute; inset: 4px 0; pointer-events: none; } .span input::-webkit-slider-thumb { pointer-events: auto; } .span input::-moz-range-thumb { pointer-events: auto; }
+.span input::-webkit-slider-runnable-track { background: none; } .span input::-moz-range-track { background: none; }
+.span::before { content: ""; position: absolute; top: 18.5px; height: 3px; left: 0; right: 0; border-radius: 2px; background: linear-gradient(90deg, var(--line) calc(var(--a) * 100%), var(--pad) 0, var(--hot) calc(var(--b) * 100%), var(--line) 0); }
+.span b { position: absolute; top: 9px; width: 2px; height: 22px; background: var(--ink); left: calc(var(--t) * 100%); }
+.ends { display: flex; justify-content: space-between; color: var(--dim); font-size: 15px; }
+.tune { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+#steps::-webkit-inner-spin-button, #steps::-webkit-outer-spin-button { appearance: none; margin: 0; } #steps { appearance: textfield; width: 128px; height: 58px; font-size: 38px; font-weight: 300; background: var(--deep); border: 0; border-radius: 10px; padding: 0 12px; font-variant-numeric: tabular-nums; }
+#presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } #presets .key { padding: 0 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; } .chips .key { padding: 0 14px; position: relative; overflow: hidden; }
+.chips .key[aria-pressed=true]::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--w, 0%); background: var(--hot); }
+.own { display: inline-flex; } .own .key:first-child { border-radius: 22px 0 0 22px; border-right: 0; } .own .key:last-child { border-radius: 0 22px 22px 0; padding: 0 14px 0 8px; }
+.head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; } .head h2 { margin: 0 auto 0 0; }
+.check { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; cursor: pointer; } .check input { width: 20px; height: 20px; accent-color: var(--pad); margin: 0; }
+#plane { position: relative; height: 232px; border-radius: 16px; background: var(--deep); touch-action: none; cursor: pointer; margin: 6px 0 4px; }
+#plane::before { content: ""; position: absolute; inset: 0; border-radius: 16px; opacity: .4; background: radial-gradient(130% 130% at 0 0, var(--bass), transparent 55%), radial-gradient(130% 130% at 100% 0, var(--flute), transparent 50%), radial-gradient(120% 120% at 0 100%, var(--pad), transparent 50%), radial-gradient(120% 120% at 100% 100%, var(--hot), transparent 50%); }
+#plane span { position: absolute; font-size: 15px; pointer-events: none; } #plane .w { left: 14px; top: calc(50% - 11px); } #plane .e { right: 14px; top: calc(50% - 11px); } #plane .n { left: 0; right: 0; top: 8px; text-align: center; } #plane .s { left: 0; right: 0; bottom: 8px; text-align: center; }
+#plane i { position: absolute; width: 30px; height: 30px; margin: -15px; border-radius: 50%; background: var(--ink); left: calc(24px + (100% - 48px) * var(--x)); top: calc(24px + (100% - 48px) * var(--y)); }
+#who { min-height: 48px; margin: 4px 0 0; }
+#bloomBox { margin-top: 12px; } #bloomBox .ends { align-items: center; gap: 10px; }
+#chords { display: flex; gap: 8px; min-height: 48px; margin: 2px 0 6px; } #chords span { flex: 1; text-align: center; font-size: 25px; font-weight: 300; line-height: 44px; border-bottom: 3px solid var(--line); color: var(--dim); } #chords .now { color: var(--ink); border-color: var(--hot); }
+#composition { flex-wrap: wrap; align-items: center; } #composition label { display: flex; align-items: center; gap: 8px; } #composition input { flex: none; width: 84px; text-align: center; padding: 0 8px; }
+#plan { display: block; width: 100%; height: 84px; margin-top: 12px; } #plan[hidden] { display: none; } #joints { position: relative; height: 22px; color: var(--dim); font-size: 14px; } #joints:empty, #turns:empty { display: none; } #turns { margin: 6px 0 2px; font-size: 14px; line-height: 20px; } #lanes { position: relative; } #lanes div { position: relative; height: 26px; margin-top: 6px; } #lanes svg { display: block; width: 100%; height: 100%; } #lanes span { position: absolute; left: 0; top: 3px; font-size: 14px; line-height: 20px; color: var(--ink); text-shadow: 0 0 5px var(--bg), 0 0 5px var(--bg); }
+#lanes:not(:empty)::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); left: calc(100% * var(--u, 0)); } #joints span { position: absolute; white-space: nowrap; }
+form { display: flex; gap: 8px; } form input { flex: 1; height: 44px; background: var(--deep); border: 0; border-radius: 22px; padding: 0 18px; } form input::placeholder { color: var(--dim); }
+summary { font-size: 21px; min-height: 44px; line-height: 44px; cursor: pointer; }
+p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
+@media (min-width: 960px) { main { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); } header { grid-column: 1 / -1; } .see { position: sticky; top: 12px; align-self: start; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Pajupilli ambient</h1>
+  <button class="key" id="go">Somewhere new</button>
+  <button class="key" id="record" aria-pressed="false">Record</button>
+</header>
+<div class="see">
+  <figure>
+    <canvas id="spiral" role="img" aria-label="The scale as a spiral: one turn is an octave, the dots are its steps, the lights are the notes sounding now"></canvas>
+    <button id="play">Play</button>
+    <figcaption><span style="--c:var(--pad)">pad</span><span style="--c:var(--flute)">flute</span><span style="--c:var(--bass)">soloist or contrabass</span></figcaption>
+  </figure>
+  <div id="bloomBox">
+    <div id="bloom"></div>
+    <div class="ends"><button class="key" id="down">Solo</button><button class="key" id="up">Ensemble</button></div>
+    <div class="chips" id="soloists" role="group" aria-label="The soloist"></div>
+    <label class="check"><input type="checkbox" id="arc">Rise and fall by itself</label>
+    <div id="arcLength"></div>
+  </div>
+  <div id="road" role="img" aria-label="The places visited, by their steps to the octave; the last bar fills as the synthesizer gets bored"></div>
+  <p id="status" role="status">One turn of the spiral is an octave.</p>
+</div>
+<div>
+  <section>
+    <h2>Journeys</h2>
+    <div class="chips" id="journeys"></div>
+  </section>
+  <section>
+    <h2>Composition</h2>
+    <form id="composition"><label>Length <input id="length" inputmode="numeric" autocomplete="off" aria-label="Length, minutes and seconds"></label><label>Culmination <input id="peak" inputmode="numeric" autocomplete="off" aria-label="Time of the culmination, minutes and seconds"></label><button class="key" id="compose">Compose</button></form>
+    <svg id="plan" viewBox="0 0 960 150" preserveAspectRatio="none" role="img" aria-label="How the intensity rises to the culmination and falls, and where the scale changes" hidden></svg>
+    <div id="joints" aria-hidden="true"></div>
+    <p id="turns"></p>
+    <div id="lanes" role="img" aria-label="Five slower lines: tension, brightness, electronic, grains, motion"></div>
+  </section>
+  <section>
+    <div class="head"><h2>Colour</h2><span id="pinColour"></span></div>
+    <div id="plane" tabindex="0" role="group" aria-label="Orchestral to electronic across, pads to granular down; the arrow keys move the point"><span class="w">orchestral</span><span class="e">electronic</span><span class="n">pads</span><span class="s">granular</span><i></i></div>
+    <div id="brightness"></div>
+    <div id="weather"></div>
+    <p id="who"></p>
+    <h3>Singers</h3>
+    <div class="chips" id="singers"></div>
+    <details><summary>Players</summary><div class="chips" id="players"></div></details>
+  </section>
+  <section>
+    <div class="head"><h2>Sounds</h2><label class="check"><input type="checkbox" id="auto">Change by themselves</label></div>
+    <div class="chips" id="sounds"></div>
+    <div id="every"></div>
+    <form id="keepForm"><input id="name" maxlength="24" placeholder="Name for the sound now" aria-label="Name for the sound now" autocomplete="off"><button class="key">Save sound</button></form>
+  </section>
+  <section>
+    <div class="head"><h2>Chords</h2><span id="pinChords"></span></div>
+    <div class="chips" id="progressions"></div>
+    <div id="chords" aria-hidden="true"></div>
+    <div id="chordTime"></div>
+    <div class="span" id="span"><b id="tension" hidden></b><input type="range" id="calm" min="0" max="1" step="0.01" aria-label="Calmest"><input type="range" id="tense" min="0" max="1" step="0.01" aria-label="Most tense"></div>
+    <div class="ends"><span>consonant</span><span>dissonant</span></div>
+    <div id="wishes"></div>
+  </section>
+  <section>
+    <div class="head"><h2>Steps to the octave</h2><span id="pinTune"></span></div>
+    <div class="tune"><input id="steps" type="number" min="5" max="31" step="0.01" inputmode="decimal" aria-label="Steps to the octave"><span id="cents"></span></div>
+    <div id="presets"></div>
+    <button class="key" id="follow" style="margin-top:8px" title="Looks for the most consonant scale near the chosen one, for the instruments that are playing">Follow the instruments</button>
+    <div id="spec"></div>
+  </section>
+  <details id="knobs">
+    <summary>Every knob</summary>
+    <p>What you move stays where you put it, through every change of sound. Open its lock and the synthesizer moves it again.</p>
+    <div id="sound"></div>
+    <button class="key" id="free">Open all locks</button>
+  </details>
+</div>
+</main>
+<script>
+{
+const ENGINE = "@ENGINE@";
+// The orchestra's notes, a file of its own: the page is there before they are.
+const tonesHere = new Promise((done, no) => { const s = document.createElement("script"); s.src = "tones.js"; s.onload = () => done(self.TONES); s.onerror = () => no(new Error("the instruments' notes (tones.js) did not load")); document.head.append(s); });
+tonesHere.catch(() => {});
+const NAMES = "steps spectral bright hollow vowel shimmer width breath register density pace flute bass space grains grainSize scatter vibrato progress chordTime bridge electric rain sea calm tense wave restless adventure volume bloom arcTime follow virtual overtone".split(" "), PLACES = 24;
+const P = Object.fromEntries(NAMES.map((n, i) => [n, i])), FIRST = [8.19, .8, .4, .2, .35, .4, .4, .15, .45, .45, .4, .45, .55, .65, .4, .5, .4, .5, 1, .45, .35, .4, 0, 0, .1, .6, .4, .5, .4, .8, 0, .35, 0, 0, 0];
+const $ = id => document.getElementById(id), HEAD = 12, PER = 6, VOICES = 16, FS = 48000;
+let S = { p: FIRST.slice(), held: Array(PLACES).fill(0), arc: true, auto: true, every: 25, sound: "", own: {}, journey: "", off: ["Trombone"], sing: [], length: 540, peak: 334, solo: 0, plan: null }, playing = false, view = null, viewAt = 0, road = [], lastPlace = 0;
+// ---- The sounds: the timbre only, so the chords and the scale go on through a change. In the order of TIMBRE.
+const TIMBRE = "spectral bright hollow vowel shimmer width breath register density flute bass space grains grainSize scatter electric rain sea".split(" ");
+const SOUNDS = {
+  "Circuits":       [.3, .45, .2, .4, .4, .4, .05, .4, .55, .3, .5, .6, 0, .5, .4, 1, 0, 0],
+  "Gabor rain":     [.8, .5, .2, .4, .5, .3, .05, .6, .35, .3, .4, .75, 1, .35, .8, 1, .6, 0],
+  "Shore at night": [.5, .25, .1, .2, .4, .5, .2, .3, .4, .35, .55, .7, .35, .8, .4, .85, 0, .75],
+  "Chamber orchestra": [.3, .25, .1, .2, .3, .3, .05, .4, .6, .4, .6, .55, 0, .5, .3, 0, 0, 0],
+  "Horns at dusk":  [.3, .1, .1, .1, .3, .3, .05, .2, .5, .15, .7, .75, .1, .7, .3, 0, 0, 0.3],
+  "By the bridge":  [.5, .95, .1, .5, .5, .3, .1, .5, .55, .4, .7, .6, .3, .4, .5, .05, 0, 0],
+  "Mallets and castanets": [.4, .55, .1, .3, .4, .3, .05, .55, .3, .3, .5, .55, 1, .45, .6, .05, 0.35, 0],
+  "Warm felt":      [.7, .25, .1, .2, .35, .35, .15, .35, .5, .3, .6, .6, .15, .7, .3, .2, 0, 0],
+  "Glass dust":     [.95, .55, .4, .6, .6, .2, .05, .7, .25, .35, .4, .8, 1, .12, .8, .55, 0.6, 0],
+  "Hollow choir":   [.5, .35, .95, .5, .3, .55, .45, .45, .6, .2, .45, .75, .2, .8, .3, .12, 0, 0],
+  "Flute garden":   [.6, .2, .3, .3, .4, .3, .3, .5, .3, 1, .35, .65, .6, .45, .6, .1, 0.3, 0],
+  "Bowed fog":      [.4, .15, .2, .15, .5, .5, .35, .2, .35, .1, 1, .85, .85, .95, .25, .05, 0, 0.45],
+  "Metal bloom":    [1, .85, .15, .8, .75, .25, .05, .5, .5, .25, .55, .7, .35, .3, .5, .85, 0, 0],
+  "Slow beating":   [.85, .4, .3, .35, .2, 1, .1, .35, .6, .2, .6, .5, .1, .6, .3, .95, 0, 0],
+  "Breath and air": [.6, .1, .5, .3, .45, .4, .95, .55, .4, .55, .3, .8, .5, .7, .7, .3, 0, 0.5],
+  "Swarm":          [.9, .5, .2, .55, .9, .45, .15, .6, .35, .5, .6, .55, 1, .28, 1, 1, 0, 0],
+  "Deep organ":     [.75, .3, .65, .1, .1, .15, .05, .1, .75, .15, .7, .7, 0, .5, .3, .6, 0, 0],
+  "High frost":     [1, .65, .55, .75, .7, .35, .2, .95, .4, .3, .3, .95, .7, .2, .9, .75, 0.35, 0],
+};
+// ---- The journeys: how it moves. (sound: where it begins; bloom: a number stays there, "arc" rises and falls)
+const JOURNEYS = {
+  "Solo to wild and back": { bloom: "arc", arcTime: .35, sound: "Warm felt", auto: 1, steps: 8.19, progress: 1, chordTime: .4, pace: .45, calm: .05, tense: .85, wave: .4, restless: .3, adventure: .55, bridge: 0.4, vibrato: .55 },
+  "Contrabass solo":  { bloom: 0, sound: "Bowed fog", auto: 0, steps: 13.51, progress: 3, chordTime: .3, pace: .5, calm: .1, tense: .7, wave: .4, restless: .15, adventure: .35, bridge: 0.45, vibrato: .7 },
+  "Contrabass and cello": { bloom: .12, sound: "Warm felt", auto: 0, steps: 13.51, progress: 1, chordTime: .4, pace: .5, calm: 0, tense: .55, wave: .4, restless: .1, adventure: .25, bridge: 0.2, vibrato: .6 },
+  "One deep tone":    { bloom: .8, sound: "Circuits", auto: 0, steps: 8.19, progress: 9, chordTime: .5, pace: .4, calm: 0, tense: .5, wave: .5, restless: .1, adventure: .3, bridge: 0.2, vibrato: .4, virtual: .6, overtone: 1 },
+  "Late 2-5-1":       { bloom: .65, sound: "Warm felt", auto: 1, steps: 13.51, progress: 1, chordTime: .3, pace: .6, calm: .05, tense: .6, wave: .3, restless: .1, adventure: .2, bridge: 0.15, vibrato: .6 },
+  "Slow drone":       { bloom: .6, sound: "Deep organ", auto: 0, steps: 8.19, progress: 7, chordTime: .85, pace: .15, calm: 0, tense: .35, wave: .8, restless: .1, adventure: .15, bridge: 0.3, vibrato: .35 },
+  "Dust in the chords": { bloom: .85, sound: "Glass dust", auto: 0, steps: 10.63, progress: 2, chordTime: .35, pace: .5, calm: .05, tense: .7, wave: .4, restless: .25, adventure: .4, bridge: 0.35, vibrato: .5 },
+  "Thirds and falls": { bloom: .75, sound: "Metal bloom", auto: 1, steps: 15.39, progress: 5, chordTime: .35, pace: .5, calm: .1, tense: .75, wave: .4, restless: .35, adventure: .45, bridge: 0.35, vibrato: .5 },
+  "Big Hops":      { bloom: .75, sound: "Chamber orchestra", auto: 1, steps: 13.51, progress: 8, chordTime: .2, pace: .75, calm: 0, tense: .65, wave: .3, restless: .1, adventure: .15, bridge: 0.2, vibrato: .6 },
+  "Phantom roots":    { bloom: .8, sound: "Horns at dusk", auto: 1, steps: 8.19, progress: 9, chordTime: .4, pace: .5, calm: .05, tense: .8, wave: .5, restless: .25, adventure: .4, bridge: 0.3, vibrato: .5 },
+  "Shifting steps":   { bloom: .75, sound: "Chamber orchestra", auto: 1, steps: 8.19, progress: 1, chordTime: .35, pace: .55, calm: 0, tense: .4, wave: .4, restless: .15, adventure: .3, bridge: 0.2, vibrato: .5, follow: 1 },
+  "Wild":             { bloom: 1, sound: "Swarm", auto: 1, steps: 5.51, progress: 0, chordTime: .2, pace: .85, calm: .5, tense: 1, wave: .2, restless: .85, adventure: 1, bridge: 0.7, vibrato: .8 },
+};
+const PROGRESSIONS = [["Free"], ["2-5-1", "2", "5", "1", "1"], ["1-6-2-5", "1", "6", "2", "5"], ["Minor 2-5-1", "2\u00f8", "5", "1m", "1m"], ["4-4m-1", "4", "4m", "1"], ["Thirds", "1", "\u266d6", "3", "5"], ["Falling", "1m", "\u266d7", "\u266d6", "5"], ["Over a pedal", "1", "2", "4", "\u266d7"], ["Big Hops", "B", "D7", "G", "B\u266d7", "E\u266d", "Am7", "D7", "G", "B\u266d7", "E\u266d", "F\u266f7", "B", "Fm7", "B\u266d7", "E\u266d", "Am7", "D7", "G", "C\u266fm7", "F\u266f7", "B", "Fm7", "B\u266d7", "E\u266d", "C\u266fm7", "F\u266f7"], ["Virtual pitch", "", "", "", ""]];
+const touched = Array(NAMES.length).fill(-1e9);
+const say = t => { $("status").textContent = t; };
+
+// ---- The engine; this code runs in the audio thread, or in the page where there is none.
+const glue = `
+class Box {
+  constructor(module, a, b, first, tones) {
+    const imports = {};
+    for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ||= {})[i.name] = i.name === "proc_exit" ? () => { throw new Error("engine stopped"); } : () => 0;
+    this.e = new WebAssembly.Instance(module, imports).exports;
+    if (this.e._initialize) this.e._initialize();
+    const at = this.e.am_space(tones.length); new Uint8Array(this.e.memory.buffer, at, tones.length).set(tones); this.e.am_tones();
+    this.tell(first); this.e.am_init(a, b); this.n = 0; this.e.am_arc(first.rises ? 1 : 0);
+  }
+  floats(at, n) { return new Float32Array(this.e.memory.buffer, at, n); }
+  tell(m) {
+    const e = this.e;
+    if (m.all) this.floats(e.am_params(), 35).set(m.all);
+    if (m.set) this.floats(e.am_params(), 35)[m.set[0]] = m.set[1];
+    if (m.go) { this.floats(e.am_target(), 35).set(m.go); new Uint8Array(e.memory.buffer, e.am_mask(), 35).set(m.mask); e.am_go(m.secs); }
+    if (m.held) new Uint8Array(e.memory.buffer, e.am_held(), 24).set(m.held);
+    if (m.players) new Uint8Array(e.memory.buffer, e.am_players(), m.players.length).set(m.players);
+    if ("play" in m) e.am_play(m.play ? 1 : 0);
+    if (m.push) e.am_push();
+    if ("arc" in m && this.n >= 0) e.am_arc(m.arc ? 1 : 0);
+    if (m.stage) e.am_stage(m.stage[0], m.stage[1]);
+    if ("solo" in m) e.am_soloist(m.solo);
+    if (m.compose) { e.am_compose(m.compose[0], m.compose[1]); this.plan = m.compose[0] > 0; }
+    if ("record" in m) { this.tape = m.record ? new Int16Array(16384) : null; this.at = 0; }
+  }
+  render(L, R, post) {
+    for (let at = 0; at < L.length; at += 128) {
+      this.e.am_render(128);
+      const o = this.floats(this.e.am_out(), 256);
+      L.set(o.subarray(0, 128), at); R.set(o.subarray(128), at);
+      if (this.tape) {
+        for (let i = 0; i < 128; ++i) { this.tape[this.at++] = Math.round(32767 * o[i]); this.tape[this.at++] = Math.round(32767 * o[128 + i]); }
+        if (this.at === this.tape.length) { post({ tape: this.tape }); this.tape = new Int16Array(16384); this.at = 0; }
+      }
+      if (this.plan) { this.plan = false; post({ plan: this.floats(this.e.am_plan(), 829).slice() }); }
+      if (++this.n % 15 === 0) post({ view: this.floats(this.e.am_view(), 166).slice(), p: this.floats(this.e.am_params(), 35).slice() });
+    }
+  }
+}`;
+const worklet = glue + `
+registerProcessor("ambient", class extends AudioWorkletProcessor {
+  constructor(o) { super(); const p = o.processorOptions; this.box = new Box(new WebAssembly.Module(p.bytes), p.seed[0], p.seed[1], p.first, p.tones); this.port.onmessage = m => this.box.tell(m.data); }
+  process(i, out) { const [L, R] = out[0]; this.box.render(L, R || new Float32Array(L.length), m => this.port.postMessage(m)); return true; }
+});`;
+let ctx, node; const queue = [];
+const send = m => node ? node(m) : ctx && queue.push(m);
+async function start() {
+  if (ctx) { if (ctx.state !== "running") ctx.resume(); return; }
+  ctx = new AudioContext({ sampleRate: FS, latencyHint: "playback" }); ctx.resume();
+  try {
+    const bytes = Uint8Array.from(atob(ENGINE), c => c.charCodeAt(0)), seed = crypto.getRandomValues(new Uint32Array(2)), first = { all: S.p, held: S.held, rises: S.arc, players: plays(), solo: S.solo }, tones = await tonesHere.then(t => Uint8Array.from(atob(t), c => c.charCodeAt(0)), e => { say("Playing without the orchestra: " + e.message + "."); return new Uint8Array(8); });
+    try {
+      try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([worklet], { type: "text/javascript" }))); }
+      catch { await ctx.audioWorklet.addModule("data:text/javascript;base64," + btoa(worklet)); }
+      const w = new AudioWorkletNode(ctx, "ambient", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes, tones, seed: [...seed], first } });
+      w.port.onmessage = m => hear(m.data); w.onprocessorerror = () => say("The sound engine stopped. Reload the page to start it again.");
+      w.connect(ctx.destination); node = m => w.port.postMessage(m);
+    } catch {
+      const box = new (new Function(glue + "; return Box;")())(new WebAssembly.Module(bytes), seed[0], seed[1], first, tones), sp = ctx.createScriptProcessor(4096, 0, 2);
+      sp.onaudioprocess = e => box.render(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1), hear); sp.connect(ctx.destination); node = m => box.tell(m); node.keep = sp;
+    }
+    queue.splice(0).forEach(node);
+  } catch (err) { say("This browser cannot start the sound engine: " + err.message); playing = false; drawPlay(); }
+}
+let dragging = -1;
+function hear(m) {
+  if (m.tape) return keep(m.tape);
+  if (m.plan) { S.plan = [...m.plan]; drawPlan(); return; }
+  if (!m.view) return;
+  view = m.view; viewAt = performance.now();
+  for (let i = 0; i < 37; ++i) if (view[157 + Math.floor(i / 20)] >> (i % 20) & 1) heardAt[i] = viewAt;
+  for (let k = 0; k < NAMES.length; ++k) if (k !== dragging && viewAt - touched[k] > 400) S.p[k] = m.p[k];
+  composed(view[159]);
+  if (composing) soundAt = view[0]; else autoSound(view[0]);
+  if (view[5] !== lastPlace) { if (lastPlace && playing) say("Bored. On the way to somewhere new."); lastPlace = view[5]; }
+  const steps = view[4].toFixed(2);
+  if (!road.length || road[road.length - 1].n !== view[5]) road.push({ n: view[5], steps });
+  if (view[6] >= 1 && road[road.length - 1].steps !== steps) road[road.length - 1].steps = steps;
+  if (view[6] < 1 && road.length) road[road.length - 1].steps = steps;
+}
+
+// ---- Controls
+const show = [];
+const lock = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path class="shut" d="M8 11V8a4 4 0 0 1 8 0v3"/><path class="open" d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
+function put(k, v, hold = true) { S.p[k] = v; touched[k] = performance.now(); if (hold && k < PLACES) S.held[k] = 1; send({ set: [k, v], held: S.held }); save(); paint(); }
+function pin(k, label) {
+  const b = document.createElement("button"); b.className = "pin"; b.innerHTML = lock; b.setAttribute("aria-label", `Hold ${label}`); b.title = "Held, or free to change";
+  b.onclick = () => { S.held[k] ^= 1; send({ set: [k, S.p[k]], held: S.held }); save(); paint(); };
+  show.push(() => b.setAttribute("aria-pressed", !!S.held[k])); return b;
+}
+function slider(into, name, label, says, colour, words) {
+  const k = P[name], row = document.createElement("div"), i = document.createElement("input"), l = document.createElement("label"), o = document.createElement("output");
+  row.className = k < PLACES ? "row" : "row wide"; i.type = "range"; i.min = 0; i.max = 1; i.step = .01; i.id = "k-" + name; l.htmlFor = i.id; l.textContent = label; row.title = says; if (colour) i.style.setProperty("--c", colour);
+  i.oninput = () => put(k, +i.value); i.onpointerdown = () => { dragging = k; }; i.onpointerup = i.onpointercancel = i.onblur = () => { dragging = -1; };
+  row.append(l, i, o); if (k < PLACES) row.append(pin(k, label.toLowerCase()));
+  show.push(() => { i.value = S.p[k]; i.style.setProperty("--v", S.p[k]); o.textContent = words ? words(S.p[k]) : Math.round(100 * S.p[k]); }); $(into).append(row);
+}
+[["wave", "Slowness", "How slowly it moves between calm and tense"], ["restless", "Restlessness", "How soon it gets bored; at 0 it stays"], ["adventure", "Wildness", "How far it leaps and how unlikely its choices are"]].forEach(a => slider("wishes", ...a));
+slider("spec", "spectral", "Spectral tuning", "Moves the pads' overtones onto the steps of the scale");
+slider("spec", "virtual", "Virtual pitch", "The classic one: draws the notes onto the harmonics of the chord's root"); slider("spec", "overtone", "Overtone virtual pitch", "Keeps the notes in the scale and draws their overtones onto the root's harmonics; at the electronic side");
+const secs = s => s < 90 ? Math.round(s) + " s" : (s / 60).toFixed(s < 600 ? 1 : 0) + " min";
+slider("chordTime", "chordTime", "Chord length", "How long each chord lasts", null, v => secs(4 * 16 ** v));
+slider("arcLength", "arcTime", "Whole round", "From the contrabass to everything and back", null, v => secs(60 * 15 ** v));
+[["density", "Density", "How many pads at once"], ["pace", "Pace", "How often the notes change"], ["register", "Register", "Low to high"], ["hollow", "Hollow", "Without the even overtones"], ["vowel", "Vowel", "Where the overtones swell"], ["shimmer", "Shimmer", "The overtones' own slow life"], ["width", "Beating", "How far apart the paired voices are"], ["breath", "Breath", "Air in the pads"],
+ ["flute", "Flute", "How often the flute plays", "var(--flute)"], ["bass", "Contrabass", "How often the bowed contrabass plays", "var(--bass)"], ["vibrato", "Vibrato", "The flute's and the contrabass's"], ["bridge", "Near the bridge", "How often the contrabass is bowed by the bridge, for its overtones", "var(--bass)"], ["electric", "Electronic", "From an orchestra to synthesizers"], ["grains", "Grains", "Small pieces of what was just played, tuned to the chord"], ["grainSize", "Grain length", "From dust to long strokes"], ["scatter", "Grain scatter", "How far they spread, in pitch and in the room"], ["space", "Space", "The length of the room's echo"], ["volume", "Volume", "The level"]].forEach(a => slider("sound", ...a));
+slider("brightness", "bright", "Clean to brighter", "Brighter: bowed near the bridge, struck with harder mallets, blown harder");
+{ const box = $("plane"), dot = box.querySelector("i"), X = P.electric, Y = P.grains; let down = false;
+  const move = e => { const b = box.getBoundingClientRect(), at = (v, lo, n) => Math.round(100 * Math.min(1, Math.max(0, (v - lo - 24) / (n - 48)))) / 100; put(X, at(e.clientX, b.left, b.width)); put(Y, at(e.clientY, b.top, b.height)); };
+  box.onpointerdown = e => { down = true; box.setPointerCapture(e.pointerId); move(e); }; box.onpointermove = e => { if (down) move(e); }; box.onpointerup = box.onpointercancel = () => { down = false; };
+  box.onkeydown = e => { const [k, d] = { ArrowLeft: [X, -.05], ArrowRight: [X, .05], ArrowUp: [Y, -.05], ArrowDown: [Y, .05] }[e.key] || []; if (d) { e.preventDefault(); put(k, Math.min(1, Math.max(0, S.p[k] + d))); } };
+  show.push(() => { dot.style.setProperty("--x", S.p[X]); dot.style.setProperty("--y", S.p[Y]); });
+  const b = document.createElement("button"); b.className = "pin"; b.innerHTML = lock; b.setAttribute("aria-label", "Hold the colour"); b.title = "Held, or free to change";
+  b.onclick = () => { const on = S.held[X] && S.held[Y] ? 0 : 1; S.held[X] = S.held[Y] = on; send({ held: S.held }); save(); paint(); }; show.push(() => b.setAttribute("aria-pressed", !!(S.held[X] && S.held[Y]))); $("pinColour").append(b); }
+// who plays: a switch each; the singers only when chosen
+const PLAYERS = ["Strings", "French horn", "Bassoon", "Clarinet", "Oboe", "Alto sax", "Flutes", "Reed organ", "Choir", "Trumpet", "Tuba", "Trombone", "Vibraphone", "Marimba", "Xylophone", "Glockenspiel", "Celesta", "Harp", "Kalimba", "Tubular bells", "Castanets", "Woodblock"], MORE = ["Pizzicato strings", "Music box", "Cello", "Piccolo", "Alto flute", "Bass flute", "Timpani", "Cymbals", "String melody"], VOWELS = ["Aah", "Eeh", "Uuh", "Ooh", "Iih", "Yyh"], heardAt = Array(37).fill(-1e9);
+function plays() { return [...PLAYERS.map(n => S.off.includes(n) ? 0 : 1), ...VOWELS.map(n => S.sing.includes(n) ? 1 : 0), ...MORE.map(n => S.off.includes(n) ? 0 : 1)]; }
+const flip = (list, n) => list.includes(n) ? list.filter(x => x !== n) : [...list, n];
+function switches(into, names, on, turn) { $(into).replaceChildren(...names.map(n => { const b = document.createElement("button"); b.className = "key"; b.textContent = n; b.onclick = () => { turn(n); send({ players: plays() }); save(); paint(); }; show.push(() => b.setAttribute("aria-pressed", on(n))); return b; })); }
+switches("players", [...PLAYERS, ...MORE], n => !S.off.includes(n), n => { S.off = flip(S.off, n); });
+switches("singers", VOWELS, n => S.sing.includes(n), n => { S.sing = flip(S.sing, n); if (S.sing.includes(n) && S.p[P.electric] > .5) say("The singers are at the orchestral side."); });
+show.push(() => { const t = performance.now(), names = [...PLAYERS, ...VOWELS, ...MORE]; $("who").textContent = playing ? names.filter((_, i) => t - heardAt[i] < 2500).join(", ") : ""; });
+$("pinTune").append(pin(0, "the steps to the octave")); $("pinChords").append(pin(P.progress, "the progression"));
+// the bloom: one wide slider under the spiral
+{ const i = document.createElement("input"), k = P.bloom; i.type = "range"; i.min = 0; i.max = 1; i.step = .01; i.id = "k-bloom"; i.setAttribute("aria-label", "From the soloist alone to everything"); i.style.setProperty("--c", "var(--hot)");
+  i.oninput = () => { if (S.arc) { S.arc = false; say("The rise and fall is in your hand now."); } send({ arc: false }); put(k, +i.value); }; i.onpointerdown = () => { dragging = k; }; i.onpointerup = i.onpointercancel = i.onblur = () => { dragging = -1; };
+  show.push(() => { i.value = S.p[k]; i.style.setProperty("--v", S.p[k]); $("arc").checked = S.arc; $("arcLength").hidden = !S.arc; $("auto").checked = S.auto; $("every").hidden = !S.auto; }); $("bloom").append(i); }
+const SOLOISTS = ["Contrabass", "Cello", "Bass flute", "Sweeping synth", "Basso profundo"];
+$("soloists").replaceChildren(...SOLOISTS.map((n, i) => { const b = document.createElement("button"); b.className = "key"; b.textContent = n; if (i === 4) b.title = "Sings the vowels chosen under Singers; Aah and Ooh if none is"; b.onclick = () => { S.solo = i; send({ solo: i }); save(); paint(); }; show.push(() => b.setAttribute("aria-pressed", S.solo === i)); return b; }));
+$("down").onclick = () => { leave(); if (!playing) toggle(); send({ stage: [3, 14] }); say(`To the ${SOLOISTS[S.solo].toLowerCase()} alone.`); };
+$("up").onclick = () => { leave(); if (!playing) toggle(); send({ stage: [1, 14] }); say("Growing."); };
+$("arc").onchange = () => { leave(); S.arc = $("arc").checked; send({ arc: S.arc }); save(); paint(); };
+{ const row = document.createElement("div"), l = document.createElement("label"), i = document.createElement("input"), o = document.createElement("output"); row.className = "row wide"; i.type = "range"; i.id = "k-every"; i.min = 10; i.max = 120; i.step = 5; l.htmlFor = i.id; l.textContent = "Every";
+  i.oninput = () => { S.every = +i.value; save(); paint(); }; show.push(() => { i.value = S.every; i.style.setProperty("--v", (S.every - 10) / 110); o.textContent = secs(S.every); }); row.append(l, i, o); $("every").append(row); }
+
+slider("weather", "rain", "Rain", "Drops on glass bowls tuned to the chord"); slider("weather", "sea", "Seashore", "Waves coming in");
+// ---- Presets
+const all = () => ({ ...SOUNDS, ...S.own });
+function glide(values, time) {  // (to these knobs, by name; before the engine runs, at once)
+  const go = S.p.slice(), mask = Array(NAMES.length).fill(0);
+  for (const n in values) { const k = P[n]; go[k] = values[n]; mask[k] = 1; if (!node) S.p[k] = values[n]; }
+  send({ go, mask, secs: time, held: S.held });
+}
+let soundAt = 0, used = [];
+function takeSound(name, time = 5) {
+  const t = all()[name]; if (!t) return;
+  leave();
+  S.sound = name; used.push(name); soundAt = view ? view[0] : 0;
+  glide(Object.fromEntries(TIMBRE.map((n, i) => [n, t[i]]).filter(([n, v]) => v !== undefined && !S.held[P[n]])), time); save(); drawSounds(); paint();
+}
+function autoSound(now) {  // (by the engine's own clock: a page in the background is not to stand still)
+  if (!S.auto || !playing) { soundAt = now; return; }
+  if (now - soundAt < S.every) return;
+  let left = Object.keys(all()).filter(n => !used.includes(n) && n !== S.sound); if (!left.length) { used = []; left = Object.keys(all()).filter(n => n !== S.sound); }
+  takeSound(left[Math.floor(Math.random() * left.length)], Math.min(10, .4 * S.every));
+}
+function takeJourney(name) {
+  leave();
+  const { bloom, sound, auto, ...rest } = { follow: 0, virtual: 0, overtone: 0, ...JOURNEYS[name] };
+  S.held.fill(0); S.journey = name; S.auto = !!auto; S.arc = bloom === "arc"; used = [];
+  if (!node) S.p[P.bloom] = S.arc ? 0 : bloom;
+  glide(S.arc ? rest : { ...rest, bloom }, 8); send({ arc: S.arc }); if (S.arc && node && S.p[P.bloom] > .05) send({ stage: [3, 12] });
+  const t = all()[sound]; S.sound = sound; used = [sound]; soundAt = view ? view[0] : 0;
+  const both = { ...rest, ...(S.arc ? {} : { bloom }), ...Object.fromEntries(TIMBRE.map((n, i) => [n, t[i]])) }; glide(both, 8);
+  if (name.startsWith("Contrabass")) { S.solo = 0; send({ solo: 0 }); }
+  save(); drawSounds(); paint();
+}
+const chip = (n, on) => { const b = document.createElement("button"); b.className = "key"; b.textContent = n; b.setAttribute("aria-pressed", on); return b; };
+function drawSounds() {
+  $("journeys").replaceChildren(...Object.keys(JOURNEYS).map(n => { const b = chip(n, n === S.journey); b.onclick = () => { takeJourney(n); if (!playing) toggle(); say(n + "."); }; return b; }));
+  $("sounds").replaceChildren(...Object.keys(all()).map(n => { const b = chip(n, n === S.sound); b.onclick = () => { takeSound(n); say(n + "."); };
+    if (!Object.hasOwn(S.own, n)) return b; const w = document.createElement("span"), x = chip("\u00d7", false); w.className = "own"; x.removeAttribute("aria-pressed"); x.setAttribute("aria-label", "Delete " + n); x.onclick = () => { const t = S.own[n]; delete S.own[n]; save(); drawSounds(); say(`${n} is deleted.`); }; w.append(b, x); return w; }));
+}
+$("auto").onchange = () => { S.auto = $("auto").checked; save(); paint(); };
+$("keepForm").onsubmit = e => { e.preventDefault(); const n = $("name").value.trim(); if (!n) return say("Give the sound a name first."); if (Object.hasOwn(SOUNDS, n)) return say("That name is taken by a sound that came with it."); S.own[n] = TIMBRE.map(t => +S.p[P[t]].toFixed(3)); S.sound = n; $("name").value = ""; save(); drawSounds(); say(`${n} is saved in this browser.`); };
+$("progressions").replaceChildren(...PROGRESSIONS.map(([n], i) => { const b = chip(n, false); if (i === 9) b.title = "Each root is a pitch the ear makes up for the notes sounding now"; b.onclick = () => put(P.progress, i); show.push(() => b.setAttribute("aria-pressed", Math.round(S.p[P.progress]) === i)); return b; }));
+let chordsOf = -1;
+show.push(() => { const i = Math.round(S.p[P.progress]); if (i !== chordsOf) { chordsOf = i; $("chords").replaceChildren(...PROGRESSIONS[i].slice(1).map(t => { const s = document.createElement("span"); s.textContent = t; return s; })); $("chords").hidden = !i; $("chordTime").hidden = !i; }
+  const at = view ? view[10] : -1, cells = [...$("chords").children], from = cells.length > 4 ? Math.max(0, at) & ~3 : 0;  // (a long form: the four around the chord now)
+  if (i === 9 && at >= 0) { const root = view.slice(109, 109 + view[108]).find(h => h < 0); if (root && cells[at]) cells[at].textContent = Math.round(-root) + " Hz"; }
+  cells.forEach((c, k) => { c.classList.toggle("now", playing && k === at); c.hidden = k < from || k >= from + 4; });
+  const now = $("sounds").querySelector("[aria-pressed=true]"); if (now) now.style.setProperty("--w", S.auto && view && playing ? Math.min(100, 100 * (view[0] - soundAt) / S.every) + "%" : "0%"); });
+const PRE = ["8.19", "13.51", "5.51", "7", "10.63", "12", "15.39", "17.7", "21.6"];
+$("presets").innerHTML = PRE.map(n => `<button class="key" data-n="${n}">${n}</button>`).join("");
+$("presets").onclick = e => { const n = e.target.dataset?.n; if (n) put(0, +n); };
+$("steps").onchange = () => { const n = +$("steps").value; if (n >= 5 && n <= 31) { put(0, Math.round(100 * n) / 100); say(`${n} steps to the octave, from the next note on.`); } else { say("Between 5 and 31 steps."); paint(); } };
+$("follow").onclick = () => { const on = S.p[P.follow] < .5; put(P.follow, on ? 1 : 0); say(on ? "The steps shift to where the instruments playing now are the most consonant." : "The steps stay where you put them."); };
+const pair = (a, b) => { $(a).oninput = () => { const v = +$(a).value, k = P[a], o = P[b]; if (a === "calm" ? v > S.p[o] : v < S.p[o]) put(o, v); put(k, v); }; };
+pair("calm", "tense"); pair("tense", "calm");
+show.push(() => { const a = S.p[P.calm], b = S.p[P.tense]; $("calm").value = a; $("tense").value = b; $("calm").style.zIndex = a > .5 ? 2 : 1; $("tense").style.zIndex = a > .5 ? 1 : 2; $("span").style.setProperty("--a", a); $("span").style.setProperty("--b", b); });
+show.push(() => {
+  if (document.activeElement !== $("steps")) $("steps").value = (+S.p[0]).toFixed(2);
+  const on = S.p[P.follow] > .5, n = on && view && playing ? view[4] : S.p[0]; $("follow").setAttribute("aria-pressed", on);
+  $("cents").textContent = `${on && Math.abs(n - S.p[0]) > .005 ? `now ${n.toFixed(2)}: ` : ""}${(1200 / n).toFixed(1)} cents a step`;
+  for (const b of $("presets").children) b.setAttribute("aria-pressed", Math.abs(b.dataset.n - S.p[0]) < .005);
+});
+const paint = () => show.forEach(f => f());
+$("free").onclick = () => { S.held.fill(0); send({ all: S.p, held: S.held }); save(); paint(); say("All free: it goes where it likes."); };
+$("go").onclick = () => { leave(); if (!playing) toggle(); send({ push: 1 }); };
+function drawPlay() { $("play").textContent = playing ? "Pause" : "Play"; $("play").className = playing ? "on" : ""; }
+function toggle() { playing = !playing; if (!playing) ending = false; start(); send({ play: playing }); drawPlay(); if (playing) say("Listening for what fits."); }
+$("play").onclick = toggle;
+// ---- A composition: its length and the time of its culmination; the engine plans the way there and back
+let composing = false, ending = false;
+const time = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+const seconds = t => { const m = /^\s*(\d+)(?:[:.](\d{1,2}))?\s*$/.exec(t); return m ? 60 * +m[1] + (m[2] ? +m[2] : 0) : NaN; };
+function leave() { if (!composing) return; composing = false; send({ compose: [0, 0] }); drawCompose(); }
+function drawCompose() { $("compose").textContent = composing ? "Leave it" : "Compose"; $("compose").setAttribute("aria-pressed", composing); $("length").value = time(S.length); $("peak").value = time(S.peak); drawPlan(); }
+$("composition").onsubmit = e => {
+  e.preventDefault(); if (composing) { leave(); return say("The composition is left; it goes on by itself."); }
+  const length = seconds($("length").value), peak = seconds($("peak").value);
+  if (!(length >= 60 && length <= 10800)) return say("A composition is from 1:00 to 180:00 long.");
+  if (!(peak >= .1 * length && peak <= .95 * length)) return say(`Its culmination can be from ${time(Math.ceil(.1 * length))} to ${time(Math.floor(.95 * length))}.`);
+  S.length = length; S.peak = peak; S.arc = false; S.journey = ""; S.held.fill(0); send({ held: S.held, arc: false });
+  ending = false; if (!playing) toggle(); send({ compose: [length, peak] }); composing = true; save(); drawSounds(); drawCompose(); paint(); say(`A composition of ${time(length)}, its culmination at ${time(peak)}.`);
+};
+function composed(u) {  // (where it is: 0 .. 1; 2: it has ended)
+  if (composing && u === 2) { composing = false; drawCompose(); ending = true; say("The composition has ended."); }
+  if (ending && u === 3) { ending = false; if (tape) finish(); if (playing && !composing) toggle(); }
+  const dot = $("plan").querySelector("line"); if (dot) { const x = 960 * Math.max(0, Math.min(1, u)); dot.setAttribute("x1", x); dot.setAttribute("x2", x); dot.style.display = composing ? "" : "none"; $("lanes").style.setProperty("--u", x / 960); }
+}
+function drawPlan() {
+  const p = composing && S.plan; $("plan").toggleAttribute("hidden", !p); if (!p) { $("joints").replaceChildren(); $("lanes").replaceChildren(); $("turns").textContent = ""; return; }
+  const y = v => (142 - 130 * v).toFixed(1), line = p.slice(1, 321).map((v, i) => `${(960 * i / 319).toFixed(1)},${y(v)}`), n = p[801];
+  $("plan").innerHTML = `<polygon points="0,150 ${line.join(" ")} 960,150" fill="var(--deep)"/><polyline points="${line.join(" ")}" fill="none" stroke="var(--hot)" stroke-width="2" vector-effect="non-scaling-stroke"/><line y1="0" y2="150" stroke="var(--ink)" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  $("lanes").innerHTML = ["Tension", "Brightness", "Electronic", "Grains", "Motion"].map((name, j) => `<div><span>${name}</span><svg viewBox="0 0 950 100" preserveAspectRatio="none"><polygon points="0,100 ${p.slice(321 + 96 * j, 417 + 96 * j).map((v, i) => `${10 * i},${(96 - 92 * v).toFixed(1)}`).join(" ")} 950,100" fill="var(--pad)" opacity=".55"/></svg></div>`).join("");
+  const turns = ["the Neapolitan sixth", "the deceptive cadence", "the borrowed flat sixth", "the diminished seventh"], home = 960 * p[826] / p[0];
+  $("plan").innerHTML += `<line x1="${home}" x2="${home}" y1="0" y2="150" stroke="var(--ink)" stroke-dasharray="3 5" opacity=".6" vector-effect="non-scaling-stroke"/>`;
+  $("turns").textContent = `Culmination on ${turns[p[827]]}. Landing at ${time(p[826])} after ${turns[p[828]]}.${p[0] > S.length + 1 ? ` It takes ${time(p[0])}, for the last chord to ring.` : ""}`;
+  let free = -1; const wide = $("plan").clientWidth || 500;
+  $("joints").replaceChildren(...Array.from({ length: n }, (_, i) => [p[802 + 2 * i], p[803 + 2 * i]]).filter(([u]) => { const ok = u * wide >= free && u * wide < wide - 40; if (ok) free = u * wide + 48; return ok; }).map(([u, steps]) => { const s = document.createElement("span"); s.style.left = 100 * u + "%"; s.textContent = steps.toFixed(2); return s; }));
+}
+addEventListener("keydown", e => { if (e.key === " " && !/INPUT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); toggle(); } });
+let saving; function save() { clearTimeout(saving); saving = setTimeout(() => { try { localStorage.setItem("pajupilli-ambient-2", JSON.stringify(S)); } catch {} }, 400); }
+
+// ---- Recording what is played: at most 10 minutes
+let tape = null, saver = null;
+const hosted = !!window.claude?.use;
+// A file in a zip, stored as it is: claude.ai's downloads take no .wav, but take a .zip.
+async function zipped(name, blob) {
+  const data = new Uint8Array(await blob.arrayBuffer()), n = new TextEncoder().encode(name), table = new Uint32Array(256), d = new Date();
+  for (let i = 0; i < 256; ++i) { let c = i; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[i] = c; }
+  let crc = 0xffffffff; for (let i = 0; i < data.length; ++i) crc = table[(crc ^ data[i]) & 255] ^ (crc >>> 8);
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, date = (d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate();
+  const head = (size, fields) => { const v = new DataView(new ArrayBuffer(size)); let at = 0; for (const [bytes, x] of fields) { bytes === 4 ? v.setUint32(at, x, true) : v.setUint16(at, x, true); at += bytes; } return v.buffer; };
+  const same = [[2, 20], [2, 0], [2, 0], [2, time], [2, date], [4, crc], [4, data.length], [4, data.length], [2, n.length], [2, 0]];
+  const local = head(30, [[4, 0x04034b50], ...same]), central = head(46, [[4, 0x02014b50], [2, 20], ...same, [2, 0], [2, 0], [2, 0], [4, 0], [4, 0]]);
+  const end = head(22, [[4, 0x06054b50], [2, 0], [2, 0], [2, 1], [2, 1], [4, 46 + n.length], [4, 30 + n.length + data.length], [2, 0]]);
+  return new Blob([local, n, data, central, n, end], { type: "application/zip" });
+}
+if (hosted) { $("record").hidden = true; window.claude.use("downloads").then(d => { if (d) { saver = d; $("record").hidden = false; } }).catch(() => {}); }
+const length = () => tape.length * 8192 / FS, clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function keep(t) { if (!tape) return; tape.push(t); $("record").textContent = `Stop and save, ${clock(length())}`; if (length() > 600) finish(); }
+async function finish() {
+  const parts = tape; tape = null; send({ record: false }); $("record").setAttribute("aria-pressed", false); $("record").textContent = "Record"; if (!parts.length) return say("Nothing was recorded.");
+  const n = parts.length * 32768, v = new DataView(new ArrayBuffer(44)), tag = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  tag(0, "RIFF"); v.setUint32(4, 36 + n, true); tag(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, FS, true); v.setUint32(28, 4 * FS, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, n, true);
+  const data = new Blob([v.buffer, ...parts], { type: "audio/wav" }), filename = "pajupilli-ambient.wav";
+  try {
+    if (hosted) await saver.save({ filename: filename.replace(/wav$/, "zip"), data: await zipped(filename, data) }); else { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    say(`${filename} is ready (${(data.size / 1e6).toFixed(0)} MB${hosted ? ", inside a zip file" : ""}).`);
+  } catch (err) { say("The recording was not saved: " + (err.message || err)); }
+}
+$("record").onclick = () => { if (tape) return finish(); if (!playing) toggle(); tape = []; send({ record: true }); $("record").setAttribute("aria-pressed", true); $("record").textContent = "Stop and save"; };
+
+// ---- The spiral: the angle is the place in the octave, each turn outwards an octave higher
+const cv = $("spiral"), g = cv.getContext("2d"), LOW = 32.7, TURNS = 6.2, css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const COLOURS = ["--pad", "--flute", "--bass"].map(css), INK = css("--ink"), LINE = css("--line"), HOT = [255, 115, 80], COOL = [242, 195, 164];
+const glow = COLOURS.map(c => { const s = document.createElement("canvas"); s.width = s.height = 128; const x = s.getContext("2d"), r = x.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, c); r.addColorStop(.16, c + "cc"); r.addColorStop(.4, c + "38"); r.addColorStop(1, c + "00"); x.fillStyle = r; x.fillRect(0, 0, 128, 128); return s; });
+let scales = [], spots = [], ghosts = [], place = Array(VOICES + 1).fill(-9), mood = .2, embers = [], ids = new Map(), levels = Array(VOICES + 1).fill(0), last = 0, painted = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.1, (t - last) / 1000); last = t;
+  const box = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(box.width * dpr), H = Math.round(box.height * dpr);
+  if (cv.width !== W || cv.height !== H) cv.width = W, cv.height = H;
+  if (!W) return;
+  const R = Math.min(W, H) / 2 * .97, inner = .2, at = o => { const a = 2 * Math.PI * o - Math.PI / 2, r = R * (inner + (1 - inner) * o / TURNS); return [W / 2 + r * Math.cos(a), H / 2 + r * Math.sin(a), r]; };
+  const steps = view ? view[4] : S.p[0], anchor = Math.log2((view ? view[7] : 110) / LOW), come = 1 - Math.exp(-dt / .9), go = Math.exp(-dt / .9);
+  // nothing turns when the octave is divided anew: the old points fade where they are, the new ones come up
+  const top = scales[scales.length - 1];
+  if (!top || (Math.abs(top.steps - steps) > .004 || Math.abs((top.anchor - anchor) * steps - Math.round((top.anchor - anchor) * steps)) > .05) && (scales.length < 2 || top.a > .5)) scales.push({ steps, anchor, a: 0 });
+  scales.forEach((s, i) => { s.a = i === scales.length - 1 ? s.a + (1 - s.a) * come : s.a * go; }); scales = scales.filter((s, i) => i === scales.length - 1 || s.a > .01);
+  mood += ((view ? view[2] : .2) - mood) * (1 - Math.exp(-dt / 1.2));
+  g.clearRect(0, 0, W, H);
+  g.beginPath(); for (let o = 0; o <= TURNS; o += .015) { const [x, y] = at(o); o ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.strokeStyle = LINE; g.globalAlpha = .45; g.lineWidth = dpr; g.stroke();
+  g.fillStyle = COOL_CSS;
+  for (const s of scales) { g.globalAlpha = .6 * s.a; for (let i = Math.ceil(-s.anchor * s.steps); s.anchor + i / s.steps <= TURNS; ++i) { const [x, y] = at(s.anchor + i / s.steps); g.beginPath(); g.arc(x, y, 1.9 * dpr, 0, 7); g.fill(); } }
+  // the chord's notes, its root in red
+  for (const s of spots) s.on = false;
+  if (view && playing) for (let i = 0; i < view[108]; ++i) { const h = view[109 + i], o = Math.log2(Math.abs(h) / LOW); if (o > TURNS) continue; const s = spots.find(s => s.root === h < 0 && Math.abs(s.o - o) < .002); if (s) s.on = true; else spots.push({ o, root: h < 0, a: 0, on: true }); }
+  for (const s of spots) { s.a = s.on ? s.a + (1 - s.a) * come : s.a * go; const [x, y] = at(s.o); g.globalAlpha = .9 * s.a; g.fillStyle = s.root ? HOT_CSS : INK; g.beginPath(); g.arc(x, y, (s.root ? 4 : 3) * dpr, 0, 7); g.fill(); }
+  spots = spots.filter(s => s.on || s.a > .01);
+  g.globalAlpha = 1;
+  const now = [];
+  if (view) for (let i = 0; i <= VOICES; ++i) {
+    const at0 = i < VOICES ? HEAD + PER * i : 160, v = view.subarray(at0, at0 + PER);  // (the last: the cello)
+    if (v[2] > 0) { const o = Math.log2(v[2] / LOW); if (Math.abs(o - place[i]) > .015) { if (levels[i] > .02) ghosts.push({ o: place[i], a: levels[i], kind: v[1] }); levels[i] = 0; } place[i] = o; }  // (another note: the last one fades where it was)
+    levels[i] += (v[3] - levels[i]) * (1 - Math.exp(-dt / .12));
+    if (v[2] <= 0 || levels[i] < .004) continue;
+    const o = Math.log2(v[2] / LOW), p = at(o); now.push({ p, a: levels[i], kind: v[1], on: v[5] });
+    if (v[5] && !(Math.abs(Math.log2(ids.get(i) / v[2])) < .015)) { ids.set(i, v[2]); embers.push({ o, kind: v[1], t }); if (embers.length > 160) embers.shift(); }
+  }
+  ghosts = ghosts.filter(n => (n.a *= Math.exp(-dt / .5)) > .004); for (const n of ghosts) now.push({ p: at(n.o), a: n.a, kind: n.kind });
+  embers = embers.filter(e => t - e.t < 9e4);
+  for (const e of embers) { const [x, y] = at(e.o); g.globalAlpha = .32 * (1 - (t - e.t) / 9e4); g.strokeStyle = COLOURS[e.kind]; g.lineWidth = dpr; g.beginPath(); g.arc(x, y, 6 * dpr, 0, 7); g.stroke(); }
+  // the chord: every two notes joined, from pale and calm to hot and tense
+  g.strokeStyle = `rgb(${COOL.map((c, i) => Math.round(c + (HOT[i] - c) * mood)).join()})`; g.lineWidth = (1 + mood) * dpr;
+  for (let i = 0; i < now.length; ++i) for (let j = 0; j < i; ++j) { g.globalAlpha = .42 * Math.min(now[i].a, now[j].a); g.beginPath(); g.moveTo(now[i].p[0], now[i].p[1]); g.lineTo(now[j].p[0], now[j].p[1]); g.stroke(); }
+  for (const n of now) { const r = R * .13 * Math.sqrt(n.a); g.globalAlpha = Math.min(1, .25 + n.a); g.drawImage(glow[n.kind], n.p[0] - r, n.p[1] - r, 2 * r, 2 * r); }
+  g.globalAlpha = 1;
+  if (t - painted > 200) { painted = t; if (view) { paint(); drawRoad(); $("tension").hidden = !playing; $("tension").style.setProperty("--t", mood); if (playing && t - viewAt < 500 && view[6] >= 1 && $("status").textContent.startsWith("Bored")) say("Somewhere new."); } }
+}
+const COOL_CSS = css("--dim"), HOT_CSS = css("--hot");
+function drawRoad() {
+  const seen = road.slice(-7);
+  $("road").innerHTML = seen.map((r, i) => { const now = i === seen.length - 1; return `<div style="--w:${now ? Math.round(100 * view[1]) : 100}%"><i></i>${r.steps}${now ? " steps" : ""}${now ? (view[6] < 1 ? ", travelling" : view[1] > .8 ? ", getting bored" : "") : ""}</div>`; }).join("");
+}
+function boot(kept) {
+  let s = kept?.S; if (!s) try { s = JSON.parse(localStorage.getItem("pajupilli-ambient-2")); } catch {}
+// (kept before there were the electronic knob, and the rain and the sea)
+  if (s?.p?.length === 29 && s.held?.length === 21) s = { ...s, p: [...s.p.slice(0, 21), .4, ...s.p.slice(21)], held: [...s.held, 0] };
+  if (s?.p?.length === 30 && s.held?.length === 22) s = { ...s, p: [...s.p.slice(0, 22), 0, 0, ...s.p.slice(22)], held: [...s.held, 0, 0] };
+  if (s?.p?.length === 32 && s.held?.length === 24) s = { ...s, p: [...s.p, 0] };  // (and before the steps could follow the players, and the virtual pitch tunings)
+  if (s?.p?.length === 33 && s.held?.length === 24) s = { ...s, p: [...s.p, 0, 0] };
+  if (s?.p?.length === NAMES.length && s.p.every(Number.isFinite) && s.held?.length === PLACES) S = { ...S, ...s };
+  else {
+    try {  // (what the page's first version kept, 20 knobs: kept on as a sound of one's own)
+      const o = JSON.parse(localStorage.getItem("pajupilli-ambient"))?.p; if (o?.length === 20 && o.every(Number.isFinite)) S.own["My earlier sound"] = [...o.slice(1, 10), ...o.slice(11, 14), 0, .5, .4];
+    } catch {}
+    takeJourney("Solo to wild and back");
+  }
+  if (S.arc) S.p[P.bloom] = 0;
+  S.plan = null; drawSounds(); drawCompose();
+  paint(); drawPlay(); requestAnimationFrame(frame);
+}
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({ S }));
+hot?.ready ? hot.ready(boot) : boot(hot?.data ?? {});
+}
+</script>
+</body>
+</html>
