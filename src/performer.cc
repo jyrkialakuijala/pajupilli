@@ -168,11 +168,9 @@ double Performer::glideCover(int note, double dyn) const {
 
 double Performer::coverAt(int note, double dyn) const {
   // (A brass note's lips where the calibration centred them in tune, tenth by tenth of the
-  // dynamics, between them log-linear, beyond the last reached that one's: the brass section's
-  // players, lipCurve_, since 2026-12-05; the soloists: PJ_BRASS_LIPCURVE=1, a trial of 2026-12-03 (off: the line from mezzo-forte to the loudest). On, the trumpet, trombone and
-  // tuba keep within +-2 c from v40 to v110 where the line went +5..+13, but the horn's held F#4
-  // and A4 at 0.9 waver 21-29 c, the trombone's repeats spread 1.3 dB, the pop section's balance
-  // falls to +3.2 dB: not yet. Those three were not written down for the line: measure both before deciding. A note
+  // dynamics, between them log-linear, beyond the last reached that one's: the solo trumpet's,
+  // horn's, trombone's and tuba's with their ff form (PJ_FF), the muted trumpet's (PJ_LIPCURVE_MUTED) and the section's
+  // seats' (PJ_LIPCURVE_SECTION): lipCurve_. PJ_BRASS_LIPCURVE 1 or 0: every player's, or none's. A note
   // whose calibration has no middle point plays the line, on or off.)
   static const double kCurve = knob("PJ_BRASS_LIPCURVE", -1);  // (1 or 0: the curve or the line for every player; unset: the player's own, lipCurve_)
   static_assert(Calibration::kCurve == 11, "the lip curve's middle point, index 5, dynamics 0.5, is the anchor below");

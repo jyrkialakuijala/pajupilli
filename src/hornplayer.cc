@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -205,7 +206,7 @@ void HornPlayer::noteOn(int midi, int velocity) {
   // never calibrated and lands some notes on a flat branch of their slot (the horn's G3 -43 c, the
   // trombone's G#3 -47 c) or none (the horn's F#2, A2). 2: the breath attack kept, with a quicker
   // rise and the full push.)
-  // (PJ_HORN_BREATHFIX: the horn's alone, which keeps the breath start; -1: the above; 1 by default since 2026-12-04, heard and approved. 2 (2026-12-04):
+  // (PJ_HORN_BREATHFIX: the horn's alone, which kept the breath start until 2026-12-04; -1: the above; 1 by default since 2026-12-04, heard and approved. 2 (2026-12-04):
   // over F2..F5 at keys 20 and 32 its A2 at 30-34 speaks (-73 -> -47 dB), G3 lands +3 c (-36..-39), A4 -6 (-17), and
   // none worse; the soft start rises twice as quickly (to 6 dB of its level: median 0.32 -> 0.16 s). 1, the light "da"
   // the others play: the same held notes, and the short soft ones speak too (key 28, 0.5 s: as before A2 -72, C3 -70,
@@ -268,8 +269,25 @@ void HornPlayer::stopBlowing() {
 }
 
 void HornPlayer::applyNote(Attack a) {
-  // PJ_HOLES: any valve combination (experiments).
-  const char* ov = std::getenv("PJ_HOLES");
+  // PJ_HOLES: any valve combination (experiments), in Horn::setHoles' form, a tube at most 500 mm longer; another is refused.
+  static const std::string kHoles = [] {
+    const char* const e = std::getenv("PJ_HOLES");
+    std::string s = e ? e : "";
+    if (s.empty()) return s;
+    size_t i = (s[0] >= '1' && s[0] <= '7') || (s[0] >= 'A' && s[0] <= 'G') ? 1 : 0;
+    const size_t first = i;
+    while (i < s.size() && (s[i] == 'o' || s[i] == 'x')) ++i;
+    bool ok = i > 0 && i - first <= 4;
+    if (ok && i < s.size()) {
+      const char* end = nullptr;
+      double mm = 0;
+      ok = (s[i] == '+' || s[i] == '-') && parseDoubleC(s.c_str() + i, &end, &mm) && !*end && std::fabs(mm) <= 500;
+    }
+    if (ok) return s;
+    std::fprintf(stderr, "PJ_HOLES=%s is no brass fingering (a slide's 1..7 or A..G, up to four of o and x, then +MM or -MM to 500): not used\n", s.c_str());
+    return std::string();
+  }();
+  const char* const ov = kHoles.c_str();
   const bool glide = gliding();
   horn_.setGlide(takeHoleGlide());
   const bool rested = !blowing_;
@@ -431,13 +449,14 @@ void HornPlayer::applyNote(Attack a) {
   // the legato tongue dips the air while it travels (without it, a smear; a
   // glide keeps the smear: the glissando).
   if (a == kSlur && !glide && inst_.design->lip->slide && prevPartial_ == played(note_)->harmonic &&
-      prevSlideNote_ >= 0 && played(prevSlideNote_) && *played(note_)->holes != *played(prevSlideNote_)->holes) {
+      prevSlideNote_ >= 0 && prevSlideAt_ && *played(note_)->holes != prevSlideAt_) {  // (where the slide was: a glissando's other position is put back above)
     tongueClosed_ = kSlideTongue_;
     tongueRelease_ = 0.012;
     tongueFloor_ = 0.3;
     tongueClock_ = 0;
   }
   prevSlideNote_ = note_;
+  prevSlideAt_ = *played(note_)->holes;
   prevPartial_ = played(note_)->harmonic;
   if (a != kSlur) tongueFloor_ = 0;
   switch (a) {
@@ -833,11 +852,16 @@ void HornPlayer::render(float* out, int n) {
     // the trumpet's 2460 slurs of the grid with PJ_SLUR_LAND, 20 -> 3 land 15 c or more off the note tongued, 1 over 30 c
     // (G#5 -> G5, its G5 wavering +-25 c, never settled enough to be heard), none failing; PJ_BRASS_RESEAT=0: as before.)
     static const double kReseatTp = knob("PJ_BRASS_RESEAT", 0.15), kReseatOthers = knob("PJ_BRASS_RESEAT_OTHERS", 0);
-    const double kReseat = std::strcmp(inst_.family, "trumpet") == 0 && std::strcmp(inst_.name, "muted-trumpet") != 0
-                               ? kReseatTp
-                               : kReseatOthers;
+    // (The muted trumpet's own, PJ_BRASS_RESEAT_MUTED, 0.1 since 2026-12-25; 0: as before. Without it its soft slurs into
+    // the flat regime waited for the held note's steps below, 0.7 s after the landing: a second movement inside the note,
+    // heard. Of 248 slurs, G3..C6 at keys 30 and 60, 44 were over 20 c off 0.25-0.6 s into the note, now 0; its F#5 stays 17 c flat.)
+    static const double kReseatMuted = knob("PJ_BRASS_RESEAT_MUTED", 0.1);
+    const double kReseat = std::strcmp(inst_.name, "muted-trumpet") == 0 ? kReseatMuted
+                           : std::strcmp(inst_.family, "trumpet") == 0  ? kReseatTp
+                                                                        : kReseatOthers;
     static const double kReseatC = knob("PJ_BRASS_RESEAT_C", 20);
     static const double kReseatDur = knob("PJ_BRASS_RESEAT_MS", 40) * 1e-3;
+    if (!(kReseat > 0)) reseatArm_ = false;  // (no reseat to come: the held note's, below, need not wait for it)
     if (kReseat > 0 && reseatArm_ && note_ >= 0) {
       reseatClock_ += bdt;
       if (!(ear_ && earClock_ > 0.2)) {

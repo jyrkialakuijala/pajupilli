@@ -478,7 +478,7 @@ constexpr ValveDef kTubaValves[] = {
 // The lips: research/tuba.md 5 (w 16 mm in a 33 mm cup, H up to 2.5 mm);
 // the trumpet's and trombone's mass, Q, second mode. Mezzo-forte ~6 Pa/Hz x
 // 2 (the low notes a few hundred Pa) up to 8 kPa. Brassiness small (B ~0.36:
-// a cone), read after the valves.
+// a cone), read after the first three valves (the 4th is at 1380.5 mm).
 const LipParams kTubaLips = {9.0e-6, 3.6, 7.5, 0.016, 0.074, 3.2e-5, 12.0, 300, 8000, 0.88,
                              1.3, 3.0, 1.05, kTubaValves, 4, nullptr, 0, 0, 0.5, 1300,
                              0, 0, 1.2, 2.2};
@@ -608,7 +608,7 @@ double tubaFs(double def) {
   if (f >= 44000.0) chosen = 48000.0;
   else if (f >= 30000.0) chosen = 32000.0;
   else if (f >= 22000.0) chosen = 24000.0;
-  const bool exact = (f == 24000.0 || f == 32000.0 || f == 48000.0);
+  const bool exact = (f == def || f == 24000.0 || f == 32000.0 || f == 48000.0);
   if (!exact) {
     static std::mutex mu;
     static bool warned = false;

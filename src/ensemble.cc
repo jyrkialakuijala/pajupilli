@@ -763,6 +763,8 @@ void Ensemble::keyOn(int key, int velocity) {
     if (std::strcmp(f_[0].v->instrument().name, "synth-bass-2") == 0) own = false;
   }
   if (mono_ && h > 0 && !chord) own = false;
+  if (slurNext_ && h > 0) own = false;
+  slurNext_ = false;
   if (mixed_) {
     if (own && deal(key, velocity)) return;
     // A slur, or no free instrument reaches the note: the nearest instrument

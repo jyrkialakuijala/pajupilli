@@ -65,7 +65,7 @@ class SoundingSet {
   // rings: the note rings on after its key whatever its family (a koto's strings: nothing stops them).
   // cents: how the note is tuned against equal temperament, where its instrument is tuned and does not tune by ear
   // (BandNote::cents); kAsGrand: a piano's as the concert grand's, any other's 0.
-  // name, sounding: the instrument's, and its key, for how fast its note falls (src/decay_data.h, measured; none: its family's).
+  // name: the instrument's: with pitch, how fast its note falls (src/decay_data.h, measured; none: its family's rate).
   static constexpr double kAsGrand = 1e9;
   void on(int ch, int key, int pitch, int velocity, int fam, int ear = 0, bool rings = false, double cents = kAsGrand, const char* name = nullptr);
   void off(int ch, int key);

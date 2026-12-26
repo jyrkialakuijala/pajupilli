@@ -202,7 +202,7 @@ constexpr bool makeUpsPaired() {
   }
   return true;
 }
-static_assert(makeUpsPaired(), "gmlevels_data.h: kGmMakeUpNames entry missing a gmlevels_data.h row or a negative gmkeys_data.h curve");
+static_assert(makeUpsPaired(), "gmlevels_data.h: kGmMakeUpNames entry missing a gmlevels_data.h row or a negative gmkeys_data.h curve, or a level over 12 dB with a deep negative curve not in kGmMakeUpNames");
 constexpr bool levelsStand() {
   for (const GmLevel& l : kGmLevels) {
     int n = 0;
@@ -233,8 +233,7 @@ double levelTrimByName(const char* name) {
 // The instruments at a common loudness: each one's trim (tools/levels.py),
 // as a factor. PJ_NOLEVELS: none (the tool measures the untrimmed levels).
 // (Asked for every voice every block: the last answers kept, by the instrument's address, each
-// thread its own. A drum's trim holds its kit's gain, drumKitNow: one piece or one live kit a process, set before anything
-// sounds, so what is kept stays true.)
+// thread its own, until drumTrimEpoch moves: every change of the kit, whose gain a drum's trim holds, must move it.)
 double levelTrim(const Instrument& inst) {
   // (PJ_NOLEVELS as the others: 0, "off" or empty leaves the trims on, lens review Ted9e3ca4.)
   static const bool off = knob("PJ_NOLEVELS", 0) > 0;

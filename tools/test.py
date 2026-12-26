@@ -2822,6 +2822,41 @@ def bowed_body_modes():
           f'{ns[1]:.0f} ns/sample against {ns[0]:.0f} on the grid')
 
 
+def hit_decoration():
+    """A held orchestra hit's decoration (src/orchhit.cc hitTurn): a turn, slurred, on top of the landed chord, here the
+    first flute's (G3): the note above, the note, the note below, the note. None over a hit close after another, none
+    with PJ_HIT_TURN=0; and a hit let go in the middle of it falls silent."""
+    import numpy as np
+    from scipy.io import wavfile
+    def flute(seq, env=None):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'o.wav')
+            r = run(['-inst', 'orchestra-hit', '-room', 'dry', '-seq', seq, '-o', wav], env={'PJ_HIT_ONLY': 'flute', **(env or {})})
+            if r.returncode:
+                return 48000, np.zeros(1)
+            fs, x = wavfile.read(wav)
+        x = x.astype(float)
+        return fs, x.mean(1) if x.ndim > 1 else x
+    def shares(fs, x, t0, t1):  # the greatest level of the notes around G5 against the loudest of them at the time, dB
+        n, best = int(0.06 * fs), {}
+        for i in range(int(t0 * fs), min(int(t1 * fs), len(x) - n), int(0.015 * fs)):
+            A = np.abs(np.fft.rfft(x[i:i + n] * np.hanning(n), 1 << 16))
+            f = np.fft.rfftfreq(1 << 16, 1 / fs)
+            a = {k: A[np.abs(f - 440 * 2 ** ((79 + k - 69) / 12)) < 8].max() for k in (-1, 0, 2)}
+            for k in a:
+                best[k] = max(best.get(k, -200.0), 20 * np.log10((a[k] + 1e-20) / (max(a.values()) + 1e-20)))
+        return best
+    held = 'on 55 100 wait 1.3 off 55 wait 0.2'
+    on, off = shares(*flute(held), 0.25, 1.2), shares(*flute(held, {'PJ_HIT_TURN': '0'}), 0.25, 1.2)
+    said = lambda s: ' '.join(f'{k:+d}: {v:.1f} dB' for k, v in sorted(s.items()))
+    check('hit decoration: the flute turns through the note above and the note below', on.get(2, -200) > -1 and on.get(-1, -200) > -1, said(on))
+    check('hit decoration: none with PJ_HIT_TURN=0', off.get(2, 0) < -6 and off.get(-1, 0) < -6, said(off))
+    twice = shares(*flute('on 55 100 wait 0.3 off 55 wait 0.1 on 55 100 wait 1.3 off 55 wait 0.2'), 0.65, 1.6)
+    check('hit decoration: none over a hit close after another', twice.get(2, 0) < -6 and twice.get(-1, 0) < -6, said(twice))
+    fs, x = flute('on 55 100 wait 0.33 off 55 wait 1.5')
+    e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.1) * fs)] ** 2) + 1e-20) if len(x) > 1.8 * fs else 0.0
+    check('hit decoration: a hit let go in the middle of its turn falls silent', e(0.22) - e(1.5) > 40, f'{e(0.22) - e(1.5):.0f} dB down 1.2 s after')
+
 def string_ensembles():
     """The string sections (src/stringsect.cc: 24 bowed players) and the orchestra hit: -note and
     -seq play the section itself (they were a sitar before 2026-12-03, a placeholder's Voice), the
@@ -14223,7 +14258,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, hit_decoration, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

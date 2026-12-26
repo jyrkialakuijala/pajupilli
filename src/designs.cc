@@ -1976,6 +1976,8 @@ void checkDesignRanges() {
         rangeAt(in, "hole", i + 1, "its depth, mm", g.holes[i].t, 0.1, 100);
         rangeAt(in, "hole", i + 1, "padH, mm", g.holes[i].padH, 0, 100);
         rangeAt(in, "hole", i + 1, "cup, mm", g.holes[i].cup, 0, 200);
+        // (a number left out of the row slides the flags into the cup: 1 or 2 mm, less than its hole)
+        if (g.holes[i].cup > 0) rangeAt(in, "hole", i + 1, "cup against half its hole, mm", g.holes[i].cup, 0.5 * g.holes[i].d, 200);
       }
       for (int i = 0; i < g.nPipes; ++i) {
         rangeAt(in, "pipe", i, "len, mm", g.pipes[i].len, 1, 1e4);

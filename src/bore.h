@@ -108,6 +108,7 @@ class Bore {
     for (int i = 0; i < kRow; ++i) nlM_[i] = i >= from ? 1.0f : 0.0f;
     dirtyU_ = true;
   }
+  void scaleNonlinear(double x) { for (float& m : nlM_) m *= float(x); }  // (its nonlinear cells' share)
   bool nonlinear() const { return nl_; }
   double dt() const { return dt_; }
   double dx() const { return dx_; }
@@ -206,7 +207,7 @@ class Bore {
   float* nlInvA_ = nlInvAPad_ + 16;
   alignas(64) float nlK_[kRow + 2] = {};  // the cells' rho v^2 / 2 (+ a shock's viscous pressure)
   alignas(64) float nlDp_[kRow] = {};     // the step's nonlinear share of dp
-  alignas(64) float nlM_[kRow] = {};      // 1 where the cell is nonlinear
+  alignas(64) float nlM_[kRow] = {};      // 1 (x scaleNonlinear) where the cell is nonlinear
   alignas(64) float nlInvS_[kRow] = {};   // 1 / the cell's area
   alignas(64) float nlInvSt_[kRow] = {};  // 1 / stretch_[i]
   int foot_ = 0, ec_ = 0, n_ = kVec;

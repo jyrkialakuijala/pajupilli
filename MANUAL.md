@@ -1165,7 +1165,10 @@ orchestra, or, alone, to the open strings (research/double_stops.md, section 7).
 each key for the orchestra's sections (`src/orchhit.cc`) and holds as long as the key: woodwinds, brass,
 the string section of GM 49 (24 players in divisi), timpani, the gran cassa (`-inst concert-bass-drum`, a 34"
 drum struck by hand), piano and harp, each section a little ahead by its own speaking time, a held hit a
-sforzando (`PJ_HIT_BODY`, 0.75 of the key's velocity; `PJ_HIT_OLD=1`: the hit before 2026-12-04). With
+sforzando (`PJ_HIT_BODY`, 0.75 of the key's velocity; `PJ_HIT_OLD=1`: the hit before 2026-12-04). A held
+hit that stands by itself is decorated: `PJ_HIT_TURN` (0.15 s; 0: not) after it has landed, one player on top
+slurs a turn, 0.11 s a note (`PJ_HIT_TURN_STEP`): the piccolo from A#3 up, below that the flute, the oboe, the
+clarinet, and under A#1 a horn. With
 `-play`, the director (`Director.md`, `-director on|off|auto`) gives a quantized file one
 reading for all parts.
 

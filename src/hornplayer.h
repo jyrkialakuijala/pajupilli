@@ -4,11 +4,12 @@
 //     note sounds above it, the bore's resonance pulls it in). Calibrated per
 //     note at soft, mezzo-forte and loud; the ear corrects it while a note is
 //     held; the lip bend (pitch bend) moves it.
-//   - Breath: a mouth pressure that grows with the note (~ 12 Pa per Hz at
-//     mezzo-forte, Fletcher & Tarnopolsky's threshold x2) and the dynamics.
+//   - Breath: a mouth pressure that grows with the note (LipParams::k, 7 to 12 Pa
+//     per Hz at C4 and mezzo-forte, as f^1.45, within pressLo .. pressHi) and the dynamics.
 //   - Tongue: "ta" holds the air behind the teeth while the mouth fills, then
 //     lets it go; "da" is a lighter touch; a slur changes the lips (and the
-//     valves) on the same breath; a soft key from silence is a breath attack.
+//     valves) on the same breath; a soft key from silence is a light "da" (the
+//     muted trumpet's a breath attack: PJ_BRASS_BREATHFIX, PJ_HORN_BREATHFIX).
 #pragma once
 
 #include <cstdint>
@@ -102,6 +103,7 @@ class HornPlayer : public WindPlayer {
   double setNow_ = 0, setAperture_ = 0, setFirm_ = 0, setFocus_ = 0, setVowel_ = 0, setVowelAt_ = 0, setT_ = 0.06;
   // (A practised slur's lead, leadLeft_: the valves go when it runs out; the lips went at the key.)
   int prevNote_ = -1;
+  char prevSlideAt_ = 0;    // (the slide's position as played for it)
   int prevSlideNote_ = -1;  // (the last note, for its slide position)
   int glissAltNote_ = -1, glissAltPrev_ = 0;  // (PJ_TROMB_GLISS: temporary alternate slide position for same-partial glissando)
   bool ripActive_ = false;  // (PJ_HORN_RIP: horn upward rip walking partials without arrival spike)

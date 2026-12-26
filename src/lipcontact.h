@@ -5,6 +5,8 @@
 // the player's quiet restart and soft breath start (PJ_BRASS_QUIET 4, PJ_BRASS_BREATHFIX 2); a knob
 // set still wins, for an A/B of one part. The players' practised tables have their own rows for the
 // contact ("NAME+contact": velgain_contact.h, slur_data.h), read only while it is on.
+// While the soft contact is on (PJ_BRASS_STEADY=1 too) the horn, the trombone and the tuba play without their ff form
+// (brassFF, below), which is on by default and has an inward share falling (1.5) and a quiet restart of its own.
 #pragma once
 
 #include <cctype>
@@ -39,11 +41,10 @@ inline const char* lipBaseName(const char* name) {
 // 7 dB (two amplitudes, the lips closing or not: what the damping had removed); 0.6-0.7, 151-153 ms.
 struct SteadyLips {
   const char* inst;
-  double contact, contactZ, lip2Dyn, contactZSoft;
+  double contact, contactZ;
 };
 constexpr SteadyLips kSteadyLips[] = {
-    {"muted-trumpet", 4, 0.5, 0, 0}, {"trombone", 4, 0.75, 0, 0},
-    {"horn", 4, 1, 0, 0},            {"tuba", 8, 1, 0, 0},
+    {"muted-trumpet", 4, 0.5}, {"trombone", 4, 0.75}, {"horn", 4, 1}, {"tuba", 8, 1},
 };
 
 inline double lipContactKnob(const char* inst, const char* k, double def, bool steady = true) {
@@ -51,9 +52,7 @@ inline double lipContactKnob(const char* inst, const char* k, double def, bool s
   if (inst && steady && brassSteady())
     for (const SteadyLips& s : kSteadyLips)
       if (std::strcmp(s.inst, base) == 0 && s.contact > 0)
-        def = !std::strcmp(k, "PJ_LIPCONTACT") ? s.contact : !std::strcmp(k, "PJ_LIPCONTACTZ") ? s.contactZ
-              : !std::strcmp(k, "PJ_LIP2_DYN") ? s.lip2Dyn
-              : !std::strcmp(k, "PJ_LIPCONTACTZ_SOFT") ? s.contactZSoft : def;
+        def = !std::strcmp(k, "PJ_LIPCONTACT") ? s.contact : !std::strcmp(k, "PJ_LIPCONTACTZ") ? s.contactZ : def;
   auto lookupSuffixed = [&](const char* who, double fallback) -> double {
     if (!who || !*who) return fallback;
     char buf[96];
@@ -89,7 +88,7 @@ inline bool lipContactOn(const Instrument& inst) {
 // find its soft and loud slots (PJ_CALWALKSTEPS) and its lips reaching further (PJ_CAL_LIPMAX_FF; mezzo-
 // forte's search as before: src/calibrate.cc), its own velocity row ("NAME+ff", velgain_data.h) and a trim
 // that keeps the part's level HEAD's (PJ_FF_DB). Off: PJ_FF=0 for all four, PJ_FF_TROMBONE=0 and so
-// on for one (PJ_TP_FF=1 keeps the trumpet's with PJ_FF=0). Not a section's seat.
+// on for one, or any PJ_LIPCONTACT over 0 (PJ_TP_FF=1 keeps the trumpet's with PJ_FF=0). Not a section's seat.
 struct FFForm {
   const char* inst;
   double contact, contactZ, velDyn, db, lipMax;
@@ -139,7 +138,7 @@ inline const FFForm* brassFF(const Instrument& inst) {
 }
 // The name the players' tables are read by: "NAME+contact" while the contact is on (slurs.cc takes
 // the plain rows of a table that has none of its own).
-// (A brass ff form's own, "NAME+ff", where it was practised: tools/slurs.py with the form on, PJ_FF_NAME=1.)
+// (A brass ff form's own, "NAME+ff", whenever the form is on; before "+land", so a solo trumpet's are these.)
 // (PJ_SLUR_LAND=1: "NAME+land", the slurs practised to land where the note sits tongued, tools/slurs.py LAND_MS,
 // 2026-12-04, where they were (the trumpet); slurs.cc falls back to the plain rows. On by default since 2026-12-04: over the
 // trumpet's 2460 slurs of the grid (every note, DYNS, both speeds) 74 landed 15 c or more off the note tongued and 14 failed

@@ -296,13 +296,22 @@ class Ensemble {
     double lead = 0;        // its players act this long after a key (noteLead, and their own speaking time)
     int fixedKey = -1;      // (a drum: always this key, whatever the hit's)
   };
-  struct HitEvent { double t; int section, pitch, vel; bool on; };
+  struct HitEvent {
+    double t;
+    int section, pitch, vel;
+    bool on;
+    bool turn = false;  // the decoration after the landing (hitTurn)
+    bool last = false;  // ... its last note, the chord's own again
+  };
   struct Hit {
     int key;
     double tuttiAt;         // when the chord lands
     double runEnd = 0;      // when the runs' last notes do
     double offAt = -1;      // the key let go early: when the hit ends
     bool stopped = false;   // the eighth is over
+    int vel = 0;
+    double apart = 1e9;     // since the hit before it (s)
+    bool turned = false;    // its decoration was dealt with: planned, or not to be
     std::vector<HitEvent> ev;  // by time
     size_t next = 0;        // the first not yet played
     std::vector<std::pair<int, int>> shares;  // section, pitch: sounding by another hit's stroke, held by this one too
@@ -314,10 +323,12 @@ class Ensemble {
     uint16_t shared[kMaxSec][128] = {};
     double lastRun[kMaxSec][128] = {};
   };
-  bool hitHolds(const Hit& h, int section, int pitch) const;
   void hitLetGo(const Hit& h, int section, int pitch);
   void initOrchestra(const RoomSpec* room);
   void hitOn(int key, int velocity);
+  void hitTurn(Hit& h);
+  double lastHitAt_ = -1e9;
+  bool slurNext_ = false;  // (the next key is slurred from the nearest held one, though a player is free)
   void hitOff(int key, bool all, bool force);
   static bool hitFolds();
   int hitKey(int key) const;  // (a key outside the compass: by octaves into it, src/orchhit.cc)

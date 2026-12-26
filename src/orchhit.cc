@@ -108,10 +108,8 @@ const SectionDef kSections[] = {
     {"harp", 1, {-12, 0, 12, 24}, 4, 36, 91, 0.18, false},
 };
 
-bool isStringSection(const Instrument& in) {
-  return std::strcmp(in.name, "strings") == 0 || std::strcmp(in.name, "slow-strings") == 0 ||
-         std::strcmp(in.name, "tremolo-strings") == 0 || std::strcmp(in.name, "pizzicato-strings") == 0;
-}
+// (the table's one row that is a whole section, played by an Ensemble of its own)
+bool isStringSection(const Instrument& in) { return std::strcmp(in.name, "strings") == 0; }
 
 struct ScopedShareStrings {
   static std::mutex& mu() {
@@ -151,6 +149,8 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
   const double kGain = std::min(1e6, knobFrom("PJ_HIT_GAIN", kOld ? 0.45 : 0.39, 0.0, false, "a hit gain"));
   lo_ = kOrchestraHit.lo;
   hi_ = kOrchestraHit.hi;
+  static_assert(std::size(kSections) <= size_t(HitTracker::kMaxSec) && std::size(kOldSections) <= size_t(HitTracker::kMaxSec),
+                "HitTracker::kMaxSec (ensemble.h) must count every section of the hit");
   hitTrack_.reset(new HitTracker());
   for (int sec = 0; sec < HitTracker::kMaxSec; ++sec)
     for (int p = 0; p < 128; ++p) hitTrack_->lastRun[sec][p] = -1e9;
@@ -193,6 +193,7 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
   };
   for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs))
     if (only.empty() || only == d.inst) addSection(d);
+  if (!only.empty() && !kids_.empty()) std::fprintf(stderr, "PJ_HIT_ONLY=%s: %zu of the hit's %zu sections\n", only.c_str(), kids_.size(), nDefs);
   // (PJ_HIT_ONLY naming no section left the orchestra with neither sections nor voices: the next key
   // fell through Ensemble::keyOn's dispatches onto f_[0] of the empty pool and crashed there. Say so
   // and play the whole hit, as without PJ_HIT_ONLY.)
@@ -208,10 +209,6 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
   }
 }
 
-// A key: the tutti's notes per section, as timed events. The run-ups (the page's grace notes into
-// the chord: piccolo and first flute slur up a quick figure to their note, the piano rolls its chord
-// from the bottom) take kLead seconds. Played from a file the key comes that much early (noteLead)
-// and the tutti lands on the beat; live the tutti sounds at once and the runs arrive kLead later.
 // A key outside the hit's compass (C1..C7): moved by octaves into it, the chord on its own root as the
 // file's key names it (a B0 hit is the B1 chord, not the C1's); PJ_HIT_FOLD 0: played at the edge key,
 // as before 2026-12-05.
@@ -228,16 +225,9 @@ int Ensemble::hitKey(int key) const {
   return std::clamp(int(k), lo_, hi_);
 }
 
-// Whether a hit wants this pitch of a section sounding: its stroke due or played and not followed by its own let-go (a
-// grace note's), or another hit's stroke it shares. A hit whose sections were stopped (PJ_HIT_LEN) wants none of theirs.
-bool Ensemble::hitHolds(const Hit& h, int section, int pitch) const {
-  if (h.stopped && kids_[size_t(section)].stops) return false;
-  for (const auto& sp : h.holding)
-    if (sp.first == section && sp.second == pitch) return true;
-  return false;
-}
-
-// A pitch let go by one hit: it ends unless another hit still holds it (O(1) via hitTrack_->held).
+// A pitch let go by one hit: it ends unless another hit still holds it: hitTrack_->held counts, a pitch of a section, the
+// hits whose stroke is due or played and not followed by its own let-go (a grace note's), or who share another's; one whose
+// sections were stopped (PJ_HIT_LEN) holds none of theirs.
 void Ensemble::hitLetGo(const Hit& /*h*/, int section, int pitch) {
   if (hitTrack_ && section >= 0 && section < HitTracker::kMaxSec && pitch >= 0 && pitch < 128) {
     if (hitTrack_->held[section][pitch] > 0) return;
@@ -245,6 +235,10 @@ void Ensemble::hitLetGo(const Hit& /*h*/, int section, int pitch) {
   kids_[size_t(section)].ens->noteOff(pitch);
 }
 
+// A key: the tutti's notes per section, as timed events. The run-ups (the page's grace notes into
+// the chord: piccolo and first flute slur up a quick figure to their note, the piano rolls its chord
+// from the bottom) take kLead seconds. Played from a file the key comes that much early (noteLead)
+// and the tutti lands on the beat; live the tutti sounds at once and the runs arrive kLead later.
 void Ensemble::hitOn(int key, int velocity) {
   static const double kLead = noteLead(kOrchestraHit);  // (PJ_HIT_LEAD: the file player brings the key that much early)
   if (key < lo_ || key > hi_) compassNote(hitFolds() ? Compass::kFolded : Compass::kClamped, key, lo_, hi_);
@@ -252,6 +246,14 @@ void Ensemble::hitOn(int key, int velocity) {
   const int storeKey = (key >= 0 && key <= 127) ? key : hitKey(key);
   hitOff(storeKey, true, true);
   Hit h;
+  h.vel = velocity;
+  h.apart = now_ - lastHitAt_;
+  if (h.apart < 0.035 && !hits_.empty()) h.apart = hits_.back().apart;  // (one chord of hits)
+  else lastHitAt_ = now_;
+  // (a decoration under way gives way to the new hit: what sounds of it is still let go)
+  for (Hit& o : hits_)
+    for (size_t e = o.next; e < o.ev.size(); ++e)
+      if (o.ev[e].turn && o.ev[e].on) o.ev[e].section = -1;
   h.key = storeKey;  // (the key as played: two 0..127 keys that fold onto one pitch are two hits, pitches shared below)
   const int foldedKey = hitKey(key);
   h.tuttiAt = now_ + (noteLeadsApplied() ? kLead : 0);
@@ -270,18 +272,21 @@ void Ensemble::hitOn(int key, int velocity) {
       if (std::find(notes.begin(), notes.end(), p) == notes.end()) notes.push_back(p);
     }
     // (the strings are one block with one compass, so at its ends a whole section could have no note in its own reach: the
-    // violins none under F#1, the double basses none over F6. The key's own pitch class, then, where that section has it
+    // violins none under G1, the double basses none over E6. The key's own pitch class, then, where that section has it
     // nearest: the violins from their G up, the basses under E3)
     static const bool kAllStrings = knob("PJ_HIT_ALL_STRINGS", 1) > 0;  // (0: as before 2026-12-20)
     if (kAllStrings && s.strings) {
       if (std::none_of(notes.begin(), notes.end(), [](int p) { return p >= 55; })) notes.push_back(55 + (foldedKey + 5) % 12);
       if (std::none_of(notes.begin(), notes.end(), [](int p) { return p <= 52; })) notes.push_back(41 + (foldedKey + 7) % 12);
     }
-    // (a note another held hit already plays in this section is shared: O(1) lookup via hitTrack_->held/lastRun)
+    // (PJ_HIT_RESTRIKE=0: a wind's, brass's or string's note that another hit holds is shared however long ago it was struck,
+    // as before 2026-12-23: a hit an octave from a held one came without most of its winds and brass)
+    static const bool kRestrike = knob("PJ_HIT_RESTRIKE", 1) > 0;
+    // (a note another held hit already plays in this section, struck with this one, is shared: O(1) lookup via hitTrack_->held/lastRun)
     if (tr && k < HitTracker::kMaxSec) {
       for (size_t i = notes.size(); i-- > 0;) {
         const int p = notes[i];
-        if (p >= 0 && p < 128 && tr->held[k][p] > 0 && (s.stops || now_ + kLead - tr->lastRun[k][p] < 0.05)) {
+        if (p >= 0 && p < 128 && tr->held[k][p] > 0 && ((s.stops && !kRestrike) || now_ + kLead - tr->lastRun[k][p] < 0.05)) {
           h.shares.push_back({k, p});
           h.holding.push_back({k, p});
           ++tr->held[k][p];
@@ -337,6 +342,51 @@ void Ensemble::hitOn(int key, int velocity) {
   hits_.push_back(std::move(h));
 }
 
+// The decoration: a held hit's chord has landed, and one player on top of it plays a turn, slurred: the note above, the
+// note, the note below, the note. The piccolo in a hit from Bb3 up; in a lower one a lower instrument, in the register
+// where it carries: the first flute, an oboe, a clarinet, in the lowest a horn. Only over a hit that stands by itself (the
+// top key of a chord of hits, none within kApart before it), or quick stabs would all be decorated alike. The note
+// below is the leading note, or a whole tone below where another held hit has the minor seventh; the note above a whole
+// tone, or a semitone where one has the minor second.
+void Ensemble::hitTurn(Hit& h) {
+  static const double kStep = std::max(0.03, knob("PJ_HIT_TURN_STEP", 0.11));  // (s, a note; the horn a quarter longer)
+  static constexpr double kApart = 0.8;
+  struct Who { int from; const char* inst; double step; };
+  static const Who kWho[] = {{58, "piccolo", 1}, {52, "flute", 1}, {44, "oboe", 1}, {34, "clarinet", 1}, {0, "horn", 1.25}};
+  HitTracker* const tr = hitTrack_.get();
+  if (!tr) return;
+  const int key = hitKey(h.key);
+  int below = 1, above = 2;
+  for (const Hit& o : hits_) {
+    if (&o == &h) continue;
+    const int ok = hitKey(o.key);
+    if (o.tuttiAt > h.tuttiAt - 0.06 && (o.tuttiAt > h.tuttiAt + 0.06 || ok >= key)) return;
+    const int pc = ((ok - key) % 12 + 12) % 12;
+    if (pc == 10) below = 2;
+    if (pc == 1) above = 1;
+  }
+  if (h.apart < kApart) return;
+  const Who* w = kWho;
+  while (key < w->from) ++w;
+  for (Section& s : kids_) {
+    const int k = int(&s - kids_.data());
+    if (k >= HitTracker::kMaxSec || std::strcmp(s.ens->f_.empty() ? "" : s.ens->f_[0].v->instrument().name, w->inst) != 0) continue;
+    int p = -1;  // (the section's top note, if this hit alone holds it)
+    for (const auto& sp : h.holding)
+      if (sp.first == k) p = std::max(p, sp.second);
+    if (p < 0 || tr->held[k][p] != 1) return;
+    const int vel = std::max(1, h.vel - 6);
+    const int line[5] = {p, p + above, p, p - below, p};
+    for (int i = 1; i < 5; ++i) {
+      const double t = now_ + (i - 1) * kStep * w->step;
+      h.ev.push_back({t, k, line[i], vel, true, true, i == 4});
+      h.ev.push_back({t + 0.012, k, line[i - 1], 0, false, true});
+    }
+    std::stable_sort(h.ev.begin() + long(h.next), h.ev.end(), [](const HitEvent& a, const HitEvent& b) { return a.t < b.t; });
+    return;
+  }
+}
+
 // The key let go: the hit ends, but not before the tutti has sounded kMin seconds (a file's very
 // short note is still a hit) and the runs' last notes, live kLead after it, half of that. force: at once (the key struck
 // again).
@@ -375,6 +425,7 @@ void Ensemble::hitOff(int key, bool all, bool force) {
       for (size_t e = h.next; e < h.ev.size(); ++e) {
         const HitEvent& ev = h.ev[e];
         if (!ev.on || ev.section < 0 || ev.section >= HitTracker::kMaxSec || ev.pitch < 0 || ev.pitch >= 128) continue;
+        if (tr) tr->lastRun[ev.section][ev.pitch] = -1e9;  // (never played: the next hit is not to take it for struck)
         if (tr && tr->shared[ev.section][ev.pitch] == 0) continue;
         // (a grace note, its own let-go still to come: not the stroke another hit holds on to)
         if (std::any_of(h.ev.begin() + long(e) + 1, h.ev.end(), [&](const HitEvent& o) { return !o.on && o.section == ev.section && o.pitch == ev.pitch; })) continue;
@@ -403,23 +454,31 @@ void Ensemble::hitOff(int key, bool all, bool force) {
 
 void Ensemble::hitRender(float* left, float* right, int n) {
   if (n <= 0) return;
-  const double kLen = knobFrom("PJ_HIT_LEN", 0, 0.0, false, "a hit length (s)");  // (> 0: the players stop after this long, a held key or not)
+  const double kLen = knobFrom("PJ_HIT_LEN", 0, 0.0, false, "a hit length (s)");  // (> 0: the players stop this long after the tutti or the run-ups' end, the later, a held key or not)
   const double kBody = knob("PJ_HIT_OLD", 0) > 0 ? 1.0 : knobFrom("PJ_HIT_BODY", 0.75, 0.0, false, "a hit body scale");
   std::fill(left, left + n, 0.0f);
   std::fill(right, right + n, 0.0f);
   float hitL[128], hitR[128];
+  // (PJ_HIT_TURN: so long after the landing the decoration starts, s; 0: none, as before 2026-12-25)
+  static const double kTurn = knobFrom("PJ_HIT_TURN", knob("PJ_HIT_OLD", 0) > 0 ? 0 : 0.15, 0.0, false, "a time (s)");
   for (int done = 0; done < n;) {
     const double due = now_ + 0.5 / 48000;
     for (size_t i = 0; i < hits_.size(); ++i) {
       Hit& h = hits_[i];
+      if (kTurn > 0 && !h.turned && !h.stopped && h.offAt < 0 && due >= std::max(h.tuttiAt, h.runEnd) + kTurn) {
+        h.turned = true;
+        hitTurn(h);
+      }
       for (; h.next < h.ev.size() && h.ev[h.next].t <= due; ++h.next) {
         const HitEvent& e = h.ev[h.next];
         if (e.section < 0) continue;
-        if (e.on && kBody < 1 && kids_[e.section].stops && !kids_[e.section].run) {  // (a sforzando: bodyNext)
+        if (e.on && kBody < 1 && kids_[e.section].stops && !kids_[e.section].run && (!e.turn || e.last)) {  // (a sforzando: bodyNext)
           const double bv = std::clamp(double(e.vel) * kBody, 1.0, 127.0);
           kids_[e.section].ens->bodyNext(int(std::lround(bv)));
         }
+        if (e.turn && e.on) kids_[e.section].ens->slurNext_ = true;
         if (e.on) kids_[e.section].ens->noteOn(e.pitch, e.vel);
+        else if (e.turn) kids_[e.section].ens->noteOff(e.pitch);  // (the hit still counts its own note as held: it comes back to it)
         else hitLetGo(h, e.section, e.pitch);
       }
       if (kLen > 0 && !h.stopped && due - std::max(h.tuttiAt, h.runEnd) >= kLen) { hitOff(h.key, false, true); h.stopped = true; }

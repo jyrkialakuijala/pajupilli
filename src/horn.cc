@@ -74,7 +74,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kNoise_ = knob("PJ_LIPNOISE", 0.02);    // turbulence in the lip opening, x the flow
   kSweep_ = knob("PJ_LIPSWEEP", 1);       // the lips' swept flow
   kGlotNoise_ = knob("PJ_GLOTNOISE", 0.5);
-  kQ_ = knob("PJ_LIPQ", 1);               // the lips' Q, x the design's
+  kQ_ = knobFrom("PJ_LIPQ", 1, 0, true, "a factor of the lips' Q");               // the lips' Q, x the design's
   kQExp_ = knob("PJ_LIPQEXP", 0.4);       // ... rising as (fl / 300 Hz)^this above 300 Hz
   kTractQ_ = knobFrom("PJ_TRACTQ", 6, 0, true, "a resonance's Q");       // the vowel's resonance (Embouchure::tract): its Q
   kEps_ = knob("PJ_LIPEPS", 0.02) * 1e-3;  // the opening's smoothing near shut (m)
@@ -97,7 +97,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   kStroke_ = lipContactKnob(inst.name, "PJ_VALVESTROKE", bigValves ? 0.018 : wienerHorn ? 0.009 : 0.007, false);
   kStrokeMin_ = lipContactKnob(inst.name, "PJ_VALVEMIN", bigValves ? 0.012 : 0, false);
   kRelease_ = knob("PJ_VALVEUP", 1.3);    // a valve's spring: the return stroke, x the press
-  kMu_ = knob("PJ_LIPMU", 1);             // the lips' mass per area, x the design's
+  kMu_ = knobFrom("PJ_LIPMU", 1, 0, true, "a factor of the lips' mass");             // the lips' mass per area, x the design's
   kHk_ = knob("PJ_LIPHK", 1);             // their rest opening, x the design's
   kW_ = knob("PJ_LIPW", 1);               // their width, x the design's
   // The low register's lips (LipParams::lowHz; 0 Hz: none, as before 2026-12-04): the design's, or these.
@@ -107,7 +107,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   nlLoops_ = knob("PJ_NL_LOOPS", lp_.nlLoops ? 1 : 0) > 0;
   // The second, inward-striking mode: x the design's resonance ratio (0: none), Q, share.
   kIn2_ = knob("PJ_LIP2R", 1) * lp_.r2;
-  kInQ_ = knob("PJ_LIP2Q", 1) * lp_.q2;
+  kInQ_ = knobFrom("PJ_LIP2Q", 1, 0, true, "a factor of the inward lip mode's Q") * lp_.q2;
   kInA_ = knob("PJ_LIP2A", 1) * lp_.a2;
   inA_ = kInA_;
   // The lips at the first cell's centre: the cup's volume there, the throat
@@ -214,7 +214,7 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
     nlGain_ = std::sqrt(sb / sc) * sc / (kRho * kC);
     // (PJ_TUBA_FF_BRASS=1, PJ_HORN_FF_BRASS=1, OrchestraReview Brass #3: raise tuba/horn side-chain
     // bell corner (3.6 / 3.2 kHz) and smoothly open ff brassiness radiation above mf pressure (> 1200 /
-    // 1500 Pa) plus horn cuivre excess above dynHi so ff blooms without moving pp/mf or calibration; 0: prior.)
+    // 2200 Pa, all of it 3300 Pa on) plus horn cuivre excess above dynHi so ff blooms without moving pp/mf or calibration; 0: prior.)
     const bool tubaFf = std::strcmp(inst.family, "tuba") == 0 && knob("PJ_TUBA_FF_BRASS", 1) > 0;
     const bool hornFf = std::strcmp(inst.family, "horn") == 0 && knob("PJ_HORN_FF_BRASS", 1) > 0;
     nlLpA_ = 1 - std::exp(-2 * M_PI * (tubaFf ? 3600.0 : hornFf ? 3200.0 : 2500.0) / fs_);
@@ -337,6 +337,15 @@ Horn::Horn(const Instrument& inst) : Tube(inst), lp_(*inst.design->lip) {
   controlStep();
 }
 
+// The vowel's resonance (Embouchure::tract) at cur_.tractHz: the throat's inertance and loss, a step's share of them.
+void Horn::setTract() {
+  const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
+  const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
+  const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
+  tractDtOverMt_ = dt / mt;
+  tractDen_ = 1 + dt * rt / mt;
+}
+
 // One of a section (research/brass_section.md 11.3): no two instruments and mouthpieces alike.
 // The cup's volume +-5 %, the lips' Q +-10 % (another player's lips), the brassiness +-12 %
 // (another bore's taper, another player's loud buzz).
@@ -350,6 +359,14 @@ void Horn::vary(unsigned seat) {
   const double nl = 1 + 0.12 * u();
   nlK0_ *= nl;
   nlK_ *= nl;
+  // (those are the side chain's, which the trumpets and trombones do not use since 2026-12-10: PJ_BRASS_NLSEAT=1 gives
+  // each seat's own steepening to its bore and loops. 0, not yet heard: their seats steepen alike)
+  static const bool kNlSeat = knob("PJ_BRASS_NLSEAT", 0) > 0;
+  if (kNlSeat && nlBore_) {
+    bore_.scaleNonlinear(nl);
+    for (int k = 0; k < nValves_; ++k)
+      if (valve_[k].loop) valve_[k].loop->scaleNonlinear(nl);
+  }
 }
 
 void Horn::setValveCoefs(Valve& v) {
@@ -449,13 +466,7 @@ void Horn::settle() {
   cur_.inward = target_.inward;
   cur_.tract = target_.tract;
   cur_.tractHz = target_.tractHz;
-  {
-    const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
-    const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
-    const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
-    tractDtOverMt_ = dt / mt;
-    tractDen_ = 1 + dt * rt / mt;
-  }
+  setTract();
   cur_.noise = target_.noise;
   cur_.air = target_.air;
 }
@@ -496,7 +507,7 @@ void Horn::fadeBore(float g) {
 }
 
 // Still: the flow and the loss states below ~1 mPa of plane-wave pressure,
-// the pressure even to ~1 mPa (-160 dB re the bore's few kPa). A shut loop
+// the pressure even to ~1 mPa (-130 dB re the bore's few kPa). A shut loop
 // keeps the pressure it was cut off at (its air is trapped); stepping a still
 // loop changes nothing, so it can stand until the valve opens again.
 bool Horn::still(const Bore& b, double area) {
@@ -586,13 +597,7 @@ void Horn::controlStep() {
   cur_.lipQ *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.lipQ, 0.05) / std::max(cur_.lipQ, 0.05)));
   cur_.tract += (1 - std::exp(-blockDt / 0.004)) * (std::clamp(target_.tract, 0.0, 1.0) - cur_.tract);
   cur_.tractHz *= std::exp((1 - std::exp(-blockDt / 0.004)) * std::log(std::max(target_.tractHz, 50.0) / std::max(cur_.tractHz, 50.0)));
-  {
-    const double dt = 1 / fs_, cm = kMouthVol / (kRho * kC * kC);
-    const double wt = 2 * M_PI * std::min(cur_.tractHz, 0.12 * fs_);
-    const double mt = 1 / (wt * wt * cm), rt = std::sqrt(mt / cm) / kTractQ_;
-    tractDtOverMt_ = dt / mt;
-    tractDen_ = 1 + dt * rt / mt;
-  }
+  setTract();
   H_ = std::clamp(kHk_ * lp_.hk / fl * cur_.lipPress, 0.0, 3e-3);  // (a tuba's low notes: 2.5 mm)
   cur_.inward += (1 - std::exp(-blockDt / 0.02)) * (target_.inward - cur_.inward);
   inA_ = kInA_ * cur_.inward;
@@ -795,7 +800,8 @@ float Horn::sample() {
   }
   for (int s = 0; s < voiceN_; ++s) y = float(voice_[s].run(y));
   if (muteFfEdge_) {
-    // Odd-symmetric cavity brassiness at ff (zero DC, linear at pp..mf, feeds 2..6 kHz harmonics at ff).
+    // Odd-symmetric cavity brassiness at ff (zero DC; near linear while 15 d is small,
+    // the harmonics' share greatest about 15 d = 1, and above it nearing a plain gain of 1.18).
     const double d = y, u = 15.0 * d;
     y = float(d + (0.18 / 15.0) * std::tanh(u) * std::fabs(u));
   }

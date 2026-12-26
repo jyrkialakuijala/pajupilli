@@ -3488,6 +3488,19 @@ State: brought into this tree's `src` 2026-12-24 from `/home/jyrki/pajupilli-mus
 - music review, a design of its own: **T7faae295** (the machines tuned to the piece), **T7754f05d** (the machines' places on the stage); by ear and level: **T3eaef295** (the low conga).
 - Heard 2026-12-23, "all Bs were better": `listen/music-violin-accents`, `music-strings-trio`, `lens-timpani-roll`, `lens-strings-band`, `lens-clarinet-wheel`, `lens-bird`, `lens-posaune-puff`: kept.
 
-## trombone, trumpet, tuba (lens review, 2026-12-23): stopped, not in `src`
+## trombone, trumpet, tuba (lens review, worked through 2026-12-25 and 26)
 
-Edits written but not compiled, tested or heard: `LensPending-brass.patch`. The state of every finding and how to go on: `LensPending.md`.
+The edits of `LensPending-brass.patch`, built, tested and heard; without the F tuba's (**Tfc6599c8**: its slide pulls scaled with the instrument), left out.
+
+Heard ("both B are ok"):
+- The orchestra hit: a hit sharing notes with one still held strikes them again (`PJ_HIT_RESTRIKE=0`: as before).
+- The muted trumpet: a soft slur's note is corrected all at once as it lands (`PJ_BRASS_RESEAT_MUTED`). A small change in the held note can still be heard; left for now, the owner's word.
+
+Measured only: the trombone's slurred note after a glissando to another slide position has its legato tongue again (the air dips 5 dB for 0.02 s); slurs without a glissando are bit for bit as before.
+Off: `PJ_BRASS_NLSEAT` (the section's seats differ in steepening).
+
+**Fixed:** trombone **T53231f9a**, **T51568f48**, **T79b19100**, **T3d9bc068**; trumpet and the hit **T07793e4f**, **Tda61a065**, **T4253ad2e**, **T082ecbf5**, **Tc655352a**, **Tb21832fb**, **Ta47925a7**, **Tde60c23d**, **Tf1c19c93**, **T0a2303c5**, **T81ac507b**, **Ted3dc9d5**, **T3e4cf7ee**, **T2db7c8a5**, **T6f73b52c**, **T165752aa**, **T5b832774**, **T78b2e958**, **T71420898**, **T4db407bb**, **T66f3011e**; tuba **Tb7b07ed0**, **Tea5b1c6b**, **T8a82545e**, **T899107c4**, **T27773ec8**, **T716fcdd2**, **T53f508df**, **Tf897e190**, **T6c8bb0ea**, **T9862fede**, **Tf2c0d829**, **Tc1f3fbef**, **T61b3dd4c**, **T9fe1e51e**, **T651e7406**, **Te314ff1d**.
+
+**Already so in the source:** **T92adcd10**, **Tda1c06b3**, **T61af3e13**, **Tbb7776c7**, **T1c36ac52**, **T8c972794**, **T4be52650**, **Tea319038**, **T1ff4ca15**, **T6af9f3ab**, **Tcc4aebb1**.
+
+The others are not decided: `LensPending.md`.

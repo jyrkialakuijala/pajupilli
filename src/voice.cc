@@ -677,17 +677,17 @@ void Voice::core(float* out, int n, const float* room) {
   const float g = float(outputGain());
   // (the sound itself, as the parts for the room: one NaN would go on through the whole mix, the resampler's memory and
   // the beam's bands; so it is stopped as the player gives it)
-  auto clean = [this](float* x, int m) {
+  auto clean = [this](float* x, int m, const char* stage) {
     bool ok = true;
     for (int i = 0; i < m; ++i) ok &= std::fabs(x[i]) < kMaxSample;  // (and what is near enough to overflow in the filters and the gain after it)
     if (PJ_LIKELY(ok)) return;
-    sayNotFinite("its main sound");
+    sayNotFinite(stage);
     std::fill(x, x + m, 0.0f);
   };
   if (rs_.identity()) {
     if (room) model_->setRoom(room, n);
     player_->render(out, n);
-    clean(out, n);
+    clean(out, n, "its main sound");
     player_->project(out, n);  // (a lead turned into the room by its phrases: its beam fed; Performer::projectOn)
   } else {
     const int need = rs_.needed(n);
@@ -708,9 +708,9 @@ void Voice::core(float* out, int n, const float* room) {
       model_->setRoom(room_.data(), need);
     }
     player_->render(in_.data(), need);
-    clean(in_.data(), need);
+    clean(in_.data(), need, "its main sound");
     rs_.process(in_.data(), out, n);
-    clean(out, n);
+    clean(out, n, "its main sound, resampled");
     if (partsUp()) {  // (each opening's sound, from the same inputs by the same filter: in step with the main sound)
       const int np = model_->parts();
       while (int(partRs_.size()) < np) partRs_.emplace_back(safeSampleRate(model_->fs()), 48000);
@@ -729,7 +729,7 @@ void Voice::core(float* out, int n, const float* room) {
   }
   if (g != 1) {
     for (int i = 0; i < n; ++i) out[i] *= g;
-    clean(out, n);
+    clean(out, n, "its main sound after its gain");
   }
 }
 

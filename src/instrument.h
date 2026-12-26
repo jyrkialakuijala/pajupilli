@@ -24,6 +24,8 @@ enum class Kind {
 
 struct NoteInfo {
   const char* holes;  // exact length nHoles (Boehm flute: +1 optional 17th B-foot C hole on C4..C7), 'o' open, 'x' closed, 'h' half-holed, '1'..'9' tenths open
+                      // (a brass's, Horn::setHoles: a slide's position first, '1'..'7', or 'A'..'G' with the trigger's loop in; then a
+                      // letter a valve, 'x' pressed; then "+12" or "-5", mm of tube more or less)
   int harmonic;       // which resonance of the fingering sounds (1..9 woodwinds; 1..16 brass). Where a fingering is shaded or vented its
                       // resonances do not count off so plainly, and the top rows' numbers are the register's: the player reads
                       // them only for the first or a higher one, and whether one note's is higher than another's
@@ -292,7 +294,7 @@ bool velocityAsGain(const Instrument& inst);
 // gives a lead (the bowed strings' and their sections' timed pizzicato under
 // PJ_PIZZ_FILE, the fretless and slap basses, the brass section, the tambourine,
 // the harp: each by its own knob, told there). A file player that sends such notes that much early sets
-// noteLeadsApplied() = true; the player then lands its sound that much after
+// setNoteLeadsApplied(true) (ScopedNoteLeads; one for the whole process, its scopes not to overlap between threads); the player then lands its sound that much after
 // the note it gets. The same answer live, when nothing comes early: ask noteLeadsApplied() too.
 double noteLead(const Instrument& inst);
 bool noteLeadsApplied();
