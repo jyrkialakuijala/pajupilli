@@ -142,8 +142,9 @@ class Room {
   // with its player: every path from it, the scattered ones with their mirror's, takes its new length, crossfaded over the next
   // process(). Its directions stay (a few centimetres in metres). False: not yet (before the first process()).
   bool moveSource(int s, const float* at);
-  // Source s's parts go metres, not centimetres: their paths' lengths from where they are (partPaths).
-  void setFar(int s);
+  // Source s's parts go metres, not centimetres: their paths' lengths from where they are (partPaths). heard: the
+  // microphones' pattern, too, takes each path from where the part is, not from the source's first place.
+  void setFar(int s, bool heard = false);
   // The parts' sound for the next process() ([partFrom(s) + j], n samples each; null: none).
   void setPartSignals(const float* const* p) { part_ = p; }
   int partFrom(int s) const { return partFrom_.empty() ? 0 : partFrom_[s]; }

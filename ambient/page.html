@@ -23,7 +23,7 @@ h2 { font-weight: 400; font-size: 21px; margin: 0 0 6px; } h3 { font-weight: 400
 figure { margin: 0; position: relative; }
 #spiral { display: block; width: 100%; aspect-ratio: 1; max-height: 74vh; }
 #play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 104px; height: 104px; border-radius: 50%; border: 0; background: var(--pad); color: var(--deep); font-size: 20px; font-weight: 500; cursor: pointer; }
-#play.on { width: 64px; height: 64px; background: var(--bg); color: var(--dim); font-size: 15px; font-weight: 400; }
+#play.on { width: min(64px, 15cqw); height: min(64px, 15cqw); background: var(--bg); color: var(--dim); font-size: 15px; font-weight: 400; }
 figcaption { display: flex; justify-content: center; flex-wrap: wrap; gap: 2px 20px; color: var(--dim); font-size: 15px; }
 figcaption span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--c); margin-right: 7px; }
 #road { display: flex; gap: 3px; margin: 14px 0 2px; height: 48px; overflow: hidden; justify-content: flex-end; }
@@ -65,12 +65,26 @@ input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 
 #bloomBox { margin-top: 12px; } #bloomBox .ends { align-items: center; gap: 10px; }
 #chords { display: flex; gap: 8px; min-height: 48px; margin: 2px 0 6px; } #chords span { flex: 1; text-align: center; font-size: 25px; font-weight: 300; line-height: 44px; border-bottom: 3px solid var(--line); color: var(--dim); } #chords .now { color: var(--ink); border-color: var(--hot); }
 #composition { flex-wrap: wrap; align-items: center; } #composition label { display: flex; align-items: center; gap: 8px; } #composition input { flex: none; width: 84px; text-align: center; padding: 0 8px; }
-#plan { display: block; width: 100%; height: 84px; margin-top: 12px; } #plan[hidden] { display: none; } #joints { position: relative; height: 22px; color: var(--dim); font-size: 14px; } #joints:empty, #turns:empty { display: none; } #turns { margin: 6px 0 2px; font-size: 14px; line-height: 20px; } #lanes { position: relative; } #lanes div { position: relative; height: 26px; margin-top: 6px; } #lanes svg { display: block; width: 100%; height: 100%; } #lanes span { position: absolute; left: 0; top: 3px; font-size: 14px; line-height: 20px; color: var(--ink); text-shadow: 0 0 5px var(--bg), 0 0 5px var(--bg); }
+#plan { display: block; width: 100%; height: 84px; margin-top: 12px; } #plan[hidden] { display: none; } #joints { position: relative; height: 22px; color: var(--dim); font-size: 14px; } #guide { display: block; width: 100%; margin: 8px 0 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--deep); color: var(--ink); font: 14px/22px ui-monospace, monospace; resize: vertical; } #guidance label { color: var(--dim); font-size: 15px; } #guideSays { margin: 8px 0 0; color: var(--hot); font-size: 15px; } #guideSays:empty { display: none; }
+#joints:empty, #turns:empty, #clock:empty { display: none; } #clock { margin: 6px 0 0; font-variant-numeric: tabular-nums; } #turns { margin: 6px 0 2px; font-size: 14px; line-height: 20px; } #lanes { position: relative; } #lanes div { position: relative; height: 26px; margin-top: 6px; } #lanes svg { display: block; width: 100%; height: 100%; } #lanes span { position: absolute; left: 0; top: 3px; font-size: 14px; line-height: 20px; color: var(--ink); text-shadow: 0 0 5px var(--bg), 0 0 5px var(--bg); }
 #lanes:not(:empty)::after { content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); left: calc(100% * var(--u, 0)); } #joints span { position: absolute; white-space: nowrap; }
 form { display: flex; gap: 8px; } form input { flex: 1; height: 44px; background: var(--deep); border: 0; border-radius: 22px; padding: 0 18px; } form input::placeholder { color: var(--dim); }
 summary { font-size: 21px; min-height: 44px; line-height: 44px; cursor: pointer; }
 p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
-@media (min-width: 960px) { main { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); } header { grid-column: 1 / -1; } .see { position: sticky; top: 12px; align-self: start; } }
+.col { container-type: inline-size; } section:first-child { padding-top: 0; } section:first-child > h2 { line-height: 44px; margin: 0; } header, #knobs { grid-column: 1 / -1; }
+@container (max-width: 370px) {  /* (a slider under its name) */
+  .row { grid-template-columns: minmax(0, 1fr) auto 36px; gap: 0 6px; margin-bottom: 4px; } .row.wide { grid-template-columns: minmax(0, 1fr) auto; min-height: 0; }
+  .row input[type=range] { grid-row: 2; grid-column: 1 / -1; height: 24px; } .row .pin { width: 36px; height: 34px; }
+}
+@media (min-width: 760px) { main { grid-template-columns: repeat(2, minmax(0, 1fr)); } #sound { columns: 2; column-gap: 44px; } #sound .row { break-inside: avoid; } }
+@media (min-width: 1180px) {
+  main { max-width: 2200px; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 36px; padding: 16px 32px 32px; } #sound { columns: 4; column-gap: 36px; }
+  #plane { height: 190px; } #spiral { max-height: 56vh; }
+}
+@media (min-width: 1180px) and (pointer: fine) {
+  .key, .check { min-height: 36px; } .chips { gap: 6px; } .chips .key { padding: 0 12px; } form input { height: 36px; } #steps { height: 50px; font-size: 32px; }
+  section { padding: 10px 0 2px; } .row { min-height: 36px; } p { margin: 4px 0 6px; } #who { min-height: 0; }
+}
 </style>
 </head>
 <body>
@@ -80,7 +94,7 @@ p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
   <button class="key" id="go">Somewhere new</button>
   <button class="key" id="record" aria-pressed="false">Record</button>
 </header>
-<div class="see">
+<div class="see col">
   <figure>
     <canvas id="spiral" role="img" aria-label="The scale as a spiral: one turn is an octave, the dots are its steps, the lights are the notes sounding now"></canvas>
     <button id="play">Play</button>
@@ -96,7 +110,7 @@ p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
   <div id="road" role="img" aria-label="The places visited, by their steps to the octave; the last bar fills as the synthesizer gets bored"></div>
   <p id="status" role="status">One turn of the spiral is an octave.</p>
 </div>
-<div>
+<div class="col">
   <section>
     <h2>Journeys</h2>
     <div class="chips" id="journeys"></div>
@@ -104,16 +118,24 @@ p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
   <section>
     <h2>Composition</h2>
     <form id="composition"><label>Length <input id="length" inputmode="numeric" autocomplete="off" aria-label="Length, minutes and seconds"></label><label>Culmination <input id="peak" inputmode="numeric" autocomplete="off" aria-label="Time of the culmination, minutes and seconds"></label><button class="key" id="compose">Compose</button></form>
+    <details id="guidance"><summary>Guidance</summary>
+      <label for="guide">A time and its values on each line; # names the next cue. The last time is the end.</label>
+      <textarea id="guide" rows="9" spellcheck="false" autocomplete="off" wrap="off"></textarea>
+      <div class="chips"><button class="key" id="guided" type="button">Play the guidance</button></div>
+      <p id="guideSays" role="alert"></p>
+    </details>
     <svg id="plan" viewBox="0 0 960 150" preserveAspectRatio="none" role="img" aria-label="How the intensity rises to the culmination and falls, and where the scale changes" hidden></svg>
     <div id="joints" aria-hidden="true"></div>
+    <p id="clock"></p>
     <p id="turns"></p>
     <div id="lanes" role="img" aria-label="Five slower lines: tension, brightness, electronic, grains, motion"></div>
   </section>
+</div>
+<div class="col">
   <section>
     <div class="head"><h2>Colour</h2><span id="pinColour"></span></div>
     <div id="plane" tabindex="0" role="group" aria-label="Orchestral to electronic across, pads to granular down; the arrow keys move the point"><span class="w">orchestral</span><span class="e">electronic</span><span class="n">pads</span><span class="s">granular</span><i></i></div>
     <div id="brightness"></div>
-    <div id="weather"></div>
     <p id="who"></p>
     <h3>Singers</h3>
     <div class="chips" id="singers"></div>
@@ -125,6 +147,8 @@ p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
     <div id="every"></div>
     <form id="keepForm"><input id="name" maxlength="24" placeholder="Name for the sound now" aria-label="Name for the sound now" autocomplete="off"><button class="key">Save sound</button></form>
   </section>
+</div>
+<div class="col">
   <section>
     <div class="head"><h2>Chords</h2><span id="pinChords"></span></div>
     <div class="chips" id="progressions"></div>
@@ -141,13 +165,13 @@ p { margin: 4px 0 10px; color: var(--dim); max-width: 62ch; }
     <button class="key" id="follow" style="margin-top:8px" title="Looks for the most consonant scale near the chosen one, for the instruments that are playing">Follow the instruments</button>
     <div id="spec"></div>
   </section>
+</div>
   <details id="knobs">
     <summary>Every knob</summary>
     <p>What you move stays where you put it, through every change of sound. Open its lock and the synthesizer moves it again.</p>
     <div id="sound"></div>
     <button class="key" id="free">Open all locks</button>
   </details>
-</div>
 </main>
 <script>
 {
@@ -155,31 +179,31 @@ const ENGINE = "@ENGINE@";
 // The orchestra's notes, a file of its own: the page is there before they are.
 const tonesHere = new Promise((done, no) => { const s = document.createElement("script"); s.src = "tones.js"; s.onload = () => done(self.TONES); s.onerror = () => no(new Error("the instruments' notes (tones.js) did not load")); document.head.append(s); });
 tonesHere.catch(() => {});
-const NAMES = "steps spectral bright hollow vowel shimmer width breath register density pace flute bass space grains grainSize scatter vibrato progress chordTime bridge electric rain sea calm tense wave restless adventure volume bloom arcTime follow virtual overtone".split(" "), PLACES = 24;
-const P = Object.fromEntries(NAMES.map((n, i) => [n, i])), FIRST = [8.19, .8, .4, .2, .35, .4, .4, .15, .45, .45, .4, .45, .55, .65, .4, .5, .4, .5, 1, .45, .35, .4, 0, 0, .1, .6, .4, .5, .4, .8, 0, .35, 0, 0, 0];
+const NAMES = "steps spectral bright hollow vowel shimmer width breath register density pace flute bass space grains grainSize scatter vibrato progress chordTime bridge electric calm tense wave restless adventure volume bloom arcTime follow virtual overtone".split(" "), PLACES = 22;
+const P = Object.fromEntries(NAMES.map((n, i) => [n, i])), FIRST = [8.19, .8, .4, .2, .35, .4, .4, .15, .45, .45, .4, .45, .55, .65, .4, .5, .4, .5, 1, .45, .35, .4, .1, .6, .4, .5, .4, .8, 0, .35, 0, 0, 0];
 const $ = id => document.getElementById(id), HEAD = 12, PER = 6, VOICES = 16, FS = 48000;
-let S = { p: FIRST.slice(), held: Array(PLACES).fill(0), arc: true, auto: true, every: 25, sound: "", own: {}, journey: "", off: ["Trombone"], sing: [], length: 540, peak: 334, solo: 0, plan: null }, playing = false, view = null, viewAt = 0, road = [], lastPlace = 0;
+let S = { p: FIRST.slice(), held: Array(PLACES).fill(0), arc: true, auto: true, every: 25, sound: "", own: {}, journey: "", off: ["Trombone"], sing: [], length: 540, peak: 334, solo: 0, guide: "", plan: null }, playing = false, view = null, viewAt = 0, road = [], lastPlace = 0;
 // ---- The sounds: the timbre only, so the chords and the scale go on through a change. In the order of TIMBRE.
-const TIMBRE = "spectral bright hollow vowel shimmer width breath register density flute bass space grains grainSize scatter electric rain sea".split(" ");
+const TIMBRE = "spectral bright hollow vowel shimmer width breath register density flute bass space grains grainSize scatter electric".split(" ");
 const SOUNDS = {
-  "Circuits":       [.3, .45, .2, .4, .4, .4, .05, .4, .55, .3, .5, .6, 0, .5, .4, 1, 0, 0],
-  "Gabor rain":     [.8, .5, .2, .4, .5, .3, .05, .6, .35, .3, .4, .75, 1, .35, .8, 1, .6, 0],
-  "Shore at night": [.5, .25, .1, .2, .4, .5, .2, .3, .4, .35, .55, .7, .35, .8, .4, .85, 0, .75],
-  "Chamber orchestra": [.3, .25, .1, .2, .3, .3, .05, .4, .6, .4, .6, .55, 0, .5, .3, 0, 0, 0],
-  "Horns at dusk":  [.3, .1, .1, .1, .3, .3, .05, .2, .5, .15, .7, .75, .1, .7, .3, 0, 0, 0.3],
-  "By the bridge":  [.5, .95, .1, .5, .5, .3, .1, .5, .55, .4, .7, .6, .3, .4, .5, .05, 0, 0],
-  "Mallets and castanets": [.4, .55, .1, .3, .4, .3, .05, .55, .3, .3, .5, .55, 1, .45, .6, .05, 0.35, 0],
-  "Warm felt":      [.7, .25, .1, .2, .35, .35, .15, .35, .5, .3, .6, .6, .15, .7, .3, .2, 0, 0],
-  "Glass dust":     [.95, .55, .4, .6, .6, .2, .05, .7, .25, .35, .4, .8, 1, .12, .8, .55, 0.6, 0],
-  "Hollow choir":   [.5, .35, .95, .5, .3, .55, .45, .45, .6, .2, .45, .75, .2, .8, .3, .12, 0, 0],
-  "Flute garden":   [.6, .2, .3, .3, .4, .3, .3, .5, .3, 1, .35, .65, .6, .45, .6, .1, 0.3, 0],
-  "Bowed fog":      [.4, .15, .2, .15, .5, .5, .35, .2, .35, .1, 1, .85, .85, .95, .25, .05, 0, 0.45],
-  "Metal bloom":    [1, .85, .15, .8, .75, .25, .05, .5, .5, .25, .55, .7, .35, .3, .5, .85, 0, 0],
-  "Slow beating":   [.85, .4, .3, .35, .2, 1, .1, .35, .6, .2, .6, .5, .1, .6, .3, .95, 0, 0],
-  "Breath and air": [.6, .1, .5, .3, .45, .4, .95, .55, .4, .55, .3, .8, .5, .7, .7, .3, 0, 0.5],
-  "Swarm":          [.9, .5, .2, .55, .9, .45, .15, .6, .35, .5, .6, .55, 1, .28, 1, 1, 0, 0],
-  "Deep organ":     [.75, .3, .65, .1, .1, .15, .05, .1, .75, .15, .7, .7, 0, .5, .3, .6, 0, 0],
-  "High frost":     [1, .65, .55, .75, .7, .35, .2, .95, .4, .3, .3, .95, .7, .2, .9, .75, 0.35, 0],
+  "Circuits":       [.3, .45, .2, .4, .4, .4, .05, .4, .55, .3, .5, .6, 0, .5, .4, 1],
+  "Gabor dust":     [.8, .5, .2, .4, .5, .3, .05, .6, .35, .3, .4, .75, 1, .35, .8, 1],
+  "Still night": [.5, .25, .1, .2, .4, .5, .2, .3, .4, .35, .55, .7, .35, .8, .4, .85],
+  "Chamber orchestra": [.3, .25, .1, .2, .3, .3, .05, .4, .6, .4, .6, .55, 0, .5, .3, 0],
+  "Horns at dusk":  [.3, .1, .1, .1, .3, .3, .05, .2, .5, .15, .7, .75, .1, .7, .3, 0],
+  "By the bridge":  [.5, .95, .1, .5, .5, .3, .1, .5, .55, .4, .7, .6, .3, .4, .5, .05],
+  "Mallets and castanets": [.4, .55, .1, .3, .4, .3, .05, .55, .3, .3, .5, .55, 1, .45, .6, .05],
+  "Warm felt":      [.7, .25, .1, .2, .35, .35, .15, .35, .5, .3, .6, .6, .15, .7, .3, .2],
+  "Glass dust":     [.95, .55, .4, .6, .6, .2, .05, .7, .25, .35, .4, .8, 1, .12, .8, .55],
+  "Hollow choir":   [.5, .35, .95, .5, .3, .55, .45, .45, .6, .2, .45, .75, .2, .8, .3, .12],
+  "Flute garden":   [.6, .2, .3, .3, .4, .3, .3, .5, .3, 1, .35, .65, .6, .45, .6, .1],
+  "Bowed fog":      [.4, .15, .2, .15, .5, .5, .35, .2, .35, .1, 1, .85, .85, .95, .25, .05],
+  "Metal bloom":    [1, .85, .15, .8, .75, .25, .05, .5, .5, .25, .55, .7, .35, .3, .5, .85],
+  "Slow beating":   [.85, .4, .3, .35, .2, 1, .1, .35, .6, .2, .6, .5, .1, .6, .3, .95],
+  "Breath and air": [.6, .1, .5, .3, .45, .4, .95, .55, .4, .55, .3, .8, .5, .7, .7, .3],
+  "Swarm":          [.9, .5, .2, .55, .9, .45, .15, .6, .35, .5, .6, .55, 1, .28, 1, 1],
+  "Deep organ":     [.75, .3, .65, .1, .1, .15, .05, .1, .75, .15, .7, .7, 0, .5, .3, .6],
+  "High frost":     [1, .65, .55, .75, .7, .35, .2, .95, .4, .3, .3, .95, .7, .2, .9, .75],
 };
 // ---- The journeys: how it moves. (sound: where it begins; bloom: a number stays there, "arc" rises and falls)
 const JOURNEYS = {
@@ -200,6 +224,8 @@ const PROGRESSIONS = [["Free"], ["2-5-1", "2", "5", "1", "1"], ["1-6-2-5", "1", 
 const touched = Array(NAMES.length).fill(-1e9);
 const say = t => { $("status").textContent = t; };
 
+/*@GUIDE@*/
+
 // ---- The engine; this code runs in the audio thread, or in the page where there is none.
 const glue = `
 class Box {
@@ -214,17 +240,18 @@ class Box {
   floats(at, n) { return new Float32Array(this.e.memory.buffer, at, n); }
   tell(m) {
     const e = this.e;
-    if (m.all) this.floats(e.am_params(), 35).set(m.all);
-    if (m.set) this.floats(e.am_params(), 35)[m.set[0]] = m.set[1];
-    if (m.go) { this.floats(e.am_target(), 35).set(m.go); new Uint8Array(e.memory.buffer, e.am_mask(), 35).set(m.mask); e.am_go(m.secs); }
-    if (m.held) new Uint8Array(e.memory.buffer, e.am_held(), 24).set(m.held);
+    if (m.all) this.floats(e.am_params(), 33).set(m.all);
+    if (m.set) this.floats(e.am_params(), 33)[m.set[0]] = m.set[1];
+    if (m.go) { this.floats(e.am_target(), 33).set(m.go); new Uint8Array(e.memory.buffer, e.am_mask(), 33).set(m.mask); e.am_go(m.secs); }
+    if (m.held) new Uint8Array(e.memory.buffer, e.am_held(), 22).set(m.held);
     if (m.players) new Uint8Array(e.memory.buffer, e.am_players(), m.players.length).set(m.players);
-    if ("play" in m) e.am_play(m.play ? 1 : 0);
+    if ("play" in m) { e.am_play(m.play ? 1 : 0); this.on = m.play; }
     if (m.push) e.am_push();
     if ("arc" in m && this.n >= 0) e.am_arc(m.arc ? 1 : 0);
     if (m.stage) e.am_stage(m.stage[0], m.stage[1]);
     if ("solo" in m) e.am_soloist(m.solo);
     if (m.compose) { e.am_compose(m.compose[0], m.compose[1]); this.plan = m.compose[0] > 0; }
+    if (m.guide) { const g = m.guide; this.floats(e.am_guide_lines(), g.lines.length).set(g.lines); this.floats(e.am_guide_cues(), g.at.length).set(g.at); e.am_guide(g.length, g.peak, g.at.length); this.plan = true; }
     if ("record" in m) { this.tape = m.record ? new Int16Array(16384) : null; this.at = 0; }
   }
   render(L, R, post) {
@@ -232,12 +259,12 @@ class Box {
       this.e.am_render(128);
       const o = this.floats(this.e.am_out(), 256);
       L.set(o.subarray(0, 128), at); R.set(o.subarray(128), at);
-      if (this.tape) {
+      if (this.tape && (this.on || o.some(x => Math.abs(x) > 3e-5))) {  // (only what plays, and its dying away)
         for (let i = 0; i < 128; ++i) { this.tape[this.at++] = Math.round(32767 * o[i]); this.tape[this.at++] = Math.round(32767 * o[128 + i]); }
         if (this.at === this.tape.length) { post({ tape: this.tape }); this.tape = new Int16Array(16384); this.at = 0; }
       }
       if (this.plan) { this.plan = false; post({ plan: this.floats(this.e.am_plan(), 829).slice() }); }
-      if (++this.n % 15 === 0) post({ view: this.floats(this.e.am_view(), 166).slice(), p: this.floats(this.e.am_params(), 35).slice() });
+      if (++this.n % 15 === 0) post({ view: this.floats(this.e.am_view(), 166).slice(), p: this.floats(this.e.am_params(), 33).slice() });
     }
   }
 }`;
@@ -271,8 +298,9 @@ function hear(m) {
   if (m.tape) return keep(m.tape);
   if (m.plan) { S.plan = [...m.plan]; drawPlan(); return; }
   if (!m.view) return;
+  if (view && m.view[0] < view[0]) { road = []; lastPlace = 0; soundAt = m.view[0]; }  // (stopped: a new beginning)
   view = m.view; viewAt = performance.now();
-  for (let i = 0; i < 37; ++i) if (view[157 + Math.floor(i / 20)] >> (i % 20) & 1) heardAt[i] = viewAt;
+  for (let i = 0; i < 38; ++i) if (view[157 + Math.floor(i / 20)] >> (i % 20) & 1) heardAt[i] = viewAt;
   for (let k = 0; k < NAMES.length; ++k) if (k !== dragging && viewAt - touched[k] > 400) S.p[k] = m.p[k];
   composed(view[159]);
   if (composing) soundAt = view[0]; else autoSound(view[0]);
@@ -316,7 +344,7 @@ slider("brightness", "bright", "Clean to brighter", "Brighter: bowed near the br
   const b = document.createElement("button"); b.className = "pin"; b.innerHTML = lock; b.setAttribute("aria-label", "Hold the colour"); b.title = "Held, or free to change";
   b.onclick = () => { const on = S.held[X] && S.held[Y] ? 0 : 1; S.held[X] = S.held[Y] = on; send({ held: S.held }); save(); paint(); }; show.push(() => b.setAttribute("aria-pressed", !!(S.held[X] && S.held[Y]))); $("pinColour").append(b); }
 // who plays: a switch each; the singers only when chosen
-const PLAYERS = ["Strings", "French horn", "Bassoon", "Clarinet", "Oboe", "Alto sax", "Flutes", "Reed organ", "Choir", "Trumpet", "Tuba", "Trombone", "Vibraphone", "Marimba", "Xylophone", "Glockenspiel", "Celesta", "Harp", "Kalimba", "Tubular bells", "Castanets", "Woodblock"], MORE = ["Pizzicato strings", "Music box", "Cello", "Piccolo", "Alto flute", "Bass flute", "Timpani", "Cymbals", "String melody"], VOWELS = ["Aah", "Eeh", "Uuh", "Ooh", "Iih", "Yyh"], heardAt = Array(37).fill(-1e9);
+const PLAYERS = ["Strings", "French horn", "Bassoon", "Clarinet", "Oboe", "Alto sax", "Flutes", "Reed organ", "Choir", "Trumpet", "Tuba", "Trombone", "Vibraphone", "Marimba", "Xylophone", "Glockenspiel", "Celesta", "Harp", "Kalimba", "Tubular bells", "Castanets", "Woodblock"], MORE = ["Pizzicato strings", "Music box", "Cello", "Piccolo", "Alto flute", "Bass flute", "Timpani", "Cymbals", "Bass drum", "String melody"], VOWELS = ["Aah", "Eeh", "Uuh", "Ooh", "Iih", "Yyh"], heardAt = Array(38).fill(-1e9);
 function plays() { return [...PLAYERS.map(n => S.off.includes(n) ? 0 : 1), ...VOWELS.map(n => S.sing.includes(n) ? 1 : 0), ...MORE.map(n => S.off.includes(n) ? 0 : 1)]; }
 const flip = (list, n) => list.includes(n) ? list.filter(x => x !== n) : [...list, n];
 function switches(into, names, on, turn) { $(into).replaceChildren(...names.map(n => { const b = document.createElement("button"); b.className = "key"; b.textContent = n; b.onclick = () => { turn(n); send({ players: plays() }); save(); paint(); }; show.push(() => b.setAttribute("aria-pressed", on(n))); return b; })); }
@@ -336,7 +364,6 @@ $("arc").onchange = () => { leave(); S.arc = $("arc").checked; send({ arc: S.arc
 { const row = document.createElement("div"), l = document.createElement("label"), i = document.createElement("input"), o = document.createElement("output"); row.className = "row wide"; i.type = "range"; i.id = "k-every"; i.min = 10; i.max = 120; i.step = 5; l.htmlFor = i.id; l.textContent = "Every";
   i.oninput = () => { S.every = +i.value; save(); paint(); }; show.push(() => { i.value = S.every; i.style.setProperty("--v", (S.every - 10) / 110); o.textContent = secs(S.every); }); row.append(l, i, o); $("every").append(row); }
 
-slider("weather", "rain", "Rain", "Drops on glass bowls tuned to the chord"); slider("weather", "sea", "Seashore", "Waves coming in");
 // ---- Presets
 const all = () => ({ ...SOUNDS, ...S.own });
 function glide(values, time) {  // (to these knobs, by name; before the engine runs, at once)
@@ -400,24 +427,35 @@ show.push(() => {
 const paint = () => show.forEach(f => f());
 $("free").onclick = () => { S.held.fill(0); send({ all: S.p, held: S.held }); save(); paint(); say("All free: it goes where it likes."); };
 $("go").onclick = () => { leave(); if (!playing) toggle(); send({ push: 1 }); };
-function drawPlay() { $("play").textContent = playing ? "Pause" : "Play"; $("play").className = playing ? "on" : ""; }
-function toggle() { playing = !playing; if (!playing) ending = false; start(); send({ play: playing }); drawPlay(); if (playing) say("Listening for what fits."); }
+function drawPlay() { $("play").textContent = playing ? "Stop" : "Play"; $("play").className = playing ? "on" : ""; }
+function toggle() { playing = !playing; start(); if (!playing) { ending = false; leave(); } send({ play: playing }); drawPlay(); say(playing ? "Listening for what fits." : "Stopped."); }
 $("play").onclick = toggle;
 // ---- A composition: its length and the time of its culmination; the engine plans the way there and back
-let composing = false, ending = false;
+let composing = false, ending = false, asked = 0, askedPeak = 0, cues = null, cue = -1;
 const time = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 const seconds = t => { const m = /^\s*(\d+)(?:[:.](\d{1,2}))?\s*$/.exec(t); return m ? 60 * +m[1] + (m[2] ? +m[2] : 0) : NaN; };
 function leave() { if (!composing) return; composing = false; send({ compose: [0, 0] }); drawCompose(); }
-function drawCompose() { $("compose").textContent = composing ? "Leave it" : "Compose"; $("compose").setAttribute("aria-pressed", composing); $("length").value = time(S.length); $("peak").value = time(S.peak); drawPlan(); }
+function drawCompose() { $("compose").textContent = composing ? "Leave it" : "Compose"; $("compose").setAttribute("aria-pressed", composing); $("length").value = time(composing ? asked : S.length); $("peak").value = time(composing ? askedPeak : S.peak); drawPlan(); }
 $("composition").onsubmit = e => {
   e.preventDefault(); if (composing) { leave(); return say("The composition is left; it goes on by itself."); }
   const length = seconds($("length").value), peak = seconds($("peak").value);
   if (!(length >= 60 && length <= 10800)) return say("A composition is from 1:00 to 180:00 long.");
   if (!(peak >= .1 * length && peak <= .95 * length)) return say(`Its culmination can be from ${time(Math.ceil(.1 * length))} to ${time(Math.floor(.95 * length))}.`);
   S.length = length; S.peak = peak; S.arc = false; S.journey = ""; S.held.fill(0); send({ held: S.held, arc: false });
-  ending = false; if (!playing) toggle(); send({ compose: [length, peak] }); composing = true; save(); drawSounds(); drawCompose(); paint(); say(`A composition of ${time(length)}, its culmination at ${time(peak)}.`);
+  ending = false; if (!playing) toggle(); send({ compose: [length, peak] }); composing = true; asked = length; askedPeak = peak; cues = null; save(); drawSounds(); drawCompose(); paint(); say(`A composition of ${time(length)}, its culmination at ${time(peak)}.`);
 };
-function composed(u) {  // (where it is: 0 .. 1; 2: it has ended)
+const EXAMPLE = `# one voice\n0 tension=0.10,brightness=0.10,electronic=0.10,grains=0.00,motion=0.05,solo=1.00\n# others join\n40 tension=0.30,brightness=0.35,electronic=0.20,grains=0.30,motion=0.40,solo=0.45\n# the highest point\n1:20 tension=0.90,brightness=0.85,electronic=0.30,grains=0.70,motion=0.80,solo=0.00\n# the end\n2:10 tension=0.05,brightness=0.15,electronic=0.10,grains=0.05,motion=0.05,solo=0.90`;
+$("guided").onclick = () => {
+  let g; $("guideSays").textContent = "";
+  try { g = readGuide($("guide").value); } catch (e) { $("guideSays").textContent = e.message; return; }
+  leave(); start(); if (playing) toggle();  // (from 0:00, whatever was playing)
+  S.guide = $("guide").value;  // (the engine has the guidance before it plays: it begins in silence)
+  S.arc = false; S.journey = ""; S.held.fill(0); send({ held: S.held, arc: false }); ending = false;
+  send({ guide: guideTables(g) }); if (!playing) toggle(); composing = true; asked = g.length; askedPeak = g.peak; cues = g.cues; cue = -1; save(); drawSounds(); drawCompose(); paint(); say(`Guided for ${time(g.length)}, its culmination at ${time(g.peak)}.`);
+};
+function composed(u) {
+  { const all = S.plan?.[0] || asked, now = composing && u >= 0 && u <= 1 ? `${time(Math.floor(u * all))} of ${time(all)}` : ""; if ($("clock").textContent !== now) $("clock").textContent = now; }
+  if (composing && cues && u >= 0 && u < 1) { let i = -1; while (i + 1 < cues.length && cues[i + 1].at <= u * asked) ++i; if (i !== cue) { cue = i; if (cues[i]?.name) say(cues[i].name); } }  // (where it is: 0 .. 1; 2: it has ended)
   if (composing && u === 2) { composing = false; drawCompose(); ending = true; say("The composition has ended."); }
   if (ending && u === 3) { ending = false; if (tape) finish(); if (playing && !composing) toggle(); }
   const dot = $("plan").querySelector("line"); if (dot) { const x = 960 * Math.max(0, Math.min(1, u)); dot.setAttribute("x1", x); dot.setAttribute("x2", x); dot.style.display = composing ? "" : "none"; $("lanes").style.setProperty("--u", x / 960); }
@@ -429,11 +467,11 @@ function drawPlan() {
   $("lanes").innerHTML = ["Tension", "Brightness", "Electronic", "Grains", "Motion"].map((name, j) => `<div><span>${name}</span><svg viewBox="0 0 950 100" preserveAspectRatio="none"><polygon points="0,100 ${p.slice(321 + 96 * j, 417 + 96 * j).map((v, i) => `${10 * i},${(96 - 92 * v).toFixed(1)}`).join(" ")} 950,100" fill="var(--pad)" opacity=".55"/></svg></div>`).join("");
   const turns = ["the Neapolitan sixth", "the deceptive cadence", "the borrowed flat sixth", "the diminished seventh"], home = 960 * p[826] / p[0];
   $("plan").innerHTML += `<line x1="${home}" x2="${home}" y1="0" y2="150" stroke="var(--ink)" stroke-dasharray="3 5" opacity=".6" vector-effect="non-scaling-stroke"/>`;
-  $("turns").textContent = `Culmination on ${turns[p[827]]}. Landing at ${time(p[826])} after ${turns[p[828]]}.${p[0] > S.length + 1 ? ` It takes ${time(p[0])}, for the last chord to ring.` : ""}`;
+  $("turns").textContent = `Culmination on ${turns[p[827]]}. Landing at ${time(p[826])} after ${turns[p[828]]}.${p[0] > asked + 1 ? ` It takes ${time(p[0])}, for the last chord to ring.` : ""}`;
   let free = -1; const wide = $("plan").clientWidth || 500;
   $("joints").replaceChildren(...Array.from({ length: n }, (_, i) => [p[802 + 2 * i], p[803 + 2 * i]]).filter(([u]) => { const ok = u * wide >= free && u * wide < wide - 40; if (ok) free = u * wide + 48; return ok; }).map(([u, steps]) => { const s = document.createElement("span"); s.style.left = 100 * u + "%"; s.textContent = steps.toFixed(2); return s; }));
 }
-addEventListener("keydown", e => { if (e.key === " " && !/INPUT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); toggle(); } });
+addEventListener("keydown", e => { if (e.key === " " && !/INPUT|BUTTON|TEXTAREA|SUMMARY/.test(e.target.tagName)) { e.preventDefault(); toggle(); } });
 let saving; function save() { clearTimeout(saving); saving = setTimeout(() => { try { localStorage.setItem("pajupilli-ambient-2", JSON.stringify(S)); } catch {} }, 400); }
 
 // ---- Recording what is played: at most 10 minutes
@@ -459,13 +497,13 @@ async function finish() {
   const parts = tape; tape = null; send({ record: false }); $("record").setAttribute("aria-pressed", false); $("record").textContent = "Record"; if (!parts.length) return say("Nothing was recorded.");
   const n = parts.length * 32768, v = new DataView(new ArrayBuffer(44)), tag = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   tag(0, "RIFF"); v.setUint32(4, 36 + n, true); tag(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, FS, true); v.setUint32(28, 4 * FS, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, n, true);
-  const data = new Blob([v.buffer, ...parts], { type: "audio/wav" }), filename = "pajupilli-ambient.wav";
+  const data = new Blob([v.buffer, ...parts], { type: "audio/wav" }), d = new Date(), two = x => String(x).padStart(2, "0"), filename = `pajupilli-ambient-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.wav`;  // (when it was saved, by the clock on the wall)
   try {
     if (hosted) await saver.save({ filename: filename.replace(/wav$/, "zip"), data: await zipped(filename, data) }); else { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     say(`${filename} is ready (${(data.size / 1e6).toFixed(0)} MB${hosted ? ", inside a zip file" : ""}).`);
   } catch (err) { say("The recording was not saved: " + (err.message || err)); }
 }
-$("record").onclick = () => { if (tape) return finish(); if (!playing) toggle(); tape = []; send({ record: true }); $("record").setAttribute("aria-pressed", true); $("record").textContent = "Stop and save"; };
+$("record").onclick = () => { if (tape) return finish(); start(); tape = []; send({ record: true }); $("record").setAttribute("aria-pressed", true); $("record").textContent = "Stop and save"; say(playing ? "Recording." : "The recording begins when something plays."); };
 
 // ---- The spiral: the angle is the place in the octave, each turn outwards an octave higher
 const cv = $("spiral"), g = cv.getContext("2d"), LOW = 32.7, TURNS = 6.2, css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -522,11 +560,12 @@ function drawRoad() {
 }
 function boot(kept) {
   let s = kept?.S; if (!s) try { s = JSON.parse(localStorage.getItem("pajupilli-ambient-2")); } catch {}
-// (kept before there were the electronic knob, and the rain and the sea)
+// (kept before there was the electronic knob, and with the rain and the seashore, which came and went)
   if (s?.p?.length === 29 && s.held?.length === 21) s = { ...s, p: [...s.p.slice(0, 21), .4, ...s.p.slice(21)], held: [...s.held, 0] };
   if (s?.p?.length === 30 && s.held?.length === 22) s = { ...s, p: [...s.p.slice(0, 22), 0, 0, ...s.p.slice(22)], held: [...s.held, 0, 0] };
   if (s?.p?.length === 32 && s.held?.length === 24) s = { ...s, p: [...s.p, 0] };  // (and before the steps could follow the players, and the virtual pitch tunings)
   if (s?.p?.length === 33 && s.held?.length === 24) s = { ...s, p: [...s.p, 0, 0] };
+  if (s?.p?.length === 35 && s.held?.length === 24) s = { ...s, p: s.p.toSpliced(22, 2), held: s.held.toSpliced(22, 2), sound: { "Gabor rain": "Gabor dust", "Shore at night": "Still night" }[s.sound] ?? s.sound };  // (while there were a rain and a seashore)
   if (s?.p?.length === NAMES.length && s.p.every(Number.isFinite) && s.held?.length === PLACES) S = { ...S, ...s };
   else {
     try {  // (what the page's first version kept, 20 knobs: kept on as a sound of one's own)
@@ -535,6 +574,7 @@ function boot(kept) {
     takeJourney("Solo to wild and back");
   }
   if (S.arc) S.p[P.bloom] = 0;
+  $("guide").value = S.guide || EXAMPLE;
   S.plan = null; drawSounds(); drawCompose();
   paint(); drawPlay(); requestAnimationFrame(frame);
 }

@@ -85,7 +85,7 @@ def pack(places, jobs, order, apart, into):
         for i, key in enumerate(keys):
             rate = FS // 2
             # (1 s before the first; its true beginning, found by the level)
-            part = whole[max(0, int((1 + i * apart - 0.3) * rate)):int((1 + i * apart + (5.4 if held or player == "cymbals" else 4.5)) * rate)].copy()
+            part = whole[max(0, int((1 + i * apart - 0.3) * rate)):int((1 + i * apart + (5.4 if held or player in ("cymbals", "bassdrum") else 4.5)) * rate)].copy()
             top = np.abs(part).max() if len(part) > 60000 else 0
             if top < 1e-5:
                 said.append(f"{key} SILENT")
@@ -112,13 +112,13 @@ def pack(places, jobs, order, apart, into):
             else:
                 level = np.sqrt(np.convolve(part ** 2, np.ones(480) / 480, "same"))
                 loud = level.max()
-                last = min(len(part), int((4.7 if player == "cymbals" else 2.2) * rate), int(np.nonzero(level > loud * 10 ** (-42 / 20))[0][-1]) + 480)
+                last = min(len(part), int((4.7 if player in ("cymbals", "bassdrum") else 2.2) * rate), int(np.nonzero(level > loud * 10 ** (-42 / 20))[0][-1]) + 480)
                 part, head = part[:last], 0
-                fade = min(last // 4, int((1.2 if player == "cymbals" else 0.3) * rate))
+                fade = min(last // 4, int((1.2 if player in ("cymbals", "bassdrum") else 0.3) * rate))
                 part[-fade:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(fade) / fade)
                 part *= 0.2 / loud
                 # (a bar's overtones are not harmonic: its own note only; a bell's note is a virtual one)
-                hz = 0 if player in ("castanets", "cymbals") else nominal if player == "bells" else pitch(part[int(0.02 * rate):], nominal, rate, 1)
+                hz = 0 if player in ("castanets", "cymbals", "bassdrum") else nominal if player == "bells" else pitch(part[int(0.02 * rate):], nominal, rate, 1)
                 said.append(f"{key} {1200 * np.log2(hz / nominal) if hz else 0:+.0f}c {last / rate:.1f}s")
             peak = np.abs(part).max()
             if peak > 0.99:

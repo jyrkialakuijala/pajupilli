@@ -1,10 +1,10 @@
 #!/bin/bash
-# Builds the ambient synthesizer: engine.wasm from engine.cc and pajupilli's flute, contrabass, pad synthesizers, rain and sea, and the one-file page
+# Builds the ambient synthesizer: engine.wasm from engine.cc and pajupilli's flute, contrabass and pad synthesizers, and the one-file page
 # index.html. Needs Emscripten (~/emsdk). JOBS=n compiles n files at once (1).
 set -e
 cd "$(dirname "$0")"
 [ -n "$(command -v em++)" ] || . "${EMSDK_DIR:-$HOME/emsdk}/emsdk_env.sh" > /dev/null 2>&1
-SRC="lead knobride singer rain sfx modal flute player tube bore performer bass bassinst bassbody bowing bodymodes stops band maqam heard vibwheel popmode membrane"
+SRC="lead knobride singer modal flute player tube bore performer bass bassinst bassbody bowing bodymodes stops band maqam heard vibwheel popmode membrane room"
 FLAGS="-O3 -msimd128 -ffast-math -fno-finite-math-only -std=c++17 -fno-exceptions -Wall -Wextra -include portability.h"
 mkdir -p build
 one() { [ "$2" -nt "$1" ] && [ -z "$(find ../src . -maxdepth 1 -name '*.h' -newer "$2" -print -quit)" ] || { echo "$1"; em++ $FLAGS -c "$1" -o "$2"; }; }

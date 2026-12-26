@@ -21,13 +21,13 @@ HELD = {
 STRUCK = {
     "vibraphone": (11, [55, 62, 69, 76, 83], 72, (11, 112)), "marimba": (12, [43, 50, 57, 64, 71, 78, 85], 74, (12, 122)), "xylophone": (13, [67, 74, 81, 88, 95], 70, (13, 122)),
     "glockenspiel": (9, [79, 86, 93], 66, (9, 116)), "celesta": (8, [60, 67, 74, 81, 88], 72, (8, 120)), "harp": (46, [41, 48, 55, 62, 69, 76, 83], 72, (46, 122)),
-    "kalimba": (108, [60, 67, 74], 72, (108, 120)), "bells": (14, [60, 67, 74], 66, (14, 116)), "pizzicato": (45, [36, 43, 50, 57, 64, 71, 78, 85], 70, (45, 116)), "musicbox": (10, [60, 67, 74, 81, 88, 95], 72, None), "timpani": (47, [40, 40, 45, 45, 50, 50, 55, 55], 74, (47, 114)), "cymbals": (-48, [57, 59, 57], 118, None), "castanets": (-1, [85, 85, 85], 80, None), "woodblock": (115, [60, 67, 74], 80, None)}
+    "kalimba": (108, [60, 67, 74], 72, (108, 120)), "bells": (14, [60, 67, 74], 66, (14, 116)), "pizzicato": (45, [36, 43, 50, 57, 64, 71, 78, 85], 70, (45, 116)), "musicbox": (10, [60, 67, 74, 81, 88, 95], 72, None), "bassdrum": (-48, [36, 36, 36], 118, None), "timpani": (47, [40, 40, 45, 45, 50, 50, 55, 55], 74, (47, 114)), "cymbals": (-48, [57, 59, 57], 118, None), "castanets": (-1, [85, 85, 85], 80, None), "woodblock": (115, [60, 67, 74], 80, None)}
 ORDER = ["strings", "horn", "bassoon", "clarinet", "oboe", "sax", "flute", "reedorgan", "choir", "trumpet", "tuba", "trombone",
          "vibraphone", "marimba", "xylophone", "glockenspiel", "celesta", "harp", "kalimba", "bells", "castanets", "woodblock"]  # (as the engine's Player0)
 # The singers: pajupilli's solo voice on one vowel, in Finnish: a man's low notes, a woman's high ones.
 VOWELS = {"aah": "aa", "eeh": "ee", "uuh": "uu", "ooh": "oo", "iih": "ii", "yyh": "yy"}
 SINGERS = {"men": ([45, 52, 59], "baritone"), "women": ([62, 69, 76], "soprano"), "profondo": ([33, 38, 43, 48], "profondo")}
-ORDER += [*VOWELS, "pizzicato", "musicbox", "cello", "piccolo", "altoflute", "bassflute", "timpani", "cymbals"]
+ORDER += [*VOWELS, "pizzicato", "musicbox", "cello", "piccolo", "altoflute", "bassflute", "timpani", "cymbals", "bassdrum"]
 HARD = {"altoflute": ["-reinstrument", "flute=alto-flute"], "bassflute": ["-reinstrument", "flute=bass-flute"], "vibraphone": ["-reinstrument", "vibraphone=vibraphone-25r"]}  # (hard rattan mallets)
 
 
@@ -75,7 +75,7 @@ def render(work, names):
     for i, (name, (program, keys, velocity, held, more)) in enumerate(todo):
         (work / f"{name}.mid").write_bytes(midi(program, keys, velocity, held, VOWELS.get(name.split("-")[0])))
         r = subprocess.run([PROGRAM, "-play", work / f"{name}.mid", "-director", "off", "-room", "dry", *more, "-o", work / f"{name}.wav"], capture_output=True, text=True,
-                           env={**os.environ, "PJ_SINGER_LANG": "fi", "PJ_LYRICS_TRACE": "1", "PJ_SINGER_STRAIGHT": "0",
+                           env={**os.environ, "PJ_SINGER_LANG": "fi", "PJ_LYRICS_TRACE": "1", "PJ_SINGER_STRAIGHT": "0", "PJ_ORCH_KICK": "1",
                                 **({"PJ_ARCO_VIB": "0", "PJ_STRINGS_BLEND_VIB": "0", "PJ_STRINGS_BLEND_VIB_TOP": "0"} if name.endswith("-straight") else {})})
         (work / f"{name}.log").write_text(r.stderr + r.stdout)
         good = r.returncode == 0 and (work / f"{name}.wav").exists()

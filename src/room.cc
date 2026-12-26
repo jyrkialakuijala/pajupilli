@@ -651,6 +651,13 @@ void Room::partPaths(int s, int np, const float* places, const float* lobes, std
         const double c = double(tp.n[0] * L[0] + tp.n[1] * L[1] + tp.n[2] * L[2]);
         lobe = L[3] >= 10 ? upDown(c, L[3] - 10.0) : L[3] >= 0 ? std::max(0.0, 1.0 + L[3] * c) : std::pow(std::max(0.0, 0.5 * (1 + c)), double(-L[3]));
       }
+      if (size_t(s) < far_.size() && far_[size_t(s)] == 2) {
+        // (the image from the microphone, over the floor: as the path leaves the source, mirrored back; the part's offset mirrored alike)
+        const double mu = tp.u & 1 ? -1 : 1, mw = tp.w & 1 ? -1 : 1, ax = std::sin(kMicAngle) * (tp.mic ? 1 : -1), ay = -std::cos(kMicAngle);
+        const double x0 = -tp.n[0] * mu * r, y0 = -tp.n[1] * mw * r, x1 = x0 + mu * o[0], y1 = y0 + mw * o[1];
+        auto pattern = [&](double x, double y, double l) { return kMicPattern + (1 - kMicPattern) * (x * ax + y * ay) / std::max(l, 1e-9); };
+        lobe *= pattern(x1, y1, rp) / pattern(x0, y0, r);  // (never 0: the pattern is 0.2 or more)
+      }
       gn.push_back(float(lobe * tp.gain * std::max(r, 0.5) / std::max(rp, 0.5)));
     }
   }
@@ -773,9 +780,9 @@ void Room::moveParts(int s, const float* places, const float* lobes) {
   partRev(s, lobes, false);
 }
 
-void Room::setFar(int s) {
+void Room::setFar(int s, bool heard) {
   far_.resize(x_.size(), 0);
-  far_[size_t(s)] = 1;
+  far_[size_t(s)] = heard ? 2 : 1;
 }
 
 bool Room::moveSource(int s, const float* at) {

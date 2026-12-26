@@ -1,0 +1,20 @@
+# before sunrise: one voice over the water
+0 tension=0.10,brightness=0.10,electronic=0.05,grains=0.00,motion=0.05,solo=1.00
+# mist: something stirs, nobody is there yet
+14 tension=0.20,brightness=0.15,electronic=0.25,grains=0.20,motion=0.15,solo=0.75
+# the first birds, scattered
+31 tension=0.25,brightness=0.40,electronic=0.15,grains=0.55,motion=0.45,solo=0.45
+# the sun is over the trees: warm and still
+50 tension=0.10,brightness=0.45,electronic=0.10,grains=0.15,motion=0.20,solo=0.35
+# clouds from the west
+72 tension=0.50,brightness=0.25,electronic=0.45,grains=0.30,motion=0.35,solo=0.50
+# wind: the waves grow
+1:28 tension=0.70,brightness=0.55,electronic=0.40,grains=0.65,motion=0.75,solo=0.20
+# the thunderstorm is overhead
+1:46 tension=0.95,brightness=0.90,electronic=0.30,grains=0.80,motion=0.90,solo=0.00
+# it moves away; only names that change need to be given
+2:00 tension=0.45,motion=0.40,solo=0.30
+# rain on a still lake
+2:20 tension=0.30,brightness=0.30,electronic=0.20,grains=0.35,motion=0.15,solo=0.55
+# evening: the end, silent from here
+2:50 tension=0.05,brightness=0.10,electronic=0.05,grains=0.05,motion=0.05,solo=0.90
