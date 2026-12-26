@@ -320,7 +320,8 @@ enum class Stream : uint16_t {
   kBellMove = 306,  // midifile.cc: church bells and handbells moving in the room (bellmoves.h), by the part
   kExposedVibrato = 307,  // midifile.cc: an exposed cello's or double bass's vibrato, its slow drift from note to note, by the part
   kCastanetTurn = 308,  // midifile.cc: which side the castanets turn to and how far (drummoves.h CastanetTurn), by the part
-  kLastStream = kCastanetTurn,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kHitSolo = 309,  // hitchord.cc: the orchestra hit's piccolo solos over its chords, by the solo's number
+  kLastStream = kHitSolo,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");

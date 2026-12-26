@@ -1168,7 +1168,16 @@ drum struck by hand), piano and harp, each section a little ahead by its own spe
 sforzando (`PJ_HIT_BODY`, 0.75 of the key's velocity; `PJ_HIT_OLD=1`: the hit before 2026-12-04). A held
 hit that stands by itself is decorated: `PJ_HIT_TURN` (0.15 s; 0: not) after it has landed, one player on top
 slurs a turn, 0.11 s a note (`PJ_HIT_TURN_STEP`): the piccolo from A#3 up, below that the flute, the oboe, the
-clarinet, and under A#1 a horn. A flute doubles the piccolo an octave under (`PJ_HIT_TURN_FLUTE=0`: not). With
+clarinet, and under A#1 a horn. A flute doubles the piccolo an octave under (`PJ_HIT_TURN_FLUTE=0`: not).
+In a file, keys that make a chord are one orchestra's, not a tutti each (`PJ_HIT_CHORDS=0`: a tutti each, as
+before; `src/hitvoicing.cc`, `src/hitchord.cc`): the chord is named from its keys (its root, an inversion's bass, up
+to the 13th) and dealt to the players so that it is least rough to the ear, by their own spectra. From one chord to
+the next each player holds, slurs or strikes again (a new root is struck, and in the winds a new third, seventh or
+added note), in whole-number ratios over the root, the added notes softer; the timpani on the bass, the gran cassa,
+the piano and the harp at every change. A chord of `PJ_HIT_SOLO` s (0.8; 0: never) or more has a quick solo over it,
+the piccolo and a flute an octave under (`PJ_HIT_SOLO_STEP`, 0.056 s a note), the flute alone where the top key is
+under A#3. `PJ_HIT_LOG=1` says who plays what. Keys that make no known chord, and keys played live, are a tutti
+each. With
 `-play`, the director (`Director.md`, `-director on|off|auto`) gives a quantized file one
 reading for all parts.
 

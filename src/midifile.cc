@@ -12792,6 +12792,32 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
           if (e.hand >= 0 && !std::strcmp(it->second.inst->family, "harpsichord") && it->second.ens->size() > 0)  // (its hand: harpsichordHands)
             if (auto* hp = dynamic_cast<HarpsichordPlayer*>(&it->second.ens->player(0))) hp->setHand(e.hand);
+          if (ch != 9 && std::strcmp(it->second.inst->name, "orchestra-hit") == 0) {
+            // (the keys that make the chord as this one lands: src/hitchord.cc)
+            const double land = e.t + noteLead(*it->second.inst);
+            std::vector<int> down, group{e.a};
+            for (const auto& o : noteOwner)
+              if (o.first >> 7 == ch && (o.first & 127) != e.a) down.push_back(o.first & 127);
+            const bool held = !down.empty();
+            double lastOff = -1, change = 1e9;
+            for (size_t j = next + 1; j < song.ev.size() && change > 1e8; ++j) {
+              const Event& f = song.ev[j];
+              if (f.skip || (f.status & 15) != ch || ((f.status & 0xf0) != 0x90 && (f.status & 0xf0) != 0x80)) continue;
+              if ((f.status & 0xf0) == 0x90 && f.b > 0) {
+                if (f.t <= e.t + 0.03) group.push_back(f.a);
+                else change = f.t - e.t;
+              } else if (f.t <= land + 0.05) {
+                if (const auto at = std::find(down.begin(), down.end(), int(f.a)); at != down.end()) down.erase(at), lastOff = std::max(lastOff, f.t);
+              } else if (std::find(group.begin(), group.end(), int(f.a)) != group.end()) {
+                change = f.t - land;
+              }
+            }
+            const double gap = held && down.empty() ? std::max(0.0, land - lastOff) : 0.0;
+            for (int g : group)
+              if (std::find(down.begin(), down.end(), g) == down.end()) down.push_back(g);
+            for (int& k : down) k += pk - e.a;
+            it->second.ens->chordNext(std::move(down), gap, change);
+          }
           it->second.ens->noteOn(pk, ch == 9 ? drumVelocity(e.a, kitOf(prog[ch]), e.b, kitProg(prog[ch]), song.gs) : vel);
           ++it->second.played;
           if (ch == 9 && keysVideoEnabled()) keysVideoDrum(e.t - startT, e.a, e.b, it->second.inst->name);  // (-out_mp4: the kit)
@@ -12840,6 +12866,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (e.stop)  // (a tubular bell stopped by its player: src/barsinst.h stopNext)
             for (int q = 0; q < np.ens->size(); ++q)
               if (auto* bp = dynamic_cast<BarsPlayer*>(&np.ens->player(q))) bp->stopNext(heldKey[ch * 128 + e.a]);
+          if (ch != 9 && !np.singer && std::strcmp(np.inst->name, "orchestra-hit") == 0)  // (the next hit at once: src/hitchord.cc)
+            for (size_t j = next + 1; j < song.ev.size() && song.ev[j].t <= e.t + 0.001; ++j)
+              if (const Event& f = song.ev[j]; !f.skip && f.status == (0x90 | ch) && f.b > 0) {
+                np.ens->hitLinger();
+                break;
+              }
           if (!np.singer) np.ens->noteOff(heldKey[ch * 128 + e.a]);
           if (auto x = extraOns.find(ch * 128 + e.a); x != extraOns.end()) {  // (another of its notes still down)
             if (--x->second <= 0) extraOns.erase(x);

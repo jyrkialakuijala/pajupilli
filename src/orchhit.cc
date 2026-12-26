@@ -245,6 +245,8 @@ void Ensemble::hitOn(int key, int velocity) {
   if (key < lo_ || key > hi_) compassNote(hitFolds() ? Compass::kFolded : Compass::kClamped, key, lo_, hi_);
   // Keep hits_ strictly bounded on out-of-range programmatic keys by normalizing outside 0..127.
   const int storeKey = (key >= 0 && key <= 127) ? key : hitKey(key);
+  if (chordOn(key, velocity)) return;
+  hitLingerEnd();
   hitOff(storeKey, true, true);
   Hit h;
   h.vel = velocity;
@@ -408,7 +410,22 @@ void Ensemble::hitTurn(Hit& h) {
 // again).
 void Ensemble::hitOff(int key, bool all, bool force) {
   static const double kMin = knobFrom("PJ_HIT_MIN", 0.10, 0.0, false, "a minimum hit duration (s)");
-  const int storeKey = (key >= 0 && key <= 127) ? key : hitKey(key);
+  int storeKey = (key >= 0 && key <= 127) ? key : hitKey(key);
+  if (!force && all && lingerAt_ == now_)
+    for (Hit& h : hits_)
+      if (h.offAt < 0 && (h.chord ? std::find(h.keys.begin(), h.keys.end(), storeKey) != h.keys.end() : h.key == storeKey)) {
+        h.linger = true;
+        return;
+      }
+  if (!force)  // (a chord: its orchestra plays until its last key is up)
+    for (Hit& h : hits_) {
+      const auto at = std::find(h.keys.begin(), h.keys.end(), storeKey);
+      if (!h.chord || at == h.keys.end()) continue;
+      h.keys.erase(at);
+      if (!h.keys.empty()) return;
+      storeKey = h.key;
+      break;
+    }
   HitTracker* const tr = hitTrack_.get();
   for (size_t i = 0; i < hits_.size(); ++i) {
     Hit& h = hits_[i];
@@ -468,8 +485,24 @@ void Ensemble::hitOff(int key, bool all, bool force) {
   }
 }
 
+// No chord took over what waited for one: it is let go as its key was.
+void Ensemble::hitLingerEnd() {
+  if (lingerAt_ < 0) return;
+  lingerAt_ = -1;
+  for (size_t i = 0; i < hits_.size();) {
+    if (!hits_[i].linger) { ++i; continue; }
+    hits_[i].linger = false;
+    hits_[i].keys.clear();
+    if (hits_[i].offAt >= 0) { ++i; continue; }
+    const size_t had = hits_.size();
+    hitOff(hits_[i].key, true, false);
+    if (hits_.size() == had) ++i;
+  }
+}
+
 void Ensemble::hitRender(float* left, float* right, int n) {
   if (n <= 0) return;
+  hitLingerEnd();
   const double kLen = knobFrom("PJ_HIT_LEN", 0, 0.0, false, "a hit length (s)");  // (> 0: the players stop this long after the tutti or the run-ups' end, the later, a held key or not)
   const double kBody = knob("PJ_HIT_OLD", 0) > 0 ? 1.0 : knobFrom("PJ_HIT_BODY", 0.75, 0.0, false, "a hit body scale");
   std::fill(left, left + n, 0.0f);
@@ -479,6 +512,7 @@ void Ensemble::hitRender(float* left, float* right, int n) {
   static const double kTurn = knobFrom("PJ_HIT_TURN", knob("PJ_HIT_OLD", 0) > 0 ? 0 : 0.15, 0.0, false, "a time (s)");
   for (int done = 0; done < n;) {
     const double due = now_ + 0.5 / 48000;
+    if (centsAt_ >= 0 && due >= centsAt_) centsAt_ = -1, chordTune(chordWas_.cents);
     for (size_t i = 0; i < hits_.size(); ++i) {
       Hit& h = hits_[i];
       if (kTurn > 0 && !h.turned && !h.stopped && h.offAt < 0 && due >= std::max(h.tuttiAt, h.runEnd) + kTurn) {
@@ -488,13 +522,15 @@ void Ensemble::hitRender(float* left, float* right, int n) {
       for (; h.next < h.ev.size() && h.ev[h.next].t <= due; ++h.next) {
         const HitEvent& e = h.ev[h.next];
         if (e.section < 0) continue;
-        if (e.on && kBody < 1 && kids_[e.section].stops && !kids_[e.section].run && (!e.turn || e.last)) {  // (a sforzando: bodyNext)
+        if (e.on && kBody < 1 && kids_[e.section].stops && !kids_[e.section].run && e.from < 0 && (!e.turn || e.last)) {  // (a sforzando: bodyNext)
           const double bv = std::clamp(double(e.vel) * kBody, 1.0, 127.0);
           kids_[e.section].ens->bodyNext(int(std::lround(bv)));
         }
-        if (e.turn && e.on) kids_[e.section].ens->slurNext_ = true;
-        if (e.on) kids_[e.section].ens->noteOn(e.pitch, e.vel);
-        else if (e.turn) kids_[e.section].ens->noteOff(e.pitch);  // (the hit still counts its own note as held: it comes back to it)
+        if ((e.turn || e.from >= 0) && e.on) kids_[e.section].ens->slurNext_ = true, kids_[e.section].ens->slurFrom_ = e.from;
+        // (a chord's slurred note goes on at the level the one before was held at: its body's)
+        const bool slurred = e.on && e.from >= 0 && kids_[e.section].stops && !kids_[e.section].run;
+        if (e.on) kids_[e.section].ens->noteOn(e.pitch, slurred ? std::max(1, int(std::lround(e.vel * std::min(1.0, kBody)))) : e.vel);
+        else if (e.turn || e.force) kids_[e.section].ens->noteOff(e.pitch);  // (the hit still counts its own note as held: it comes back to it)
         else hitLetGo(h, e.section, e.pitch);
       }
       if (kLen > 0 && !h.stopped && due - std::max(h.tuttiAt, h.runEnd) >= kLen) { hitOff(h.key, false, true); h.stopped = true; }

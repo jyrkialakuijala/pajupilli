@@ -71,6 +71,7 @@
 #include "bodycourse.h"
 #include "calibrate.h"
 #include "compass.h"
+#include "hitvoicing.h"
 #include "rng.h"
 #include "room.h"
 #include "voice.h"
@@ -112,6 +113,11 @@ class Ensemble {
   // PJ_PORTA_SLOW 6 s an octave, exponentially (20: 49 ms, 64: 0.36 s). PJ_PORTAMENTO=0: unread, as
   // before 2026-12-05.
   void setPortamento(int cc, int v);
+  // (the orchestra hit, before a note-on) The keys that will be down as this one lands, the time since the last of the keys
+  // before it is let go by then (s; 0: they overlap), and until the next change (s): src/hitchord.cc.
+  void chordNext(std::vector<int> keys, double gap, double secs) { chordKeys_ = std::move(keys), chordGap_ = gap, chordSecs_ = secs; }
+  // (... before a note-off) The next hit comes at this very moment: what sounds waits for it, to be led on into its chord.
+  void hitLinger() { lingerAt_ = now_; }
   void noteOff(int midi);
   bool countsKeys() const;
   // A player setting, for every flute.
@@ -302,6 +308,8 @@ class Ensemble {
     bool on;
     bool turn = false;  // the decoration after the landing (hitTurn)
     bool last = false;  // ... its last note, the chord's own again
+    int from = -1;      // slurred from this pitch (-1: struck)
+    bool force = false; // let go whoever holds it (src/hitchord.cc's own bookkeeping)
   };
   struct Hit {
     int key;
@@ -311,6 +319,9 @@ class Ensemble {
     bool stopped = false;   // the eighth is over
     int vel = 0;
     double apart = 1e9;     // since the hit before it (s)
+    bool chord = false;     // a chord's keys, one orchestra (src/hitchord.cc)
+    std::vector<int> keys;  // ... those still down
+    bool linger = false;    // its keys are up, but the next hit is here: hitLinger
     bool turned = false;    // its decoration was dealt with: planned, or not to be
     std::vector<HitEvent> ev;  // by time
     size_t next = 0;        // the first not yet played
@@ -327,8 +338,23 @@ class Ensemble {
   void initOrchestra(const RoomSpec* room);
   void hitOn(int key, int velocity);
   void hitTurn(Hit& h);
+  // The hit's chords (src/hitchord.cc).
+  bool chordOn(int key, int velocity);
+  void hitSolo(Hit& h, const HitChord& c, double start, double until);
+  int hitKid(const char* inst, int nth) const;  // the section of that instrument (-1: none)
+  void chordTune(const double* cents);
+  std::vector<int> chordKeys_;
+  double chordGap_ = 0, chordSecs_ = 0, chordAt_ = -1e9, centsAt_ = -1;
+  HitChord chordWas_;
+  int chordSeats_[kHitSeats] = {};
+  int solos_ = 0;
+  double lingerAt_ = -1;
+  void hitLingerEnd();
+  bool chordTuned_ = false;
+  double chordCents_[12] = {};
   double lastHitAt_ = -1e9;
   bool asBuilt_ = false;   // (the orchestra hit's gran cassa: at the hit's balance, not the drum kit's gain)
+  int slurFrom_ = -1;      // (... from this key: that player's; -1: the nearest)
   bool slurNext_ = false;  // (the next key is slurred from the nearest held one, though a player is free)
   void hitOff(int key, bool all, bool force);
   static bool hitFolds();

@@ -764,7 +764,9 @@ void Ensemble::keyOn(int key, int velocity) {
   }
   if (mono_ && h > 0 && !chord) own = false;
   if (slurNext_ && h > 0) own = false;
+  const int slurF = slurNext_ && slurFrom_ >= 0 && slurFrom_ < 128 ? owner_[slurFrom_] : -1;
   slurNext_ = false;
+  slurFrom_ = -1;
   if (mixed_) {
     if (own && deal(key, velocity)) return;
     // A slur, or no free instrument reaches the note: the nearest instrument
@@ -784,7 +786,7 @@ void Ensemble::keyOn(int key, int velocity) {
   // under the trumpet's E3 slurred from one inside it was asked of the trumpet as written and was silent;
   // tools/intervals.py, 2026-12-10. PJ_SLUR_FOLD=0: as before.)
   static const bool kSlurFold = knob("PJ_SLUR_FOLD", 1) > 0;
-  if (f < 0) { f = nearestHeld(key); p = f >= 0 && kSlurFold ? fold(f, key, nullptr) : key; }
+  if (f < 0) { f = slurF >= 0 && !own ? slurF : nearestHeld(key); p = f >= 0 && kSlurFold ? fold(f, key, nullptr) : key; }
   if (f < 0) { f = 0; p = fold(0, key, nullptr); }
   if (p < 0) { compassNote(Compass::kSilent, key, f_[f].lo, f_[f].hi); return; }
   if (p != key) compassNote(Compass::kFolded, key, f_[f].lo, f_[f].hi, p);
@@ -839,6 +841,13 @@ void Ensemble::split() {
 }
 
 void Ensemble::retune() {
+  if (chordTuned_) {  // (the orchestra hit's chord: every player at its ratio over the root)
+    for (Slot& s : f_) {
+      const int p = s.held ? s.v->player().sounding() : -1;
+      if (p >= 0) s.v->player().setTuning(chordCents_[p % 12]);
+    }
+    return;
+  }
   if (tunedToMaqam()) return;  // (the maqam is the tuning: the calibration has it)
   int idx[64], note[64], n = 0;
   unsigned long long sig = 0;
@@ -1260,7 +1269,7 @@ void Ensemble::block(float* left, float* right, int n) {
   // (The winds by ear, src/windear.cc: a pull moved enough asks the section to solve again.)
   const bool ear = listens();
   if (ear && bandEar(n / 48000.0) && f_.size() > 1 && ji_) bandSolve_ = true;
-  if (f_.size() > 1 && ji_) retune();
+  if ((f_.size() > 1 && ji_) || chordTuned_) retune();
   bandSolve_ = false;
   if (ear) bandSend();
   // How many lines: the most seen lately, back down after kForget with fewer.
