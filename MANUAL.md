@@ -5050,6 +5050,16 @@ Lead-saw's circuit:
     ./pajupilli -reinstrument piano=tonewheel,*=organ -play song.mid
     ./pajupilli -pianist -play song.mid      # the piano's sustain pedal planned anew
 
+**Controllers without steps** (`src/controlline.h`; the owner, 2026-12-25: no steps of volume, pitch or tone colour in any
+synth). A file draws a swell, a bend or a filter sweep as points 10-100 ms apart. `-play` knows the whole file, so each
+controller is a line from point to point, at each on its time, its corners rounded: the volume (CC 7), the expression (CC 11:
+the fader, an organ's swell, the reed organ's feet, a brass section's breath, a wind's or a bow's ride), the bend and mod
+wheels, key pressure, the breath controller (CC 2), a synthesizer's cutoff and resonance (CC 74, 71). A large change that no
+note is held through is taken at once, there with the next attack. Key pressure is added to a volume line's breath, where the
+line gives it. `PJ_CONTROL_LINES=0`: each point held until the next, as before; `PJ_FADER_TAU` (0.012 s) and `PJ_WHEEL_TAU`
+(0.005 s) the rounding. Played live, nothing ahead is known: a control moves on to each new value over the time the last one
+took to come, 4-8 ms late in a slow move, a lone large change within about 15 ms. Tests: `control_steps`, `singer_steps`.
+
 - **`-pianist`** (`src/pianoplan.h`, `research/pedaling.md`): each channel played by a piano with
   dampers (grand, bright, upright, honky-tonk, electric grand) is pedalled by a plan made from its notes, the
   file's own CC 64 there set aside. Legato pedalling: up at the new harmony's onset, down

@@ -174,7 +174,7 @@ class SingerPlayer : public Performer {
   // the variant sings, 1 the jaw open and the tone clear). Untouched, the variant's own vowel.
   bool setKnob(int k, double x) override;
   // CC 74: the voice's openness (K3), 64 as the variant sings.
-  void soundController(int cc, int v) override { if (cc == 74) knobOpen_ = v <= 64 ? v / 128.0 : 0.5 + (v - 64) / 126.0; }
+  void soundController(int cc, double v) override { if (cc == 74) knobOpen_ = v <= 64 ? v / 128.0 : 0.5 + (v - 64) / 126.0; }
 
  private:
   // This singer's own (its voicing, vibrato, level): the seat's in a choir, else a pool's voice's.

@@ -31,6 +31,7 @@
 #include "brightness.h"
 #include "goblins.h"
 #include "echoes.h"
+#include "controlline.h"
 #include "electricgrand.h"
 #include "ensemble.h"
 #include "lead.h"
@@ -172,7 +173,7 @@ class Controls {
         cc(ev->data.control.param, ev->data.control.value);
         break;
       case SND_SEQ_EVENT_PITCHBEND:  // joystick X: roll the flute in / out
-        p_.all(&Performer::setLipRoll, ev->data.control.value / 8192.0);
+        glide(&Performer::setLipRoll, ev->data.control.value / 8192.0);
         break;
       case SND_SEQ_EVENT_CHANPRESS:  // pad pressure (channel mode)
         padPressure(-1, ev->data.control.value);
@@ -201,8 +202,8 @@ class Controls {
     }
     if (isPad(ch)) {
       const int pad = (note - 36) % 8;  // bank A 36-43, bank B 44-51
-      if (pad == 0) { breathPad_ = true; p_.all(&Performer::setBreath, 0); }
-      else if (pad == 1) p_.all(&Performer::setFlutter, 0.4 + 0.6 * vel / 127.0);
+      if (pad == 0) { breathPad_ = true; glide(&Performer::setBreath, 0); }
+      else if (pad == 1) glide(&Performer::setFlutter, 0.4 + 0.6 * vel / 127.0);
       if (o_.verbose) std::fprintf(stderr, "pad %d vel %d\n", pad + 1, vel);
       return;
     }
@@ -218,8 +219,8 @@ class Controls {
     if (o_.kit && (isPad(ch) || o_.kitOnKeys)) { o_.kit->noteOff(isPad(ch) ? note : note + kitShift_); return; }
     if (isPad(ch)) {
       const int pad = (note - 36) % 8;
-      if (pad == 0) { breathPad_ = false; p_.all(&Performer::setBreath, joyBreath_); }
-      else if (pad == 1) p_.all(&Performer::setFlutter, 0);
+      if (pad == 0) { breathPad_ = false; glide(&Performer::setBreath, joyBreath_); }
+      else if (pad == 1) glide(&Performer::setFlutter, 0);
       return;
     }
     if (note < 0 || note >= 128) return;
@@ -229,8 +230,8 @@ class Controls {
   void padPressure(int note, int value) {
     if (o_.kit) return;  // (the pads are drums)
     const int pad = note < 0 ? (breathPad_ ? 0 : 1) : (note - 36) % 8;
-    if (pad == 0 && breathPad_) p_.all(&Performer::setBreath, -0.5 + value / 127.0);  // breath controller
-    else if (pad == 1) p_.all(&Performer::setFlutter, 0.3 + 0.7 * value / 127.0);
+    if (pad == 0 && breathPad_) glide(&Performer::setBreath, -0.5 + value / 127.0);  // breath controller
+    else if (pad == 1) glide(&Performer::setFlutter, 0.3 + 0.7 * value / 127.0);
   }
   void cc(int num, int v) {
     const double x = v / 127.0;
@@ -244,7 +245,7 @@ class Controls {
     switch (num) {
       case 1:  // joystick Y: breath push
         joyBreath_ = 0.5 * x;
-        if (!breathPad_) p_.all(&Performer::setBreath, joyBreath_);
+        if (!breathPad_) glide(&Performer::setBreath, joyBreath_);
         break;
       case 64: p_.sustainPedal(v); break;  // sustain pedal: keep blowing
       case 66:  // the sostenuto (the pianos')
@@ -264,16 +265,16 @@ class Controls {
       case 70:
         // A synth: K1 spreads the filter per key (its level is K8's).
         if (circuit_) {
-          p_.all(&Performer::setFormantSpread, x);
+          glide(&Performer::setFormantSpread, x);
           const int st = int(std::lround(12 * x));
           if (st != lastSpread_) std::fprintf(stderr, "formant spread: each key within +-%d semitones\n", st);
           lastSpread_ = st;
         } else {
-          p_.all(&Performer::setDynamics, x);
+          glide(&Performer::setDynamics, x);
         }
         break;
       case 71:
-        p_.all(&Performer::setBrightness, 0.3 + 2.2 * x);
+        glide(&Performer::setBrightness, 0.3 + 2.2 * x);
         if (plucked_) {  // the double bass: K2 is where the right hand plucks
           const char* place = bowed_ ? BowPlayer::bowPlaceName(0.3 + 2.2 * x) : BassPlayer::pluckPlaceName(0.3 + 2.2 * x);
           if (place != lastPlace_) std::fprintf(stderr, "%s: %s\n", bowed_ ? "bowing" : "plucking", place);
@@ -288,7 +289,7 @@ class Controls {
         }
         break;
       case 72:
-        p_.all(&Performer::setAir, x);
+        glide(&Performer::setAir, x);
         if (singing_) {  // the choir: K3 is the singers' breath
           const int b = int(std::lround(10 * x));
           if (b != lastQ10_) std::fprintf(stderr, "breath %.1f\n", b / 10.0);
@@ -300,8 +301,8 @@ class Controls {
           lastQ10_ = q10;
         }
         break;
-      case 73: p_.all(&Performer::setVibrato, 0.15 * x); break;
-      case 74: p_.all(&Performer::setVibratoRate, 4 + 3 * x); break;
+      case 73: glide(&Performer::setVibrato, 0.15 * x); break;
+      case 74: glide(&Performer::setVibratoRate, 4 + 3 * x); break;
       case 75: p_.all(&Performer::setHardness, 0.5 + 1.5 * x); break;
       case 76: p_.all(&Performer::setRelease, 0.015 + 0.2 * x); break;
       case 77: gain_ = 2 * x * x; break;
@@ -325,9 +326,36 @@ class Controls {
   int lastQ10_ = -1, lastSpread_ = -1;
   double joyBreath_ = 0;
 
+  // The continuous controls between their values, without steps (LiveLine, src/controlline.h; PJ_CONTROL_LINES=0: at once).
+  using Set = void (Performer::*)(double);
+  struct Glide { Set set; LiveLine line; };
+  Glide glides_[9] = {{&Performer::setLipRoll, {}}, {&Performer::setBreath, {}}, {&Performer::setFlutter, {}}, {&Performer::setFormantSpread, {}},
+                      {&Performer::setDynamics, {}}, {&Performer::setBrightness, {}}, {&Performer::setAir, {}}, {&Performer::setVibrato, {}},
+                      {&Performer::setVibratoRate, {}}};
+  void glide(Set set, double x) {
+    static const bool kOn = knob("PJ_CONTROL_LINES", 1) > 0;
+    if (kOn)
+      for (Glide& g : glides_)
+        if (g.set == set) {
+          const bool first = !g.line.begun();  // (a knob's place before its first move is not known: taken at once)
+          g.line.to(x, set == &Performer::setVibrato ? 0.01 : 0.1);
+          if (!first) return;
+          break;
+        }
+    p_.all(set, x);
+  }
+
  public:
+  void tick(double dt) {  // before each block
+    for (Glide& g : glides_)
+      if (g.line.begun() && g.line.step(dt)) p_.all(g.set, g.line.now());
+  }
   double gain_ = 1;
-  Controls* init() { std::fill(sounding_, sounding_ + 128, -1); return this; }
+  Controls* init() {
+    std::fill(sounding_, sounding_ + 128, -1);
+    for (int i = 0; i < 3; ++i) glides_[i].line.start(0);  // (the wheel, the breath, the flutter: at rest)
+    return this;
+  }
   void allOff() {
     for (int n = 0; n < 128; ++n)
       if (sounding_[n] >= 0) { p_.noteOff(sounding_[n]); sounding_[n] = -1; }
@@ -415,6 +443,7 @@ int runLive(const Instrument& inst, const LiveOptions& o, Ensemble& player) {
       }
       if (frames > 48000 * 5) gStop = true;
     }
+    ctl.tick(double(period) / 48000);
     player.render(left.data(), right.data(), int(period));
     if (o.kit) o.kit->renderAdd(left.data(), right.data(), int(period));
     for (size_t i = 0; i < period; ++i) {

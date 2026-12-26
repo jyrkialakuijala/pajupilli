@@ -1095,14 +1095,14 @@ float DrumMachineModel::sample() {
 
 DrumMachinePlayer::DrumMachinePlayer(DrumMachineModel& m) : Performer(m), m_(m) {}
 
-void DrumMachinePlayer::soundController(int cc, int value) {
-  const double u = (std::clamp(value, 0, 127) - 64) / 64.0;
-  if (cc == 99) { nrpnMsb_ = value; return; }
-  if (cc == 98) { nrpnLsb_ = value; return; }
+void DrumMachinePlayer::soundController(int cc, double value) {
+  const double u = (std::clamp(value, 0.0, 127.0) - 64) / 64.0;
+  if (cc == 99) { nrpnMsb_ = int(value); return; }
+  if (cc == 98) { nrpnLsb_ = int(value); return; }
   if (cc == 100 || cc == 101) { nrpnMsb_ = nrpnLsb_ = -1; return; }  // (an RPN: the data is not ours)
   if (cc == 6) {
     static const bool kKeyTune = knob("PJ_DM_KEYTUNE", 1) > 0;
-    if (kKeyTune && nrpnMsb_ == 0x18 && nrpnLsb_ >= 0) m_.tuneKey(nrpnLsb_, std::exp2(std::clamp(value - 64, -24, 24) / 12.0));
+    if (kKeyTune && nrpnMsb_ == 0x18 && nrpnLsb_ >= 0) m_.tuneKey(nrpnLsb_, std::exp2(std::clamp(value - 64, -24.0, 24.0) / 12.0));
     return;
   }
   if (cc == 75 || cc == 72) decayMul_ = std::exp2(2.0 * u);       // Decay: 0.25x .. 4x

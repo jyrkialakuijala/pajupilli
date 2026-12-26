@@ -128,7 +128,7 @@ class Performer {
   virtual double latency() const { return 0; }
   // A file's sound controllers (General MIDI 2: CC 71 the resonance, 72 the release time, 73 the
   // attack time, 74 the brightness; 64 the patch as it is): an instrument that has them takes them.
-  virtual void soundController(int /*cc*/, int /*v*/) {}
+  virtual void soundController(int /*cc*/, double /*v: 0 .. 127*/) {}
   // The pizzicato switch (CC 80, General Purpose 5, on from 64: a button or footswitch held or latched; -seq
   // "pizz 1"): on a bowed string (violin, viola, cello, contrabass and their sections) every key from now on
   // plucked at once (x >= 0.5), or bowed again; a key keeps the way it began until it is let go. The rest

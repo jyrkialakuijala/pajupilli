@@ -568,8 +568,8 @@ class LeadPlayer : public Performer {
   void setMute(double x) override { mute_ = std::clamp(x, 0.0, 1.0); }
   // A file's sound controllers, about the patch as it is (64): CC 74 the cutoff +-24 semitones, CC 71
   // the resonance knob +-0.5, CC 73 and 72 the attack and release times x 1/16 .. 16 (2 a 16th).
-  void soundController(int cc, int v) override {
-    const double d = (std::clamp(v, 0, 127) - 64) / 64.0;
+  void soundController(int cc, double v) override {
+    const double d = (std::clamp(v, 0.0, 127.0) - 64) / 64.0;
     if (cc == 74) ctlCut_ = 24 * d;
     else if (cc == 71) ctlRes_ = 0.5 * d;
     else if (cc == 73) ctlAtk_ = std::exp2(4 * d);

@@ -60,6 +60,7 @@
 #include "sonplan.h"
 #include "popmode.h"
 #include "longnote.h"
+#include "controlline.h"
 #include "masterlimit.h"
 #include "rng.h"
 #include "tambplan.h"
@@ -352,6 +353,108 @@ struct Song {
   std::map<std::pair<int, uint64_t>, int> hairpinEnd;  // (track, tick) -> the velocity a hairpin reaches at a sung note's end (src/musicxml.cc)
   std::map<int, VoiceHint> voiceHint;
 };
+
+// A large change that no sounding note is held through belongs to the note that follows: taken at once, its new value there with
+// the attack (ControlLine's break). Every other one is moved to.
+ControlLine::Manner wheelManner() {
+  static const double kTau = knob("PJ_WHEEL_TAU", 0.005);
+  return {0.06, 0.08, 30, 0.008, kTau};
+}
+double wheelCents(const BendRanges& r, int ch) { return r.cents[ch] > 0 ? r.cents[ch] : 200.0; }
+
+// A singer's bends (their times, cents; held each until the next by the voice) along the line without steps, every 4 ms where
+// it moves. Notes: the part's, with their on and off.
+template <class Notes>
+std::vector<std::pair<double, float>> bendPoints(const std::vector<std::pair<double, float>>& b, const Notes& notes) {
+  static const bool kOn = knob("PJ_CONTROL_LINES", 1) > 0;
+  if (!kOn || b.empty()) return b;
+  ControlLine line;
+  double was = 0;
+  for (const auto& [t, c] : b) {
+    bool through = false;
+    for (const auto& n : notes) through |= n.on < t - 0.003 && n.off > t + 0.012;
+    line.add(t, c, !through && std::fabs(c - was) > 40);
+    was = c;
+  }
+  line.build(0.0, wheelManner(), [](double x, double y) { return y - x; });
+  std::vector<std::pair<double, float>> out;
+  for (double t = std::max(0.0, line.begins()); t < line.ends() + 0.004; t += 0.004) {
+    const float c = float(line.at(t));
+    if (out.empty() ? c != 0 : c != out.back().second) out.push_back({t, c});
+  }
+  return out;
+}
+
+// Each channel's volume (CC 7), expression (CC 11), wheel (-1 .. 1), mod wheel (CC 1), key pressure, breath controller (CC 2) and
+// a synthesizer's cutoff and resonance (CC 74, 71: 0 .. 127) as lines without steps.
+struct ControlLines { ControlLine vol[16], expr[16], wheel[16], mod[16], press[16], arm[16], cut[16], res[16]; };
+void controlLines(const Song& song, ControlLines* lines) {
+  auto& [vol, expr, wheel, mod, press, arm, cut, res] = *lines;
+  static const double kTau = knob("PJ_FADER_TAU", 0.012);
+  const auto db = [](double a, double b) { return 40 * std::log10(std::max(b, 0.5 / 127) / std::max(a, 0.5 / 127)); };
+  // (each channel's notes by their beginnings, with the latest end of all up to each: one held through t?)
+  std::vector<std::pair<double, double>> notes[16];
+  std::map<int, size_t> open;
+  for (const Event& e : song.ev) {
+    const int ch = e.status & 15, kind = e.status & 0xf0, id = ch * 128 + e.a;
+    if (kind != 0x80 && kind != 0x90) continue;
+    if (auto o = open.find(id); o != open.end()) notes[ch][o->second].second = e.t, open.erase(o);
+    if (kind == 0x90 && e.b > 0) open[id] = notes[ch].size(), notes[ch].push_back({e.t, 1e9});
+  }
+  for (auto& v : notes) {
+    std::sort(v.begin(), v.end());
+    for (size_t i = 1; i < v.size(); ++i) v[i].second = std::max(v[i].second, v[i - 1].second);
+  }
+  const auto through = [&](int ch, double t) {
+    const auto it = std::lower_bound(notes[ch].begin(), notes[ch].end(), std::make_pair(t - 0.003, -1e9));
+    return it != notes[ch].begin() && std::prev(it)->second > t + 0.012;
+  };
+  double wasVol[16], wasExpr[16], was[16] = {}, range[16], wasPress[16] = {}, wasArm[16], firstArm[16], wasCut[16], wasRes[16];
+  std::fill(wasArm, wasArm + 16, -1.0);
+  std::fill(wasCut, wasCut + 16, 64.0);
+  std::fill(wasRes, wasRes + 16, 64.0);
+  // (the pressure: half the dynamics' range, about 10 dB; the filter: 24 semitones in 64)
+  const auto pressDb = [](double a, double b) { return 10 * (b - a); };
+  const auto semis = [](double a, double b) { return 0.375 * (b - a); };
+  std::fill(wasVol, wasVol + 16, 100 / 127.0);
+  std::fill(wasExpr, wasExpr + 16, 1.0);
+  std::fill(range, range + 16, 200.0);
+  BendRanges ranges;
+  for (const Event& e : song.ev) {
+    const int ch = e.status & 15, kind = e.status & 0xf0;
+    if (kind == 0xb0) {
+      ranges.see(e);
+      range[ch] = std::max(range[ch], wheelCents(ranges, ch));
+      const double v = e.b / 127.0;
+      if (e.a == 7) vol[ch].add(e.t, v, std::fabs(db(wasVol[ch], v)) > 3 && !through(ch, e.t)), wasVol[ch] = v;
+      if (e.a == 11) expr[ch].add(e.t, v, std::fabs(db(wasExpr[ch], v)) > 3 && !through(ch, e.t)), wasExpr[ch] = v;
+      if (e.a == 1) mod[ch].add(e.t, v);
+      if (e.a == 2) {
+        if (wasArm[ch] < 0) firstArm[ch] = wasArm[ch] = v;
+        arm[ch].add(e.t, v, std::fabs(db(wasArm[ch], v)) > 3 && !through(ch, e.t)), wasArm[ch] = v;
+      }
+      if (e.a == 74) cut[ch].add(e.t, e.b, std::fabs(semis(wasCut[ch], e.b)) > 3 && !through(ch, e.t)), wasCut[ch] = e.b;
+      if (e.a == 71) res[ch].add(e.t, e.b, std::fabs(semis(wasRes[ch], e.b)) > 3 && !through(ch, e.t)), wasRes[ch] = e.b;
+    } else if (kind == 0xd0) {
+      const double v = e.a / 127.0;
+      press[ch].add(e.t, v, std::fabs(pressDb(wasPress[ch], v)) > 3 && !through(ch, e.t)), wasPress[ch] = v;
+    } else if (kind == 0xe0) {
+      const double v = ((e.b << 7 | e.a) - 8192) / 8192.0;
+      wheel[ch].add(e.t, v, std::fabs(v - was[ch]) * wheelCents(ranges, ch) > 40 && !through(ch, e.t));
+      was[ch] = v;
+    }
+  }
+  for (int ch = 0; ch < 16; ++ch) {
+    vol[ch].build(100 / 127.0, {0.06, 0.25, 3, 0.01, kTau}, db);
+    expr[ch].build(1.0, {0.06, 0.25, 3, 0.01, kTau}, db);
+    wheel[ch].build(0.0, wheelManner(), [&](double a, double b) { return range[ch] * (b - a); });
+    mod[ch].build(0.0, {0.06, 0.15, 10, 0.01, kTau}, [](double a, double b) { return 100 * (b - a); });
+    press[ch].build(0.0, {0.06, 0.15, 3, 0.01, kTau}, pressDb);
+    arm[ch].build(wasArm[ch] < 0 ? 0.0 : firstArm[ch], {0.06, 0.25, 3, 0.01, kTau}, db);
+    cut[ch].build(64.0, {0.06, 0.15, 3, 0.01, kTau}, semis);
+    res[ch].build(64.0, {0.06, 0.15, 3, 0.01, kTau}, semis);
+  }
+}
 
 uint32_t be(const uint8_t* p, int n) {
   uint32_t v = 0;
@@ -1591,6 +1694,7 @@ struct Part {
   int hairpinVel = 0;
   double hairpinShare = 0, volS = -1;
   double lineA = -1e9, lineB = 0, lineGain = -1e9, lineAcc = 0, lineAccNow = 0;  // (the volume line: the body's lag, the gain now, dB)
+  bool breathLed = false;  // (its breath given by a volume line, block by block)
   float dirGain = 1;  // (a wind: the director's level as the player's loudness, PJ_DIRECTOR_WINDDB)
   // The guard (PJ_PART_CEIL): the part blew up (its air to be reset; it stays silent until its
   // room is quiet, then fades back in), how often, its largest sample so far.
@@ -11390,12 +11494,99 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         p.ens->all(&Performer::setLipRoll, x);
       }
   };
+  // The file's faders, wheels and mod wheels as lines without steps (src/controlline.h; PJ_CONTROL_LINES 0: each point held
+  // until the next, as before 2026-12-25). The levels in dB of the square law; the wheel in its own unit.
+  static const bool kLinesOn = knob("PJ_CONTROL_LINES", 1) > 0;
+  ControlLines lines;
+  auto& [volLine, exprLine, wheelLine, modLine, pressLine, armLine, cutLine, resLine] = lines;
+  bool exprSwell[16] = {};  // (the expression taken by an organ's swell or feet: not the fader's)
+  bool exprBlown[16] = {}, armSeen[16] = {};  // (a brass section's breath moved by it too; a breath controller begun)
+  if (kLinesOn) controlLines(song, &lines);
+  double lineNow = 0, modNow[16] = {}, swellNow[16], pressNow[16] = {}, armNow[16], cutNow[16], resNow[16];
+  std::fill(swellNow, swellNow + 16, -1.0);
+  std::fill(armNow, armNow + 16, -1.0);
+  std::fill(cutNow, cutNow + 16, 64.0);
+  std::fill(resNow, resNow + 16, 64.0);
+  const auto volAt = [&](int ch) { return kLinesOn && !volLine[ch].empty() ? volLine[ch].at(lineNow) : chVol[ch]; };
+  const auto exprAt = [&](int ch) { return kLinesOn && !exprLine[ch].empty() && !exprSwell[ch] ? exprLine[ch].at(lineNow) : chExpr[ch]; };
   // (and the rooms' tails; PJ_PLAY_UNTIL > 0: only the first so many seconds, as for a timing)
   const double until = std::getenv("PJ_PLAY_UNTIL") ? std::atof(std::getenv("PJ_PLAY_UNTIL")) : 0.0;
   // (a file's mod wheel as the vibrato where the instrument has no other use for it, PJ_MODWHEEL, 0:
   // ignored as before; heard on Doug McKenzie's trios, which ride it on the double bass, and kept,
   // 2026-12-03; its sound controllers, CC 71-74, on the synthesizers, PJ_SOUNDCTL, 0: ignored as before)
   static const bool kModWheel = knob("PJ_MODWHEEL", 1) != 0, kSoundCtl = knob("PJ_SOUNDCTL", 1) != 0;
+  // (a Tonewheel's part hears the controllers of every channel it plays; its Rotary only a channel written for one)
+  const auto partHears = [&](int ch, int id, const Part& p) {
+    return id / 128 == ch || (ch != 9 && std::strcmp(p.inst->family, "tonewheel") == 0 && isTonewheel(forProgram(prog[ch])));
+  };
+  // The mod wheel: the harmonica's hand tremolo; the Tonewheel's Rotary (fast from 64); the timpani's roll;
+  // the electric piano's Leslies (fast from 64); shakuhachi tamane/koro-koro, sax growl/flutter, flute flutter
+  // (PJ_WIND_CC1_FLUTTER=1, OrchestraReview Saxophones #4 / Shakuhachi; 0 restores prior dispatch).
+  const auto sendMod = [&](int ch, double w) {
+    for (auto& [id, p] : parts) {
+      static const bool kWindCC1 = knob("PJ_WIND_CC1_FLUTTER", 1) > 0;
+      const bool windFlutter = kWindCC1 && (std::strcmp(p.inst->name, "shakuhachi") == 0 ||
+                                            std::strcmp(p.inst->family, "sax") == 0 ||
+                                            std::strcmp(p.inst->name, "flute") == 0 ||
+                                            std::strcmp(p.inst->name, "piccolo") == 0);
+      if (partHears(ch, id, p) && (harmonicaInstrument(*p.inst) || std::strcmp(p.inst->name, "timpani") == 0 ||
+                           std::strcmp(p.inst->name, "electric-piano-1") == 0 ||
+                           std::strcmp(p.inst->name, "electric-piano-reed") == 0 ||
+                           std::strcmp(p.inst->name, "electric-piano-2") == 0 ||
+                           std::strcmp(p.inst->name, "fretless-bass") == 0 || std::strncmp(p.inst->name, "vibraphone", 10) == 0 ||
+                           (std::strcmp(p.inst->family, "tonewheel") == 0 && fileTonewheel(prog[ch])) || windFlutter))
+        p.ens->all(&Performer::setFlutter, w);
+      else if (partHears(ch, id, p) && kModWheel && std::strcmp(p.inst->family, "tonewheel") != 0)
+        p.ens->all(&Performer::setModWheel, w);  // (the rest: the vibrato, as General MIDI's)
+    }
+  };
+  // An organ's swell pedal, a Tonewheel's expression pedal (not a plan's: its own swell wins, but the file's where it plays one).
+  // The reed organ's feet: expression 127 treads as the keys ask, less eases them, at 0 to the softest pressure the reeds speak at
+  // (300 Pa), as a player's feet on a harmonium with Expression; PJ_HARMONIUM_CC11 0: the mixer's fader, as before 2026-12-03.
+  // The brass section: its players' breath.
+  static const bool kHarmCC11 = knob("PJ_HARMONIUM_CC11", 1) > 0;
+  const auto sendSwell = [&](int ch, double x) {
+    for (auto& [id, p] : parts)
+      if (partHears(ch, id, p) && (std::strcmp(p.inst->family, "organ") == 0 || std::strcmp(p.inst->family, "tonewheel") == 0)) {
+        if (!p.plan && !(p.hplan && !p.hplan->exprChannels.count(ch))) p.ens->all(&Performer::setBreath, x - 0.5);
+        if (p.plan && p.organExpr.count(ch))
+          if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) op->setFileSwell(x);
+      } else if (id / 128 == ch && brassSectionInstrument(*p.inst)) {
+        p.ens->brassExpression(x);  // (a swell moves its players' breath too)
+      } else if (kHarmCC11 && partHears(ch, id, p) && harmoniumInstrument(*p.inst)) {
+        // (PJ_HARMONIUM_CC11 2: taken from the velocity's exponent, soft keys at the reeds' floor halfway down, as before)
+        static const bool kLess = knob("PJ_HARMONIUM_CC11", 1) >= 2;
+        if (kLess) p.ens->all(&Performer::setBreath, x - 1);
+        else
+          for (int q = 0; q < p.ens->size(); ++q)
+            if (auto* hp = dynamic_cast<HarmoniumPlayer*>(&p.ens->player(q))) hp->setSwell(x);
+      }
+  };
+  // Channel pressure: the breath (a Clavi: its keys pressed harder). Not a Tonewheel's: it has no aftertouch, and its player took
+  // any breath as the file's own expression pedal, the velocity rider off for the rest of the piece (PJ_TONEWHEEL_PRESSURE=1: as
+  // before). Where a volume line gives the breath, block by block, the pressure is added to it (pressed): sent over it, it lasted
+  // one block, a jolt of 1.3 ms.
+  const auto pressed = [&](int ch) { return kLinesOn && !pressLine[ch].empty() ? 0.5 * pressLine[ch].at(lineNow) : 0.0; };
+  const auto sendPressure = [&](int ch, double x) {
+    static const bool kTwPressure = knob("PJ_TONEWHEEL_PRESSURE", 0) > 0;
+    for (auto& [id, p] : parts)
+      if (id / 128 == ch && !(kLinesOn && p.breathLed) && (kTwPressure || !isTonewheel(p.inst))) p.ens->all(&Performer::setBreath, 0.5 * x);
+  };
+  // The breath controller (CC 2): the reed organ's feet, the accordion's arm, the harmonica's breath.
+  // (PJ_HARM_CC2 0: more wind over the reed organ's keys', as before)
+  const auto sendArm = [&](int ch, double x) {
+    static const bool kFeet = knob("PJ_HARM_CC2", 1) > 0;
+    for (auto& [id, p] : parts)
+      if (!partHears(ch, id, p)) continue;
+      else if (!kFeet && harmoniumInstrument(*p.inst)) p.ens->all(&Performer::setBreath, 0.5 * x);
+      else
+        for (int q = 0; q < p.ens->size(); ++q) chArm[ch] |= p.ens->player(q).breathController(x);
+  };
+  // A synthesizer's (a drum machine's, a choir's) sound controller, 0 .. 127, between its steps too.
+  const auto sendSound = [&](int ch, int cc, double v) {
+    for (auto& [id, p] : parts)
+      if (id / 128 == ch && p.ens) p.ens->eachPlayer([&](Performer& pf) { pf.soundController(cc, v); });
+  };
   const double end = until > 0 ? std::min(until, song.ev.back().t + 3.0) : song.ev.back().t + 3.0;
   // -start_time: the song from there. Everything before it still happens (programs, controllers, the
   // plans' registrations), at once in the first block, but only the notes still sounding then are
@@ -11748,7 +11939,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         }
         p.singer->setSinger(k);
       }
-      p.singer->setBend(bends);
+      p.singer->setBend(bendPoints(bends, notes));
       // (a score's song with its words: sung in the score's style, the director's reading of it, a Romantic one when it
       // has none; operatic composers/titles select the opera school under PJ_SINGER_OPERA=1; PJ_SINGER_STYLE still chooses)
       JazzSinger::Style singStyle = JazzSinger::kAuto;
@@ -11841,7 +12032,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           h->setBassPlace(false, false);
           h->setSinger(128 + 8 * (kLead % 16) + r);
           h->follow(js);
-          h->setBend(bends);
+          h->setBend(bendPoints(bends, notes));
           h->setScore(lines[size_t(r)], others, heardH, singStyle);
           if (!h->hasScore()) continue;
           harm.push_back(h.get());
@@ -11874,7 +12065,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           h->setBassPlace(false, false);
           h->setSinger(1000 + (id / 128) * 16 + r);
           h->follow(js);
-          h->setBend(bends);
+          h->setBend(bendPoints(bends, notes));
           h->setScore(secNotes, others, heard, singStyle);
           if (!h->hasScore()) continue;
           harm.push_back(h.get());
@@ -12064,6 +12255,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         break;
       }
       const double now = (n + kBlock) / double(kRate) + startT;
+      lineNow = now;
       {  // the beat, for those who keep time with it
         while (tk + 1 < song.tempo.size() && song.tempo[tk + 1].t <= now) ++tk;
         SongClock& c = SongClock::get();
@@ -12084,6 +12276,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       // (and the winds' and strings' players' own long-note shapes added: ownLevel)
       for (auto& [id, p] : parts) {
           const int ch = id / 128;
+          p.breathLed = false;
           const bool lvOn = (dir.acts || dir.self || dir.lines || lineGiven[ch]) && !dirLevel[ch].empty(), ownOn = !ownLevel[ch].empty();
           if (chArm[ch]) {  // (CC 2 the arm itself: the file's line, as played; no director's on top)
             p.dirGain = 1;
@@ -12107,7 +12300,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             static const bool kBowRide = knob("PJ_BOW_RIDE", 0.6) > 0;
             const std::string nm = p.inst->name;
             if (kBowRide && (bowedBass(*p.inst) || nm == "strings" || nm == "slow-strings" || nm == "tremolo-strings" || nm == "pizzicato-strings")) {
-              const double dt = double(kBlock) / kRate, want = std::clamp(40 * std::log10(std::max(0.02, chExpr[ch] * 127 / 100.0)), -40.0, 6.0) / 20;
+              const double dt = double(kBlock) / kRate, want = std::clamp(40 * std::log10(std::max(0.02, exprAt(ch) * 127 / 100.0)), -40.0, 6.0) / 20;
               if (p.lineA < -1e8) p.lineA = p.lineB = want;
               const double k = rideK(want > p.lineA, dt, kBody);
               p.lineA += k * (want - p.lineA);
@@ -12117,11 +12310,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
               // "it could also be needed for strings to have more support" (the owner, 2026-12-14))
               static const double kBowSupport = knob("PJ_BOW_SUPPORT", 0.85);
               p.ens->all(&Performer::setLevelRide, 20 * (p.lineB < 0 ? kBowSupport * p.lineB : p.lineB));
-              p.ens->all(&Performer::setBreath, 0.0);
+              p.ens->all(&Performer::setBreath, pressed(ch)), p.breathLed = true;
               p.dirGain = 1;
               continue;
             }
-            const double dt = double(kBlock) / kRate, want = 0.5 + std::clamp(40 * std::log10(std::max(0.02, chExpr[ch] * 127 / 100.0)) / 20, -0.4, 0.3);
+            const double dt = double(kBlock) / kRate, want = 0.5 + std::clamp(40 * std::log10(std::max(0.02, exprAt(ch) * 127 / 100.0)) / 20, -0.4, 0.3);
             if (p.lineA < -1e8) p.lineA = p.lineB = want;
             const double k = rideK(want > p.lineA, dt, kBody);
             p.lineA += k * (want - p.lineA);
@@ -12144,7 +12337,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             const double lvB = p.lineB < 0.5 ? 0.5 + sup * (p.lineB - 0.5) : p.lineB;
             const LineMeans m = lineMeans(*p.inst, lvB, lineKey[ch]);
             static const double kDb = knob("PJ_LINE_UNITDB", 20);
-            p.ens->all(&Performer::setBreath, m.breath);
+            p.ens->all(&Performer::setBreath, m.breath + pressed(ch)), p.breathLed = true;
             const double g = m.gainDb - kDb * (lvB - 0.5);
             p.lineGain += (g - p.lineGain) * (p.lineGain < -1e8 ? 1 : 1 - std::exp(-dt / 0.012));
             p.dirGain = float(fastPow(10.0, p.lineGain / 20));
@@ -12185,7 +12378,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             p.lineA += k * (want - p.lineA);
             p.lineB += k * (p.lineA - p.lineB);
             const LineMeans m = lineMeans(*p.inst, p.lineB, lineKey[ch]);
-            p.ens->all(&Performer::setBreath, m.breath);
+            p.ens->all(&Performer::setBreath, m.breath + pressed(ch)), p.breathLed = true;
             p.lineGain += (m.gainDb - p.lineGain) * (p.lineGain < -1e8 ? 1 : 1 - std::exp(-dt / 0.012));
             // (an accent is an attack: it dies on the line inside the note)
             p.lineAcc *= std::exp(-dt / 0.15);
@@ -12198,7 +12391,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           static const double kOwnBreath = knob("PJ_OWN_BREATH", 0.4);
           // (not a clavi's: its breath is the fingers' pressing, which bends its strings)
           if (std::strncmp(p.inst->name, "clavi", 5) != 0)
-            p.ens->all(&Performer::setBreath, windBreathShare(p.inst->name) * (lv - 0.5 + kOwnBreath * own));
+            p.ens->all(&Performer::setBreath, windBreathShare(p.inst->name) * (lv - 0.5 + kOwnBreath * own) + pressed(ch)), p.breathLed = true;
           lv += own;
           // (A wind's breath moves its level only a little (the flute: ~4 dB over its whole
           // range, the tone changing more); the director's dynamics and its note-by-note speech
@@ -12298,6 +12491,24 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             ++p.rotaryNext;
           }
       }
+      // The wheels and mod wheels where their lines are now (before the block's notes: a bend set for a note is there with it).
+      if (kLinesOn)
+        for (int ch = 0; ch < 16; ++ch) {
+          if (!wheelLine[ch].empty())
+            if (const double w = wheelLine[ch].at(now); w != wheelNow[ch]) wheelNow[ch] = w, sendWheel(ch);
+          if (!modLine[ch].empty())
+            if (const double w = modLine[ch].at(now); w != modNow[ch]) modNow[ch] = w, sendMod(ch, w);
+          if ((exprSwell[ch] || exprBlown[ch]) && !exprLine[ch].empty())
+            if (const double x = exprLine[ch].at(now); x != swellNow[ch]) swellNow[ch] = x, sendSwell(ch, x);
+          if (!pressLine[ch].empty())
+            if (const double x = pressLine[ch].at(now); x != pressNow[ch]) pressNow[ch] = x, sendPressure(ch, x);
+          if (armSeen[ch])
+            if (const double x = armLine[ch].at(now); x != armNow[ch]) armNow[ch] = x, sendArm(ch, x);
+          if (kSoundCtl && !cutLine[ch].empty())
+            if (const double x = cutLine[ch].at(now); x != cutNow[ch]) cutNow[ch] = x, sendSound(ch, 74, x);
+          if (kSoundCtl && !resLine[ch].empty())
+            if (const double x = resLine[ch].at(now); x != resNow[ch]) resNow[ch] = x, sendSound(ch, 71, x);
+        }
       for (; next < song.ev.size() && song.ev[next].t < now; ++next) {
         const Event& e = song.ev[next];
         const int ch = e.status & 15, kind = e.status & 0xf0;
@@ -12687,70 +12898,31 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (e.a == 7) chVol[ch] = e.b / 127.0;
           if (e.a == 11) {  // expression: the mixer's fader; the church organ's swell pedal, the Tonewheel's expression pedal instead
             bool swell = false;
+            const double x = kLinesOn ? exprLine[ch].at(lineNow) : e.b / 127.0;
             for (auto& [id, p] : parts)
               if (hears(id, p) && (std::strcmp(p.inst->family, "organ") == 0 || std::strcmp(p.inst->family, "tonewheel") == 0)) {
                 // (a plan's swell wins; a Tonewheel's pedal follows its tune's channels only, the
                 // accompaniment's loudness being in its registration)
-                if (!p.plan && !(p.hplan && !p.hplan->exprChannels.count(ch))) p.ens->all(&Performer::setBreath, e.b / 127.0 - 0.5);
                 // (a planned organ: the file's own swell, where it plays one, over the plan's openings)
-                if (p.plan && p.organExpr.count(ch))
-                  if (auto* op = dynamic_cast<OrganPlayer*>(&p.ens->player(0))) op->setFileSwell(e.b / 127.0), keysVideoSwell(e.t - startT, e.b / 127.0);
+                if (p.plan && p.organExpr.count(ch) && dynamic_cast<OrganPlayer*>(&p.ens->player(0))) keysVideoSwell(e.t - startT, e.b / 127.0);
                 swell = true;
               }
-            // (The reed organ's feet: expression 127 treads as the keys ask, less eases them, at 0 to
-            // the softest pressure the reeds speak at (300 Pa), as a player's feet on a harmonium
-            // with Expression;
-            // PJ_HARMONIUM_CC11 0: the mixer's fader, as before 2026-12-03.)
-            static const bool kHarmCC11 = knob("PJ_HARMONIUM_CC11", 1) > 0;
-            for (auto& [id, p] : parts)
-              if (kHarmCC11 && hears(id, p) && harmoniumInstrument(*p.inst)) {
-                // (PJ_HARMONIUM_CC11 2: taken from the velocity's exponent, soft keys at the reeds' floor halfway down, as before)
-                static const bool kLess = knob("PJ_HARMONIUM_CC11", 1) >= 2;
-                if (kLess) p.ens->all(&Performer::setBreath, e.b / 127.0 - 1);
-                else
-                  for (int q = 0; q < p.ens->size(); ++q)
-                    if (auto* hp = dynamic_cast<HarmoniumPlayer*>(&p.ens->player(q))) hp->setSwell(e.b / 127.0);
-                swell = true;
-              }
-            if (!swell) chExpr[ch] = e.b / 127.0;
-            for (auto& [id, p] : parts)  // (the brass section: a swell moves its players' breath too)
-              if (id / 128 == ch && brassSectionInstrument(*p.inst)) p.ens->brassExpression(e.b / 127.0);
-          }
-          if (e.a == 1)  // the mod wheel: the harmonica's hand tremolo; the Tonewheel's Rotary (fast from 64); the timpani's roll;
-                         // the electric piano's Leslies (fast from 64); shakuhachi tamane/koro-koro, sax growl/flutter, flute flutter
-                         // (PJ_WIND_CC1_FLUTTER=1, OrchestraReview Saxophones #4 / Shakuhachi; 0 restores prior dispatch).
             for (auto& [id, p] : parts) {
-              static const bool kWindCC1 = knob("PJ_WIND_CC1_FLUTTER", 1) > 0;
-              const bool windFlutter = kWindCC1 && (std::strcmp(p.inst->name, "shakuhachi") == 0 ||
-                                                    std::strcmp(p.inst->family, "sax") == 0 ||
-                                                    std::strcmp(p.inst->name, "flute") == 0 ||
-                                                    std::strcmp(p.inst->name, "piccolo") == 0);
-              if (hears(id, p) && (harmonicaInstrument(*p.inst) || std::strcmp(p.inst->name, "timpani") == 0 ||
-                                   std::strcmp(p.inst->name, "electric-piano-1") == 0 ||
-                                   std::strcmp(p.inst->name, "electric-piano-reed") == 0 ||
-                                   std::strcmp(p.inst->name, "electric-piano-2") == 0 ||
-                                   std::strcmp(p.inst->name, "fretless-bass") == 0 || std::strncmp(p.inst->name, "vibraphone", 10) == 0 ||
-                                   (std::strcmp(p.inst->family, "tonewheel") == 0 && rotaryFrom(p)) || windFlutter))
-                p.ens->all(&Performer::setFlutter, e.b / 127.0);
-              else if (hears(id, p) && kModWheel && std::strcmp(p.inst->family, "tonewheel") != 0)
-                p.ens->all(&Performer::setModWheel, e.b / 127.0);  // (the rest: the vibrato, as General MIDI's)
+              swell |= kHarmCC11 && hears(id, p) && harmoniumInstrument(*p.inst);
+              exprBlown[ch] |= id / 128 == ch && brassSectionInstrument(*p.inst);
             }
-          if (e.a == 2) {  // the breath controller: the reed organ's feet, as channel pressure; the accordion's arm
-            for (auto& [id, p] : parts)
-              // (the reed organ too: its feet, HarmoniumPlayer::breathController; PJ_HARM_CC2 0: more wind over the keys', as before)
-              if (static const bool kFeet = knob("PJ_HARM_CC2", 1) > 0; !kFeet && hears(id, p) && harmoniumInstrument(*p.inst))
-                p.ens->all(&Performer::setBreath, 0.5 * e.b / 127.0);
-              else if (hears(id, p))
-                for (int q = 0; q < p.ens->size(); ++q) chArm[ch] |= p.ens->player(q).breathController(e.b / 127.0);
+            sendSwell(ch, x);
+            if (!swell) chExpr[ch] = e.b / 127.0;
+            exprSwell[ch] |= swell;
           }
+          if (e.a == 1) sendMod(ch, kLinesOn ? modLine[ch].at(lineNow) : e.b / 127.0);
+          if (e.a == 2) armSeen[ch] = true, sendArm(ch, kLinesOn ? armLine[ch].at(lineNow) : e.b / 127.0);
           if (e.a == 6 || (e.a >= 98 && e.a <= 101))  // a drum machine's key tuned by the file (NRPN 18h)
             for (auto& [id, p] : parts)
               if (id / 128 == ch && p.ens && p.inst && drumMachine(*p.inst))
                 p.ens->eachPlayer([&](Performer& pf) { pf.soundController(e.a, e.b); });
-          if (e.a >= 71 && e.a <= 76 && kSoundCtl)  // the sound controllers: the synthesizers' and drum machines'
-            for (auto& [id, p] : parts)
-              if (id / 128 == ch && p.ens)
-                p.ens->eachPlayer([&](Performer& pf) { pf.soundController(e.a, e.b); });  // (a choir's singers too)
+          if (e.a >= 71 && e.a <= 76 && kSoundCtl)  // the sound controllers: the synthesizers' and drum machines' (a choir's singers too)
+            sendSound(ch, e.a, kLinesOn && e.a == 74 ? cutLine[ch].at(lineNow) : kLinesOn && e.a == 71 ? resLine[ch].at(lineNow) : e.b);
           if (e.a == 65 || e.a == 5 || e.a == 84 || e.a == 121)  // the portamento: switch, time, source key (Ensemble::setPortamento)
             for (auto& [id, p] : parts)
               if (id / 128 == ch && p.ens) p.ens->setPortamento(e.a, e.b);
@@ -12775,14 +12947,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                 }
                 band.off(ch, k % 128);
               }
-        } else if (kind == 0xd0) {  // channel pressure: the breath (a Clavi: its keys pressed harder)
-          // (not a Tonewheel's: it has no aftertouch, and its player took any breath as the file's own
-          // expression pedal, the velocity rider off for the rest of the piece; PJ_TONEWHEEL_PRESSURE=1: as before)
-          static const bool kTwPressure = knob("PJ_TONEWHEEL_PRESSURE", 0) > 0;
-          for (auto& [id, p] : parts)
-            if (id / 128 == ch && (kTwPressure || !isTonewheel(p.inst))) p.ens->all(&Performer::setBreath, 0.5 * e.a / 127.0);
+        } else if (kind == 0xd0) {
+          sendPressure(ch, kLinesOn ? pressLine[ch].at(lineNow) : e.a / 127.0);
         } else if (kind == 0xe0) {  // pitch bend: the lips (a Clavi: the wah)
-          wheelNow[ch] = ((e.b << 7 | e.a) - 8192) / 8192.0;
+          if (!kLinesOn) wheelNow[ch] = ((e.b << 7 | e.a) - 8192) / 8192.0;  // (else where its line is, by now in the file's range)
           sendWheel(ch);
         }
       }
@@ -12823,7 +12991,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       for (auto& [id, p] : parts) {
         if (!p.ens->sharedPart()) continue;
         const int ch = id / 128;
-        p.ens->setShareGain(float(std::pow((p.hairpinVel > 0 && p.volS >= 0 ? p.volS : chVol[ch]) * 127 / 100.0, 2) * std::pow(chExpr[ch], 2)) * (ch != 9 ? p.gmGain * p.dirGain : 1.0f));
+        p.ens->setShareGain(float(std::pow((p.hairpinVel > 0 && p.volS >= 0 ? p.volS : volAt(ch)) * 127 / 100.0, 2) * std::pow(exprAt(ch), 2)) * (ch != 9 ? p.gmGain * p.dirGain : 1.0f));
       }
       pool.run(int(jobs.size()), [&](int i) {
         for (Part* p : jobs[i]) {
@@ -12997,13 +13165,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         // (100 the usual: unity).
         const int ch = id / 128;
         // (a floating part's fader eased: the file's sudden steps of it a swell of PJ_HAIRPIN_FADER s)
-        double vol = chVol[ch];
+        double vol = volAt(ch);
         if (p.hairpinVel > 0) {
           static const double kFader = knob("PJ_HAIRPIN_FADER", 0.3);
           p.volS = p.volS < 0 ? vol : p.volS + (1 - std::exp(-double(kBlock) / kRate / std::max(1e-3, kFader))) * (vol - p.volS);
           vol = p.volS;
         }
-        float g = float(std::pow(vol * 127 / 100.0, 2) * std::pow(chExpr[ch], 2));
+        float g = float(std::pow(vol * 127 / 100.0, 2) * std::pow(exprAt(ch), 2));
         // (and the program's level: where the SoundFonts put it against their piano, src/gmlevels_data.h;
         // the drums have theirs key by key, src/drumcal_data.h)
         if (ch != 9) g *= p.gmGain * p.dirGain;
@@ -13013,7 +13181,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (!p.tonewheelChans.empty()) {
           double sum = 0, w = 0;
           for (auto& [c, n] : p.tonewheelChans) {
-            sum += n * std::pow(chVol[c] * 127 / 100.0, 2) * std::pow(chExpr[c], 2);
+            sum += n * std::pow(volAt(c) * 127 / 100.0, 2) * std::pow(exprAt(c), 2);
             w += n;
           }
           // (and its program's level, src/gmlevels_data.h, as every other part's: it was dropped here,

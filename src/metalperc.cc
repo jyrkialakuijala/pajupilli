@@ -474,7 +474,7 @@ void MetalPercPlayer::sustainPedal(int cc) {
 }
 
 // (CC 74 on the triangle: from 64 down the fingers press onto it by degrees, at 0 the full clasp; 64 and over: open)
-void MetalPercPlayer::soundController(int cc, int v) {
+void MetalPercPlayer::soundController(int cc, double v) {
   if (cc == 74 && m_.kind() == MetalPercModel::kTriangle) setBrightness(0.5 + 0.5 * std::min(1.0, v / 64.0));
 }
 

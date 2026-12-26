@@ -134,7 +134,7 @@ class ClaviPlayer : public Performer {
   void setMute(double x) override { muteCtl_ = std::clamp(x, 0.0, 1.0); }
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kClaviPlayer, s)); }
   // CC 74: the tone rockers, dark to bright (K2's walk; 64 the usual Medium+Treble).
-  void soundController(int cc, int v) override { if (cc == 74) setBrightness(v <= 64 ? 0.3 + 0.7 * v / 64.0 : 1.0 + 1.5 * (v - 64) / 63.0); }
+  void soundController(int cc, double v) override { if (cc == 74) setBrightness(v <= 64 ? 0.3 + 0.7 * v / 64.0 : 1.0 + 1.5 * (v - 64) / 63.0); }
 
  private:
   ClaviModel& m_;

@@ -12491,6 +12491,99 @@ def registers_yodel():
           rd.returncode == 0 and noYodel(rd.stderr) and rn.returncode == 0 and 'a yodel, by the piece\'s name' in rn.stderr,
           (re.search(r'\(registers:[^\n]*', rd.stderr) or re.search(r'$', '')).group(0)[:160])
 
+def control_steps():
+    """No steps in a file's volume and bends (src/controlline.h; the owner, 2026-12-25: never again in any synth): the
+    volume, then the wheel, moved every 25 ms under a held note; the 40 Hz of it in the level and in the pitch, as a share of
+    a staircase's. With the lines off (PJ_CONTROL_LINES=0) the staircase must be found. And a large change made for a new
+    note is there with its attack: the note as loud as the same one with the change long before."""
+    import struct, tempfile
+    import numpy as np
+    fs = 48000
+
+    def vlq(n):
+        b = [n & 127]
+        n >>= 7
+        while n:
+            b.append(128 | (n & 127))
+            n >>= 7
+        return bytes(reversed(b))
+
+    def play(ev, env):
+        trk, last = b'\x00\xff\x51\x03\x07\xa1\x20', 0
+        for tk, b in sorted(ev, key=lambda x: x[0]):
+            trk += vlq(tk - last) + bytes(b)
+            last = tk
+        trk += b'\x00\xff\x2f\x00'
+        with tempfile.TemporaryDirectory() as td:
+            mid, wav = os.path.join(td, 'c.mid'), os.path.join(td, 'c.wav')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+            run(['-play', mid, '-o', wav], env=env)
+            x = np.array(wav_mono(wav))
+        return np.pad(x, (0, max(0, 8 * fs - len(x))))
+
+    def lock(y, t):
+        w = np.hanning(len(y))
+        y = y - np.polyval(np.polyfit(t, y, 5), t)
+        return 2 * abs(np.sum(w * y * np.exp(-2j * np.pi * 40 * t))) / np.sum(w)
+
+    def line(x, key, a, b):  # the fundamental's level (dB) and pitch (cents), averaged over two of its periods twice
+        f0 = 440 * 2 ** ((key - 69) / 12)
+        n = int(round(fs / f0))
+        z = x * np.exp(-2j * np.pi * f0 * np.arange(len(x)) / fs)
+        for _ in range(2):
+            c = np.cumsum(np.concatenate([np.zeros(n), z]))
+            z = (c[n:] - c[:-n]) / n
+        i = np.arange(int(a * fs), int(b * fs), 24)
+        ph = np.unwrap(np.angle(z[int(a * fs) - 24:int(b * fs) + 48]))
+        d = (ph[48:] - ph[:-48])[::24][:len(i)] * fs / 48 / (2 * np.pi)
+        return i / fs, 20 * np.log10(np.abs(z[i]) + 1e-9), 1200 * np.log2(1 + d / f0)
+
+    def moved(prog, key, env):
+        ev = [(0, (0xc0, prog)), (0, (0xb0, 7, 100)), (0, (0xb0, 11, 40)), (240, (0x90, key, 90)), (3120, (0x80, key, 0))]
+        ev += [(720 + 24 * i, (0xb0, 11, 40 + i)) for i in range(1, 88)]
+        ev += [(3840, (0x90, key, 90)), (6480, (0x80, key, 0)), (6720, (0xe0, 0, 64))]
+        for i in range(1, 81):
+            v = 8192 + int(8191 * i / 80)
+            ev.append((4320 + 24 * i, (0xe0, v & 127, v >> 7)))
+        x = play(ev, env)
+        t, lev, _ = line(x, key, 0.95, 2.85)
+        level = lock(lev, t) / lock(40 * np.log10(40 + np.floor((t - 0.75) / 0.025)), t)
+        t, _, cents = line(x, key, 4.7, 6.4)
+        return level, lock(cents, t) / lock(2.5 * np.floor((t - 4.5) / 0.025), t)
+    # (the lead's two oscillators beat: its level only)
+    for name, prog, key in (('square lead', 80, 69), ('electric bass', 33, 57), ('synth bass', 38, 57)):
+        level, pitch = moved(prog, key, {})
+        level0, pitch0 = moved(prog, key, {'PJ_CONTROL_LINES': '0'})
+        check(f'{name}: no steps in a volume drawn every 25 ms', level < 0.12 and level0 > 0.5,
+              f'{level:.2f} of a staircase (each point held: {level0:.2f})')
+        if prog == 80:
+            continue
+        check(f'{name}: no steps in a bend drawn every 25 ms', pitch < 0.08 and pitch0 > 0.15,
+              f'{pitch:.2f} of a staircase (each point held: {pitch0:.2f})')
+    # A synthesizer's filter swept (CC 74), a clarinet's key pressure (the director's volume line gives its breath: the pressure over
+    # it for one block was a jolt): the 40 Hz in the level over 1.5 kHz, dB.
+    def ripple(prog, key, event, env):
+        from scipy.signal import butter, sosfiltfilt
+        ev = [(0, (0xc0, prog)), (0, (0xb0, 7, 100)), (0, event(20)), (240, (0x90, key, 90)), (2940, (0x80, key, 0))]
+        x = play(ev + [(720 + 24 * i, event(20 + i)) for i in range(1, 88)], env)
+        e = sosfiltfilt(butter(4, 1500, 'high', fs=fs, output='sos'), x)
+        i = np.arange(int(0.95 * fs), int(2.85 * fs), 24)
+        e = sosfiltfilt(butter(2, 90, fs=fs, output='sos'), e * e)[i]
+        return lock(10 * np.log10(np.maximum(e, 1e-14)), i / fs)
+    for name, prog, key, event, most, least in (('saw lead: no steps in its filter swept by CC 74', 81, 57, lambda v: (0xb0, 74, v), 0.015, 0.04),
+                                                ('clarinet: no jolts from key pressure', 71, 62, lambda v: (0xd0, v), 0.15, 0.4)):
+        on, off = ripple(prog, key, event, {}), ripple(prog, key, event, {'PJ_CONTROL_LINES': '0'})
+        check(name, on < most and off > least, f'{on:.3f} dB at the events\' rate over 1.5 kHz (each point held: {off:.3f})')
+    # (from expression 120 down to 50, 15 dB, at the second note's start; or before the first, the whole piece there)
+    def second(early):
+        ev = [(0, (0xc0, 80)), (0, (0xb0, 7, 100)), (0, (0xb0, 11, 50 if early else 120)), (480, (0x90, 69, 90)), (1440, (0x80, 69, 0)),
+              (2400, (0xb0, 11, 50)), (2400, (0x90, 69, 90)), (3360, (0x80, 69, 0))]
+        x = play(ev, {})[int(2.5 * fs):int(2.7 * fs)]
+        return 20 * np.log10(np.sqrt(np.mean(x[:int(0.06 * fs)] ** 2)) + 1e-9)
+    late, early = second(False), second(True)
+    check('a large change of volume for a new note is there with its attack', abs(late - early) < 1, f'{late - early:+.1f} dB in its first 60 ms')
+
+
 def singer_steps():
     """No steps in the singers' lines (the owner, 2026-12-25, of a baritone's crescendo heard in steps of volume, pitch and
     vowel colour: "now the stepping is gone, never put such steppings back into my synths"). The line the voice is given
@@ -14108,7 +14201,7 @@ def hindustani():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

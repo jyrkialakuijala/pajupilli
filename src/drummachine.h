@@ -101,7 +101,7 @@ class DrumMachinePlayer : public Performer {
   // CC 72, 75 the decay, 74 the tone; live K1 .. K3 the decay, the tone, the pitch: of the circuits that take them,
   // the 808's and the 909's two kicks (all three), their toms and congas and the electronic kit's kick and toms (the decay and
   // the pitch). A key's own tuning by NRPN 18h, the key (GS, XG: 64 its own pitch, a semitone a step; PJ_DM_KEYTUNE 0: not read).
-  void soundController(int cc, int value) override;
+  void soundController(int cc, double value) override;
   bool setKnob(int k, double x) override;
 
  private:
