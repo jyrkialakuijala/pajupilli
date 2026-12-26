@@ -110,7 +110,7 @@ of its own with `solo=0`, and stay clearly above 0 everywhere else, for the culm
 and come down for about 8 s. In that film `solo` stayed at about 0.35 or more elsewhere, so that the culmination had room.
 
 **Let the tension rise.** A course that goes up for 10 to 30 s before a great moment is worth more than a high value that stays: Pajupilli hears the rise and
-climbs with it, with an arpeggio that begins on one note and ends in the sharpest intervals, and with higher pads and strings. On the culmination it adds
+climbs with it, with an arpeggio that begins on one note and ends in the sharpest intervals, from dark instruments to bright ones, and with higher pads and strings. On the culmination it adds
 brilliance and shimmer by itself. Keep `solo` under about 0.8 during the rise, or there is nobody to climb. After it, let the tension fall.
 
 ## Space: from the picture to side, height and spread

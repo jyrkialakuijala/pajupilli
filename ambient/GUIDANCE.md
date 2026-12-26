@@ -65,7 +65,8 @@ holds; after the last, its last. A name that is in no cue is 0.3 throughout (but
 - **The culmination** is the cue with the lowest `solo`; if there are several, the one of them with the highest `tension`. Only cues between 10 %
   and 95 % of the length count. There comes the cymbal crash, prepared by the build-up before it, with one of the climax chords.
   If `electronic` is low there (under about 0.5) and `solo` is, too, a long timpani roll leads to it, and a concert bass drum is struck on it.
-- **A rising `tension`** (by more than about 0.1 in 7 s) is heard as a climb. An arpeggio goes up in waves, faster and louder as it rises: at first the root of the
+- **A rising `tension`** (by more than about 0.1 in 7 s) is heard as a climb. An arpeggio goes up in waves, from 3 notes a second to 10 before the culmination. Dark instruments
+  begin it (marimba, pizzicato or harp), then a celesta or a music box joins, and in the last part a vibraphone, glockenspiel or xylophone an octave higher. Its notes are at first the root of the
   chord alone, in its octaves, then intervals near thirds, fourths and fifths, then sixths and small sevenths, and towards the top great sevenths,
   seconds and ninths, elevenths, the tritone and the small second. How far it gets follows the `tension` where the rise ends; before the culmination it goes all the way.
   The pads and the strings climb, too. It needs others than the soloist: with `solo` at 0.9 or more there is hardly any of it.

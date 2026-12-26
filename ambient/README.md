@@ -54,7 +54,7 @@ A text can lead it instead: lines of a time and values such as `1:28 tension=0.7
 Stop fades out and puts a new engine in the place of the old one (`fresh()`): nothing is left of what was playing. Record takes only what plays. Its file is `pajupilli-ambient-2026-12-26T043321.zip` (from claude.ai, a .wav inside; from a disk the .wav itself), with the local time of saving.
 The latest: `ls -t ~/Downloads/pajupilli-ambient-2* | head -1`.
 
-A rising tension of a composition climbs (`courses()`, `climber()`): an arpeggio in waves, whose intervals over the root go from none to the sharpest (`sharpness()`), and higher pads and
+A rising tension of a composition climbs (`courses()`, `climber()`): an arpeggio in waves, whose intervals over the root go from none to the sharpest (`sharpness()`), played by dark instruments first and joined by brighter ones (`kStage`), and higher pads and
 strings. The culmination and, less, the smaller summits have a glow over what the knobs say: brighter playing, shimmer, a shelf from 4 kHz on, a glitter high up.
 A knob that is held (Brightness, Shimmer) has none of it.
 
