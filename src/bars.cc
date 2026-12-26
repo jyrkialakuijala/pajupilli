@@ -1155,6 +1155,8 @@ void Bars::reset() {
   }
   nActive_ = 0;
   prevL_ = prevR_ = side_ = 0;
+  joinL_.reset();
+  joinR_.reset();
   knockIn_ = 0;
   knockOn_ = false;
   for (Case& c : case_) c.x = c.v = 0;
@@ -1174,6 +1176,19 @@ void Bars::retune(int key, double cents) {
     k.w2[m] = float(wr * wr);
   }
   coefs(k, b);
+}
+
+// Part of a key's ring taken in one sample, its speed's change deltaY: that is no sound; and the wave (the acceleration) goes
+// on from where it was, the difference dying over 2 ms (until 2026-12-26 it jumped: the celesta's repeated notes, 0.05 of the peak).
+// (join false: a plucked tooth, let go in this very sample: the line would take part of the new note's start.)
+void Bars::ringTaken(int key, float deltaY, bool join) {
+  const Key& k = key_[key];
+  prevL_ += k.gainL * deltaY;
+  prevR_ += k.gainR * deltaY;
+  if (seats_ && seatOf_[key] >= 0) seatPrev_[seatOf_[key]] += 0.5f * (k.gainL + k.gainR) * deltaY;
+  if (!join) return;
+  joinL_.mark(int(2e-3 * fs_));
+  joinR_.mark(int(2e-3 * fs_));
 }
 
 void Bars::strike(int key, double speed, int face, double hardness) {
@@ -1216,10 +1231,7 @@ void Bars::strike(int key, double speed, int face, double hardness) {
         k.v[m] *= left;
         deltaY += k.rad[m] * (k.v[m] - oldV);
       }
-    if (!b.swing && deltaY != 0.0f) {
-      prevL_ += k.gainL * deltaY;
-      prevR_ += k.gainR * deltaY;
-    }
+    if (!b.swing && deltaY != 0.0f) ringTaken(key, deltaY);
   }
   k.rub = 0;
   if (b.swing) {
@@ -1245,10 +1257,7 @@ void Bars::strike(int key, double speed, int face, double hardness) {
         k.v[m] *= 0.7f;
         deltaY += k.rad[m] * (k.v[m] - oldV);
       }
-      if (!b.swing && deltaY != 0.0f) {
-        prevL_ += k.gainL * deltaY;
-        prevR_ += k.gainR * deltaY;
-      }
+      if (!b.swing && deltaY != 0.0f) ringTaken(key, deltaY, false);
     }
     const double force = b.K * speed;
     for (int m = 0; m < k.nm; ++m) k.q[m] += float(k.hit[m] * force / k.w2[m]);
@@ -1500,7 +1509,7 @@ float Bars::sample() {
     knockIn_ = 0;
   }
   // (The sources' strength is their acceleration: the sum's rate of change.)
-  const float outL = (l - prevL_) * float(fs_) + knock, outR = (r - prevR_) * float(fs_) + knock;
+  const float outL = joinL_((l - prevL_) * float(fs_)) + knock, outR = joinR_((r - prevR_) * float(fs_)) + knock;
   prevL_ = l; prevR_ = r;
   if (seats_)
     for (int j = 0; j < kSeats; ++j) {

@@ -2327,7 +2327,10 @@ pipes faster or slower to reach it; with both set the first one counts.
   **Woodblock**: the lip and its cavity (1 : 1.15), decaying in tens of ms, struck by a stick in contact ~0.5 ms (a quieter click). **Taiko**: the
   nagado-daiko's measured modes, the lowest split by the two heads through the air, a hard hit
   stretching the head (measured: ~+20 c at velocity 100-127, settled in ~60 ms; `PJ_TAIKO_RECIPE=1` the
-  two lowest modes' decays in the research note's order, 2.5 and 1.35 s, off). **Reverse cymbal** (allowed
+  two lowest modes' decays in the research note's order, 2.5 and 1.35 s, off); its stick, the bachi, a heavy oak one
+  (`PJ_TAIKO_BACHI`, 0.32 kg; `PJ_TAIKO_K`, 2.7e7, its hardness on the hide), heard in the skin's upper modes
+  (`PJ_TAIKO_SLAP`, 1.35) and in the wood itself (`PJ_TAIKO_STICK`, 25; twice as much is 6 dB more), the level
+  `PJ_TAIKO_DB` (-5.5: as loud as without the stick; 0.17, 3e6, 0 and 0: no stick). **Reverse cymbal** (allowed
   to be non-physical): the kit's own 16 in crash (src/cymbal.h) struck with the shoulder on its edge at
   three stick speeds (velocities 40, 88, 127), rendered once (kept in ~/.cache/pajupilli) and played
   backwards in stereo, its swell faster for higher keys; velocity blends the strokes (a harder one swells
@@ -5072,7 +5075,15 @@ wheels, key pressure, the breath controller (CC 2), a synthesizer's cutoff and r
 note is held through is taken at once, there with the next attack. Key pressure is added to a volume line's breath, where the
 line gives it. `PJ_CONTROL_LINES=0`: each point held until the next, as before; `PJ_FADER_TAU` (0.012 s) and `PJ_WHEEL_TAU`
 (0.005 s) the rounding. Played live, nothing ahead is known: a control moves on to each new value over the time the last one
-took to come, 4-8 ms late in a slow move, a lone large change within about 15 ms. Tests: `control_steps`, `singer_steps`.
+took to come, 4-8 ms late in a slow move, a lone large change within about 15 ms. An
+instrument's own knobs (K1-K8) glide the same way; a switch, such as the tonewheel organ's Rotary, still switches at once.
+Tests: `control_steps`, `singer_steps`, `whole_sides`.
+
+**No clicks where something is switched in or let go** (the owner, 2026-12-26). A hand, a felt or a thumb that damps a ringing
+piece comes in smoothly: a hand drum's resting fingers over `PJ_HD_LANDMS` (3 ms), the hand on the gran cassa over
+`PJ_CASSA_LANDMS` (10 ms). What must happen at once with a new stroke (a hand lifted off a drum, a hammer taking part of
+the old ring, a tine given to another key) leaves the old wave going on from where it was, the difference gone in 2 ms
+(`src/wavejoin.h`; `PJ_KICK_JOINMS` for the bass drums), and the stroke untouched. Test: `no_clicks`.
 
 - **`-pianist`** (`src/pianoplan.h`, `research/pedaling.md`): each channel played by a piano with
   dampers (grand, bright, upright, honky-tonk, electric grand) is pedalled by a plan made from its notes, the

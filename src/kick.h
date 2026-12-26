@@ -32,6 +32,7 @@
 #include "performer.h"
 #include "rng.h"
 #include "tube.h"
+#include "wavejoin.h"
 
 namespace pajupilli {
 
@@ -118,6 +119,9 @@ class Kick {
   int quiet_ = 0, resets_ = 0;
   float pOutB_ = 0, pOutR_ = 0;  // the room outside the batter and the resonant head (Pa)
   KickHand hand_;
+  double dampFrom_ = 1, dampTo_ = 1;  // (damp(): on its way there, sample dampAt_ of dampN_; 0: there)
+  int dampAt_ = 0, dampN_ = 0;
+  WaveJoin join_[2];  // (hand(): each microphone's wave over a hand's lift)
   double handAlpha_ = 10, handX_ = 1, handXl_ = 1;  // (the slowest low mode's loss, nepers a second; the hand's x now, above and under its holdHz)
 };
 

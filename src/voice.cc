@@ -556,12 +556,14 @@ Voice::Voice(const Instrument& inst)
   bin_.assign(kTaps, 0.0f);
 }
 
-void Voice::render(float* out, int n, const float* room) {
+void Voice::render(float* out, int n, const float* room, bool onward) {
   if (n <= 0) return;
   blockAt_ = rendered_;
   // (what no one took of the last block's side let go: kept, it grew by a float a sample for as long as the voice was heard
   // without its side, or at another rate. In bent mode when channel 0 is drained inside the loop, sideDue_ is false.)
-  if (sideDue_) model_->takeSide(0);
+  // (Not between the pieces of one block, onward: the circuits on a board are rendered 4 samples at a time, and from 2026-12-23
+  // to 2026-12-26 each piece threw away the one before's side: a pad's width was there 4 samples in 32, a whine at 1500 Hz.)
+  if (sideDue_ && !onward) model_->takeSide(0);
   sideDue_ = true;
   if (room) room = roomFinite(room, n);
   if (!bend_) {

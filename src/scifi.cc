@@ -131,6 +131,8 @@ float SciFiModel::sample() {
         n.dc += n.dcStep;
       }
       fold = amp * (std::sin(z * std::sin(kTwoPi * n.phi) + n.bias) - n.dc);
+      // (the bias less its mean is there from the first sample, a step at every shot until 2026-12-26: in over 0.5 ms)
+      if (const double u = n.age / (0.0005 * fs); u < 1) fold *= u * u * (3 - 2 * u);
       n.phi += fi * ifs;
       n.phi -= std::floor(n.phi);
       n.pitchEnv *= n.pitchDecay;

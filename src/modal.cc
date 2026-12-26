@@ -58,6 +58,8 @@ void ModalSet::reset() {
   std::fill(bv_, bv_ + kBody, 0.0f);
   bridgeA_ = 0;
   prevOut_ = prevSide_ = 0;
+  joinY_.reset();
+  joinS_.reset();
 }
 
 void ModalSet::setVib(int i, const Def& d) {
@@ -66,7 +68,8 @@ void ModalSet::setVib(int i, const Def& d) {
   std::copy(d.exc, d.exc + kModes, v.exc);
   v.ratio = v.ratioFrom = v.ratioTo = 1;
   v.glideT = 1;
-  v.glideNow = 1;
+  v.bend = v.stretch = 0;
+  v.stretchK = float(1 - std::exp(-dt_ / 1e-3));
   nVib_ = std::max(nVib_, i + 1);
   coefs(v);
 }
@@ -118,7 +121,7 @@ void ModalSet::setModeMod(int i, int mode, float freqScale, float extraLoss) {
   const Def& d = v.def;
   if (mode < 0 || mode >= d.n || d.t60[mode] <= 0) return;
   v.modeMod = true;
-  const double r = v.ratio * v.glideNow * double(freqScale);
+  const double r = v.ratio * double(freqScale);
   const int np = d.one ? 1 : 2;
   for (int p = 0; p < np; ++p) {
     const double f = d.freq[mode] * r;
@@ -140,7 +143,7 @@ void ModalSet::coefs(Vib& v) {
   const Def& d = v.def;
   v.nv = std::min(int(kModes), (d.n + 15) & ~15);
   std::fill(v.tmW2, v.tmW2 + kModes, 0.0f);
-  const double r = v.ratio * v.glideNow;
+  const double r = v.ratio;
   // z: each mode a hair off y's, its sign drawn once for the mode's number.
   static const auto kSplitSign = [] {
     std::array<signed char, kModes> sg{};
@@ -190,17 +193,47 @@ static void adiabatic(float (&x)[2][ModalSet::kModes], float (&v)[2][ModalSet::k
 
 void ModalSet::silence(int i) {
   Vib& v = vib_[i];
+  // (Still humming, by its neighbours through the bridge or at its ring's end: its speed out of the sum before, or the output,
+  // the sum's change, was one wrong sample; its wave carried on for 2 ms, or it was a step.)
+  if (v.awake) {
+    double o = 0, s = 0;
+    for (int k = 0; k < v.nv; ++k) {
+      const double vk = v.v[0][k] + v.def.zShare * v.v[1][k];
+      o += v.def.rad[k] * vk;
+      s += v.def.side[k] * vk;
+    }
+    if (o != 0 || s != 0) {
+      prevOut_ -= o;
+      prevSide_ -= s;
+      v.oPrev -= o;
+      joinY_.mark(int(2e-3 * fs_));
+      joinS_.mark(int(2e-3 * fs_));
+    }
+  }
   std::memset(v.x, 0, sizeof v.x);
   std::memset(v.v, 0, sizeof v.v);
   v.mOn = false;
   v.pT = 1e9;
   v.rT = -1;
+  v.stretch = 0;
 }
 
 void ModalSet::retune(int i, double ratio, double glide) {
   Vib& v = vib_[i];
   if (glide <= 0) {
+    // (The output is the velocity's change from sample to sample: the rescaling's own share is no sound, only its new motion.)
+    auto heard = [&](const float* r) {
+      double o = 0;
+      for (int k = 0; k < v.nv; ++k) o += r[k] * (v.v[0][k] + v.def.zShare * v.v[1][k]);
+      return o;
+    };
+    const double o = heard(v.def.rad), sd = heard(v.def.side);
     adiabatic(v.x, v.v, v.nv, ratio / v.ratio);
+    const double jump = v.awake ? heard(v.def.rad) - o : 0;
+    prevOut_ += jump;
+    v.oPrev += jump;
+    if (v.awake) prevSide_ += heard(v.def.side) - sd;
+    v.bend = 0;
     v.ratio = v.ratioFrom = v.ratioTo = ratio;
     v.glideT = 1;
     coefs(v);
@@ -354,20 +387,11 @@ float ModalSet::sample() {
         v.glideT = std::min(1.0, v.glideT + bdt / v.glideDur);
         const double u = v.glideT * v.glideT * (3 - 2 * v.glideT);
         const double r = v.ratioFrom * fastPow(v.ratioTo / v.ratioFrom, u);
-        adiabatic(v.x, v.v, v.nv, r / v.ratio);
+        v.bend = float(v.ratio * v.ratio / (r * r) - 1);  // (from the tuning it had, a line over these 16 samples)
         v.ratio = r;
         changed = true;
-      }
-      if (v.def.glide > 0 && v.awake) {
-        // The amplitude at the excitation point, squared, over the reference.
-        double a2 = 0;
-        for (int k = 0; k < v.def.n; ++k) a2 += v.x[0][k] * v.x[0][k];
-        const double g = std::min(1.2, std::sqrt(1 + v.def.glide * a2 / (v.def.glideRef * v.def.glideRef)));
-        if (std::fabs(g - v.glideNow) > 2e-4) {
-          adiabatic(v.x, v.v, v.nv, g / v.glideNow);
-          v.glideNow = g;
-          changed = true;
-        }
+      } else {
+        v.bend = 0;
       }
       if (changed) coefs(v);
       if (v.awake && v.pT > v.pRise + v.pHold + v.pSlip && !v.mOn && !v.bowOn) {
@@ -575,9 +599,27 @@ float ModalSet::sample() {
         for (int k = 0; k < nv; ++k) f0[k] += Fi * d.cShape[c][k];
       }
     }
-    // The tension's change: every mode's spring x (1 + dT/T).
-    if (d.ea > 0 && v.tm != 0) {
-      const float g = dt * v.tm;
+    // The tension's change: every mode's spring x (1 + dT/T), a force in every sample: the string's own (Def::ea), a
+    // glide's way to its new tuning, a skin stretched by a hard stroke (Def::glide). A spring that changes smoothly
+    // keeps each mode's energy / frequency by itself. (Until 2026-12-26 a glide and a stretch scaled the modes' x and v
+    // every 16 samples: the output is the velocity's change from sample to sample, so each one was a click.)
+    float dT = (d.ea > 0 ? v.tm : 0.0f) + v.bend * float(15 - ctl_) * (1 / 16.0f);
+    if (d.glide > 0) {
+      // The swing's mean square where it is struck, half of x^2 + (v / w)^2: it falls smoothly, with no ripple at twice
+      // the pitch. Up to 1.2 x the frequency, bent softly into that limit.
+      float a2 = 0;
+      for (int k = 0; k < d.n - d.stiff; ++k)
+        if (v.tmW2[k] > 0) a2 += 0.5f * (v.x[0][k] * v.x[0][k] + v.v[0][k] * v.v[0][k] / v.tmW2[k]);
+      const float u = d.glide * a2 / (d.glideRef * d.glideRef), q = u / 0.44f;
+      v.stretch += v.stretchK * (u / std::sqrt(std::sqrt(1 + q * q * q * q)) - v.stretch);
+      const float g = dt * v.stretch;
+      for (int k = 0; k < d.n - d.stiff; ++k) {
+        f0[k] -= g * v.tmW2[k] * v.x[0][k];
+        f1[k] -= g * v.tmW2[k] * v.x[1][k];
+      }
+    }
+    if (dT != 0) {
+      const float g = dt * dT;
       for (int k = 0; k < nv; ++k) {
         f0[k] -= g * v.tmW2[k] * v.x[0][k];
         f1[k] -= g * v.tmW2[k] * v.x[1][k];
@@ -621,8 +663,13 @@ float ModalSet::sample() {
           v.rv[p][k] = v.c10[p][k] * xk + v.c11[p][k] * vk;
         }
       for (int k = 0; k < nv; ++k) {
-        if ((ay * v.rx[0][k] + az * v.rx[1][k]) * v.exc[k] >= 0) continue;
-        const float g = std::max(0.0f, 1 + v.rLn[k] * w) - 1;
+        // (Its side: 2 at the far point of its swing on the pick's side, 0 on the other, by the swing's phase, so it comes
+        // and goes smoothly; 1 or 0 by the sign, until 2026-12-26, switched the loss at full speed: a step in the sound.)
+        const float at = (ay * v.rx[0][k] + az * v.rx[1][k]) * v.exc[k];
+        if (at >= 0) continue;
+        const float sp = (ay * v.rv[0][k] + az * v.rv[1][k]) * v.exc[k], e = at * at * v.tmW2[k];
+        const float share = e > 0 ? 2 * e / (e + sp * sp) : 0.0f;
+        const float g = std::max(0.0f, 1 + v.rLn[k] * w * share) - 1;
         for (int p = 0; p < 2; ++p) {
           v.x[p][k] += g * v.rx[p][k];
           v.v[p][k] += g * v.rv[p][k];
@@ -657,7 +704,8 @@ float ModalSet::sample() {
   side_ = float((side - prevSide_) * fs_ * 1e-3);
   prevOut_ = out;
   prevSide_ = side;
-  return y;
+  side_ = joinS_(side_);
+  return joinY_(y);
 }
 
 }  // namespace pajupilli

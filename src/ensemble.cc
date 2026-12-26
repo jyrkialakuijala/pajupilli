@@ -1391,7 +1391,7 @@ void Ensemble::block(float* left, float* right, int n) {
       const int m = std::min(step, n - j);
       for (int i : go) {
         Slot& s = f_[i];
-        s.v->render(buf_[i].data() + j, m, room_ ? s.room.data() + j : nullptr);
+        s.v->render(buf_[i].data() + j, m, room_ ? s.room.data() + j : nullptr, j > 0);
       }
     }
   }

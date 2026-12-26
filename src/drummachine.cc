@@ -184,6 +184,9 @@ struct DrumMachineModel::Shared {
 struct DrumMachineModel::Circuit {
   virtual ~Circuit() = default;
   virtual void trigger(double v) = 0;
+  // A stroke on a circuit still sounding goes on from where its wave is: what the new start leaves out dies away in 1 ms.
+  float was = 0, left = 0;
+  bool join = false;
   virtual float tick(Shared& s) = 0;
   virtual bool quiet() const = 0;  // rung down below hearing: can sleep
   virtual void clear() = 0;
@@ -1059,6 +1062,7 @@ void DrumMachineModel::hit(int key, double v) {
   Circuit* c = c_[size_t(key - 35)].get();
   if (analog_ && (key == 42 || key == 44) && c_[46 - 35]->awake) c_[46 - 35]->choke();  // (the closed hat shuts the open)
   if (!analog_) drift(key, *c);
+  c->join = !analog_ && c->awake;
   c->trigger(v);
   if (key == 35 || key == 36) c->hand(kickLengthNow(instrument().name));  // (src/kicklength.h)
   if (!c->awake) {
@@ -1077,12 +1081,21 @@ float DrumMachineModel::sample() {
     if (metal) s.metalTick();
     else if (s.metal) s.bp1.clear(), s.bp2.clear();
     s.metal = metal;
-    for (Circuit* c : awake_) y += c->tick(s);
+    // (the electronic kit's oscillator, reset by a stroke while the last one rang, jumped: until 2026-12-26)
+    static const float kLeft = float(std::exp(-1 / (0.001 * instrument().fs)));
+    for (Circuit* c : awake_) {
+      float z = c->tick(s);
+      if (c->join) c->left = c->was - z, c->join = false;
+      if (c->left != 0) z += c->left, c->left = std::fabs(c->left) < 1e-7f ? 0 : c->left * kLeft;
+      c->was = z;
+      y += z;
+    }
     // (asleep once rung down: every so often, a circuit checked)
     if ((++tick_ & 63) == 0)
       for (size_t i = 0; i < awake_.size(); ++i)
         if (awake_[i]->quiet()) {
           awake_[i]->clear();
+          awake_[i]->was = awake_[i]->left = 0;
           awake_[i]->awake = false;
           awake_[i] = awake_.back();
           awake_.pop_back();

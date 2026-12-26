@@ -64,7 +64,7 @@ class Voice {
   // 48 kHz. room (optional): the room's pressure at the instrument, n samples
   // at 48 kHz (Pa), taken to the model's rate. The player's control steps (16 samples) begin anew in every call, and the
   // room's and a bend's resampling go call by call: the same notes and seed give the same samples only for the same n's.
-  void render(float* out, int n, const float* room = nullptr);
+  void render(float* out, int n, const float* room = nullptr, bool onward = false);  // (onward: a further piece of the same block, its side taken for the whole at its end)
   // A model that sounds differently to its two sides (the double bass): the
   // last n samples' difference (left = out + side, right = out - side), or null. As the model gives it: render()'s out
   // carries the instrument's gain x levelTrim besides, which the caller gives side, dipole, part and early's g.

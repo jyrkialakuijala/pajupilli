@@ -37,13 +37,15 @@ class DronePipe {
     w_ = 0;
     lp_ = 0;
     on_ = true;
-    level_ = 0;
+    level_ = tail_ = 0;
     topA_ = 1 - std::exp(-2 * M_PI * 5 / fs);
     top_ = 0;
     rng_.reseed(seed);
   }
   void stop() { on_ = false; }
-  bool sounding() const { return on_ || level_ > 1e-4f; }
+  // (until what leaves the top has died away too: the steady pressure under it goes slower than the bag's air, and the drone was
+  // cut off with it still there, a step, until 2026-12-26)
+  bool sounding() const { return on_ || level_ > 1e-4f || tail_ > 1e-5f; }
   // One sample: the bag's pressure (0 .. 1, the reed's own scale).
   float sample(float bag) {
     if (n_ == 0) return 0;
@@ -72,14 +74,16 @@ class DronePipe {
     // nothing is radiated by a steady flow); only the changes are heard. A first-order high-pass at
     // ~5 Hz, as the chanter's output (Tube::finish): the lowest drone's A1 0.04 dB down.
     top_ += topA_ * (double(back) - top_);
-    return float(back - top_);
+    const float y = float(back - top_);
+    tail_ = std::max(std::fabs(y), tail_ * 0.999f);
+    return y;
   }
 
  private:
   double fs_ = 48000;
   std::vector<float> line_;
   int n_ = 0, w_ = 0;
-  float frac_ = 0, lp_ = 0, lpA_ = 0.5f, level_ = 0;
+  float frac_ = 0, lp_ = 0, lpA_ = 0.5f, level_ = 0, tail_ = 0;
   double topA_ = 0, top_ = 0;  // the steady pressure under the sound (a one-pole's state)
   bool on_ = false;
   Rng rng_;

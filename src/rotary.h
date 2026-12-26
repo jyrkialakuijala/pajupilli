@@ -99,6 +99,7 @@ class Rotary {
   // the rock organ's 5; the overdrive knob's x8 reaches 40): its harmonics no longer fold back,
   // src/oversample_data.h's 192 kHz low-pass up and down; once on, it stays on (no step))
   bool os_ = false;
+  double osIn_ = 1, biasPlain_ = 0, fluxPlain_ = 0;  // (the oversampler coming in: how far, < 0 not yet; the plain path's own states meanwhile)
   double osUp_[4][2] = {}, osDown_[4][2] = {};
   double outDc_ = 0, aOut_ = 0;  // (the output transformer: what it does not pass, its step)
   double hornW_ = 0.8, drumW_ = 0.67, hornPh_ = 0, drumPh_ = 0;

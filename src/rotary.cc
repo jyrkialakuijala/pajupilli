@@ -265,8 +265,14 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   static const double kT12 = std::tanh(0.12);
   static const bool kAmpModel = knob("PJ_ROTARY_AMP_MODEL", 1) > 0;
   static const double kOsDrive = knob("PJ_ROTARY_OSDRIVE", kAmpModel ? 3.0 : 6.0);
-  if (!os_ && kOsDrive > 0 && drive_ >= kOsDrive) os_ = true;
-  auto ampStage = [&](double u, double dts) -> double {
+  if (!os_ && kOsDrive > 0 && drive_ >= kOsDrive) {
+    // (The oversampler begun while the organ sounds: its filters fill unheard for 1 ms, then the sound goes over to it in 10 ms.
+    // Taken at once, from empty filters, it was a click, up to 18 dB under the music. In silence: at once.)
+    os_ = true;
+    osIn_ = sag_ > 1e-6 ? -0.1 : 1.0;
+    biasPlain_ = bias_, fluxPlain_ = flux_;
+  }
+  auto ampStage = [&](double u, double dts, double& bias_, double& flux_) -> double {
     if (!kAmpModel) return (fastTanh(u * gIn + 0.12) - kT12) / (1 - kT12 * kT12);
     const double vIn = u * gIn;
     const double pos = std::max(0.0, vIn - 0.15);
@@ -281,7 +287,7 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
   };
   double y;
   if (!os_) {
-    y = ampStage(in, dt_);
+    y = ampStage(in, dt_, bias_, flux_);
   } else {
     // (four sub-samples: the input zero-stuffed and low-passed, the curve, low-passed again, every
     // fourth kept)
@@ -299,8 +305,13 @@ void Rotary::process(float in, float& left, float& right, float* rays) {
     y = 0;
     for (int i = 0; i < 4; ++i) {
       const double u = sos(i == 0 ? 4.0 * in : 0.0, osUp_);
-      const double d = sos(ampStage(u, dt4), osDown_);
+      const double d = sos(ampStage(u, dt4, bias_, flux_), osDown_);
       if (i == 3) y = d;
+    }
+    if (osIn_ < 1) {
+      const double x = std::clamp(osIn_, 0.0, 1.0), w = x * x * (3 - 2 * x), plain = ampStage(in, dt_, biasPlain_, fluxPlain_);
+      y = plain + w * (y - plain);
+      osIn_ += dt_ / 0.010;
     }
   }
   sag_ += (std::fabs(y) - sag_) * dt_ / 0.1;

@@ -101,6 +101,7 @@ class ModalModel : public Tube {
     bool planned = false;  // (timed to its target: the key let go earlier does not cut it; it ends at its peak)
     float w[3] = {1, 0, 0};
     bool rel = false;
+    double in = 0;  // (its way in, 0 .. 1: it starts within the crash's ring, not at a zero)
   };
   RevVoice revV[2];
   double revRel = 0;  // the release's step (x per sample; 0: cut at once, as before)

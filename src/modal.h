@@ -40,6 +40,7 @@
 
 #include <cstdint>
 
+#include "wavejoin.h"
 #include "rng.h"
 
 namespace pajupilli {
@@ -76,7 +77,9 @@ class ModalSet {
     int nq = 0;
     struct Quad { int p, i, j; float g; } quad[kQuad] = {};
     // Tension glide: every mode x sqrt(1 + glide * (amplitude / glideRef)^2).
+    // `stiff`: the last so many modes are the stick's, not the skin's: they do not stretch with it.
     float glide = 0, glideRef = 1e-3f;
+    int stiff = 0;
     // A string's tension modulation at audio rate (a banjo's "ring", Politzer): the string stretched by its
     // own swing (its sounding length L) and by the bridge's rise through the break angle (sin b), its
     // tension T x (1 + ea (stretch + sin b x_bridge)), ea = EA / (T L_total) (1/m; 0: none). Every mode then
@@ -175,7 +178,8 @@ class ModalSet {
     alignas(64) float c00[2][kModes] = {}, c01[2][kModes] = {}, c10[2][kModes] = {}, c11[2][kModes] = {};
     alignas(64) float exc[kModes] = {};
     float cG[kContacts][kContacts] = {};  // contact patches: height per unit force over one step
-    double ratio = 1, ratioFrom = 1, ratioTo = 1, glideT = 1, glideDur = 0, glideNow = 1;
+    double ratio = 1, ratioFrom = 1, ratioTo = 1, glideT = 1, glideDur = 0;
+    float bend = 0, stretch = 0, stretchK = 0;  // (dT/T: a glide's way to its new tuning; the skin's stretch, Def::glide, its 1 ms memory)
     double dampRate = 0;
     float dampMul = 1;
     float extra[kModes] = {};  // (dampModes: each mode's added loss, 1/s)
@@ -214,6 +218,7 @@ class ModalSet {
   double kickF_ = 0, kickDur_ = 0, kickT_ = 1e9;
   float extF_ = 0;
   double prevOut_ = 0, prevSide_ = 0;
+  WaveJoin joinY_, joinS_;  // (silence(): the wave of a vibrator stopped while it still hummed)
   float side_ = 0;
   bool keepEach_ = false;
   float eachY_[kMaxVib] = {};

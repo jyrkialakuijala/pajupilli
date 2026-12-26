@@ -40,6 +40,7 @@
 #include <memory>
 #include <vector>
 
+#include "wavejoin.h"
 #include "rng.h"
 
 namespace pajupilli {
@@ -221,6 +222,8 @@ class Bars {
   Key key_[kMaxKeys];
   int active_[kMaxKeys], nActive_ = 0;
   float prevL_ = 0, prevR_ = 0, side_ = 0;
+  WaveJoin joinL_, joinR_;  // (strike(): the wave of a piece whose ring the mallet takes part of)
+  void ringTaken(int key, float deltaY, bool join = true);
   bool seats_ = false;
   signed char seatOf_[kMaxKeys] = {};
   float seatSum_[kSeats] = {}, seatPrev_[kSeats] = {}, seatY_[kSeats] = {};

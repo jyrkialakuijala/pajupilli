@@ -366,7 +366,7 @@ class Lead : public Tube {
   float cTotRing_[kTotRing] = {};
   int cTotPos_ = 0, cTotSub_ = 0;
   double cEnvTot_ = 0, cDelay_[kCasc] = {0.23, 0.37, 0.51, 0.29, 0.44};  // s  // this attack's widths: the key's own, a little chance, the velocity
-  bool hamDamped_[4] = {}, gHamDamped_[2] = {};  // the felt has met the motion at its point (once per blow)  // the highest pipe's tuning on the key struck (pipeTopRatio)
+  // the highest pipe's tuning on the key struck (pipeTopRatio)
   // The glass plate: its modes (rotations), their decay, the two pickups'
   // view of each, the hammer (its weights into the modes, its time, contact,
   // strength), the last sample's difference for the sides.

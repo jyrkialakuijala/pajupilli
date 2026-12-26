@@ -146,6 +146,7 @@ class Controls {
  public:
   Controls(Ensemble& p, const Instrument& inst, const LiveOptions& o) : p_(p), o_(o), circuit_(inst.circuit()), plucked_(inst.plucked() && !grandPiano(inst) && !electricGrand(inst) && !clavi(inst) && !fmPiano(inst) && !tinepiano(inst) && !reedpiano(inst) && !sciFi(inst) && !fxRain(inst) && !fxSoundtrack(inst) && !fxAtmosphere(inst) && !fxBrightness(inst) && !fxGoblins(inst) && !fxEchoes(inst)), bowed_(inst.plucked() && bowedBass(inst)) {
     singing_ = std::strcmp(inst.name, "pad-choir") == 0;
+    tonewheel_ = std::strcmp(inst.family, "tonewheel") == 0;
     // Sounding range; keys outside it fold in by octaves.
     lo_ = p.lo();
     hi_ = p.hi();
@@ -238,7 +239,7 @@ class Controls {
     // (an instrument's own use of a knob first: the Tonewheel's drawbars on K1-K4, its overdrive on K5,
     // its Rotary on K6; the choirs' vowel on K2, dark u .. bright i, and their openness on K3, closed
     // and breathy .. the jaw open and clear: src/choir.h, as pad-choir's K2 vowel and K3 breath)
-    if (num >= 70 && num <= 77 && p_.instrumentKnob(num - 70, x)) {
+    if (num >= 70 && num <= 77 && glideKnob(num - 70, x)) {
       if (o_.verbose) std::fprintf(stderr, "cc %d = %d\n", num, v);
       return;
     }
@@ -317,6 +318,7 @@ class Controls {
   int kitShift_ = -12;       // the keys as drum keys: the controller's lowest C (48) the bass drum (36)
   bool warned_[128] = {};
   bool breathPad_ = false;
+  bool tonewheel_ = false;
   bool circuit_ = false;  // a synth lead: K2 cutoff, K3 resonance
   bool plucked_ = false;
   bool bowed_ = false;    // ... under the bow: K2 the bow's place
@@ -344,9 +346,24 @@ class Controls {
         }
     p_.all(set, x);
   }
+  // (an instrument's own knobs so too; a Tonewheel's Rotary switch, K6, has places, not a way between them)
+  LiveLine knobs_[8];
+  bool own_[8] = {};
+  bool glideKnob(int k, double x) {
+    static const bool kOn = knob("PJ_CONTROL_LINES", 1) > 0;
+    if (!kOn || (k == 5 && tonewheel_) || !own_[k]) {
+      if (!p_.instrumentKnob(k, x)) return false;
+      knobs_[k].start(x), own_[k] = true;
+      return true;
+    }
+    knobs_[k].to(x, 0.1);
+    return true;
+  }
 
  public:
   void tick(double dt) {  // before each block
+    for (int k = 0; k < 8; ++k)
+      if (own_[k] && knobs_[k].step(dt)) p_.instrumentKnob(k, knobs_[k].now());
     for (Glide& g : glides_)
       if (g.line.begun() && g.line.step(dt)) p_.all(g.set, g.line.now());
   }

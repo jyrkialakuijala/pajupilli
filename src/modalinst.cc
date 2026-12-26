@@ -450,8 +450,11 @@ float ModalModel::sample() {
           if (!revSide[l].empty()) rs += v.w[l] * (revSide[l][i] * (1 - f) + revSide[l][i1] * f);
         }
       }
-      y += float(v.gain * v.env * r);
-      sd += float(v.gain * v.env * rs);
+      // (in over 5 ms: begun at full in the middle of the ring, a click at every swell, until 2026-12-26)
+      const double in = v.in * v.in * (3 - 2 * v.in);
+      v.in = std::min(1.0, v.in + 1 / (0.005 * fs_));
+      y += float(v.gain * v.env * in * r);
+      sd += float(v.gain * v.env * in * rs);
       v.pos -= v.rate;
       if (v.rel && (v.env *= revRel) < 1e-4) v.pos = -1;
     } else {
@@ -2689,7 +2692,35 @@ void ModalPlayer::noteOn(int midi, int velocity) {
           static const bool kTaikoGlide = knob("PJ_TAIKO_GLIDE", 1) > 0;
           d.glide = 0.12f;
           d.glideRef = kTaikoGlide ? 1.15e-3f : 3e-3f;
-          mallet = 0.17; K = 3e6; speed = 7.5 * amp;
+          // The bachi: a heavy oak one, 0.32 kg (the owner, 2026-12-26, between 0.25 and 0.35), its wood on the hide (K 2.7e7: research/steelpan_taiko.md 2.3). Its
+          // blow is in the skin's upper modes, gone in 0.05-0.2 s, and in the stick's own bending (free-free: 510 Hz x 1,
+          // 2.7, 5.1, 8.0, the hand's flesh damping it), the same whichever drum it strikes. (Until 2026-12-26 nine modes
+          // to 3.3 x the pitch and no stick; its attack was the clicks of the skin's retuning.) PJ_TAIKO_BACHI (kg),
+          // PJ_TAIKO_K, PJ_TAIKO_SLAP (the upper modes), PJ_TAIKO_STICK (the wood; 25: the owner's choice by ear, 12 dB under the first); 0.17, 3e6, 0, 0:
+          // as before. PJ_TAIKO_DB: as loud on a phrase as before the stick.
+          static const double kBachi = knobFrom("PJ_TAIKO_BACHI", 0.32, 0, true, "a positive bachi mass"),
+                              kHide = knobFrom("PJ_TAIKO_K", 2.7e7, 0, true, "a positive contact stiffness"),
+                              kSlap = knob("PJ_TAIKO_SLAP", 1.35), kStick = knob("PJ_TAIKO_STICK", 25),
+                              kLevel = std::pow(10.0, knob("PJ_TAIKO_DB", -5.5) / 20);
+          if (kSlap > 0 || kStick > 0) {
+            static const float kUpRatio[3] = {4.35f, 6.1f, 8.7f}, kUpT60[3] = {0.22f, 0.12f, 0.07f}, kUpAmp[3] = {0.16f, 0.15f, 0.13f};
+            static const float kWoodHz[4] = {510, 1377, 2600, 4080}, kWoodT60[4] = {0.05f, 0.03f, 0.018f, 0.012f},
+                               kWoodAmp[4] = {0.05f, 0.09f, 0.10f, 0.09f};
+            if (kStick > 0) d.stiff = 4;
+            Rng side(rng_.next());
+            for (int k = 0; k < (kStick > 0 ? 7 : 3); ++k) {
+              const bool wood = k >= 3;
+              const int n = d.n++;
+              const float a = wood ? float(kStick) * kWoodAmp[k - 3] : float(kSlap) * kUpAmp[k];
+              d.freq[n] = wood ? kWoodHz[k - 3] : float(hz(midi) * kUpRatio[k]);
+              d.t60[n] = wood ? kWoodT60[k - 3] : kUpT60[k];
+              d.exc[n] = wood ? kWoodAmp[k - 3] : a;  // (how far its tip moves; how loud the wood is is its own)
+              d.rad[n] = a;
+              d.side[n] = 0.4f * a * ((side.next() >> 63) ? 1 : -1);
+            }
+            for (int k = 0; k < d.n; ++k) d.rad[k] *= float(kLevel), d.side[k] *= float(kLevel);
+          }
+          mallet = kBachi; K = kHide; speed = 7.5 * amp;
         }
         s_.damp(vib, kTaikoKa && midi < 70 && hold_ ? 10.0 : 0.0);
       }
@@ -2819,6 +2850,7 @@ void ModalPlayer::noteOn(int midi, int velocity) {
       v->rate = std::exp2((midi - 60) / 24.0);
       v->pos = std::min(double(m_.rev[0].size() - 1), 2.2 * m_.fs() * v->rate);
       v->wait = 0;
+      v->in = 0;
       v->planned = false;
       {  // (the swell planned to its target: from further back in the crash, or later where the crash is too short)
         const SongClock& clk = SongClock::get();

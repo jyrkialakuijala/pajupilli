@@ -447,7 +447,11 @@ float HandDrum::sample() {
     // too: the head's speed there cannot be pushed past zero.
     if (k.mute && k.hit && (k.hitAt += dt_) > 2e-3) {
       const double vm = head_.speed(k.phiMute.data());
-      const double c = k.muteDamp * lifting, fd = -c * vm / (1 + c * k.gMute * fs_);
+      // (they come to rest on it over PJ_HD_LANDMS: all the damping in one sample stopped the head dead there, a lone
+      // sample of a click as loud as the slap, until 2026-12-26)
+      static const double kLand = std::max(knob("PJ_HD_LANDMS", 3) * 1e-3, 1e-5);
+      const double land = std::min(1.0, (k.hitAt - 2e-3) / kLand);
+      const double c = k.muteDamp * lifting * land * land * land, fd = -c * vm / (1 + c * k.gMute * fs_);
       head_.push(k.phiMute.data(), float(fd));
     }
     if (!k.mute && k.hit && h - k.zb < -3e-3 && k.vb > 0) k.active = false;

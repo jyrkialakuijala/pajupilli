@@ -130,7 +130,15 @@ void EchoesModel::setBend(double semitones) {
   if (semitones == bend_) return;
   bend_ = semitones;
   bk_ = std::exp2(semitones / 12);
-  for (Note& n : notes_) tune(n);
+  // (the prongs' places and speeds go on as they were: re is the speed over the frequency. Left alone, until 2026-12-26, the
+  // speed, which is what sounds, jumped with every step of the bend)
+  for (Note& n : notes_) {
+    double was[kModes] = {};
+    const int had = n.modes;
+    for (int k = 0; k < had; ++k) was[k] = n.w[k];
+    tune(n);
+    for (int k = 0; k < std::min(had, n.modes); ++k) n.re[k] *= float(was[k] / n.w[k]);
+  }
 }
 
 void EchoesModel::keyOn(int midi, int velocity) {
@@ -239,7 +247,7 @@ float EchoesModel::sample() {
     n.bx1 = u1;
     n.by2 = n.by1;
     n.by1 = by;
-    const double o = by + kDirect * direct + kOctave * (n.w[0] * n.im[0]) * u1;
+    const double o = by + kDirect * direct + kOctave * (kTwoPi * n.f0 * n.im[0]) * u1;  // (the key's own frequency: the bent one jumped with the bend)
     dry += o;
     side += n.pan * o;
     n.t += h;

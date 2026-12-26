@@ -323,24 +323,39 @@ void Kick::throwBeater(double speed, double r, bool bury) {
 }
 
 void Kick::hand(double len) {
+  dampN_ = 0;
   hand_.plan(len, handAlpha_, fs_);
   // (lifted as the foot strikes: the body held from now, if the hand is to come)
   double x = 1, xl = 1;
   if (hand_.on()) hand_.step(&x, &xl, 0);
+  // (a hand lifted off a head still sounding: its loss gone in one sample is a step in the sound. The stroke is to have the
+  // whole head, so the old ring's wave goes on from where it was, and what is missing dies over PJ_KICK_JOINMS)
+  static const double kJoin = knob("PJ_KICK_JOINMS", 2) * 1e-3;
+  if (!asleep_ && (x != handX_ || xl != handXl_)) for (WaveJoin& j : join_) j.mark(int(kJoin * fs_));
   handX_ = x;
   handXl_ = xl;
   bat_.setDamping(x, xl, hand_.holdHz);
   res_.setDamping(x, xl, hand_.holdHz);
 }
 
+// (A hand or knee comes to rest on a sounding head over 10 ms, PJ_CASSA_LANDMS: all its damping in one sample, until
+// 2026-12-26, was a step in the sound.)
 void Kick::damp(double x) {
+  static const double kLand = knob("PJ_CASSA_LANDMS", 10) * 1e-3;
   hand_.t = -1;
+  dampFrom_ = handX_;
+  dampTo_ = x;
+  dampN_ = asleep_ || x == handX_ ? 0 : int(kLand * fs_);
+  dampAt_ = 0;
+  if (dampN_ > 0) return;
   handX_ = handXl_ = x;
   bat_.setDamping(x);
   res_.setDamping(x);
 }
 
 void Kick::reset() {
+  dampN_ = 0;
+  for (WaveJoin& j : join_) j.reset();
   hand_.t = -1;
   handX_ = handXl_ = 1;
   bat_.setDamping(1);
@@ -436,6 +451,13 @@ float Kick::sample() {
       res_.setDamping(x, xl, hand_.holdHz);
     }
   }
+  if (dampN_ > 0 && ((++dampAt_ & 3) == 0 || dampAt_ >= dampN_)) {
+    const double u = std::min(1.0, double(dampAt_) / dampN_);
+    handX_ = handXl_ = dampFrom_ + (dampTo_ - dampFrom_) * u * u * (3 - 2 * u);
+    bat_.setDamping(handX_);
+    res_.setDamping(handX_);
+    if (dampAt_ >= dampN_) dampN_ = 0;
+  }
   air_.couple(bat_, res_, dt_);
   bat_.step();
   res_.step();
@@ -448,6 +470,7 @@ float Kick::sample() {
     for (int k = 0; k < res_.modes(); ++k) s += mr[k] * vr[k];
     y[mic] = (s - prev_[mic]) * float(fs_);
     prev_[mic] = s;
+    y[mic] = join_[mic](y[mic]);
   }
   // The felt's thump above what the modes carry: the contact force on the
   // light film moves the air at once (rho F / (2 pi sigma r)), heard round the

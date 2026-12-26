@@ -1290,7 +1290,6 @@ void Lead::controlStep() {
             hPos_[k] = 0.05 + 0.9 * (0.5 + 0.5 * urand());
           }
           hamT_[k] = k == a ? 0 : -(0.005 + 0.035 * (0.5 + 0.5 * urand()));
-          hamDamped_[k] = false;
           {  // the felt's contact: under half the pipe's period (a stiffer, higher pipe throws it off sooner)
             const double kTuneH[4] = {1, 1.2, 2.5, pipeTop_};
             const double fp = noteFrequency(69) * std::exp2((ctl_.note - 69) / 12) * kTuneH[k];
@@ -1836,8 +1835,9 @@ double Lead::post(double y) {
     double ham[4] = {};
     for (int k = 0; k < 4; ++k) {
       if (!hit_[k]) continue;
-      if (hamT_[k] >= 0 && !hamDamped_[k]) {
-        hamDamped_[k] = true;
+      if (hamT_[k] >= 0 && hamT_[k] < hamDur_[k] && kFelt > 0) {  // (over the blow, as the glass's in glassSample)
+        const double push = std::sin(M_PI * hamT_[k] / hamDur_[k]);
+        const double take = 1 - std::pow(std::max(1 - kFelt, 1e-6), 2 * push * push / (hamDur_[k] * fs_));
         double vh = 0, w2 = 0;
         for (int i = 0; i < nPipe_; ++i)
           if (pK_[i] == k) {
@@ -1846,7 +1846,7 @@ double Lead::post(double y) {
           }
         if (w2 > 1e-12)
           for (int i = 0; i < nPipe_; ++i)
-            if (pK_[i] == k) pRe_[i] -= kFelt * vh * hW_[i] / w2;
+            if (pK_[i] == k) pRe_[i] -= take * vh * hW_[i] / w2;
       }
       const double t = hamT_[k], d = hamDur_[k];
       if (t >= 0 && t < d) {
@@ -2350,7 +2350,6 @@ void Lead::glassControl(double dt) {
       gHamDur_[h] = std::clamp(0.4 / f1, 0.0005, 0.004) * (1.3 - 0.6 * ctl_.vel) * (1 + 0.2 * urand());
       gHamAmp_[h] = 0.5 * (0.2 + 0.8 * ctl_.vel) * (1 + 0.1 * urand());
       gHamT_[h] = h == 0 ? 0 : -(0.005 + 0.035 * (0.5 + 0.5 * urand()));
-      gHamDamped_[h] = false;
     }
     bowStart(0);
     // The bow: where the first mode (the note) leads the other low modes
@@ -2391,15 +2390,18 @@ double Lead::glassSample() {
   const double kFelt = kFeltDamp_;
   double ham[2] = {};
   for (int h = 0; h < 2; ++h) {
-    if (gHamT_[h] >= 0 && !gHamDamped_[h]) {
-      gHamDamped_[h] = true;
+    // (the felt takes its share of the motion over the blow, by its push; all in the first sample, until 2026-12-26, was a
+    // step in a sounding plate)
+    if (gHamT_[h] >= 0 && gHamT_[h] < gHamDur_[h] && kFelt > 0) {
+      const double push = std::sin(M_PI * gHamT_[h] / gHamDur_[h]);
+      const double take = 1 - std::pow(std::max(1 - kFelt, 1e-6), 2 * push * push / (gHamDur_[h] * fs_));
       double vh = 0, w2 = 0;
       for (int k = 0; k < nGlass_; ++k) {
         vh += gHW_[h][k] * gRe_[k];
         w2 += gHW_[h][k] * gHW_[h][k];
       }
       if (w2 > 1e-12)
-        for (int k = 0; k < nGlass_; ++k) gRe_[k] -= kFelt * vh * gHW_[h][k] / w2;
+        for (int k = 0; k < nGlass_; ++k) gRe_[k] -= take * vh * gHW_[h][k] / w2;
     }
     const double t = gHamT_[h], d = gHamDur_[h];
     if (t >= 0 && t < d) {

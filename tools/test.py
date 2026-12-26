@@ -12717,6 +12717,50 @@ def control_steps():
     check('a large change of volume for a new note is there with its attack', abs(late - early) < 1, f'{late - early:+.1f} dB in its first 60 ms')
 
 
+def whole_sides():
+    """An instrument's width (its left less its right) is there in every sample: the synths' circuits, rendered 4 samples at a
+    time, lost it in 28 of 32 (2026-12-23 to 26, src/voice.cc render), a whine at 1500 Hz -+ the note under the pads and synth
+    strings. The side's curvature by its place in a block of 32: even. And the tonewheel organ's overdrive turned up under a
+    held note (K5): no click where its amplifier goes over to the oversampled path (src/rotary.cc osIn_)."""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+    from scipy.signal import butter, sosfiltfilt
+    for prog, name in ((38, 'synth bass'), (50, 'synth strings'), (89, 'warm pad'), (98, 'crystal'), (116, 'taiko')):
+        trk = bytes([0, 0xc0, prog, 48, 0x90, 57, 90, 0x87, 0x40, 0x80, 57, 0, 0, 0xff, 0x2f, 0])
+        with tempfile.TemporaryDirectory() as d:
+            mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
+            run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_NOCAL': '1'})
+            fs, x = wavfile.read(wav)
+        side = (x[:, 0].astype(float) - x[:, 1])[9600:48000]
+        bend = np.abs(np.diff(side, 2))
+        bend = bend[:len(bend) // 32 * 32].reshape(-1, 32).mean(0)
+        check(f'{name}: its width whole in every sample', np.abs(side).max() > 0 and bend.max() < 1.8 * np.median(bend),
+              f'the side\'s curvature at its worst place in 32: {bend.max() / max(np.median(bend), 1e-12):.1f} x the median')
+    worst = []
+    for start in (0.5, 0.5013, 0.5027, 0.504):  # (where in the wave it falls decides how loud a click is)
+        seq = f'knob 5 0.1 on 57 90 wait {start} ' + ' '.join(f'knob 5 {0.1 + 0.8 * (i + 1) / 1500:.5f} wait 0.0013333' for i in range(1500)) + ' wait 0.2 off 57'
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'k.wav')
+            run(['-inst', 'tonewheel', '-seq', seq, '-o', wav], env={'PJ_NOCAL': '1'})
+            fs, x = wavfile.read(wav)
+        x = x.astype(float) if x.ndim == 1 else x[:, 0].astype(float)
+        y = np.abs(sosfiltfilt(butter(6, 5000, 'high', fs=fs, output='sos'), x))[int(0.7 * fs):int(2.4 * fs)]
+        worst.append(20 * np.log10(y.max() / np.sqrt(np.mean(x[int(0.7 * fs):int(2.4 * fs)] ** 2))))
+    check('tonewheel: the overdrive turned up without a click', max(worst) < -45, ' '.join(f'{w:.0f}' for w in worst) + ' dB over 5 kHz, re the sound')
+    # The taiko's skin, its tension stretched by the stroke (src/modal.cc, Def::glide): a force in every sample. A rescaling
+    # every 16 samples (until 2026-12-26) put single wrong samples into the hit, up to full scale: "a bit of a crack".
+    for vel in (70, 120):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 't.wav')
+            run(['-inst', 'taiko', '-room', 'dry', '-seq', f'on 45 {vel} wait 0.5 off 45 wait 0.1', '-o', wav], env={'PJ_NOCAL': '1'})
+            fs, x = wavfile.read(wav)
+        x = x.astype(float) if x.ndim == 1 else x.astype(float).mean(1)
+        jump = np.abs(np.diff(x, 2)).max() / np.abs(x).max()
+        check(f'taiko: no single-sample jumps in the stroke (velocity {vel})', jump < 0.02, f'the sharpest {jump:.4f} of the peak')
+
+
 def singer_steps():
     """No steps in the singers' lines (the owner, 2026-12-25, of a baritone's crescendo heard in steps of volume, pitch and
     vowel colour: "now the stepping is gone, never put such steppings back into my synths"). The line the voice is given
@@ -13490,52 +13534,56 @@ def velocity_reading():
                 ok = ok and float(got[1]) >= 0.6 and float(got[2]) >= 0.5
             check('velocity reading: ' + name, ok, ' '.join(got))
 
+def program_sound(item, keys=None, env=None):
+    """(every_program, orchestra_hit) A program's keys, dry, after 0.5 s of nothing: its number, name, whether it sounds finite and
+    bounded, that in words, the level before its first key and its offset (dBFS). keys: None, three across its compass."""
+    import numpy as np
+    from scipy.io import wavfile
+    n, name = item
+    q = run(['-inst', name, '-note', '0']) if keys is None else None
+    m = re.search(r'MIDI (\d+)\.\.(\d+)', q.stdout + q.stderr) if q else None
+    keys = keys or [48, 60, 72]
+    if m:
+        lo, hi = int(m.group(1)), int(m.group(2))
+        keys = [lo + 2, (lo + hi) // 2, hi - 2]
+    seq = 'wait 0.5 ' + ' '.join(f'on {k} 90 wait 0.5 off {k}' for k in keys) + ' wait 0.5'
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, 'p.wav')
+        r = run(['-inst', name, '-room', 'dry', '-seq', seq, '-o', wav], env=env)
+        if r.returncode or not os.path.exists(wav):
+            return n, name, False, (r.stdout + r.stderr).strip()[-120:], 0.0, 0.0
+        fs, x = wavfile.read(wav)
+        x = x.astype(float)
+    fin = bool(np.isfinite(x).all())
+    pk = float(np.abs(x).max()) if fin else float('inf')
+    rms = 20 * math.log10(math.sqrt(float(np.mean(x * x))) + 1e-30) if fin else 0.0
+    # Before the first key (0 .. 0.45 s; the key at 0.5): rms re full scale. Its offset: each channel's mean under a
+    # Hann window over the whole render (a plain mean reads the window's cut through slow content as an offset: the
+    # helicopter's rotor passages read -75 dBFS in 2.5 s, its 36 s mean -114; the window's reads -96).
+    y = x.reshape(len(x), -1) if fin else np.zeros((2, 1))
+    pre = 20 * math.log10(math.sqrt(float(np.mean(y[:int(0.45 * fs)] ** 2))) + 1e-30) if fin else 0.0
+    w = np.hanning(len(y))
+    dc = 20 * math.log10(max(abs(float((y[:, c] * w).sum() / w.sum())) for c in range(y.shape[1])) + 1e-30) if fin else 0.0
+    return n, name, fin and pk < 4 and rms > -70, f'peak {pk:.2f}, {rms:.0f} dB rms', pre, dc
+
 def every_program():
     """Every General MIDI program's instrument (the list -inst prints, 1-128) plays three keys across its compass (-note's
     range where it has one; else 48, 60, 72), dry, at velocity 90: it renders, nothing is NaN or infinite, its peak
     stays under 4 (12 dB over full scale) and it is not silent (over -70 dB rms). A floor under the instruments with no
     test of their own (weaknesses.md 2.10: such a list had gone stale, and a new instrument may have none yet).
     The same render, its keys after 0.5 s of nothing, checks weaknesses.md 2.7 on every program: nothing sounds before
-    the first key, and no standing offset (both once found: -41..-79 dB before a key, offsets -54..-78 dBFS)."""
+    the first key, and no standing offset (both once found: -41..-79 dB before a key, offsets -54..-78 dBFS).
+    The orchestra hit has a group of its own (orchestra_hit): calibrating its whole orchestra took minutes here."""
     import concurrent.futures
-    import numpy as np
-    from scipy.io import wavfile
     txt = run(['-inst', 'nosuch'])
     gm = (txt.stdout + txt.stderr).split('General MIDI programs')[-1]
     progs = {}
     for n, name in re.findall(r'(?:^|[ ,])(\d{1,3}) ([a-z0-9][a-z0-9+\-]*)', gm):
         if 1 <= int(n) <= 128: progs.setdefault(int(n), name)
-    def one(item):
-        n, name = item
-        keys = [48, 60, 72]
-        q = run(['-inst', name, '-note', '0'])
-        m = re.search(r'MIDI (\d+)\.\.(\d+)', q.stdout + q.stderr)
-        if m:
-            lo, hi = int(m.group(1)), int(m.group(2))
-            keys = [lo + 2, (lo + hi) // 2, hi - 2]
-        seq = 'wait 0.5 ' + ' '.join(f'on {k} 90 wait 0.5 off {k}' for k in keys) + ' wait 0.5'
-        with tempfile.TemporaryDirectory() as d:
-            wav = os.path.join(d, 'p.wav')
-            r = run(['-inst', name, '-room', 'dry', '-seq', seq, '-o', wav])
-            if r.returncode or not os.path.exists(wav):
-                return n, name, False, (r.stdout + r.stderr).strip()[-120:], 0.0, 0.0
-            fs, x = wavfile.read(wav)
-            x = x.astype(float)
-        fin = bool(np.isfinite(x).all())
-        pk = float(np.abs(x).max()) if fin else float('inf')
-        rms = 20 * math.log10(math.sqrt(float(np.mean(x * x))) + 1e-30) if fin else 0.0
-        # Before the first key (0 .. 0.45 s; the key at 0.5): rms re full scale. Its offset: each channel's mean under a
-        # Hann window over the whole render (a plain mean reads the window's cut through slow content as an offset: the
-        # helicopter's rotor passages read -75 dBFS in 2.5 s, its 36 s mean -114; the window's reads -96).
-        y = x.reshape(len(x), -1) if fin else np.zeros((2, 1))
-        pre = 20 * math.log10(math.sqrt(float(np.mean(y[:int(0.45 * fs)] ** 2))) + 1e-30) if fin else 0.0
-        w = np.hanning(len(y))
-        dc = 20 * math.log10(max(abs(float((y[:, c] * w).sum() / w.sum())) for c in range(y.shape[1])) + 1e-30) if fin else 0.0
-        return n, name, fin and pk < 4 and rms > -70, f'peak {pk:.2f}, {rms:.0f} dB rms', pre, dc
     with concurrent.futures.ThreadPoolExecutor(8) as ex:
-        res = list(ex.map(one, sorted(progs.items())))
+        res = list(ex.map(program_sound, sorted(p for p in progs.items() if p[1] != 'orchestra-hit')))
     bad = [f'{n} {name}: {why}' for n, name, ok, why, _, _ in res if not ok]
-    check(f'every program sounds, finite and bounded ({len(res)} of 128 listed)', len(res) == 128 and not bad, '; '.join(bad))
+    check(f'every program sounds, finite and bounded ({len(res)} of 127 listed, the orchestra hit apart)', len(res) == 127 and not bad, '; '.join(bad))
     # Limits: nothing before the key under -100 dBFS (the loudest on 2026-12-05: electric piano 1 -119, every other
     # program under -158 or digital silence); the offset under -80 dBFS (the largest 2026-12-05: sci-fi -91, synth voice
     # -94, helicopter -96: the synths' onsets' slow content, not offsets). Both bounds lie well under the old findings.
@@ -13545,6 +13593,15 @@ def every_program():
           'loudest ' + ', '.join(f'{s} {v:.0f}' for v, s in pre[:3] if v > -300) + ' dBFS' if pre[0][0] > -300 else 'all digital silence')
     check('every program: no standing offset (dry; under -80 dBFS)', dcs[0][0] < -80,
           'largest ' + ', '.join(f'{s} {v:.0f}' for v, s in dcs[:3]) + ' dBFS')
+
+def orchestra_hit():
+    """The orchestra hit's floor (every_program's checks, General MIDI 56): the whole orchestra strikes one key, its players
+    not calibrated (PJ_NOCAL=1: they are in their own groups): 13 s in place of more than 4 minutes in a new build. How it
+    is scored and moves: hit_decoration, hit_chords."""
+    _, _, ok, why, pre, dc = program_sound((56, 'orchestra-hit'), keys=[60], env={'PJ_NOCAL': '1'})
+    check('orchestra hit: sounds, finite and bounded', ok, why)
+    check('orchestra hit: silent before its first key (dry; under -100 dBFS)', pre < -100, f'{pre:.0f} dBFS')
+    check('orchestra hit: no standing offset (dry; under -80 dBFS)', dc < -80, f'{dc:.0f} dBFS')
 
 def plucked_nan():
     """NaN recovery of the guitars, the electric basses, the struck strings and the double bass's
@@ -14354,9 +14411,48 @@ def hindustani():
           line(l, 'in its words'))
 
 
+def no_clicks():
+    """No single wrong samples and no steps where something is switched in or let go (the owner, 2026-12-26: "a bit of a
+    crack" in the taiko; "check every instrument for similar problems"): a hand's damping, a thumb on a ringing tine, a
+    hammer's felt on a ringing plate, a drone let go, a stroke on a circuit still sounding. Each sample against the cubic
+    through its neighbours: one that stands 12 x over the same for the 4..12 samples on both sides of it is a click.
+    (The bagpipe's limit is wider: its chanter's reed snaps shut within a sample or two in every period, 0.011. The taiko's
+    heavy stick lands within a sample on the hide: a steep start, 0.006, not a jump.)"""
+    import numpy as np
+    from scipy.io import wavfile
+    from scipy.ndimage import maximum_filter1d
+    twice = 'on {0} 120 wait 0.3 off {0} wait 0.1 on {0} 45 wait 0.25 off {0} wait 0.1 on {1} 120 wait 0.3 off {1} wait 0.1'
+    # (the echoes' tuning fork: the bend must not jump the prongs' speed)
+    bent = 'on 60 90 wait 0.5 bend 1 wait 0.2 bend -1 wait 0.2 bend 0 wait 0.2'
+    # (the mbira: a new key on a tine that still hums along with the others)
+    hum = 'on 60 90 wait 0.33 off 60 wait 0.7 on 67 100 wait 0.2'
+    seqs = {'fx-echoes': bent, 'mbira': hum,
+            'celesta': 'on 67 110 wait 0.15 on 67 60 wait 0.15 off 67 wait 0.25'}  # (the hammer back on a loud ring)
+    for inst, a, b, most in (('fx-echoes', 60, 60, 0.001), ('celesta', 67, 67, 0.004), ('taiko', 45, 57, 0.01), ('conga', 62, 64, 0.05), ('concert-bass-drum', 36, 36, 0.001),
+                             ('kalimba', 60, 64, 0.002), ('mbira', 60, 64, 0.004), ('bagpipe', 45, 57, 0.02),
+                             ('fx-crystal', 60, 64, 0.002), ('pad-metallic', 45, 64, 0.002), ('fx-sci-fi', 45, 64, 0.004),
+                             ('electronic-kit', 45, 41, 0.004), ('reverse-cymbal', 45, 64, 0.004)):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'c.wav')
+            r = run(['-inst', inst, '-room', 'dry', '-seq', seqs.get(inst, twice).format(a, b), '-o', wav], env={'PJ_NOCAL': '1'})
+            if r.returncode:
+                check(f'{inst}: no clicks', False, r.stderr[-120:])
+                continue
+            fs, x = wavfile.read(wav)
+        x = x.astype(float) if x.ndim == 1 else x.astype(float).mean(1)
+        x /= np.abs(x).max()
+        e = np.zeros(len(x))
+        e[2:-2] = np.abs(x[2:-2] - (4 * (x[1:-3] + x[3:-1]) - (x[:-4] + x[4:])) / 6)
+        m = maximum_filter1d(e, 9, mode='constant')
+        side = np.zeros(len(x))
+        side[8:-8] = np.maximum(m[:-16], m[16:])
+        alone = e * (e > 12 * (side + 1e-4))
+        check(f'{inst}: no clicks', alone.max() < most, f'the worst {alone.max():.4f} of the peak at {alone.argmax() / fs:.4f} s (limit {most})')
+
+
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, hit_decoration, hit_chords, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, hit_decoration, hit_chords, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())
