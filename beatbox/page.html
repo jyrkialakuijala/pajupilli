@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pajupilli beatbox</title>
+<meta name="claude:search" content="A playable drum machine in the browser: 808, 909 and electronic drum circuits, a selectable bass (acid, synth, fingered, picked, slapped) and a synthesizer on a 16-step grid. It has ready beats in many styles, four chained patterns, random beats and variations, and saves a WAV file.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600;700&display=swap">
+<style>
+:root { --desk: #b9c1b8; --deskText: #26302b; --drum: #ee5a36; --bass: #7db4f0; --synth: #4fc2a6; --mine: #ff4a2e; --made: #ffd42a; --panel: #28322d; --panel2: #1e2622; --ink: #eef1ea; --dim: #a9b5ac; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --desk: #131815; --deskText: #cfd8d0; } }
+:root[data-theme="dark"] { --desk: #131815; --deskText: #cfd8d0; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--desk); color: var(--deskText); font: 500 16px/1.35 "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; padding: 18px 12px 40px; }
+[hidden] { display: none !important; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 1px; box-shadow: 0 0 0 5px #1b6fd0; }
+.machine { max-width: 1320px; margin: 0 auto; border-radius: 14px; padding: 14px; background: linear-gradient(#e3e7df, #c9d0c6 60%, #b7bfb4); color: #222b26;
+  box-shadow: inset 0 1px 0 #fff, inset 0 -3px 0 #929c90, 0 2px 3px #0005, 0 22px 40px -14px #0008; }
+.top { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 2px 4px 12px; }
+h1 { font-size: 27px; line-height: 1; margin: 0; font-weight: 700; letter-spacing: -.01em; }
+h1 small { display: block; font-size: 14px; font-weight: 500; margin-top: 4px; letter-spacing: 0; color: #4b574f; }
+.window { flex: 1 1 260px; min-width: 200px; height: 62px; border-radius: 7px; background: #aebd8f; box-shadow: inset 0 2px 7px #0007, 0 1px 0 #fff; position: relative; overflow: hidden; color: #1d2816; }
+.window canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#where { position: absolute; right: 10px; top: 5px; font-size: 16px; font-weight: 600; }
+.window output { position: absolute; left: 10px; top: 5px; font-size: 16px; font-weight: 600; }
+.key { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 7px; background: linear-gradient(#fbfcf9, #dfe4db); color: #222b26; font-weight: 600; box-shadow: inset 0 1px 0 #fff, 0 2px 0 #8a9488, 0 3px 5px #0004; }
+.key:active { transform: translateY(2px); box-shadow: inset 0 1px 0 #fff, 0 0 0 #8a9488; }
+.key[aria-pressed="true"], .key[aria-checked="true"] { background: linear-gradient(#36433c, #2a352f); color: #fff; box-shadow: inset 0 2px 4px #0008; }
+.key:disabled { opacity: .45; cursor: default; }
+#play { min-width: 104px; min-height: 56px; font-size: 20px; background: linear-gradient(#f4704d, #dd4822); color: #fff; box-shadow: inset 0 1px 0 #ffb59f, 0 3px 0 #96300f, 0 4px 7px #0005; }
+#play[aria-pressed="true"] { background: linear-gradient(#c93f1b, #dd4822); box-shadow: inset 0 3px 6px #0006; transform: translateY(2px); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel { background: linear-gradient(var(--panel), var(--panel2)); color: var(--ink); border-radius: 9px; padding: 12px; box-shadow: inset 0 2px 5px #0008, 0 1px 0 #fff9; }
+.panel select, .panel input[type=text] { min-height: 44px; background: #35423b; color: #fff; border: 1px solid #56665c; border-radius: 6px; padding: 0 10px; max-width: 100%; }
+.panel label.pick { display: grid; gap: 2px; font-size: 14px; color: var(--dim); } .panel label.pick select { font-size: 16px; color: #fff; }
+.controls { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: end; justify-content: space-between; margin-bottom: 12px; }
+.feel { display: flex; gap: 12px; align-items: center; padding: 6px 10px 4px; margin: -6px 0 -4px; border-radius: 8px; background: #ffffff12; --c: #b9d86a; } .feel.vary { --c: var(--made); } .feel.vary > span { color: var(--made); } .feel > span { font-weight: 600; color: #cfe59a; }
+.parts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.stack { display: grid; gap: 12px; min-width: 0; } .part { min-width: 0; }
+.part > header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin-bottom: 10px; }
+.part h2 { margin: 0; font-size: 20px; line-height: 44px; min-width: 52px; color: var(--c); }
+.knob { width: 54px; text-align: center; font-size: 14px; color: var(--dim); touch-action: none; user-select: none; -webkit-user-select: none; cursor: ns-resize; border-radius: 8px; }
+.knob i { display: block; width: 42px; height: 42px; margin: 0 auto 2px; border-radius: 50%; position: relative; box-shadow: 0 3px 5px #0009;
+  background: radial-gradient(circle at 38% 30%, #6a776f, #37443c 48%, #1b231f 72%, #10150f); }
+.knob i::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; background: conic-gradient(from 225deg, var(--c, #dfe6dc) calc(var(--v) * 270deg), #4a574f 0 270deg, transparent 0); -webkit-mask: radial-gradient(circle, transparent 22px, #000 23px); mask: radial-gradient(circle, transparent 22px, #000 23px); }
+.knob i::after { content: ""; position: absolute; left: calc(50% - 1.5px); top: 4px; width: 3px; height: 15px; border-radius: 2px; background: #fff; transform-origin: 50% 17px; transform: rotate(calc(-135deg + var(--v) * 270deg)); }
+.knob[aria-disabled="true"] { opacity: .35; }
+.grid { display: grid; gap: 3px; }
+.row { display: grid; grid-template-columns: 80px 24px 24px 34px repeat(16, minmax(0, 1fr)); gap: 3px; align-items: center; }
+.long .row { grid-template-columns: 62px repeat(16, minmax(0, 1fr)); }
+.row > .name { min-height: 34px; text-align: left; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--ink); white-space: nowrap; overflow: hidden; }
+.row > .name:hover { background: #ffffff18; }
+.mute { height: 34px; border: 0; background: none; padding: 0; }
+button.mute::before { content: ""; display: block; margin: auto; width: 13px; height: 13px; border-radius: 50%; background: var(--c); box-shadow: inset 0 1px 1px #fff8, 0 0 0 2px #111712; }
+.mute[aria-pressed="true"]::before { background: #46524b; box-shadow: 0 0 0 2px #111712; }
+.row .free { height: 34px; border: 0; background: none; padding: 0; }
+button.free::before { content: ""; display: block; margin: auto; width: 13px; height: 13px; border-radius: 4px; background: var(--made); box-shadow: inset 0 1px 1px #fff8, 0 0 0 2px #111712; }
+button.free[aria-pressed="false"]::before { background: #46524b; }
+.key.free, .key.free[aria-pressed="true"] { display: inline-flex; gap: 8px; align-items: center; background: linear-gradient(#fbfcf9, #dfe4db); color: #222b26; box-shadow: inset 0 1px 0 #fff, 0 2px 0 #8a9488, 0 3px 5px #0004; } .key.free::before { margin: 0; }
+.row .knob { width: 34px; height: 34px; padding-top: 5px; } .row .knob i { width: 24px; height: 24px; margin: 0 auto; }
+.row .knob i::before { inset: -3px; -webkit-mask: radial-gradient(circle, transparent 12.5px, #000 13.5px); mask: radial-gradient(circle, transparent 12.5px, #000 13.5px); } .row .knob i::after { height: 9px; top: 2px; width: 2px; left: 11px; transform-origin: 50% 10px; }
+.cell { height: 34px; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: linear-gradient(#dfe5da, #c2cabd); box-shadow: inset 0 1px 0 #fff9, 0 2px 0 #0b0f0c; position: relative; touch-action: pan-y; }
+.cell { --c: var(--mine); }
+.cell.made { --c: var(--made); } .cell.made::after { border-radius: 9px !important; }
+.cell.away::after { background: none !important; box-shadow: inset 0 0 0 2px var(--mine) !important; opacity: .55; }
+.cell.alt { background: linear-gradient(#a7b3a8, #8c998e); }
+.cell[data-v]::after { content: ""; position: absolute; inset: 3px; border-radius: 3px; background: var(--c); box-shadow: 0 0 9px -1px var(--c); }
+.cell[data-v="1"]::after { top: 62%; } .cell[data-v="2"]::after { top: 32%; } .cell[data-v="3"]::after { inset: 0; border-radius: 4px; background: linear-gradient(#fff, var(--c) 30%); }
+.cell[data-v="4"]::after { background: repeating-linear-gradient(90deg, var(--c) 0 26%, transparent 26% 37%); box-shadow: none; }
+.long .cell[data-v="4"]::after { background: linear-gradient(100deg, transparent 12%, var(--c) 14% 100%); right: -3px; }
+.cell.now { filter: brightness(1.35) saturate(1.2); outline: 2px solid #fff; outline-offset: -1px; }
+.muted .cell::after { opacity: .35; }
+.lamps .mute, .lamps .free { height: 8px !important; min-height: 0 !important; } .lamps .lamp { height: 8px; border-radius: 4px; background: #4a1c12; margin: 0 28%; } .lamps .lamp.now { background: #ff6a3d; box-shadow: 0 0 10px 2px #ff6a3d; }
+.tabs { display: none; margin: 12px 0; gap: 8px; }
+.status { min-height: 24px; margin: 10px 4px 0; color: #333e37; }
+.more { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.more input { flex: 1 1 200px; min-width: 0; }
+.how { margin: 10px 4px 0; color: #333e37; font-size: 15px; } .how p { max-width: 70ch; margin: 6px 0; }
+@media (min-width: 1081px) { #drums .cell, #drums .name, #drums .mute { height: 42px; } }
+@media (max-width: 1080px) { .parts { grid-template-columns: 1fr; } .side { display: contents; } .save { order: 2; } }
+@media (max-width: 640px) {
+  body { padding: 6px 4px 30px; } .machine { padding: 8px; border-radius: 10px; } .panel { padding: 8px; }
+  .tabs { display: flex; flex-wrap: wrap; } .tabs .key { flex: 1 1 60px; padding: 0 8px; }
+  .part.away { display: none; } .stack { gap: 0; }
+  .row { grid-template-columns: 74px 22px 32px repeat(8, minmax(0, 1fr)); } .mute { display: none; } .long .row { grid-template-columns: 62px repeat(8, minmax(0, 1fr)); }
+  .row .cell, .row > .name, .row .knob, .row .free { height: 44px; min-height: 44px; } .row .knob { padding-top: 10px; }
+  .row > .name { padding: 0 2px; } .row .knob { width: 32px; }
+  .first .h2, .second .h1 { display: none; } .controls { justify-content: start; gap: 10px 12px; }
+  .window { order: 5; flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cell.now { filter: none; } }
+</style>
+</head>
+<body>
+<main class="machine first" id="machine">
+  <div class="top">
+    <h1>Pajupilli beatbox<small>Drum circuits, bass and synth</small></h1>
+    <button class="key" id="play" aria-pressed="false">Play</button>
+    <div class="window"><canvas id="scope" aria-hidden="true"></canvas><output id="title"></output><span id="where"></span></div>
+    <div class="bar">
+      <button class="key" id="undo">Undo</button><button class="key" id="redo">Redo</button>
+      <button class="key" id="random">New beat</button><button class="key" id="vary">Alter once</button>
+    </div>
+  </div>
+  <div class="panel controls">
+    <label class="pick">Style<select id="style"></select></label>
+    <div class="bar" id="timeKnobs"></div>
+    <div class="feel" role="group" aria-label="Feel"><span>Feel</span><div class="bar" id="feelKnobs"></div></div>
+    <div class="feel vary" role="group" aria-label="Variation"><span>Variation</span><div class="bar" id="varyKnobs"></div></div>
+    <label class="pick">Key<select id="root"></select></label>
+    <label class="pick">Scale<select id="scale"></select></label>
+    <div class="bar" id="mixKnobs"></div>
+  </div>
+  <div class="bar" style="justify-content:space-between;margin-bottom:12px">
+    <div class="bar" role="group" aria-label="Pattern"><span>Pattern</span><span class="bar" id="slots"></span>
+      <button class="key" id="chain" aria-pressed="false">Chain all</button><button class="key" id="copy">Copy</button><button class="key" id="paste" disabled>Paste</button><button class="key" id="clear">Clear</button></div>
+    <div class="bar" role="radiogroup" aria-label="Stroke"><span>Stroke</span><span class="bar" id="strokes"></span></div>
+  </div>
+  <div class="tabs" role="group" aria-label="What to show"></div>
+  <div class="parts">
+    <div class="stack side">
+      <section class="panel part" id="drums" style="--c:var(--drum)" aria-label="Drums"></section>
+      <div class="save">
+  <div class="panel more">
+    <button class="key" id="wav">Save WAV</button><button class="key" id="share">Copy beat code</button>
+    <input type="text" id="code" aria-label="Beat code" placeholder="Paste a beat code here" autocomplete="off" spellcheck="false"><button class="key" id="load">Load code</button>
+  </div>
+<section class="how">
+  <p>Tap or drag over the steps to draw with the chosen stroke; tap a step again to clear it. A name plays its sound; on a wide screen the round lamp beside it mutes the row. Turn a knob by dragging up or down, or with the arrow keys; a double click puts it back. Space starts and stops.</p>
+  <p>Feel changes how the pattern is played, never which notes. Laid back puts the snare and the chords behind the beat while kick and bass stay together; turned the other way the beat pushes ahead. Energy deepens the accents, tightens the timing and shortens the notes; low, all strokes come out softer and more alike. Human makes the timing and strength vary from stroke to stroke, with a slow drift that everyone shares.</p>
+  <p>Variation plays around your pattern: it adds percussion, ghost strokes, bass notes and harmonies, and lets some of yours rest. Your steps are lit red, the added ones yellow, and a resting one is an empty red outline. It thinks in phrases of eight bars: the first has a clear one, few notes and a little more energy, the next ones grow fuller, and the eighth is the usual place for a break. Now and then it goes back to a simpler version from 4, 8 or 16 bars ago, and it comes home to your pattern in the number of bars you choose. It can also fill in a part you left empty. The square yellow lamp on a drum row, and Vary on the bass and the synth, say whether it may play with that track; with the lamp off, your own steps there play just as you drew them. Tap a yellow step to make it yours, or press Keep to take the whole bar.</p>
+  <p>A roll repeats a drum inside its step. On the bass it slides into the next note, and on the synth it holds the note for four steps.</p>
+</section>
+      </div>
+    </div>
+    <div class="stack">
+      <section class="panel part long away" id="bass" style="--c:var(--bass)" aria-label="Bass"></section>
+      <section class="panel part long away" id="synth" style="--c:var(--synth)" aria-label="Synth"></section>
+    </div>
+  </div>
+  <p class="status" id="status" role="status"></p>
+</main>
+<script>
+"use strict";
+const ENGINE = "@ENGINE@";
+const ROWS = 28, STEPS = 16, SLOTS = 4;
+const DRUMS = ["Kick", "Snare", "Clap", "Rim", "Closed hat", "Open hat", "Low tom", "High tom", "Conga", "Cowbell", "Maracas", "Cymbal"];
+const KITS = ["808", "909", "Electronic"], BASSES = ["Acid", "Synth bass 1", "Synth bass 2", "Fingered bass", "Picked bass", "Slap bass"];
+const SYNTHS = ["Saw lead", "Square lead", "Polysynth", "Synth brass", "Synth strings", "Warm pad", "Crystal", "Calliope", "Fusion lead"];
+const KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const SCALES = ["Minor", "Major", "Dorian", "Phrygian", "Minor pentatonic", "Major pentatonic", "Blues"];
+const CYCLES = [4, 8, 16, 32];
+const SEMI = [[0,2,3,5,7,8,10,12],[0,2,4,5,7,9,11,12],[0,2,3,5,7,9,10,12],[0,1,3,5,7,8,10,12],[0,3,5,7,10,12,15,17],[0,2,4,7,9,12,14,16],[0,3,5,6,7,10,12,15]];
+const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23 };
+const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 8];
+
+// The styles. Drums: s soft, x plain, X accent, r roll. Bass and synth: 1-8 a degree of the scale, a-h the same accented, A-H a slide
+// (bass) or a long note (synth). b: what changes in pattern B.
+const D = { k: 0, s: 1, c: 2, r: 3, h: 4, o: 5, l: 6, t: 7, g: 8, w: 9, m: 10, y: 11 };
+const STYLES = [
+  { name: "Electro", tempo: 126, kit: 0, bass: 1, synth: 0, root: 4, scale: 0, set: { laid: 0, energy: 0.6, echo: .3, space: .3, decay: .55, synthGate: .35 },
+    k: "X-----x---x-----", s: "----X-------X---", c: "------------x---", h: "xsxsxsxsxsxsxsxs", w: "--x--x----x--x--", B: "1--1--1-4--3-1--", S: "------5---4-----",
+    b: { k: "X-----x---x--x--", l: "-------------xx-", B: "1--1--1-6--7-8--", S: "------7---5---4-" } },
+  { name: "Acid house", tempo: 124, kit: 1, bass: 0, synth: 2, root: 9, scale: 0, set: { laid: -0.15, energy: 0.65, bassCut: .42, bassRes: .85, bassGate: .5, drive: .4, pump: .4, chords: 1, synthGate: .3 },
+    k: "X---X---X---X---", c: "----X-------X---", h: "s-s-s-s-s-s-s-s-", o: "--x---x---x---x-", B: "a1H-13A1-h1C3-11", S: "----------------",
+    b: { B: "a1H-13A1-h1E7-3c", S: "1-----1---------", s: "-------------sxx" } },
+  { name: "Chicago house", tempo: 122, swing: .12, kit: 1, bass: 2, synth: 2, root: 5, scale: 2, set: { laid: 0.15, energy: 0.55, chords: 1, synthGate: .38, pump: .45, space: .35 },
+    k: "X---X---X---X---", c: "----X-------X---", h: "xs-sxs-sxs-sxs-s", o: "--X---X---X---X-", r: "---x--x----x----", B: "--1--1-1--4--3--", S: "1--1--1---1--1--",
+    b: { S: "4--4--4---3--3--", B: "--4--4-4--3--7--" } },
+  { name: "Detroit techno", tempo: 132, kit: 1, bass: 1, synth: 4, root: 2, scale: 2, set: { laid: -0.2, energy: 0.65, chords: 1, synthGate: .45, echo: .45, pump: .5, drive: .35, bassCut: .4 },
+    k: "X---X---X---X--s", c: "------------x---", h: "sxsxsxsxsxsxsxsx", o: "--x---x---x---x-", r: "x--x--x--x--x-x-", B: "--11--11--11--13", S: "1-----1---------", 
+    b: { S: "3-----3----2----", t: "-------------x-x", y: "X---------------" } },
+  { name: "Boom bap", tempo: 90, swing: .42, kit: 1, bass: 3, synth: 6, root: 7, scale: 4, set: { laid: 0.7, energy: 0.45, human: .5, synthGate: .5, space: .2, drive: .4, tone: .35 },
+    k: "X--x---x-Xx-----", s: "----X--s-s--X--s", h: "x-x-x-x-x-x-x-x-", o: "--------------x-", B: "1--1---5-14-----", S: "5-------4---3---",
+    b: { k: "X--x---x-X--x---", B: "1--1---5-13-4---", S: "7-------5-------" } },
+  { name: "Trap", tempo: 71, kit: 0, bass: 2, synth: 6, root: 1, scale: 0, set: { laid: 0.25, energy: 0.5, decay: .9, synthGate: .6, echo: .35, bassGate: .9, pump: .5, space: .4 },
+    k: "X-----x---x-----", c: "--------X-------", s: "--------x-----s-", h: "xxxxxxrxxxxxrxrx", o: "---x------------", B: "1-----1---3-----", S: "5---6---5---3---",
+    b: { h: "xxrxxxxxxxrrxxxx", k: "X--x------x--x--", B: "1--1------6--5--", S: "8---7---5---6---" } },
+  { name: "Miami bass", tempo: 128, kit: 0, bass: 1, synth: 1, root: 0, scale: 4, set: { laid: -0.1, energy: 0.7, decay: .8, synthGate: .25, drive: .35 },
+    k: "X--x--x---X--x--", s: "----X-------X---", c: "----x-------x---", h: "xxxxxxxxxxxxxxxx", o: "--------------x-", w: "x-x--x-x--x-x---", m: "-s-s-s-s-s-s-s-s", B: "1-----1---1-----", S: "----5-5---4-----",
+    b: { k: "X--x--x-x-X-xx--", s: "----X-------X-rr", S: "----5-5---7-6---" } },
+  { name: "Drum and bass", tempo: 172, kit: 1, bass: 1, synth: 5, root: 4, scale: 0, set: { laid: -0.25, energy: 0.7, chords: 1, synthGate: 1, bassGate: 1, space: .45, bassCut: .35, decay: .35 },
+    k: "X---------X-----", s: "----X--s-s--X--s", h: "x-x-x-x-x-x-x-x-", r: "--s---s---s---s-", B: "1-----1---3-4---", S: "A-------------- -".replace(" ", ""),
+    b: { k: "X-x-------X--x--", s: "----X--s-s--X-xs", S: "F-------G-------", B: "6-----6---7-5---" } },
+  { name: "Disco", tempo: 118, kit: 1, bass: 4, synth: 4, root: 9, scale: 2, set: { laid: -0.15, energy: 0.7, human: .35, chords: 1, synthGate: .7, bassGate: .45, space: .3 },
+    k: "X---X---X---X---", s: "----X-------X---", h: "xs-sxs-sxs-sxs-s", o: "--X---X---X---X-", g: "x--x--x-x--x--xx", B: "1-8-1-8-1-8-1-8-", S: "A-------D-------",
+    b: { B: "4-4-4-4-5-5-7-7-", S: "D-------E---G---", s: "----X-------X-xx" } },
+  { name: "Reggaeton", tempo: 94, kit: 0, bass: 2, synth: 1, root: 11, scale: 0, set: { laid: 0.2, energy: 0.6, synthGate: .35, echo: .3, drive: .3 },
+    k: "X---X---X---X---", s: "---x--x----x--x-", r: "---x--x----x--x-", h: "s-s-s-s-s-s-s-s-", m: "-s-s-s-s-s-s-s-s", B: "1--1--1-6--6--6-", S: "5--5--3-5--5--6-",
+    b: { B: "3--3--3-7--7--7-", S: "7--7--5-4--4--2-", l: "------------x-xx" } },
+  { name: "New jack swing", tempo: 106, swing: .5, kit: 1, bass: 5, synth: 3, root: 2, scale: 2, set: { laid: 0.1, energy: 0.7, chords: 1, synthGate: .3, space: .45, human: .25 },
+    k: "X--x--x---X--x--", s: "----X-------X---", c: "----x-------x--s", h: "xsxsxsxsxsxsxsxs", o: "------x---------", w: "--------------x-", B: "1--1-81---4-3-1-", S: "1-----1----4----",
+    b: { S: "4-----4----5-5--", s: "----X-------Xrxx", B: "4--4-84---5-7-8-" } },
+  { name: "Synth-pop", tempo: 116, kit: 2, bass: 1, synth: 2, root: 0, scale: 0, set: { laid: 0, energy: 0.5, chords: 1, synthGate: .75, echo: .3, space: .4, bassGate: .35 },
+    k: "X---X---X---X---", s: "----X-------X---", h: "x-xxx-xxx-xxx-xx", t: "--------------x-", l: "---------------x", B: "1181118166816681", S: "A-------F-------",
+    b: { B: "3383338377837783", S: "C-------G-------", t: "----------x-x---", l: "-----------x-xx-" } },
+  { name: "Garage", tempo: 132, swing: .5, kit: 1, bass: 2, synth: 2, root: 7, scale: 0, set: { laid: 0.2, energy: 0.6, chords: 1, synthGate: .28, space: .35, echo: .25 },
+    k: "X---------X-----", c: "----X-------X---", s: "-------s-s-----s", h: "--x--sx---x--sx-", o: "------x-------x-", r: "---x-------x----", B: "1-----1--3--4--1", S: "1--1------3--1--",
+    b: { k: "X------x--X-----", B: "6-----6--7--5--7", S: "6--6------7--5--" } },
+  { name: "Dub", tempo: 72, swing: .25, kit: 0, bass: 3, synth: 0, root: 9, scale: 4, set: { laid: 0.8, energy: 0.35, chords: 1, echo: .75, space: .55, synthGate: .15, tone: .35, bassGate: .8, synthCut: .6 },
+    k: "--------X-------", r: "--------x-----s-", h: "x-xsx-xsx-xsx-xs", B: "1--1-5--4-3-1---", S: "----1-------1---",
+    b: { s: "------------rr--", B: "1--1-5--1-----5-", S: "----1-----------" } },
+  { name: "Samba", tempo: 104, swing: .1, kit: 0, bass: 3, synth: 7, root: 2, scale: 2, set: { laid: -0.2, energy: 0.7, human: .5, synthGate: .3, space: .3, bassGate: .5 },
+    k: "x--xX--xx--xX--x", r: "x-x--x-x-x-x--x-", m: "XssxXssxXssxXssx", g: "--x---xx--x--xx-", w: "x-x-xx-x-x-xx-x-", B: "1--5---51--5---5", S: "--5-6--5---4-3--",
+    b: { B: "4--8---85--2---5", S: "--8-7--6---5-4--" } },
+  { name: "Footwork", tempo: 160, kit: 0, bass: 1, synth: 8, root: 5, scale: 4, set: { laid: -0.35, energy: 0.8, decay: .7, synthGate: .3, drive: .35 },
+    k: "X--X--X-X--X--X-", c: "------------X---", s: "----s-------x---", h: "--x---x---x---x-", t: "x--x----x--x----", l: "------x-------xr", B: "1--1--1-----4---", S: "5---5--4----3---",
+    b: { k: "X--X--X--X--X-XX", r: "x-x--x-x--x-x-x-", S: "7---7--5----4---" } },
+];
+
+const $ = id => document.getElementById(id);
+const bytes = Uint8Array.from(atob(ENGINE), c => c.charCodeAt(0));
+
+// ---- The engine: in the audio thread, and once more here (chance, and rendering to a file). This code runs in both places.
+const glue = `
+class Box {
+  constructor(module, a, b) {
+    const imports = {};
+    for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ||= {})[i.name] = i.name === "proc_exit" ? () => { throw new Error("engine stopped"); } : () => 0;
+    this.e = new WebAssembly.Instance(module, imports).exports;
+    if (this.e._initialize) this.e._initialize();
+    this.e.bb_init(a, b); this.kit = this.bass = this.synth = 0;
+  }
+  set(s) {
+    const e = this.e, m = e.memory;
+    new Uint8Array(m.buffer, e.bb_cells(), s.cells.length).set(s.cells);
+    new Float32Array(m.buffer, e.bb_params(), s.params.length).set(s.params);
+    new Float32Array(m.buffer, e.bb_mix(), s.mix.length).set(s.mix);
+    new Uint8Array(m.buffer, e.bb_free(), s.free.length).set(s.free);
+    for (const k of ["kit", "bass", "synth"]) if (this[k] !== s[k]) e["bb_" + k](this[k] = s[k]);
+    e.bb_changed(); e.bb_chain(s.mask, s.jump);
+  }
+  render(L, R) {
+    const n = L.length, e = this.e;
+    for (let at = 0; at < n; at += 128) {
+      const m = Math.min(128, n - at); e.bb_render(m);
+      const o = new Float32Array(e.memory.buffer, e.bb_out(), 256);
+      L.set(o.subarray(0, m), at); R.set(o.subarray(128, 128 + m), at);
+    }
+  }
+  news() {  // the bar being played, when it is another than last told
+    const e = this.e, v = e.bb_played_version(); if (v === this.told) return null;
+    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), broke: e.bb_bar_break() };
+  }
+  tell(m) { if (m.state) this.set(m.state); if ("play" in m) this.e.bb_play(m.play ? 1 : 0); if (m.hit) this.e.bb_hit(m.hit[0], m.hit[1]); }
+}`;
+const workletCode = glue + `
+registerProcessor("beatbox", class extends AudioWorkletProcessor {
+  constructor(o) { super(); this.lamp = -1; const p = o.processorOptions;
+    this.box = new Box(new WebAssembly.Module(p.bytes), p.seed[0], p.seed[1]); this.port.onmessage = m => this.box.tell(m.data); }
+  process(i, out) { const [L, R] = out[0]; this.box.render(L, R || new Float32Array(L.length));
+    const l = this.box.e.bb_lamp(); if (l !== this.lamp) this.port.postMessage(this.lamp = l); const b = this.box.news(); if (b) this.port.postMessage(b); return true; }
+});`;
+const Box = new Function(glue + "; return Box;");
+let module, toolBox;
+const seeds = () => crypto.getRandomValues(new Uint32Array(2));
+const tool = () => { if (!toolBox) { module ||= new WebAssembly.Module(bytes); const s = seeds(); toolBox = new (Box())(module, s[0], s[1]); } return toolBox; };
+const chance = () => tool().e.bb_dice();
+
+// ---- State
+let S, past = [], future = [], stroke = 2, clip = null, playing = false, lamp = -1;
+const fresh = () => ({ name: "", cells: new Uint8Array(SLOTS * ROWS * STEPS), params: DEFAULTS.slice(), mix: Array(14).fill(1), mute: Array(14).fill(false), hold: Array(14).fill(false), kit: 0, bass: 0, synth: 0, slot: 0, chain: false });
+const pack = s => JSON.stringify({ ...s, cells: Array.from(s.cells).join("").replace(/0{4,}/g, z => `z${z.length}z`) });
+function unpack(t) {
+  const o = JSON.parse(t), f = fresh(), num = (x, lo, hi, d) => Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d;
+  const c = String(o.cells).replace(/z(\d{1,4})z/g, (_, n) => "0".repeat(Math.min(+n, f.cells.length)));
+  if (c.length !== f.cells.length || /[^0-4]/.test(c)) throw new Error("cells");
+  f.cells = Uint8Array.from(c, Number); f.name = String(o.name || "").slice(0, 40);
+  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : 1) : 200, d));
+  f.params[16] = Math.round(f.params[16]); f.params[17] = Math.round(f.params[17]); f.params[18] = Math.round(f.params[18]); if (!CYCLES.includes(f.params[23])) f.params[23] = 8;
+  f.mix = f.mix.map((d, i) => num(o.mix?.[i], 0, 1.5, d)); f.mute = f.mute.map((d, i) => !!o.mute?.[i]); f.hold = f.hold.map((d, i) => !!o.hold?.[i]);  // (hold: the variation keeps off this track)
+  f.kit = Math.round(num(o.kit, 0, 2, 0)); f.bass = Math.round(num(o.bass, 0, 5, 0)); f.synth = Math.round(num(o.synth, 0, 8, 0)); f.slot = Math.round(num(o.slot, 0, 3, 0)); f.chain = !!o.chain;
+  return f;
+}
+const ix = (row, step, slot = S.slot) => (slot * ROWS + row) * STEPS + step;
+const used = k => S.cells.subarray(k * ROWS * STEPS, (k + 1) * ROWS * STEPS).some(Boolean);
+function forEngine(jump) {
+  let mask = 1 << S.slot;
+  if (S.chain) for (let k = 0; k < SLOTS; ++k) if (used(k)) mask |= 1 << k;
+  if (S.chain && !used(S.slot) && mask !== 1 << S.slot) mask &= ~(1 << S.slot);
+  return { cells: S.cells.slice(), params: S.params.slice(), mix: S.mix.map((x, i) => S.mute[i] ? 0 : x * x), free: S.hold.map(h => h ? 0 : 1), kit: S.kit, bass: S.bass, synth: S.synth, mask, jump };
+}
+let keepTimer;
+function changed(jump = playing ? -1 : S.slot) {
+  send({ state: forEngine(jump) });
+  clearTimeout(keepTimer); keepTimer = setTimeout(() => { try { localStorage.setItem("beatbox", pack(S)); } catch {} }, 300);
+}
+function remember() { past.push(pack(S)); if (past.length > 100) past.shift(); future = []; }
+function back(from, to) { if (!from.length) return; to.push(pack(S)); S = unpack(from.pop()); draw(); changed(); }
+
+function cellsOf(style, over = {}) {
+  const out = new Uint8Array(ROWS * STEPS), s = { ...style, ...over };
+  for (const [k, row] of Object.entries(D)) if (s[k]) [...s[k]].forEach((c, i) => out[row * STEPS + i] = { s: 1, x: 2, X: 3, r: 4 }[c] || 0);
+  for (const [k, base] of [["B", 12], ["S", 20]]) [...(s[k] || "")].forEach((c, i) => {
+    const d = "12345678".indexOf(c), a = "abcdefgh".indexOf(c), l = "ABCDEFGH".indexOf(c), n = Math.max(d, a, l);
+    if (n >= 0) out[(base + n) * STEPS + i] = d >= 0 ? 2 : a >= 0 ? 3 : 4;
+  });
+  return out;
+}
+function takeStyle(st) {
+  const f = fresh(); f.name = st.name; f.kit = st.kit; f.bass = st.bass; f.synth = st.synth; f.chain = true;
+  f.params[P.tempo] = st.tempo; f.params[P.swing] = st.swing || 0; f.params[P.root] = st.root; f.params[P.scale] = st.scale;
+  for (const [k, v] of Object.entries(st.set || {})) f.params[P[k]] = v;
+  f.cells.set(cellsOf(st)); f.cells.set(cellsOf(st, st.b), ROWS * STEPS);
+  return f;
+}
+// A new beat: each step's chance follows its place in the bar, the hats and the bass lock to what the kick does.
+function newBeat() {
+  const f = fresh(), pick = n => Math.floor(chance() * n), on = p => chance() < p;
+  f.kit = pick(3); f.bass = pick(6); f.synth = pick(9); f.chain = true; f.name = "New beat";
+  const p = f.params; p[P.tempo] = 80 + pick(62); p[P.swing] = on(.45) ? chance() * .55 : 0; p[P.root] = pick(12); p[P.scale] = pick(7); p[P.chords] = on(.5) ? 1 : 0;
+  for (const k of ["decay", "tone", "tune", "bassCut", "bassRes", "synthCut", "synthRes"]) p[P[k]] = .3 + .4 * chance();
+  for (const k of ["drive", "space", "echo", "pump"]) p[P[k]] = .1 + .4 * chance();
+  p[P.synthGate] = .2 + .6 * chance();
+  const c = f.cells, put = (r, s, v) => c[r * STEPS + s] = v, four = on(.4), half = !four && on(.25), hats = 1 + pick(3), perc = [3, 8, 9, 10][pick(4)];
+  for (let s = 0; s < STEPS; ++s) {
+    const beat = !(s & 3), off = (s & 3) === 2, odd = s & 1;
+    if (four ? beat : s === 0 || on(beat ? .3 : off ? .32 : .14)) put(0, s, beat ? 3 : 2);
+    if (half ? s === 8 : s === 4 || s === 12) { put(1, s, 3); if (on(.4)) put(2, s, 2); } else if (odd && on(.12)) put(1, s, 1);
+    if (hats === 1 ? off : hats === 2 ? !odd : true) put(4, s, on(.05) ? 4 : beat ? 2 : odd ? 1 : 2);
+    if (off && on(four ? .7 : .2)) put(5, s, 2), put(4, s, 0);
+    if (on(odd ? .3 : .22)) put(perc, s, on(.3) ? 3 : 2);
+    if (s > 11 && on(.12)) put(6 + pick(2), s, 2);
+    const kick = c[s], home = [0, 0, 0, 7, 4, 2, 3];
+    if (on(kick ? .8 : off ? .35 : .15)) put(12 + (s === 0 ? 0 : home[pick(7)]), s, on(.15) ? 4 : on(.3) ? 3 : 2);
+  }
+  const motif = [], n = 2 + pick(3), long = on(.3);
+  for (let i = 0; i < n; ++i) motif.push([pick(8), p[P.chords] ? [0, 3, 4, 2, 5][pick(5)] : pick(8)]);
+  for (const [s, d] of motif) { put(20 + d, s, long ? 4 : 2); if (on(.75)) put(20 + Math.max(0, Math.min(7, d + (on(.4) ? pick(3) - 1 : 0))), s + 8, long ? 4 : 2); }
+  const A = c.slice(0, ROWS * STEPS); { const was = S; S = f; c.set(varied(A, 7), ROWS * STEPS); S = was; }
+  return f;
+}
+// A variation: a few strokes moved, added or taken away, never the ones that hold the bar together.
+function varied(cells, n) {
+  const c = cells.slice(), rows = [...Array(ROWS).keys()].filter(r => !S?.hold[r < 12 ? r : r < 20 ? 12 : 13] && c.subarray(r * STEPS, (r + 1) * STEPS).some(Boolean));
+  if (!rows.length) return c;
+  for (let i = 0, tries = 0; i < n && tries < 200; ++tries) {
+    const r = rows[Math.floor(chance() * rows.length)], s = Math.floor(chance() * STEPS), at = r * STEPS + s;
+    if ((r < 3 && !(s & 3)) || (r >= 12 && s === 0)) continue;
+    if (c[at]) {
+      if (chance() < .5 && r >= 12) { const base = r < 20 ? 12 : 20, to = base + Math.min(7, Math.max(0, r - base + (chance() < .5 ? -1 : 1))); c[to * STEPS + s] = c[at]; if (to !== r) c[at] = 0; }
+      else c[at] = chance() < .5 ? 0 : 1 + Math.floor(chance() * 4);
+    } else if (chance() < .5) c[at] = r < 12 && (s & 1) ? 1 : 2; else continue;
+    ++i;
+  }
+  return c;
+}
+
+// ---- Sound
+let ctx, node, analyser, starting;
+const queue = [];
+function send(m) { if (node) node.tell(m); else if (ctx) queue.push(m); }
+function start() {
+  if (ctx) { if (ctx.state !== "running") ctx.resume(); return starting; }
+  ctx = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+  ctx.resume();
+  return starting = (async () => {
+    analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.connect(ctx.destination);
+    const s = seeds();
+    let made;
+    try {
+      try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([workletCode], { type: "text/javascript" }))); }
+      catch { await ctx.audioWorklet.addModule("data:text/javascript;base64," + btoa(workletCode)); }  // (a page opened from a disk)
+      const w = new AudioWorkletNode(ctx, "beatbox", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes, seed: [s[0], s[1]] } });
+      w.port.onmessage = m => { if (typeof m.data === "number") lamp = m.data; else if (playing) showPlayed(m.data); };
+      w.onprocessorerror = () => say("The sound engine stopped. Reload the page to start it again.");
+      w.connect(analyser); made = { tell: m => w.port.postMessage(m) };
+    } catch (err) {  // (no audio worklet here: the same engine on the page's own thread)
+      module ||= new WebAssembly.Module(bytes);
+      const box = new (Box())(module, s[0], s[1]), sp = ctx.createScriptProcessor(2048, 0, 2);
+      sp.onaudioprocess = ev => { box.render(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1)); lamp = box.e.bb_lamp(); const b = box.news(); if (b && playing) showPlayed(b); };
+      sp.connect(analyser); made = { tell: m => box.tell(m), keep: sp };
+    }
+    made.tell({ state: forEngine(S.slot) }); node = made;
+    for (const m of queue.splice(0)) node.tell(m);
+  })().catch(err => { say("This browser cannot start the sound engine: " + err.message); playing = false; drawPlay(); });
+}
+function toggle() { start(); playing = !playing; if (playing) send({ state: forEngine(S.slot) }); send({ play: playing }); if (!playing) { lamp = -1; showPlayed(null); } drawPlay(); }
+function hit(row, deg = 0) { start(); send({ hit: [row, deg] }); }
+const say = t => { $("status").textContent = t; };
+
+// ---- Drawing the machine
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }
+const redraw = [];
+function knob(label, { lo = 0, hi = 1, reset, get, set, show = v => Math.round(v * 100) + " %", caption = true, step }) {
+  const k = el("div", "knob"), i = el("i"), t = caption ? el("span", "", label) : null; k.append(i); if (t) k.append(t);
+  k.tabIndex = 0; k.setAttribute("role", "slider"); k.setAttribute("aria-label", label); k.setAttribute("aria-valuemin", lo); k.setAttribute("aria-valuemax", hi);
+  const small = step || (hi - lo) / 50, off = () => k.getAttribute("aria-disabled") === "true";
+  const paint = () => { const v = get(); k.style.setProperty("--v", (v - lo) / (hi - lo)); k.setAttribute("aria-valuenow", +v.toFixed(3)); k.setAttribute("aria-valuetext", show(v)); k.title = `${label}: ${show(v)}`; };
+  const to = v => { v = Math.min(hi, Math.max(lo, v)); if (step) v = Math.round(v / step) * step; if (v === get()) return; set(v); paint(); changed(); say(`${label}: ${show(v)}`); };
+  let y0 = null, v0, kept, last = 0;
+  k.onpointerdown = e => { if (off()) return; y0 = e.clientY - e.clientX; v0 = get(); kept = false; k.setPointerCapture(e.pointerId); };
+  k.onpointermove = e => { if (y0 === null) return; const d = y0 - (e.clientY - e.clientX); if (Math.abs(d) < 2 && !kept) return; if (!kept) { remember(); kept = true; } to(v0 + d / (e.shiftKey ? 800 : 160) * (hi - lo)); };
+  k.onpointerup = k.onpointercancel = () => { y0 = null; drawBar(); };
+  k.ondblclick = () => { if (!off()) { remember(); to(reset()); drawBar(); } };
+  k.onkeydown = e => {
+    const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }[e.key], end = e.key === "Home" ? lo : e.key === "End" ? hi : null;
+    if ((d === undefined && end === null) || off()) return; e.preventDefault();
+    if (performance.now() - last > 800) remember(); last = performance.now(); to(end ?? get() + d * small); drawBar();
+  };
+  redraw.push(paint); return k;
+}
+const param = (label, name, more = {}) => knob(label, { reset: () => DEFAULTS[P[name]], get: () => S.params[P[name]], set: v => { S.params[P[name]] = v; }, ...more });
+function choice(label, names, get, set) {
+  const l = el("label", "pick", label), s = el("select"); names.forEach((n, i) => s.add(new Option(n, i))); l.append(s);
+  s.onchange = () => { remember(); set(+s.value); draw(); changed(); }; redraw.push(() => { s.value = get(); }); return l;
+}
+function holdTrack(ch, name) { remember(); S.hold[ch] = !S.hold[ch]; draw(); changed(); say(S.hold[ch] ? `The variation leaves the ${name.toLowerCase()} as you drew it.` : `The variation may play with the ${name.toLowerCase()}.`); }
+const cells = [], lampEls = [], names = [];
+function gridFor(host, base, labels) {
+  const g = el("div", "grid"), lampRow = el("div", "row lamps"); lampRow.setAttribute("aria-hidden", "true");
+  lampRow.append(el("span")); if (base < 12) lampRow.append(el("span", "mute"), el("span", "free"), el("span"));
+  for (let s = 0; s < STEPS; ++s) { const l = el("div", "lamp h" + (s < 8 ? 1 : 2)); (lampEls[s] ||= []).push(l); lampRow.append(l); }
+  g.append(lampRow);
+  labels.forEach((lab, r) => {
+    const row = base + r, line = el("div", "row"), name = el("button", "name", lab), ch = row < 12 ? row : -1;
+    name.onclick = () => row < 12 ? hit(row) : row < 20 ? hit(12, row - 12) : hit(20, row - 20); names[row] = name; line.append(name);
+    if (ch >= 0) {
+      const m = el("button", "mute"); m.setAttribute("aria-label", "Mute " + lab); m.onclick = () => { remember(); S.mute[ch] = !S.mute[ch]; draw(); changed(); };
+      redraw.push(() => { m.setAttribute("aria-pressed", S.mute[ch]); line.classList.toggle("muted", S.mute[ch]); });
+      const v = el("button", "free"); v.onclick = () => holdTrack(ch, lab);
+      redraw.push(() => { v.setAttribute("aria-pressed", !S.hold[ch]); v.title = S.hold[ch] ? `Variation keeps off: ${lab}` : `Variation may play: ${lab}`; v.setAttribute("aria-label", "Variation may play " + lab); });
+      line.append(m, v, knob(lab + " level", { hi: 1.22, caption: false, reset: () => 1, get: () => Math.min(1.22, S.mix[ch]), set: v => { S.mix[ch] = v; } }));
+    }
+    for (let s = 0; s < STEPS; ++s) {
+      const c = el("button", `cell h${s < 8 ? 1 : 2}${(s >> 2) & 1 ? " alt" : ""}`); c.dataset.row = row; c.dataset.step = s; c.tabIndex = r || s ? -1 : 0;
+      cells[row * STEPS + s] = c; line.append(c);
+    }
+    g.append(line);
+  });
+  host.append(g);
+}
+const STROKES = ["Soft", "Plain", "Accent", "Roll or slide"];
+function drawCell(row, s) {
+  const i = row * STEPS + s, c = cells[i], mine = S.cells[ix(row, s)], o = over(i), made = !mine && o & 8, away = mine && o & 16, v = made ? o & 7 : mine;
+  c.classList.toggle("made", !!made); c.classList.toggle("away", !!away);
+  if (v) c.dataset.v = v; else delete c.dataset.v;
+  c.setAttribute("aria-label", `${names[row].textContent}, step ${s + 1}: ${v ? STROKES[v - 1].toLowerCase() : "off"}${made ? ", added by the variation" : away ? ", resting in this bar" : ""}`);
+}
+// The bar now playing, as the engine varied it: { cells, slot }; a stroke, + 8 added, + 16 one of the pattern's own resting.
+let played = null;
+const over = i => played && played.slot === S.slot ? played.cells[i] : 0;
+const varied1 = () => !!played && played.slot === S.slot && played.cells.some(c => c & 24);
+function showPlayed(p) {
+  $("where").textContent = p && S.params[P.vary] > 0 ? `Bar ${(p.number & 7) + 1} of 8${p.broke >= 0 ? ", break" : p.back ? `, as ${p.back} bars ago` : ""}` : "";
+  const was = played; played = p; if (!was && !p) return;
+  for (let i = 0; i < ROWS * STEPS; ++i) drawCell(Math.floor(i / STEPS), i & 15);
+  $("keep").disabled = !varied1(); shown = -1;
+}
+let slotKeys = [], strokeKeys = [];
+function drawPlay() { $("play").textContent = playing ? "Stop" : "Play"; $("play").setAttribute("aria-pressed", playing); }
+function drawBar() {
+  $("undo").disabled = !past.length; $("redo").disabled = !future.length; $("paste").disabled = !clip;
+  slotKeys.forEach((b, i) => { b.setAttribute("aria-pressed", i === S.slot); b.style.fontWeight = used(i) ? 700 : 400; b.setAttribute("aria-label", `Pattern ${"ABCD"[i]}${used(i) ? "" : ", empty"}`); });
+  $("chain").setAttribute("aria-pressed", S.chain);
+  strokeKeys.forEach((b, i) => b.setAttribute("aria-checked", i + 1 === stroke));
+  $("title").textContent = `${S.name || "My beat"}, ${Math.round(S.params[0])} BPM`;
+}
+function draw() {
+  const semi = SEMI[S.params[P.scale]], root = S.params[P.root];
+  for (let d = 0; d < 8; ++d) names[12 + d].textContent = names[20 + d].textContent = KEYS[(root + semi[d]) % 12] + (semi[d] >= 12 ? " high" : "");
+  redraw.forEach(f => f());
+  for (let r = 0; r < ROWS; ++r) for (let s = 0; s < STEPS; ++s) drawCell(r, s);
+  for (const b of document.querySelectorAll("#bass .filter .knob")) b.setAttribute("aria-disabled", S.bass > 2);
+  $("bass").classList.toggle("muted", S.mute[12]); $("synth").classList.toggle("muted", S.mute[13]);
+  drawBar();
+}
+function partHead(host, title, parts) { const h = el("header"); h.append(el("h2", "", title), ...parts); host.append(h); }
+function group(cls, ...k) { const g = el("div", "bar " + cls); g.append(...k); return g; }
+function build() {
+  $("style").add(new Option("Choose a style", "")); STYLES.forEach((s, i) => $("style").add(new Option(s.name, i)));
+  $("style").onchange = e => { if (e.target.value === "") return; remember(); S = takeStyle(STYLES[+e.target.value]); draw(); changed(0); say(`${S.name}: patterns A and B are filled.`); };
+  redraw.push(() => { $("style").value = Math.max(-1, STYLES.findIndex(s => s.name === S.name)) >= 0 ? STYLES.findIndex(s => s.name === S.name) : ""; });
+  const time = v => `${Math.round(v)} beats a minute`;
+  $("timeKnobs").append(param("Tempo", "tempo", { lo: 50, hi: 200, step: 1, show: time }), param("Swing", "swing"));
+  const percent = v => Math.round(Math.abs(v) * 100) + " %";
+  $("feelKnobs").append(
+    param("Laid back", "laid", { lo: -1, hi: 1, step: .02, show: v => Math.abs(v) < .01 ? "on the beat" : (v < 0 ? "pushing " : "behind the beat ") + percent(v) }),
+    param("Energy", "energy", { show: v => Math.abs(v - .5) < .005 ? "as drawn" : (v < .5 ? "calmer " : "driving ") + percent(2 * v - 1) }),
+    param("Human", "human"));
+  const keep = el("button", "key", "Keep"); keep.id = "keep"; keep.title = "Make this bar's yellow notes your own";
+  keep.onclick = () => {
+    if (!varied1()) return; remember(); const a = ix(0, 0);
+    played.cells.forEach((c, i) => { if (c & 8) S.cells[a + i] = c & 7; else if (c & 16) S.cells[a + i] = 0; }); played = null; draw(); changed(); say(`The variation is now pattern ${"ABCD"[S.slot]}. Undo brings the old one back.`);
+  };
+  redraw.push(() => { keep.disabled = !varied1(); });
+  $("varyKnobs").append(param("Amount", "vary", { show: v => v ? Math.round(v * 100) + " %" : "off" }), choice("Back home in", CYCLES.map(n => n + " bars"), () => CYCLES.indexOf(S.params[P.cycle]), v => { S.params[P.cycle] = CYCLES[v]; }), keep);
+  $("mixKnobs").append(param("Drive", "drive"), param("Room", "space"), param("Echo", "echo"), param("Pump", "pump"), param("Volume", "master"));
+  for (const [id, list, p] of [["root", KEYS, 16], ["scale", SCALES, 17]]) { list.forEach((n, i) => $(id).add(new Option(n, i))); $(id).onchange = e => { remember(); S.params[p] = +e.target.value; draw(); changed(); }; redraw.push(() => { $(id).value = S.params[p]; }); }
+  partHead($("drums"), "Drums", [choice("Kit", KITS, () => S.kit, v => { S.kit = v; }), group("", param("Decay", "decay"), param("Tone", "tone"), param("Pitch", "tune"))]);
+  gridFor($("drums"), 0, DRUMS);
+  const level = (n, ch) => { const m = el("button", "key", "Mute"); m.onclick = () => { remember(); S.mute[ch] = !S.mute[ch]; draw(); changed(); }; redraw.push(() => m.setAttribute("aria-pressed", S.mute[ch]));
+    const f = el("button", "key free", "Vary"); f.title = `Let the variation play with the ${n.toLowerCase()}`; f.onclick = () => holdTrack(ch, n); redraw.push(() => f.setAttribute("aria-pressed", !S.hold[ch])); return [knob("Level", { hi: 1.22, reset: () => 1, get: () => Math.min(1.22, S.mix[ch]), set: v => { S.mix[ch] = v; } }), m, f]; };
+  partHead($("bass"), "Bass", [choice("Sound", BASSES, () => S.bass, v => { S.bass = v; }), group("filter", param("Cutoff", "bassCut"), param("Reso", "bassRes")), group("", param("Length", "bassGate"), ...level("Bass", 12))]);
+  gridFor($("bass"), 12, Array(8).fill("C"));
+  const chords = el("button", "key", "Chords"); chords.onclick = () => { remember(); S.params[P.chords] = 1 - S.params[P.chords]; draw(); changed(); }; redraw.push(() => chords.setAttribute("aria-pressed", !!S.params[P.chords]));
+  partHead($("synth"), "Synth", [choice("Sound", SYNTHS, () => S.synth, v => { S.synth = v; }), group("", param("Cutoff", "synthCut"), param("Reso", "synthRes"), param("Length", "synthGate"), ...level("Synth", 13), chords)]);
+  gridFor($("synth"), 20, Array(8).fill("C"));
+  // (pitches rise upwards)
+  for (const id of ["bass", "synth"]) { const g = $(id).querySelector(".grid"), rows = [...g.children].slice(1).reverse(); g.append(...rows); }
+  slotKeys = [..."ABCD"].map((n, i) => { const b = el("button", "key", n); b.onclick = () => { S.slot = i; draw(); changed(); }; $("slots").append(b); return b; });
+  strokeKeys = STROKES.map((n, i) => { const b = el("button", "key", n); b.setAttribute("role", "radio"); b.onclick = () => { stroke = i + 1; drawBar(); }; $("strokes").append(b); return b; });
+  const tabs = document.querySelector(".tabs"), show = [["Drums", "drums"], ["Bass", "bass"], ["Synth", "synth"]].map(([n, id]) => { const b = el("button", "key", n); b.onclick = () => { for (const p of ["drums", "bass", "synth"]) $(p).classList.toggle("away", p !== id); show.forEach(x => x.setAttribute("aria-pressed", x === b)); }; b.setAttribute("aria-pressed", id === "drums"); tabs.append(b); return b; });
+  const halves = ["Steps 1–8", "Steps 9–16"].map((n, i) => { const b = el("button", "key", n); b.onclick = () => { $("machine").classList.toggle("first", !i); $("machine").classList.toggle("second", !!i); halves.forEach(x => x.setAttribute("aria-pressed", x === b)); }; b.setAttribute("aria-pressed", !i); tabs.append(b); return b; });
+}
+// Drawing on the grid: the first step touched says whether the drag draws or clears.
+function setCell(row, s, v) {
+  if (S.cells[ix(row, s)] === v) return;
+  if (v && row >= 12 && row < 20) for (let r = 12; r < 20; ++r) if (r !== row && S.cells[ix(r, s)]) { S.cells[ix(r, s)] = 0; drawCell(r, s); }  // (the bass has one note at a time)
+  if (played?.slot === S.slot) { played.cells[row * STEPS + s] = 0; if (v && row >= 12 && row < 20) for (let r = 12; r < 20; ++r) if (over(r * STEPS + s) & 8) { played.cells[r * STEPS + s] = 0; drawCell(r, s); } }
+  S.cells[ix(row, s)] = v; drawCell(row, s); changed();
+}
+let pen = null, finger = null;
+function strokeAt(c) { remember(); const row = +c.dataset.row, s = +c.dataset.step, o = over(row * STEPS + s), v = !S.cells[ix(row, s)] && o & 8 ? o & 7 : S.cells[ix(row, s)] === stroke ? 0 : stroke; setCell(row, s, v); if (v && !playing) hit(row < 12 ? row : row < 20 ? 12 : 20, row < 12 ? 0 : (row - 12) & 7); drawBar(); return { v, row }; }
+document.addEventListener("pointerdown", e => { const c = e.target.closest?.(".cell"); if (!c || e.button) return; 
+  if (e.pointerType === "touch") { finger = { c, x: e.clientX }; return; }  // (a tap or a sideways drag draws; an upright one scrolls the page)
+  e.preventDefault(); c.focus({ preventScroll: true }); pen = strokeAt(c); });
+document.addEventListener("pointermove", e => { if (finger && Math.abs(e.clientX - finger.x) > 8) { pen = strokeAt(finger.c); finger = null; } if (!pen) return; const c = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".cell"); if (c && (pen.row >= 12) === (+c.dataset.row >= 12)) setCell(+c.dataset.row, +c.dataset.step, pen.v); });
+for (const n of ["pointerup", "pointercancel"]) document.addEventListener(n, () => { if (finger && n === "pointerup") strokeAt(finger.c); finger = null; if (pen) { pen = null; drawBar(); } });
+document.addEventListener("keydown", e => {
+  const c = e.target.closest?.(".cell");
+  if (c) {
+    const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+    if (move) {
+      e.preventDefault(); const row = +c.dataset.row, up = row >= 12 ? -move[0] : move[0], base = row < 12 ? 0 : row < 20 ? 12 : 20, n = row < 12 ? 12 : 8;
+      const to = cells[(base + (row - base + up + n) % n) * STEPS + ((+c.dataset.step + move[1]) & 15)]; c.tabIndex = -1; to.tabIndex = 0; to.focus(); return;
+    }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) strokeAt(c); return; }
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && e.target.tagName !== "INPUT") { e.preventDefault(); e.shiftKey ? back(future, past) : back(past, future); return; }
+  if (e.key === " " && !e.repeat && !/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName)) { e.preventDefault(); toggle(); }
+});
+
+// ---- The file: the patterns as they play, twice through, and the tail
+async function renderWav() {
+  const s = seeds(), box = new (Box())(tool() && module, s[0], s[1]), st = forEngine(S.slot), count = [0, 1, 2, 3].filter(k => st.mask >> k & 1).length;
+  if (!(st.mask >> S.slot & 1)) st.jump = Math.log2(st.mask & -st.mask);
+  const cycle = S.params[P.vary] > 0 ? S.params[P.cycle] : 0, bars = count * Math.max(count > 2 ? 2 : 4, Math.ceil(cycle / count)), n = Math.round(bars * 240 / S.params[0] * 48000), total = n + 96000, L = new Float32Array(total), R = new Float32Array(total);
+  box.tell({ state: st, play: true });
+  const cut = n - (n % 128);
+  for (let at = 0; at < total; at += 24064) {
+    const end = Math.min(total, at + 24064);
+    if (at <= cut && end > cut) { box.render(L.subarray(at, cut), R.subarray(at, cut)); box.tell({ play: false }); box.render(L.subarray(cut, end), R.subarray(cut, end)); } else box.render(L.subarray(at, end), R.subarray(at, end));
+    say(`Rendering: ${Math.round(100 * end / total)} %`); await new Promise(r => setTimeout(r));
+  }
+  const v = new DataView(new ArrayBuffer(44 + 4 * total)), tag = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  tag(0, "RIFF"); v.setUint32(4, 36 + 4 * total, true); tag(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, 48000, true); v.setUint32(28, 192000, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, 4 * total, true);
+  for (let i = 0; i < total; ++i) { v.setInt16(44 + 4 * i, Math.round(32767 * L[i]), true); v.setInt16(46 + 4 * i, Math.round(32767 * R[i]), true); }
+  return new Blob([v.buffer], { type: "audio/wav" });
+}
+// A file in a zip, stored as it is: claude.ai's downloads take no .wav, but take a .zip.
+async function zipped(name, blob) {
+  const data = new Uint8Array(await blob.arrayBuffer()), n = new TextEncoder().encode(name), table = new Uint32Array(256), d = new Date();
+  for (let i = 0; i < 256; ++i) { let c = i; for (let k = 0; k < 8; ++k) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[i] = c; }
+  let crc = 0xffffffff; for (let i = 0; i < data.length; ++i) crc = table[(crc ^ data[i]) & 255] ^ (crc >>> 8);
+  crc = (crc ^ 0xffffffff) >>> 0;
+  const time = d.getHours() << 11 | d.getMinutes() << 5 | d.getSeconds() >> 1, date = (d.getFullYear() - 1980) << 9 | (d.getMonth() + 1) << 5 | d.getDate();
+  const head = (size, fields) => { const v = new DataView(new ArrayBuffer(size)); let at = 0; for (const [bytes, x] of fields) { bytes === 4 ? v.setUint32(at, x, true) : v.setUint16(at, x, true); at += bytes; } return v.buffer; };
+  const same = [[2, 20], [2, 0], [2, 0], [2, time], [2, date], [4, crc], [4, data.length], [4, data.length], [2, n.length], [2, 0]];
+  const local = head(30, [[4, 0x04034b50], ...same]), central = head(46, [[4, 0x02014b50], [2, 20], ...same, [2, 0], [2, 0], [2, 0], [4, 0], [4, 0]]);
+  const end = head(22, [[4, 0x06054b50], [2, 0], [2, 0], [2, 1], [2, 1], [4, 46 + n.length], [4, 30 + n.length + data.length], [2, 0]]);
+  return new Blob([local, n, data, central, n, end], { type: "application/zip" });
+}
+let saver = null;
+const hosted = !!window.claude?.use;
+if (hosted) { $("wav").hidden = true; window.claude.use("downloads").then(d => { if (d) { saver = d; $("wav").hidden = false; } }).catch(() => {}); }
+$("wav").onclick = async () => {
+  $("wav").disabled = true;
+  try {
+    const blob = await renderWav(), filename = (S.name || "my beat").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".wav";
+    if (hosted) await saver.save({ filename: filename.replace(/wav$/, "zip"), data: await zipped(filename, blob) });
+    else { const a = el("a"); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
+    say(`${filename} is ready (${(blob.size / 1e6).toFixed(1)} MB${hosted ? ", inside a zip file" : ""}).`);
+  } catch (err) { say("The file was not saved: " + (err.message || err)); }
+  $("wav").disabled = false;
+};
+$("share").onclick = async () => {
+  const code = btoa(unescape(encodeURIComponent(pack(S)))); $("code").value = code;
+  try { await navigator.clipboard.writeText(code); say("The beat code is copied. Anyone can paste it here to hear this beat."); } catch { $("code").select(); say("The beat code is in the box: copy it from there."); }
+};
+$("load").onclick = () => { try { const s = unpack(decodeURIComponent(escape(atob($("code").value.trim())))); remember(); S = s; draw(); changed(S.slot); say("The beat is loaded."); } catch { say("That is not a whole beat code. Copy it again and paste all of it."); } };
+$("play").onclick = toggle;
+$("undo").onclick = () => back(past, future); $("redo").onclick = () => back(future, past);
+$("random").onclick = () => { remember(); S = newBeat(); draw(); changed(0); say("A new beat. Undo brings the last one back."); };
+$("vary").onclick = () => { remember(); const a = ix(0, 0), n = ROWS * STEPS; S.cells.set(varied(S.cells.slice(a, a + n), 5), a); draw(); changed(); say(`Pattern ${"ABCD"[S.slot]} varied.`); };
+$("chain").onclick = () => { remember(); S.chain = !S.chain; drawBar(); changed(); };
+$("copy").onclick = () => { const a = ix(0, 0); clip = S.cells.slice(a, a + ROWS * STEPS); drawBar(); say(`Pattern ${"ABCD"[S.slot]} copied. Choose another pattern and paste.`); };
+$("paste").onclick = () => { remember(); S.cells.set(clip, ix(0, 0)); draw(); changed(); };
+$("clear").onclick = () => { remember(); S.cells.fill(0, ix(0, 0), ix(0, 0) + ROWS * STEPS); draw(); changed(); say(`Pattern ${"ABCD"[S.slot]} cleared.`); };
+
+let shown = -1;
+const wave = new Float32Array(2048);
+function frame() {
+  const l = playing ? lamp : -1, step = l < 0 ? -1 : l & 255, slot = l >> 8, id = l < 0 ? -1 : l + 1024 * S.slot;
+  if (id !== shown) {
+    shown = id;
+    for (const c of document.querySelectorAll(".now")) c.classList.remove("now");
+    if (step >= 0) {
+      lampEls[step].forEach(e => e.classList.add("now"));
+      if (slot === S.slot) for (let r = 0; r < ROWS; ++r) { const o = over(r * STEPS + step); if (o & 8 || (S.cells[ix(r, step)] && !(o & 16))) cells[r * STEPS + step].classList.add("now"); }
+      slotKeys.forEach((b, i) => { b.style.borderBottom = i === slot ? "4px solid #ee5a36" : ""; });
+    } else slotKeys.forEach(b => { b.style.borderBottom = ""; });
+  }
+  const cv = $("scope"), w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); g.strokeStyle = "#1d2816"; g.lineWidth = 1.5 * dpr; g.beginPath();
+  if (analyser) analyser.getFloatTimeDomainData(wave);
+  for (let x = 0; x < cv.width; x += 2) { const y = cv.height * .66 - wave[Math.floor(x / cv.width * 2047)] * cv.height * .32; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.stroke(); requestAnimationFrame(frame);
+}
+function boot(kept) {
+  build();
+  try { S = unpack(kept?.beat || localStorage.getItem("beatbox")); } catch { S = takeStyle(STYLES[0]); }
+  draw(); drawPlay(); frame();
+}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ beat: pack(S) }));
+if (hot?.ready) hot.ready(boot); else boot(hot?.data ?? {});
+</script>
+</body>
+</html>
