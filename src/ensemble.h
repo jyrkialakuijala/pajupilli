@@ -328,6 +328,7 @@ class Ensemble {
   void hitOn(int key, int velocity);
   void hitTurn(Hit& h);
   double lastHitAt_ = -1e9;
+  bool asBuilt_ = false;   // (the orchestra hit's gran cassa: at the hit's balance, not the drum kit's gain)
   bool slurNext_ = false;  // (the next key is slurred from the nearest held one, though a player is free)
   void hitOff(int key, bool all, bool force);
   static bool hitFolds();

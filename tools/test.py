@@ -2851,6 +2851,17 @@ def hit_decoration():
     said = lambda s: ' '.join(f'{k:+d}: {v:.1f} dB' for k, v in sorted(s.items()))
     check('hit decoration: the flute turns through the note above and the note below', on.get(2, -200) > -1 and on.get(-1, -200) > -1, said(on))
     check('hit decoration: none with PJ_HIT_TURN=0', off.get(2, 0) < -6 and off.get(-1, 0) < -6, said(off))
+    high = 'on 60 100 wait 1.3 off 60 wait 0.2'  # (C4: the piccolo's turn on C7, the flute that holds C6 under it)
+    def octave(env=None):
+        fs, x = flute(high, env)
+        def lev(t0, t1, k):
+            y = x[int(t0 * fs):int(t1 * fs)]
+            A, f = np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 17)), np.fft.rfftfreq(1 << 17, 1 / fs)
+            return 20 * np.log10(A[np.abs(f - 440 * 2 ** ((k - 69) / 12)) < 15].max() + 1e-20)
+        ts = np.arange(0.25, 0.9, 0.02)
+        return max(lev(t, t + 0.06, 86) - lev(t, t + 0.06, 84) for t in ts)
+    dbl, alone = octave({'PJ_HIT_ONLY': 'piccolo,flute'}), octave({'PJ_HIT_ONLY': 'piccolo,flute', 'PJ_HIT_TURN_FLUTE': '0'})
+    check('hit decoration: a flute doubles the piccolo an octave under', dbl > -1 and alone < -6, f'D6 against C6 at most {dbl:.1f} dB, without {alone:.1f} dB')
     twice = shares(*flute('on 55 100 wait 0.3 off 55 wait 0.1 on 55 100 wait 1.3 off 55 wait 0.2'), 0.65, 1.6)
     check('hit decoration: none over a hit close after another', twice.get(2, 0) < -6 and twice.get(-1, 0) < -6, said(twice))
     fs, x = flute('on 55 100 wait 0.33 off 55 wait 1.5')
@@ -2914,6 +2925,20 @@ def string_ensembles():
         e = np.array([np.sqrt(np.mean(y[i:i + 480] ** 2)) for i in range(0, len(y) - 480, 480)])
         k = int(np.argmax(e))
         t20 = (k + int(np.argmax(e[k:] < 0.1 * e[k]))) * 0.01
+    # (a roll, 24 strokes 0.1 s apart at one velocity: the hand off the drum, so it swells to a rumble, at this pace 4 dB over
+    # the one with the hand on after every stroke (at 7 or 14 strokes a second they are alike in level); let go, it is damped)
+    def cassaRoll(env=None):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'o.wav')
+            run(['-inst', 'concert-bass-drum', '-seq', 'on 36 70 wait 0.08 off 36 wait 0.02 ' * 24 + 'wait 1.5', '-room', 'dry', '-o', wav], env=env or {})
+            fs, x = wavfile.read(wav)
+        x = x.astype(float)
+        x = x.mean(1) if x.ndim > 1 else x
+        return [10 * np.log10(np.mean(x[int(t * fs):int((t + 0.2) * fs)] ** 2) + 1e-20) for t in np.arange(1.0, 2.2, 0.2)], 10 * np.log10(np.mean(x[int(3.4 * fs):int(3.6 * fs)] ** 2) + 1e-20)
+    (roll, end), (choked, _) = cassaRoll(), cassaRoll({'PJ_CASSA_ROLL': '0'})
+    check('concert-bass-drum: a roll is one rumble, not choked stroke by stroke, and damped at its end',
+          max(roll) - min(roll) < 7 and np.mean(roll) - np.mean(choked) > 2 and np.mean(roll) - end > 15,
+          f'{max(roll) - min(roll):.1f} dB within it, {np.mean(roll) - np.mean(choked):+.1f} dB over the choked one, {np.mean(roll) - end:.0f} dB down 1 s after')
     check('concert-bass-drum: its lowest pair at 45 Hz, ringing over a second to -20 dB',
           abs(peak - 45) <= 3 and t20 >= 1.0, f'{peak:.1f} Hz, -20 dB at {t20:.2f} s')
     r = run(['-inst', 'pizzicato-strings', '-demo'])
@@ -6582,7 +6607,7 @@ def drum_kits():
         cents.append(1200 * np.log2(f[w][np.argmax(S[w])] / want))
     check('drum kits: the Orchestra kit\'s timpani at their keys\' pitch (F2, A2, C3, F3: within 25 c)',
           'timpani' in err and all(abs(c) < 25 for c in cents), ' '.join(f'{c:+.0f}' for c in cents) + ' c')
-    check('drum kits: the Orchestra kit\'s concert bass drum (the 22", damped)', 'jazz-kick-22: the Orchestra kit' in err,
+    check('drum kits: the Orchestra kit\'s concert bass drum (the gran cassa)', 'concert-bass-drum: the Orchestra kit' in err,
           (re.search(r'\(the bass drum: [^(]*', err) or [''])[0])
     # The Analog and Electronic kits: the drum machines on their keys, the Standard kit on the rest.
     for prog, inst in ((25, 'analog-kit'), (24, 'electronic-kit')):
@@ -6643,9 +6668,9 @@ def drum_kits():
     e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.4) * fs)] ** 2) + 1e-30)
     d = e(0.5) - e(2.0)
     check('drum kits: a key\'s NRPN level (1Ah) followed (snare at 64: 8-16 dB under)', 8 < d < 16 and '1 notes at their key' in err, f'{d:.1f} dB')
-    # PJ_ORCH_KICK: the Orchestra kit's 35/36 on the gran cassa (a trial, off).
-    fs, x, err = play([(0, bytes([0xc9, 48]))] + note(9, 480, 36, 100, 200), {'PJ_ORCH_KICK': '1'})
-    check('drum kits: PJ_ORCH_KICK=1 puts the Orchestra kit\'s bass drum on the gran cassa', 'concert-bass-drum: the Orchestra kit' in err and np.abs(x).max() > 1e-3,
+    # PJ_ORCH_KICK=0: the Orchestra kit's 35/36 on the damped 22" jazz kick, as before 2026-12-26.
+    fs, x, err = play([(0, bytes([0xc9, 48]))] + note(9, 480, 36, 100, 200), {'PJ_ORCH_KICK': '0'})
+    check('drum kits: PJ_ORCH_KICK=0 puts the Orchestra kit\'s bass drum on the 22"', 'jazz-kick-22: the Orchestra kit' in err and np.abs(x).max() > 1e-3,
           (re.search(r'\(the bass drum: [^(]*', err) or [''])[0])
     # General MIDI 2's keys calibrated as the kit's (PJ_DRUMCAL_GM2, src/drumcal_gm2_data.h, 2026-12-05): the jingle bell
     # (83) near the tambourine (54) and the bell tree (84), each stroke's loudest 125 ms A-weighted, 2 s apart, the file's

@@ -72,6 +72,9 @@ class Kick {
   // The magical hand (src/kicklength.h) for the stroke just struck: it lifts now, holds the body
   // through `len` s and comes down on both heads to end the drum there (0: none; the drum rings).
   void hand(double len);
+  // The mallet for the next stroke: its felt's stiffness against the kind's own (1; a roll's pair softer), and on which
+  // side of the head's middle it lands (a roll's two on opposite sides).
+  void mallet(double felt, bool across) { felt_ = felt; across_ = across; }
   // Hand/knee damping on both heads (1: open, > 1: damped; gran cassa note-off).
   void damp(double x);
   double home() const { return home_; }  // the kind's own strike place (share of the radius: kKicks' where, PJ_KICK_WHERE)
@@ -92,6 +95,8 @@ class Kick {
   void place(double r);
   KickSpec s_;
   double home_ = 0.12;  // (home())
+  double felt_ = 1, feltNow_ = 1;  // (mallet(): the next stroke's, the one's under way)
+  bool across_ = false, acrossNow_ = false;
   double fs_, dt_;
   Membrane bat_, res_;
   DrumAir air_;
@@ -159,6 +164,10 @@ class KickPlayer : public Performer {
   const bool cassa_;  // (the gran cassa: struck by hand)
   Rng rng_{4241u};
   double now_ = 0, onAt_ = -1, mute_ = 0;
+  double dampAt_ = -1;   // the hand on the gran cassa's heads is due then (-1: not)
+  bool across_ = false;  // (a roll's last stroke was on the far side)
+  struct { double at = -1, speed = 0, r = 0, felt = 1; bool across = false; } due_;  // (a roll's stroke on its way: at, -1: none)
+  void land();
 };
 
 }  // namespace pajupilli

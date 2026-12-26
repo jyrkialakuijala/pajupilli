@@ -49,6 +49,13 @@ static int askedKit() {
   return -2;
 }
 
+// (an orchestra's bass drum: the gran cassa, the 34" of the orchestra hit; the owner, 2026-12-26: "we need concert bass
+// drum", and of the pair, "great". PJ_ORCH_KICK=0: the 22" jazz kick with its felt strips, as before)
+static bool orchKick() {
+  static const bool k = knob("PJ_ORCH_KICK", 1) > 0;
+  return k;
+}
+
 void liveKit(Kit* kit, int* program) {
   *kit = Kit::kBrush;
   *program = 40;
@@ -58,7 +65,7 @@ void liveKit(Kit* kit, int* program) {
   // (the kit's own bass drum, as a file's: chooseKick; PJ_KICK_KIND wins)
   if (!chosenKick()) {
     if (p == 16) chosenKick() = "studio-kick";
-    if (orchestraKit(p)) chosenKick() = knob("PJ_ORCH_KICK", 0) > 0 ? "concert-bass-drum" : "jazz-kick-22";
+    if (orchestraKit(p)) chosenKick() = orchKick() ? "concert-bass-drum" : "jazz-kick-22";
   }
   if (p == 8) std::fprintf(stderr, "PJ_KIT=%s: the Room kit: its drums are the Standard kit's\n", std::getenv("PJ_KIT"));
   // (the kits General MIDI 2, GS and XG number: 0, 8, 16, 24 .. 26, 30, 32, 40, 48, 56, kitFor's families counted in)
@@ -629,14 +636,8 @@ bool newDrumTable() {
 // a rebound stroke's taken back by the stroke's speed): measured 80 strokes at velocity 100, dry, K-weighted,
 // against PJ_HD_AIM=0: the bongos -0.9 and -1.0 dB, the open high conga -0.8, the low -0.8 (the closed tone
 // unmoved); with the conga's rebound taken back whole (PJ_HD_REBOUNDW 1) -1.65 (160 strokes).
-// (the gran cassa plays the kit's 35 and 36: PJ_ORCH_KICK, or asked for by name, PJ_KICK_KIND)
-bool cassaInKit() {
-  static const bool k = [] {
-    const char* e = std::getenv("PJ_KICK_KIND");
-    return knob("PJ_ORCH_KICK", 0) > 0 || (e && std::strcmp(e, "concert-bass-drum") == 0);
-  }();
-  return k;
-}
+// (the gran cassa plays the kit's 35 and 36: chooseKick's or liveKit's choice, or PJ_KICK_KIND's, all in chosenKick)
+bool cassaInKit() { return chosenKick() && std::strcmp(chosenKick(), "concert-bass-drum") == 0; }
 double ownShift(const char* inst, int key) {
   static const double x = knob("PJ_SSNARE_XSTICK_DB", 6.0) - (newDrumTable() ? 6.0 : 0.0);
   static const bool aim = handDrumAim() > 0;
@@ -674,8 +675,9 @@ struct DrumCalState {
   // (the bass drums all as the 18" jazz kick's calibration: one key map, one gain; their own levels
   // the level trims', src/levels_data.h)
   static const char* canon(const char* inst) {
-    // (the gran cassa only when the kit plays it, PJ_ORCH_KICK or chosenKick: the orchestra hit's own is as built)
-    const bool granCassa = cassaInKit() || (chosenKick() && std::strcmp(chosenKick(), "concert-bass-drum") == 0);
+    // (the gran cassa only when the kit plays it: played by its name it is as built, and the orchestra hit's own always,
+    // Ensemble::asBuilt_)
+    const bool granCassa = cassaInKit();
     // (the concert snare, the tam-tam, the suspended cymbal and the hand cymbals have no rows of their own: not measured
     // with the kit, each has the gain of the nearest drum that was. The tam-tam is struck at the file's velocity, drumVelocity)
     if (std::strcmp(inst, "concert-snare") == 0) return "stick-snare";
@@ -861,9 +863,9 @@ static double drumLevelDb(const char* inst) {
   auto db = [](const char* name, double def) { return std::clamp(knob(name, def), -60.0, 24.0); };
   static const double tom = db("PJ_TOM_DB", 2.0), guiro = db("PJ_GUIRO_DB", 3.0);
   // (the gran cassa in the kit, cassaInKit: at the 22"'s loudness, PJ_ORCH_KICK_DB over the jazz kicks' gain)
-  static const double cassa = cassaInKit() ? db("PJ_ORCH_KICK_DB", 0.0) : 0.0;
+  static const double cassa = db("PJ_ORCH_KICK_DB", 0.0);
   return drumCal().gainOf(inst, kitIndex(getDrumKitNow())) + (std::strncmp(inst, "tom-", 4) == 0 ? tom : 0.0) + (std::strcmp(inst, "guiro") == 0 ? guiro : 0.0) +
-         (cassa != 0 && std::strcmp(inst, "concert-bass-drum") == 0 ? cassa : 0.0) +
+         (cassa != 0 && std::strcmp(inst, "concert-bass-drum") == 0 && cassaInKit() ? cassa : 0.0) +
          // (the ride in a jazz piece: the owner 2026-12-12, "ride symbal could be 1 db lower"; PJ_JAZZ_RIDE_DB)
          (std::strncmp(inst, "ride-cymbal", 11) == 0 && (jazzBandFile() || jazzPiece()) ? jazzRideDb() : 0.0);
 }
@@ -917,7 +919,7 @@ const char*& chosenKick() {
 }
 
 // Which bass drum for the piece (research/jazz_kick_sound.md, research/kick.md; the drummer's
-// choice by the band and the room it plays in). The file's Orchestra kit takes the 22", its Power kit the
+// choice by the band and the room it plays in). The file's Orchestra kit takes the gran cassa, its Power kit the
 // studio kick. Otherwise, in order:
 //   - Not jazz:
 //       - an orchestra (the director's classical reading, orchestral instruments half the parts or
@@ -949,16 +951,15 @@ const char* chooseKick(const KickSetup& s, std::string* why) {
     }
     return k;
   };
-  // (The file's own kit, where it names a drum: for the Orchestra kit's concert bass drum the 22" with felt strips, the Power kit's the studio kick.)
-  // (PJ_ORCH_KICK=1: the Orchestra kit's 35 and 36 on the gran cassa, the 34" concert bass drum of the
-  // orchestra hit, at the 22"'s level; 0, as heard: the 22" with its felt strips. An owner's choice.)
-  static const bool kGranCassa = knob("PJ_ORCH_KICK", 0) > 0;
-  if (orchestraKit(s.kitProgram) && kGranCassa) return say("concert-bass-drum", "the Orchestra kit: the gran cassa, 34\", open (PJ_ORCH_KICK)");
-  if (orchestraKit(s.kitProgram)) return say("jazz-kick-22", "the Orchestra kit: the 22\" with its felt strips for the concert bass drum (PJ_ORCH_KICK=1: the gran cassa)");
+  // (The file's own kit, where it names a drum: for the Orchestra kit's the gran cassa, the Power kit's the studio kick.)
+  // (The Orchestra kit's 35 and 36 on the gran cassa, at the 22"'s level: orchKick.)
+  static const bool kGranCassa = orchKick();
+  if (orchestraKit(s.kitProgram) && kGranCassa) return say("concert-bass-drum", "the Orchestra kit: the gran cassa, 34\", open");
+  if (orchestraKit(s.kitProgram)) return say("jazz-kick-22", "the Orchestra kit: the 22\" with its felt strips for the concert bass drum (PJ_ORCH_KICK=0)");
   if (s.kitProgram == 16) return say("studio-kick", "the Power kit: the ported, damped studio kick");
   if (!s.jazz) {
     if (s.classical && !s.electricBass && !s.amped && s.orchestral >= std::max(2, (s.parts + 1) / 2) && s.kicksPerBeat < 0.3)
-      return kGranCassa ? say("concert-bass-drum", "an orchestra: the gran cassa, 34\", open (PJ_ORCH_KICK)")
+      return kGranCassa ? say("concert-bass-drum", "an orchestra: the gran cassa, 34\", open")
                         : say("jazz-kick-22", "an orchestra: the big drum, damped");
     const bool floor4 = s.kicksPerBeat >= 0.85 && s.kickOnBeat >= 0.85 && s.kickVel >= 100;
     if (s.electricBass || s.amped || floor4) return say("studio-kick", "pop, rock, funk or disco: the ported, damped studio kick");

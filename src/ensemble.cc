@@ -504,7 +504,7 @@ void Ensemble::take(int flute, int key, int pitch, int velocity) {
     velocity = velocityRemap(s.v->instrument(), velocity, pitch, ivDb);
   }
   // (A drum at the SoundFonts' level: its one gain, never moving (drumkit.cc).)
-  if (!velocityAsGain(s.v->instrument()))
+  if (!velocityAsGain(s.v->instrument()) && !asBuilt_)
     if (const double dg = drumGainDb(s.v->instrument().name); dg != 0) s.vg = s.vgTo = fastPow(10.0, dg / 20);
   ++s.held;
   s.lastNote = pitch;

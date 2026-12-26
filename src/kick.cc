@@ -259,7 +259,7 @@ void Kick::place(double r) {
   std::fill(phi_.begin(), phi_.end(), 0.0f);
   std::vector<float> ph(bat_.modes());
   const double R = bat_.radius(), rc = r * R, a = s_.feltRadius;
-  const double th0 = -kPi / 2;  // below the middle
+  const double th0 = acrossNow_ ? kPi / 2 : -kPi / 2;  // below the middle (a roll's other mallet above it)
   const double x0 = rc * std::cos(th0), y0 = rc * std::sin(th0);
   for (int i = 0; i < 7; ++i) {
     const double x = x0 + (i ? 0.6 * a * std::cos(2 * kPi * i / 6) : 0), y = y0 + (i ? 0.6 * a * std::sin(2 * kPi * i / 6) : 0);
@@ -307,7 +307,8 @@ void Kick::strike(double speed, double r, bool bury) {
 
 void Kick::throwBeater(double speed, double r, bool bury) {
   pend_ = false;
-  if (std::fabs(r - s_.beaterR) > 1e-9) { s_.beaterR = r; place(r); }
+  feltNow_ = felt_;
+  if (std::fabs(r - s_.beaterR) > 1e-9 || across_ != acrossNow_) { s_.beaterR = r; acrossNow_ = across_; place(r); }
   // Thrown from just over the head where it is now: the stroke meets its swing.
   const double h = bat_.height(phi_.data());
   zb_ = h + 2e-4;
@@ -378,7 +379,7 @@ float Kick::sample() {
     const double pen = h - zb_;
     if (pen > 0) {
       const double rate = vh - vb_;
-      F = float(std::max(0.0, s_.feltK * fastPow(pen, s_.feltAlpha) * (1 + s_.feltLoss * rate)));
+      F = float(std::max(0.0, s_.feltK * feltNow_ * fastPow(pen, s_.feltAlpha) * (1 + s_.feltLoss * rate)));
       touch_ = true;
       hit_ = true;
     } else {
@@ -523,6 +524,14 @@ KickPlayer::KickPlayer(KickModel& m) : Performer(m), m_(m), cassa_(std::strcmp(m
   m_.kick().setBury(buries());
 }
 
+namespace {
+constexpr double kRollGap = 0.16;  // (s; a roll on so big a drum is 8 to 14 strokes a second)
+bool cassaRolls() {
+  static const bool k = knob("PJ_CASSA_ROLL", 1) > 0;
+  return k;
+}
+}  // namespace
+
 double KickPlayer::ur() { return 0.5 * (rng_.uniform() + 1); }
 
 double KickPlayer::beaterSpeed(int velocity, double dynamics) {
@@ -565,10 +574,35 @@ void KickPlayer::noteOn(int midi, int velocity) {
   // (from the kind's own place: the jazz kicks 0.12 R, the studio kick 0.06, at the middle; was
   // 0.12 for every kind, the table's place unread)
   const double r = m_.kick().home() + (midi == 35 ? 0.10 : 0.0) + 0.03 * (ur() - 0.5);
+  // (the gran cassa's roll: strokes within kRollGap of each other are two softer mallets', on opposite sides of the head, and
+  // the hand stays off it until the last has sounded. PJ_CASSA_ROLL=0: one mallet, the hand down after every short note, as
+  // before 2026-12-26: each stroke choked the one before it)
+  if (cassa_ && cassaRolls()) {
+    static const double kFelt = knobFrom("PJ_CASSA_ROLL_FELT", 0.35, 0, true, "a felt's stiffness");
+    const bool roll = onAt_ >= 0 && now_ - onAt_ < kRollGap;
+    across_ = roll && !across_;
+    dampAt_ = -1;
+    if (due_.at >= 0) land();
+    // (two hands are not a clock: each stroke of a roll up to PJ_CASSA_ROLL_LATE s late, or strokes at an even pace fall in
+    // step with the drum's own 45 Hz and pump it up by 10 dB and more)
+    static const double kLate = std::min(0.05, knobFrom("PJ_CASSA_ROLL_LATE", 0.014, 0, false, "a time (s)"));
+    due_ = {now_ + (roll ? kLate * ur() : 0.0), beaterSpeed(velocity, dyn_) * (1 + (roll ? 0.12 : 0.04) * (ur() - 0.5)), r, roll ? kFelt : 1.0, across_};
+    if (kMute && mute_ > 0) m_.kick().damp(1.0 + 4.0 * mute_);
+    else m_.kick().hand(0);
+    onAt_ = now_;
+    if (due_.at <= now_) land();
+    return;
+  }
   m_.kick().strike(beaterSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, buries());
   m_.kick().hand(kickLengthNow(m_.instrument().name));
   if (kMute && cassa_ && mute_ > 0) m_.kick().damp(1.0 + 4.0 * mute_);
   onAt_ = now_;
+}
+
+void KickPlayer::land() {
+  due_.at = -1;
+  m_.kick().mallet(due_.felt, due_.across);
+  m_.kick().strike(due_.speed, due_.r, false);
 }
 
 void KickPlayer::noteOff(int midi) {
@@ -576,8 +610,10 @@ void KickPlayer::noteOff(int midi) {
   // the player's hand/knee at note-off (within ~0.2 s), while long/open strokes ring out freely;
   // OrchestraReview Percussion #1. 0: never damped at note-off.)
   static const bool kCassaDamp = knob("PJ_CASSA_DAMP", 1) > 0;
-  if (kCassaDamp && midi == note_ && !hold_ && onAt_ >= 0 && now_ - onAt_ < 0.8 && cassa_)
-    m_.kick().damp(12.0);
+  if (kCassaDamp && midi == note_ && !hold_ && onAt_ >= 0 && now_ - onAt_ < 0.8 && cassa_) {
+    if (cassaRolls() && now_ - onAt_ < kRollGap) dampAt_ = onAt_ + kRollGap;  // (unless another stroke comes first: a roll)
+    else m_.kick().damp(12.0);
+  }
 }
 
 void KickPlayer::render(float* out, int n) {
@@ -585,10 +621,15 @@ void KickPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
+    if (due_.at >= 0 && now_ + 0.5 * m / fs_ >= due_.at) land();
+    if (dampAt_ >= 0 && now_ >= dampAt_) {
+      dampAt_ = -1;
+      if (!hold_) m_.kick().damp(12.0);
+    }
     m_.process(out + i, m);
     now_ += m / fs_;
   }
-  blowing_ = !m_.kick().asleep();
+  blowing_ = due_.at >= 0 || !m_.kick().asleep();
 }
 
 }  // namespace pajupilli

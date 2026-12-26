@@ -1168,7 +1168,7 @@ drum struck by hand), piano and harp, each section a little ahead by its own spe
 sforzando (`PJ_HIT_BODY`, 0.75 of the key's velocity; `PJ_HIT_OLD=1`: the hit before 2026-12-04). A held
 hit that stands by itself is decorated: `PJ_HIT_TURN` (0.15 s; 0: not) after it has landed, one player on top
 slurs a turn, 0.11 s a note (`PJ_HIT_TURN_STEP`): the piccolo from A#3 up, below that the flute, the oboe, the
-clarinet, and under A#1 a horn. With
+clarinet, and under A#1 a horn. A flute doubles the piccolo an octave under (`PJ_HIT_TURN_FLUTE=0`: not). With
 `-play`, the director (`Director.md`, `-director on|off|auto`) gives a quantized file one
 reading for all parts.
 
@@ -5147,15 +5147,19 @@ The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is th
 - Brush (40..47): brushes. Jazz (32..39): the jazz drummer (the brushed snare, the jazz kick),
   as for a piano with an upright bass (`PJ_KIT_JAZZ=0`: by the band alone, as before).
 - Orchestra (48; GS and General MIDI 2, not XG's 48): timpani on 41..53 (F2..F3, at their
-  pitch), the concert bass drum (the 22", damped), the concert snare under sticks, castanets
+  pitch), the concert bass drum (the gran cassa, below), the concert snare under sticks, castanets
   (39), the concert cymbals (57, 59: a pair clashed by hand, sized by the orchestra), its own
-  hi-hat and ride on 27..30 and GS's sticks and clicks on 31..34.
+  hi-hat and ride on 27..30 and GS's sticks and clicks on 31..34. The concert bass drum, here and in
+  an orchestra's file with another kit, is the gran cassa (`concert-bass-drum`, the orchestra hit's 34"
+  drum, at the 22" kick's loudness; `PJ_ORCH_KICK_DB` more; `PJ_ORCH_KICK=0`: the 22" jazz kick, damped).
+  A long note rings; one under 0.8 s is damped by the hand. Strokes less than 0.16 s apart are a roll: two
+  softer mallets on opposite sides of the head (`PJ_CASSA_ROLL_FELT`, 0.35 of the single stroke's
+  stiffness), each up to `PJ_CASSA_ROLL_LATE` (0.014 s) late, the hand off the drum until the last
+  (`PJ_CASSA_ROLL=0`: every stroke damped, one mallet).
 - Power (16): the studio kick, and the snare's 1980s gate whatever the band (the backbeat's own
   rules still hold).
 - Electronic (24) and Analog (25): the drum machines (`electronic-kit`, `analog-kit`, below) on the
   keys their sets define, the Standard kit on the rest, as the sets fall back.
-  `PJ_ORCH_KICK=1` (a trial, off): its 35 and 36 on the gran cassa (`concert-bass-drum`, the
-  orchestra hit's 34" drum, at the 22"'s loudness; `PJ_ORCH_KICK_DB` more).
 - SFX (56; GS and General MIDI files, not XG's): its keys are effects, moved as the file is read
   onto the effects built: 39..46 the clicks, scratches, sticks and metronome (`perc-extras`), 58
   applause, 70 helicopter, 82 seashore; the others (footsteps, rain, thunder, wind, cars, ...) are

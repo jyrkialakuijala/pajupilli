@@ -189,10 +189,11 @@ void Ensemble::initOrchestra(const RoomSpec* room) {
     s.run = d.run;
     s.roll = d.roll;
     s.fixedKey = d.fixedKey;
+    if (std::strcmp(d.inst, "concert-bass-drum") == 0) s.ens->asBuilt_ = true;
     kids_.push_back(std::move(s));
   };
   for (const SectionDef& d : std::vector<SectionDef>(defs, defs + nDefs))
-    if (only.empty() || only == d.inst) addSection(d);
+    if (only.empty() || ("," + only + ",").find(std::string(",") + d.inst + ",") != std::string::npos) addSection(d);  // (one, or several: piccolo,flute)
   if (!only.empty() && !kids_.empty()) std::fprintf(stderr, "PJ_HIT_ONLY=%s: %zu of the hit's %zu sections\n", only.c_str(), kids_.size(), nDefs);
   // (PJ_HIT_ONLY naming no section left the orchestra with neither sections nor voices: the next key
   // fell through Ensemble::keyOn's dispatches onto f_[0] of the empty pool and crashed there. Say so
@@ -376,12 +377,27 @@ void Ensemble::hitTurn(Hit& h) {
       if (sp.first == k) p = std::max(p, sp.second);
     if (p < 0 || tr->held[k][p] != 1) return;
     const int vel = std::max(1, h.vel - 6);
-    const int line[5] = {p, p + above, p, p - below, p};
-    for (int i = 1; i < 5; ++i) {
-      const double t = now_ + (i - 1) * kStep * w->step;
-      h.ev.push_back({t, k, line[i], vel, true, true, i == 4});
-      h.ev.push_back({t + 0.012, k, line[i - 1], 0, false, true});
-    }
+    const auto turn = [&](int sec, int top, double late) {
+      const int line[5] = {top, top + above, top, top - below, top};
+      for (int i = 1; i < 5; ++i) {
+        const double t = now_ + late + (i - 1) * kStep * w->step;
+        h.ev.push_back({t, sec, line[i], vel, true, true, i == 4});
+        h.ev.push_back({t + 0.012, sec, line[i - 1], 0, false, true});
+      }
+    };
+    turn(k, p, 0);
+    // (the piccolo's doubled by the flute that holds the octave under it, a hair after; the owner, 2026-12-26: "normal
+    // flute can double the decorating the piccolo flute does". PJ_HIT_TURN_FLUTE=0: the piccolo alone)
+    static const bool kDouble = knob("PJ_HIT_TURN_FLUTE", 1) > 0;
+    if (kDouble && w == kWho && p >= 12)
+      for (const auto& sp : h.holding) {
+        const int f = sp.first;
+        if (f < 0 || f >= HitTracker::kMaxSec || f >= int(kids_.size()) || sp.second != p - 12 || tr->held[f][p - 12] != 1) continue;
+        const Ensemble& e = *kids_[size_t(f)].ens;
+        if (e.f_.empty() || std::strcmp(e.f_[0].v->instrument().name, "flute") != 0) continue;
+        turn(f, p - 12, 0.005);
+        break;
+      }
     std::stable_sort(h.ev.begin() + long(h.next), h.ev.end(), [](const HitEvent& a, const HitEvent& b) { return a.t < b.t; });
     return;
   }
