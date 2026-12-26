@@ -1140,6 +1140,19 @@ void Piano::build() {
   airV_.assign(size_t(kB), 0.0f);
   for (int p = 0; p < kP; ++p)
     for (int m = 0; m < kB; ++m) airV_[size_t(m)] += pvol_[size_t(p) * kB + m];
+  // (Those made-up volumes give the lowest resonances up to 23 times the radiation their losses allow. The microphones hear
+  // that as a level; pushed by the air with them, a board would give back more than it got, and two pianos in one room
+  // howled at each other at 74 Hz (Kinderszenen op. 15 no. 8, 2026-12-25). So each resonance takes from the air what a
+  // passive body can: its radiation resistance rho w^2 V^2 / (2 pi c), over its whole loss resistance eta w (unit modal
+  // mass), may be at most the share of its loss that is not the wood's. PJ_PIANO_AIR_PASSIVE=0: as before.)
+  static const bool kPassive = knob("PJ_PIANO_AIR_PASSIVE", 1) != 0;
+  if (kPassive)
+    for (int m = 0; m < kB; ++m) {
+      constexpr double kWood = 0.02;  // (the wood's own loss factor, tools/pianoboard.py)
+      const double w = 2 * M_PI * d_.board.freq[m], eta = std::max(1e-4, double(d_.board.loss[m])), V = airV_[size_t(m)];
+      const double radiated = 1.18 * w * V * V / (2 * M_PI * 345.0 * eta), most = std::clamp(1 - kWood / eta, 0.05, 1.0);
+      if (radiated > most) airV_[size_t(m)] = float(V * most / radiated);
+    }
   // The microphones. Each patch is a small source in a wall: its sound
   // arrives after its distance, weaker by it (rho / 2 pi r times the air's
   // acceleration), and by the microphone's pattern at its angle.

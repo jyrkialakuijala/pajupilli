@@ -1787,7 +1787,9 @@ keys), the long bridge from G#2 (`PJ_BRIGHT_C7_GS2`, 1.40 m), its bridges' own s
 its radiation, and through the bridge its strings: a singer, a saxophone, a flute beside it rings in its strings with
 the pedal down. The room's pressure at the piano, and the other parts' sound at `PJ_PIANO_AIR_R` (1.5 m), high-passed
 at `PJ_PIANO_AIR_HZ` (120 Hz: the case's open underside). About 20-25 dB under the mix while a loud saxophone or a
-flute plays over a pedalled piano.
+flute plays over a pedalled piano. A resonance of the board takes no more from the air than its own losses let it give
+back (`PJ_PIANO_AIR_PASSIVE`, 1; 0: as before 2026-12-26, when two pianos in one room could howl at each other at 74 Hz
+until the guard silenced them).
 
 **-out_mp4**: a harpsichord's keyboard is drawn as one, the naturals dark, the sharps light (`PJ_NOTES_HARPSICHORD=0`: as a
 piano's), its two manuals one above the other, each key lit on the manual it was played on (`PJ_NOTES_TWOMANUALS=0`: one).

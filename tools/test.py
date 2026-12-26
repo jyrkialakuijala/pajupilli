@@ -13845,6 +13845,28 @@ def doubled_piano():
           (f'velocity {m.group(2)} -> {m.group(1)} ({up:+.1f} dB on the GM curve); ' if m else 'not folded; ')
           + f'level {dl:+.1f} dB against both pianos playing')
 
+def two_pianos_no_howl():
+    """Two pianos in one room, their pedals down, each hearing the other through the air (src/piano.cc airV_,
+    PJ_PIANO_AIR_PASSIVE): the boards' made-up low volumes made the pair an amplifier at 74 Hz, and Kinderszenen op. 15
+    no. 8 blew up every two seconds (2026-12-25). Here the first notes of it: no part silenced by the guard, and the
+    sound dies away after the last note (it grew 20 dB in a quarter of a second)."""
+    import numpy as np
+    notes = {0: ((72, 0.7, 0.92), (77, 0.92, 1.38), (65, 1.15, 1.61), (72, 1.15, 1.61), (76, 1.38, 1.61), (65, 1.61, 1.84), (75, 1.61, 1.84)),
+             1: ((53, 0.92, 1.15), (60, 1.15, 1.6), (69, 1.15, 1.6), (60, 1.61, 1.84), (69, 1.61, 1.84), (58, 1.85, 2.07))}
+    ev = [(0.0, 0xB0 | ch, 7, 127) for ch in (0, 1)] + [(0.9, 0xB0 | ch, 64, 127) for ch in (0, 1)] + [(4.0, 0xB0 | ch, 64, 0) for ch in (0, 1)]
+    for ch, ns in notes.items():
+        for k, a, b in ns:
+            ev += [(a, 0x90 | ch, k, 55), (b, 0x80 | ch, k, 0)]
+    with tempfile.TemporaryDirectory() as d:
+        mid = os.path.join(d, 't.mid')
+        _smf(mid, sorted(ev, key=lambda e: e[0]), bpm=60, progs=((0, 0), (1, 0)))
+        fs, x, r = _render(['-play', mid])
+    db = lambda a, b: 10 * np.log10(np.mean(x[int(a * fs):int(b * fs)] ** 2) + 1e-30)
+    played, after = db(1.0, 2.2), db(3.0, 4.0)
+    check('two pianos: no howl between them through the air (pedals down)',
+          'playing: bright-piano' in r.stderr and 'blew up' not in r.stderr and after < played - 3,
+          f'{r.stderr.count("blew up at")} blow-ups; after the last note {after - played:+.1f} dB against the notes')
+
 def whistle_hold():
     """The pea whistle's long call (GM 72) blown as long as the key is held, at least 0.45 s, at most 6 s
     (2026-12-05, src/scrapers.cc, PJ_WHISTLE_HOLD); the short one (71) stays a toot whatever the key."""
@@ -14202,6 +14224,6 @@ def hindustani():
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
-              half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, whistle_hold, synth_strings_attack, tunedperc_keyrows,
+              half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())
