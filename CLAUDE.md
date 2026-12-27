@@ -69,3 +69,7 @@
   `renice` them). Parallel sweeps (`xargs -P`, many `&`) only while the load leaves room, sized to the free cores.
 - The owner's limit (2026-12-13): each session keeps to 2-3 cores in all: builds `make -j3` at most, one render or
   practice at a time, and a program's own threads counted against it.
+
+## Authorship
+
+- **No Co-Author Claude, ever.** Claude is just a tool: no `Co-Authored-By: Claude` line in commit messages, also when a tool's default asks for it.
