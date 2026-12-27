@@ -321,6 +321,26 @@ struct BendRanges {
   double wheel(int ch, double b, double range) const { return b * range + fine[ch]; }
 };
 
+// How long the wheel's fall inside the note begun by ev[i] takes, from where it leaves the note to its bottom (s), at least
+// 0.05; 0: none. A fall: down by 1.5 semitones or more (range: the wheel's, cents) and not back before the key goes up.
+double fallTime(const std::vector<Event>& ev, size_t i, double range) {
+  const int ch = ev[i].status & 15;
+  double left = ev[i].t, low = 0, lowAt = 0, last = 0;  // (last: the wheel as it stands)
+  bool off = false;
+  for (size_t j = 0; j <= i; ++j)  // (where the wheel stands as the note begins)
+    if (ev[j].status == (0xe0 | ch)) last = ((ev[j].b << 7 | ev[j].a) - 8192) / 8192.0;
+  for (size_t j = i + 1; j < ev.size() && !off; ++j) {
+    const Event& e = ev[j];
+    off = (e.status == (0x80 | ch) || (e.status == (0x90 | ch) && e.b == 0)) && e.a == ev[i].a;
+    if (e.status != (0xe0 | ch)) continue;
+    const double w = ((e.b << 7 | e.a) - 8192) / 8192.0;
+    if (last > -0.02 && w <= -0.02) left = e.t, low = 0;
+    if (w < low - 0.01) low = w, lowAt = e.t;
+    last = w;
+  }
+  return off && low * range <= -150 && last <= 0.5 * low ? std::max(0.05, lowAt - left) : 0.0;
+}
+
 struct Song {
   std::vector<Event> ev;
   std::string title;
@@ -6033,6 +6053,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         hold = solo && under;
       }
       if (hold) {
+        if (brassSectionInstrument(*x.inst)) c.v[kCueFall] = 1;  // (an end all the same, for its fall: fallTime)
         c.v[kCuePhraseEnd] = 0;
         c.v[kCueLevelEnd] = std::max(c.v[kCueLevelEnd], c.v[kCueLevel]);
         // (an old-time fiddle's last note too keeps its little vibrato: x0.3 above)
@@ -12677,7 +12698,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (it->second.singer) { ++it->second.played; continue; }  // (sung from the part read ahead)
           if (e.cue >= 0 && e.cue < int(dir.cues.size()) && (dir.acts || dir.self || dir.vib || e.cue >= ownCueFrom))
           {
-            it->second.ens->direct(dir.cues[e.cue]);
+            Cue& dc = dir.cues[e.cue];
+            if (brassSectionInstrument(*it->second.inst))  // (its fall at a phrase's end, timed: Ensemble::brassRender)
+              dc.v[kCueFall] = dc.v[kCuePhraseEnd] > 0.5f || dc.v[kCueFall] > 0
+                                   ? float(fallTime(song.ev, size_t(&e - song.ev.data()), bendRange.cents[ch] >= 0 ? bendRange.cents[ch] : 200.0))
+                                   : 0.0f;
+            it->second.ens->direct(dc);
             // (the accent's own level, PJ_LINE_ACCENT dB for a whole one; a slurred note leans by half)
             static const double kAcc = knob("PJ_LINE_ACCENT", 3.0);
             const Cue& c = dir.cues[e.cue];

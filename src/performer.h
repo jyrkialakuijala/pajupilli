@@ -90,7 +90,8 @@ class Performer {
   virtual void bodyNext(int velocity) { nextBody_ = velocity; }
   // Force the next overlapping noteOn to take kArtGlide without overwriting lastVel_/velDynTarget_
   // (used by brass-section pitch-bend semitone steps instead of encoding glide via magic velocity 30).
-  void forceGlideNext() { nextGlide_ = true; }
+  // (secs, curve: the glide's own time and its shape, over 1 slower at first; 0: by its interval)
+  void forceGlideNext(double secs = 0, double curve = 1) { nextGlide_ = true, nextSecs_ = secs, nextCurve_ = curve; }
   // (-play) The next key's body planned over its length (src/bodycourse.h, before its bodyNext): a player that
   // carries the body's course takes it with the body; the rest keep the body's one level.
   virtual void bodyCourseNext(const BodyCourse& c) { nextCourse_ = c; }
@@ -438,6 +439,7 @@ class Performer {
   double glideCurve_ = 1;  // (a zahfa: > 1 lingers by the note it leaves, < 1 lets go early)
   double glideT_ = 1e9, glideDur_ = 0, holeGlide_ = 0, glideEar_ = 0;
   bool nextGlide_ = false;
+  double nextSecs_ = 0, nextCurve_ = 1;  // (forceGlideNext's)
   // (a pan flute's glide: a run over the pipes between, src/player.cc; the note it left, -1: none asked)
   int runFrom_ = -1;
   bool stopping_ = false;

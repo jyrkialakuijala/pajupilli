@@ -11176,6 +11176,54 @@ def brass_section():
     spread = 1000 * (max(halves) - min(halves))
     check('brass-section: falls (each trumpet two semitones down, never up on the way; the players 10-60 ms apart)',
           max(depth) < -150 and max(over) < 40 and 10 <= spread <= 60, ' '.join(f'{d:+.0f}' for d in depth) + f' c; half-way {spread:.0f} ms apart; over the held note on the way by {max(over):.0f} c at most')
+    # A fall on a phrase's last note starts slower (PJ_BRASS_FALL_EASE), one inside a phrase does not: one tune with its fall
+    # before a bar's rest, or in the line going on after it (long enough for the director to read its phrases). Without a director (-seq): the plain one.
+    def fallfile(ends, **env):
+        notes = [(0, 0.9, 67), (1, 0.9, 70), (2, 0.45, 72), (2.5, 2.0, 74), (8, 0.9, 67), (9, 1.4, 72), (10.5, 0.45, 70), (11, 0.9, 72),
+                 (12, 0.45, 74), (12.5, 1.4, 72), (14, 0.9, 70), (15, 0.9, 67), (16, 2.2, 72)]
+        notes = [(*x, x[0] == (2.5 if ends else 9)) for x in notes]
+        ev = []
+        for t, d, p, f in notes:
+            a, b = int(t * 480), int((t + d) * 480)
+            ev += [(a, 2, bytes([0x90, p, 100 + p % 7])), (b, 0, bytes([0x80, p, 64]))]
+            if f:
+                for i in range(1, 17):
+                    x = max(0, 8192 - 546 * i)
+                    ev.append((b - 336 + 10 * i, 1, bytes([0xe0, x & 127, x >> 7])))
+                ev.append((b + 20, 1, bytes([0xe0, 0, 64])))
+        ev.sort(key=lambda e: (e[0], e[1]))
+        data, t = b'\0\xff\x51\x03' + (500000).to_bytes(3, 'big') + bytes([0, 0xc0, 61]), 0
+        for x, _, m in ev:
+            n, d = x - t, [(x - t) & 127]
+            while n > 127:
+                n >>= 7
+                d.insert(0, n & 127 | 128)
+            data, t = data + bytes(d) + m, x
+        data += b'\0\xff\x2f\0'
+        with tempfile.TemporaryDirectory() as d:
+            mid, wav = os.path.join(d, 'f.mid'), os.path.join(d, 'f.wav')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+            r = run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_NOCAL': '1', **env})
+            return wavfile.read(wav)[1] if r.returncode == 0 else np.zeros(1)
+    differs = [not np.array_equal(*(fallfile(e, PJ_BRASS_FALL_TO='0', PJ_BRASS_FALL_EASE=x) for x in ('0', '0.1'))) for e in (True, False)]
+    differs.append(not np.array_equal(render(seq, {'PJ_NOCAL': '1', 'PJ_BRASS_FALL_EASE': '0'})[1], render(seq, {'PJ_NOCAL': '1', 'PJ_BRASS_FALL_EASE': '0.1'})[1]))
+    check("brass-section: a fall starts slower on a phrase's last note only", differs == [True, False, False], f'at an end {differs[0]}, inside a phrase {differs[1]}, no director {differs[2]}')
+    # ... and lands a fifth down (PJ_BRASS_FALL_TO), every player by itself, as the wheel does (0.16 s): their pitch from 0.05 to
+    # 0.15 s after its bottom against the held note's.
+    lands = []
+    for s in (1, 2, 3, 4, 7, 8):  # (the orchestral section's that play it: trumpets, horns, trombones)
+        x = fallfile(True, PJ_BRASS_ONLY=str(s)).astype(float)
+        x, fs = x.mean(1) if x.ndim > 1 else x, 48000
+        if len(x) < 3 * fs:
+            lands.append(0)
+            continue
+        def pitch(a, b, lo, hi, keys):
+            y = x[int(a * fs):int(b * fs)]
+            A, f, c = np.sqrt(np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16))), np.fft.rfftfreq(1 << 16, 1 / fs), np.arange(lo, hi, 5.0)
+            return max((sum(np.interp(k * 2 ** (v / 1200) * n, f, A) for n in range(1, 7)) * (1 if k > 500 else 0.8), k, v) for k in keys for v in c)[1:]
+        k, held = pitch(1.6, 1.88, -100, 100, (587.33, 293.66))  # (its own octave: D5 or D4)
+        lands.append(pitch(2.11, 2.21, -1000, 200, (k,))[1] - held)
+    check("brass-section: a fall at a phrase's end lands a fifth down, each player (within 60 c)", max(abs(v + 700) for v in lands) < 60, ' '.join(f'{v:+.0f}' for v in lands) + ' c')
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.

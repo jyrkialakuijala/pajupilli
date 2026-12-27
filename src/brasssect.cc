@@ -1055,6 +1055,10 @@ struct BrassState {
     double noteAt = -1e9;     // when its note began
     double bendDelay = 0, bendSpeed = 1, roll = 0;
     double downAt = -1e9;     // when the bend last took it a semitone down
+    double fallAt = -1e9, bent = 0;  // when its fall began; the bend it follows
+    bool fallEnds = false;    // ... on a phrase's last note
+    double fallSecs = 0;      // ... all the way, a fifth, in this time (0: as the bend goes)
+    double gone = 0;          // when it set out for the fifth
     int shift = 0;            // semitones it has glided away from its note (a fall, a doit)
     double vg = 1, vgTo = 1;  // its gain (the lead on top; velocity's, -play), now and its goal
     double vgFull = 0, vgBody = 0;  // (... the attack's and the body's: bodyNext; 0: none)
@@ -1073,6 +1077,8 @@ struct BrassState {
   std::vector<int> committed;
   double commitT = -1;
   double cueVib = -1;         // the director's vibrato depth (x the player's; -1: none given)
+  bool phraseEnd = false;     // the director: the notes now are a phrase's last
+  double fallSecs = 0;        // ... and the time their fall takes, planned (kCueFall; 0: none)
   std::vector<std::pair<double, double>> bends;  // (s, bend) as it came
   double bendX = 0;
   double gain = 1, keysW = 1, g = 0;
@@ -1213,7 +1219,10 @@ void Ensemble::brassHint(const BrassHint& h) {
 }
 
 void Ensemble::brassCue(const Cue& c) {
-  if (brass_) brass_->cueVib = c.v[kCueVibDepth];
+  if (!brass_) return;
+  brass_->cueVib = c.v[kCueVibDepth];
+  brass_->phraseEnd = c.v[kCuePhraseEnd] > 0.5f || c.v[kCueFall] > 0;
+  brass_->fallSecs = std::max(0.0, double(c.v[kCueFall]));
 }
 
 void Ensemble::brassBend(double x) {
@@ -1498,6 +1507,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           kid.drive(s.slot, ev.note + to, ev.vel, true, ev.body);
           s.noteAt = now_;
           s.downAt = -1e9;
+          s.fallSecs = 0;
           s.vel = ev.vel;
           s.body = ev.body;
           s.curSrc = ev.src;
@@ -1571,14 +1581,42 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       double bx = 0;
       for (auto it = B.bends.rbegin(); it != B.bends.rend(); ++it)
         if (it->first <= now_ - s.bendDelay) { bx = it->second; break; }
-      s.roll += (1 - std::exp(-dt / (0.025 * s.bendSpeed))) * (bx - s.roll);
+      // PJ_BRASS_FALL=0: as before 2026-12-27.
+      static const bool kFall = knob("PJ_BRASS_FALL", 1) > 0;
+      // At a phrase's end the players fall together in pitch, all by the same interval, a fifth (PJ_BRASS_FALL_TO, 7 semitones;
+      // 0: as far as the wheel, as inside a phrase), and land as the wheel does. One glide, slower at first: a semitone at a
+      // time each step began a glide of 0.1 s again before the last had got anywhere, the valves half open, and the players
+      // lost 10 dB and only half a semitone in 0.15 s, then landed 100 c apart (the owner: "fall about the same each in
+      // pitch, not just in pressure, landing about a fifth down in the planned time").
+      static const int kTo = int(std::lround(std::clamp(knob("PJ_BRASS_FALL_TO", 7), 0.0, 12.0)));
+      // (off = -0.02, fallTime's: the wheel's smoothed line lies a hair under 0 long before it falls)
+      constexpr double kOff = -0.02;
+      if (bx < kOff && s.bent >= kOff) s.fallAt = now_, s.fallEnds = B.phraseEnd, s.fallSecs = kFall && kTo > 0 && s.cur >= 0 && s.shift == 0 ? B.fallSecs : 0;
+      if (bx >= kOff) s.fallSecs = 0;
+      s.bent = bx;
+      // (A fall on a phrase's last note starts slowly and then goes faster: the player follows the bend 0.1 s later at its start,
+      // 0.025 s after ~0.2 s. Heard 2026-12-27: much better there, the plain one better where the phrase goes on; so too played
+      // live, or without a director, who says where it ends. 0: the plain one everywhere.)
+      static const double kEase = knobFrom("PJ_BRASS_FALL_EASE", 0.1, 0, false, "a time (s)");
+      const double since = (now_ - s.fallAt) / 0.12, ease = bx < 0 && s.fallEnds ? kEase * std::exp(-since * since) : 0;
+      s.roll += (1 - std::exp(-dt / ((0.025 + ease) * s.bendSpeed))) * (bx - s.roll);
       // Past a semitone the player glides down (or up) the valves or the slide a semitone at a
       // time, the lips bending the rest (their roll reaches ~30 c): a fall through the notes.
       const double semis = s.roll * kRange;
       if (s.cur >= 0) {
-        const int to = glideTo(s, s.cur, s.shift);
+        int to = glideTo(s, s.cur, s.shift);
+        double secs = 0;
+        if (s.fallSecs > 0) {
+          // (its instrument's lowest note, not the seat's: a fall is no written note)
+          to = std::min(0, std::max(s.cur - kTo, f.lo) - s.cur);
+          // (the whole of the wheel's time: they set out ~0.04 s before it, their lead and its smoothed line, and the lips
+          // settle in that; their own speeds, by halves)
+          secs = std::max(0.1, s.fallSecs) * (1 + 0.5 * (s.bendSpeed - 1));
+          if (to != s.shift) s.fallSecs = secs, s.gone = now_;
+          secs = s.fallSecs;
+        }
         if (to != s.shift) {
-          p.forceGlideNext();
+          p.forceGlideNext(secs, 1.5);
           kid.drive(s.slot, s.cur + to, s.vel, true);  // (explicit glide preserving breath dynamics)
           kid.drive(s.slot, s.cur + s.shift, 0, false);
           s.downAt = to < s.shift ? now_ : -1e9;
@@ -1589,19 +1627,24 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       // Down a semitone, the lips lead into the new note from below, as in a slur, and come up to what is left of the bend
       // after it. Until 2026-12-27 they were raised at once, by up to 12 %, while the valves still went down: the trumpets
       // stayed on the note's sharp side (a fall of two semitones from C5 ended 60 c over it). The dip is the trumpets' and
-      // the tuba's; the trombones, on their slides, fell right without. PJ_BRASS_FALL=0: as before.
-      static const bool kFall = knob("PJ_BRASS_FALL", 1) > 0;
+      // the tuba's; the trombones, on their slides, fell right without.
       const double dip = kind == kBrTrumpet || kind == kBrTuba ? 0.3 : 0;
       if (kFall && kind != kBrTrombone) {
         const double age = (now_ - s.downAt) / 0.12, off = std::exp(-age * age);
         if (rest > 0) rest *= 1 - off;
         rest -= dip * off;
       }
-      const double lips = std::clamp(rest, -0.3, 0.3);
+      if (s.fallSecs > 0) {
+        // The fifth's glide: the lips lead it down by half a semitone, early, and hold until just past the landing. Without,
+        // the trumpets above A4 and the trombones above D4 stayed on the partial over it, 200 to 300 c high.
+        const double a = now_ - s.gone, u = std::clamp(3 * a / s.fallSecs, 0.0, 1.0), v = std::max(0.0, a - s.fallSecs - 0.03) / 0.05;
+        rest = -0.5 * u * u * (3 - 2 * u) * std::exp(-v * v);
+      }
+      const double lips = s.fallSecs > 0 ? 0 : std::clamp(rest, -0.3, 0.3);
       p.setLipRoll(lips / 0.3);  // (the rest, by the lips: 30 c a unit)
       // (... and what the roll does not reach by the player's aim, at most what is left to the next semitone: until
       // 2026-12-20 a bend of 0.3 to 0.65 semitone sounded as 30 c, then jumped)
-      if (auto* hp = dynamic_cast<HornPlayer*>(&p)) hp->setBendCents(100 * std::clamp(rest - lips, -0.4, 0.4));
+      if (auto* hp = dynamic_cast<HornPlayer*>(&p)) hp->setBendCents(100 * std::clamp(rest - lips, s.fallSecs > 0 ? -0.5 : -0.4, 0.4));
       // A swell inside a held note (CC 11) moves the breath too: darker and brighter with it.
       p.setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
     }

@@ -981,7 +981,12 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
 - Falls and doits only from the file's pitch bend (General MIDI's ±2 semitones,
   `PJ_BRASS_BEND_RANGE`): each player follows a moment later (3–20 ms) at its own speed, gliding
   down its valves or slide a semitone at a time with the lips bending the rest; the players'
-  half-way times lie ~50 ms apart, a smear, not one bend for all. Nothing is invented.
+  half-way times lie ~50 ms apart, a smear, not one bend for all. No fall is invented.
+  Down a step, the lips lead into the lower note (`PJ_BRASS_FALL=0`: raised at once, as before). Inside a
+  phrase, played live or without the director, a fall goes as the wheel does. On a phrase's last note a fall of 1.5
+  semitones or more goes on to a fifth down (`PJ_BRASS_FALL_TO`, 7 semitones; 0: as far as the wheel): one glide,
+  slower at first, every player by the same interval, landing when the wheel reaches its bottom (the file read ahead);
+  a smaller one, or with `PJ_BRASS_FALL_TO=0`, starts slower and then goes faster (`PJ_BRASS_FALL_EASE`, 0.1 s; 0: never).
 - A CC 11 ride inside a held note (an fp<, a swell) moves the players' breath as well as the
   fader: the brass darkens and brightens with it.
 - Seating (in the room): pop, the trumpets left of centre and the trombones right; big band, two

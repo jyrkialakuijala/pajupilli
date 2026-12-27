@@ -99,8 +99,8 @@ Performer::Articulation Performer::decide(int midi, int velocity, bool overlap) 
       glideFrom_ = at;
       glideT_ = 0;
       glideEar_ = earCorr_;
-      glideDur_ = kGlide_ * (0.06 + 0.025 * std::fabs(midi - at));
-      glideCurve_ = 1;
+      glideDur_ = nextSecs_ > 0 ? nextSecs_ : kGlide_ * (0.06 + 0.025 * std::fabs(midi - at));
+      glideCurve_ = nextSecs_ > 0 ? nextCurve_ : 1;
       holeGlide_ = midi > at ? glideDur_ : -glideDur_;
       return kArtGlide;
     }
