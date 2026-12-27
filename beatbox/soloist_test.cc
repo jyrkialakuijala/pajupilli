@@ -27,7 +27,7 @@ int main() {
   double before = 0;
   for (const float vary : {0.0f, 0.5f, 1.0f}) {
     Solo z;
-    z.rng.reseed(7), z.vary = vary, start(z);
+    z.rng.reseed(7), z.vary = vary, z.wild = 0.35f, start(z);
     const int n = 3000;
     int kinds[kSoloKinds] = {}, wrong = 0, played = 0, ends = 0, back = 0;
     double len[Solo::kSizes] = {}, notes = 0, home = 0, apart = 0, least = 9, top = 0, last = 0;
@@ -47,16 +47,39 @@ int main() {
       }
     }
     const double ms = 1e3 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() / n / 32;
-    std::printf("Reinterpret %.1f, %.1f notes a phrase, %.3f ms a step; new %d, from before %d, A again %d, B %d, pauses %d, risers %d\n", vary, notes / played, ms, kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5]);
+    std::printf("Reinterpret %.1f, %.1f notes a phrase, %.3f ms a step; new %d, from before %d, A again %d, B %d, pauses %d, risers %d, clusters %d, held notes over them %d\n", vary, notes / played, ms, kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5], kinds[6], kinds[7]);
     check(wrong == 0, "no note outside its phrase, its range or over another");
     check(len[1] > 0.36 * notes && len[1] < 0.52 * notes && len[5] < 0.08 * notes, "lengths by the law: the usual one %.0f %%, a sixteenth %.0f %%, a half %.0f %%", 100 * len[1] / notes, 100 * len[0] / notes, 100 * len[5] / notes);
     check(home > 0.95 * ends, "%.0f %% of the phrases end on the chord", 100 * home / ends);
     check(top / played > 2.5 * last / played, "tension %.2f at the climax, %.2f at the end", top / played, last / played);
     bool all = true;
-    for (int k : kinds) all = all && k > n / 50;
+    for (int k : kinds) all = all && k > n / 80;
     check(all, "every kind of phrase comes");
     check(apart / back > before + 0.3 && (vary == 0 || least > 0.6), "what comes back is %.2f away from the last time, never under %.2f", apart / back, least);
     before = apart / back;
+  }
+  for (const float linger : {0.0f, 0.5f, 1.0f}) {
+    Solo z;
+    z.rng.reseed(5), z.linger = linger, start(z);
+    int notes = 0, held = 0, beat = 0, wild = 0;
+    for (int k = 0; k < 1500; ++k) {
+      const Phrase p = z.take();
+      for (int i = 0; i < 32; ++i) step(z, i);
+      wild += z.way.kind >= kWild;
+      if (z.way.kind < kPause) for (const SoloNote& s : p) ++notes, held += s.len >= 8, beat += s.len >= 8 && s.step % 4 == 0;
+    }
+    check(held > (0.03 + 0.12 * linger) * notes && beat > 0.8 * held && !wild, linger > 0.7 ? "Linger 1: %.0f %% of the notes last two beats or more, %.0f %% of them from a beat on" : linger > 0 ? "Linger 0.5: %.0f %%, %.0f %%" : "Linger 0: %.0f %%, %.0f %%", 100.0 * held / notes, 100.0 * beat / held);
+  }
+  for (int u = 0; u < 4; ++u) {
+    Solo z;
+    z.rng.reseed(4), z.law.usual = 1 << u, start(z);
+    int notes = 0, usual = 0;
+    for (int k = 0; k < 1500; ++k) {
+      const Phrase p = z.take();
+      for (int i = 0; i < 32; ++i) step(z, i);
+      if (z.way.kind < kPause) for (const SoloNote& s : p) ++notes, usual += s.len == 1 << u;
+    }
+    check(usual > 0.3 * notes, "Usual note %.0f sixteenths: %.0f %% of the notes composed are that long", 1 << u, 100.0 * usual / notes);
   }
   {  // everything changes: the chords, a third of the way through a phrase
     Solo z;

@@ -24,10 +24,10 @@ inline double rubbing(const std::vector<Partial>& x, const std::vector<Partial>&
   return sum / all;
 }
 
-struct Stop { int n; int down[2]; };  // (semitones under the melody's note)
+struct Stop { int n; int down[3]; };  // (semitones under the melody's note)
 // Double stops and power chords: the one whose roughness is nearest to the tension asked for; what is not in the scale costs a little.
 template <class InScale, class Dice> Stop stopFor(int key, float tension, float dirt, bool full, int lowest, const InScale& in, Dice& dice) {
-  static constexpr Stop kStops[] = {{2, {5, 12}}, {1, {5, 0}}, {1, {12, 0}}, {1, {3, 0}}, {1, {4, 0}}, {1, {8, 0}}, {1, {9, 0}}, {1, {6, 0}}, {1, {10, 0}}, {1, {2, 0}}, {1, {1, 0}}};
+  static constexpr Stop kStops[] = {{2, {5, 12}}, {3, {5, 12, 17}}, {1, {5, 0}}, {1, {12, 0}}, {1, {3, 0}}, {1, {4, 0}}, {1, {8, 0}}, {1, {9, 0}}, {1, {6, 0}}, {1, {10, 0}}, {1, {2, 0}}, {1, {1, 0}}};
   constexpr int kMany = int(sizeof(kStops) / sizeof(kStops[0]));
   double rub[kMany], most = 1e-9;
   for (int k = 0; k < kMany; ++k) {
@@ -41,7 +41,7 @@ template <class InScale, class Dice> Stop stopFor(int key, float tension, float 
   double least = 1e9;
   for (int k = 0; k < kMany; ++k) {
     if (key - kStops[k].down[kStops[k].n - 1] < lowest) continue;
-    double c = std::fabs(rub[k] / most - tension) + 0.15 * dice.unit() + (full && k == 0 ? -0.25 : 0);
+    double c = std::fabs(rub[k] / most - tension) + 0.15 * dice.unit() + (full && k < 2 ? -0.25 : 0);
     for (int j = 0; j < kStops[k].n; ++j) if (!in(key - kStops[k].down[j])) c += 0.2 * (1 - tension);
     if (c < least) least = c, best = k;
   }

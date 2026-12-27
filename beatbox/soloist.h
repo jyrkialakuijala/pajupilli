@@ -4,7 +4,7 @@
 // What carries it is one difference equation, a phrase a step (Soloist::stepped):
 //   y[n+1] = (1 - leak) y[n] + C y[n] + g arc[n+1] + push[n+1] + away(y[n], y as this material was last played)
 // y is how a phrase is played, each -1 .. 1: late, loud, bright, touch (picked by the bridge .. slurred at the neck), grit, bend,
-// climax, ending, tension. C couples them (louder is also brighter and dirtier), arc is the 32 bars' rise and fall, away sees to it that
+// climax, ending, tension, vibrato. C couples them (louder is also brighter and dirtier), arc is the 32 bars' rise and fall, away sees to it that
 // what comes back never comes back played the same. Boredom and the weights of the rules are leaky integrators beside it: a rule that was
 // badly kept weighs more in the next phrase. The pushes are the control: they and the plan are what is searched for.
 //
@@ -32,24 +32,29 @@ namespace beatbox {
 
 struct SoloNote { int step, len, degree; float v; bool slide; };
 using Phrase = std::vector<SoloNote>;
-enum SoloKind { kNew, kAgo, kHomeA, kDualB, kPause, kRiser, kSoloKinds };
+enum SoloKind { kNew, kAgo, kHomeA, kDualB, kPause, kRiser, kWild, kHeld, kSoloKinds };  // (kWild: clusters and glissandos, no melody; kHeld: one high note over them)
 enum SoloDual { kAsItWas, kBackwards, kMirrored, kMoved };
 struct SoloPlan { int kind = kNew, ago = 0, dual = kAsItWas, by = 0; };  // (ago: in phrases, for a form's too: how far back its A is; by: degrees moved)
-enum Feel { kFeelLate, kFeelLoud, kFeelBright, kFeelTouch, kFeelGrit, kFeelBend, kFeelClimax, kFeelEnding, kFeelTension, kFeels };
+enum Feel { kFeelLate, kFeelLoud, kFeelBright, kFeelTouch, kFeelGrit, kFeelBend, kFeelClimax, kFeelEnding, kFeelTension, kFeelVibrato, kFeels };
 using Reading = std::array<float, kFeels>;
-struct Touch { float late = 0, v = 0.7f, hold = 1, bend = 0, tension = 0; bool slur = false, climax = false; Reading feel{}; };  // how one note is played: s behind, its level, x its length, 0 .. 1 bent into, 0 .. 1 how much it should rub
+struct Gesture { int step, len; float from, to; int wide, wider; bool whites, upper; };  // an arm on the keys: from .. to along the manual (0 .. 1), its width in semitones at the start and the end
+enum Pull { kUp, kUpAndBack, kLetDown, kCurl };  // how a string is pulled: into the note; into it and back; struck pulled and let down; a little, slowly, all through it
+struct Touch { float late = 0, v = 0.7f, hold = 1, bend = 0, tension = 0, shake = 0, rate = 5.2f, wait = 0.25f, curl = 0; Pull pull = kUp; bool slur = false, climax = false; Reading feel{}; };  // how one note is played: s behind, its level, x its length, 0 .. 1 bent into, 0 .. 1 how much it should rub; the vibrato's depth 0 .. 1, its rate (Hz) and when it sets in (s); the curl in cents
 
 template <class Dice> class Soloist {
  public:
   static constexpr int kLong = 32, kSizes = 8, kWindow = 16, kNear = 4, kRules = 5;  // (phrases: 32 bars planned, 8 worked out)
   struct Law { double usual = 2, lengths = 1.25, intervals = 1.25; };  // Zipf's, the k-th in 1 / k^s: the length that comes first, in steps; s of the lengths and of the intervals (0: all alike, 3: nearly always the first)
   using Side = std::array<float, kRules>;  // the rules' errors: lengths, intervals, harmony, plan, line
-  struct Slot { SoloPlan plan; bool form = false, made = false, heard = false; int home = 0, breaks = -1; Reading push{}; std::array<float, kSoloKinds> taste{}; Phrase notes, model; float like = 0.8f; float fits[kLong][18] = {}; };
+  struct Slot { SoloPlan plan; bool form = false, made = false, heard = false; int home = 0, breaks = -1; Reading push{}; std::array<float, kSoloKinds> taste{}; Phrase notes, model; std::vector<Gesture> arms; float like = 0.8f; float fits[kLong][18] = {}; };
   Dice rng;
   Law law;
   float restless = 0.5f, drive = 0.5f, vary = 0.5f;  // (vary: how differently what comes back is played, 0 .. 1)
+  float strings = 0;  // (1: strings to pull, which is as usual as striking them)
+  float linger = 0, wild = 0;  // (long notes from the beats on, over what the law has of them; how often it leaves melody alone: an organ's, 0 never)
   Phrase now;
   std::vector<Touch> touch;  // (the notes' of now)
+  std::vector<Gesture> arms;
   SoloPlan way;
   Reading feel{};
   Side weight{};
@@ -57,7 +62,7 @@ template <class Dice> class Soloist {
 
   Soloist() : slots_(kWindow) { restart(); }
   void restart() {
-    past_.clear(), now.clear(), touch.clear(), way = {}, feel = {}, bored = 0, count_ = 0, home_ = 0, begun_ = false;
+    past_.clear(), now.clear(), touch.clear(), arms.clear(), way = {}, feel = {}, bored = 0, count_ = 0, home_ = 0, begun_ = false;
     weight.fill(1), didLength_.fill(0), didInterval_.fill(0);
   }
   bool begun() const { return begun_; }
@@ -76,6 +81,7 @@ template <class Dice> class Soloist {
   }
   void think(int notes, int plans) {
     wish(wantLength_, true), wish(wantInterval_, false);
+    if (wild <= 0) for (Slot& s : slots_) if (s.plan.kind >= kWild) s.plan = {}, s.made = false;
     search(plans);
     for (int j = 0; j < kNear; ++j) if (!slots_[j].made && !work(j)) break;
     const double u = rng.unit();
@@ -85,8 +91,8 @@ template <class Dice> class Soloist {
   const Phrase& take() {
     if (!slots_[0].made) work(0);
     Slot& s = slots_[0];
-    if (!s.made) s.plan = {kPause, 0, 0, 0}, s.notes.clear();
-    now = s.notes, way = s.plan;
+    if (!s.made) s.plan = {kPause, 0, 0, 0}, s.notes.clear(), s.arms.clear();
+    now = s.notes, arms = s.arms, way = s.plan;
     const float like = likeness(0);
     feel = stepped(feel, lastTime(0, nullptr), s.push, arc(0));
     if (free(way.kind) && now.size() > 1) {
@@ -97,7 +103,7 @@ template <class Dice> class Soloist {
     bored = way.kind == kRiser ? 0 : bored + boredRate() * (like - bored);
     home_ = s.home;
     perform();
-    past_.push_back({now, feel});
+    past_.push_back({now, feel, free(way.kind)});
     if (past_.size() > kWindow) past_.erase(past_.begin());
     std::rotate(slots_.begin(), slots_.begin() + 1, slots_.end());
     ++count_, append(kWindow - 1);
@@ -107,12 +113,12 @@ template <class Dice> class Soloist {
   const SoloPlan& planned(int j) const { return slots_[j].plan; }
   // The equation, one phrase on. `last`: how this material was played the last time (nullptr: it is new).
   Reading stepped(const Reading& y, const Reading* last, const Reading& push, float arc) const {
-    //                               late   loud  bright touch  grit  bend  climax ending tension
-    static constexpr float kArc[] = {-0.08f, 0.22f, 0.12f, 0, 0.18f, 0.10f, 0.20f, 0.05f, 0.20f};
+    //                               late   loud  bright touch  grit  bend  climax ending tension vibrato
+    static constexpr float kArc[] = {-0.08f, 0.22f, 0.12f, 0, 0.18f, 0.10f, 0.20f, 0.05f, 0.20f, 0.15f};
     Reading z;
     for (int k = 0; k < kFeels; ++k) z[k] = (1 - kLeak) * y[k] + kArc[k] * arc + push[k];
     z[kFeelLoud] -= 0.08f * y[kFeelLate], z[kFeelBright] += 0.10f * y[kFeelLoud] - 0.08f * y[kFeelTouch], z[kFeelGrit] += 0.10f * y[kFeelLoud] + 0.06f * y[kFeelTension];
-    z[kFeelLate] += 0.06f * y[kFeelTouch], z[kFeelClimax] += 0.08f * y[kFeelBend], z[kFeelBend] += 0.08f * y[kFeelTension];
+    z[kFeelLate] += 0.06f * y[kFeelTouch], z[kFeelClimax] += 0.08f * y[kFeelBend], z[kFeelBend] += 0.08f * y[kFeelTension], z[kFeelVibrato] += 0.08f * y[kFeelTension] + 0.05f * y[kFeelClimax];
     if (last) {  // pushed off from the last time, the harder the nearer to it
       const float d = apart(z, *last), by = 1.6f * vary * std::exp(-d * d / 0.8f) / std::max(d, 0.05f);
       for (int k = 0; k < kFeels; ++k) z[k] += by * (z[k] - (*last)[k]);
@@ -142,14 +148,14 @@ template <class Dice> class Soloist {
   static constexpr int kLengths[kSizes] = {1, 2, 3, 4, 6, 8, 12, 16};
   static constexpr int kIntervals[kSizes] = {1, 2, 0, 3, 4, 7, 5, 6};  // by rank
   using Counts = std::array<float, kSizes>;
-  struct Played { Phrase notes; Reading feel; };
+  struct Played { Phrase notes; Reading feel; bool fine; };  // (fine: a melody, to go back to)
   bool chance(double p) { return rng.unit() < p; }
   int pick(int n) { return std::min(n - 1, int(n * rng.unit())); }
   float normal() { double s = 0; for (int k = 0; k < 6; ++k) s += rng.unit(); return float((s - 3) * 1.414); }
   int lowest() const { return -1; }
   int highest() const { return 2 * octave_ - octave_ / 3; }
   float middle(int j) const { return 0.7f * float(octave_) + float(slots_[j].home); }
-  static bool free(int kind) { return kind != kPause && kind != kRiser; }
+  static bool free(int kind) { return kind < kPause; }
   float boredRate() const { return 0.35f + 0.5f * restless; }
   int phase(int j) const { return (count_ + j) & 3; }                 // (in its 8 bars)
   float arc(int j) const { const float p = float((count_ + j) & 15) / 16; return p < 0.78f ? -0.7f + 1.7f * p / 0.78f : 1 - 1.7f * (p - 0.78f) / 0.22f; }  // (low, highest in bar 25, low again)
@@ -165,6 +171,7 @@ template <class Dice> class Soloist {
     double sum = 0;
     for (int k = 0; k < kSizes; ++k) sum += std::pow(k + 1, -(lengths ? law.lengths : law.intervals));
     for (int k = 0; k < kSizes; ++k) want[size_t(lengths ? order[k] : kIntervals[k])] = float(std::pow(k + 1, -(lengths ? law.lengths : law.intervals)) / sum);
+    if (lengths) for (size_t k = 0; k < kSizes; ++k) want[k] = (1 - 0.3f * linger) * want[k] + 0.3f * linger * (k == 5 ? 0.45f : k == 6 ? 0.2f : k == 7 ? 0.35f : 0);
   }
   static void count(const Phrase& p, Counts& len, Counts& step) {
     for (size_t i = 0; i < p.size(); ++i) { ++len[size_t(sizeOf(p[i].len))]; if (i) ++step[size_t(std::min(kSizes - 1, std::abs(p[i].degree - p[i - 1].degree)))]; }
@@ -190,6 +197,7 @@ template <class Dice> class Soloist {
   SoloPlan somePlan(int j) {
     const double u = rng.unit();
     if (u < 0.10) return {kPause, 0, 0, 0};
+    if (wild > 0 && u > 0.88) return {chance(0.5) ? kWild : kHeld, 0, 0, 0};
     if (u < 0.35 && phase(j) == 3) return {kRiser, 0, 0, 0};
     if (u < 0.6) return {kAgo, 1 << pick(5), chance(0.4) ? 1 + pick(3) : 0, moved()};  // (2, 4, 8, 16, 32 bars)
     return {};
@@ -208,7 +216,7 @@ template <class Dice> class Soloist {
   bool sourceFine(int j) const {  // is there something to go back to
     const int from = j - slots_[size_t(j)].plan.ago;
     if (from >= 0) return free(slots_[size_t(from)].plan.kind);
-    return -from <= int(past_.size()) && past_[past_.size() - size_t(-from)].notes.size() >= 3;
+    return -from <= int(past_.size()) && past_[past_.size() - size_t(-from)].fine && past_[past_.size() - size_t(-from)].notes.size() >= 3;
   }
   float likeness(int j) const { const SoloPlan& p = slots_[size_t(j)].plan; return !p.ago ? 0.15f : p.dual ? 0.5f : p.ago > 4 ? 0.7f : 0.9f; }
   const Reading* lastTime(int j, const Reading* ahead) const {
@@ -221,7 +229,7 @@ template <class Dice> class Soloist {
     Reading y = feel, all[kWindow];
     float b = bored, sum = 0;
     int was = 0;
-    float share[5] = {};  // (of the new, what comes back, the forms, the pauses, the risers)
+    float share[6] = {};  // (of the new, what comes back, the forms, the pauses, the risers, the wild ones)
     const float likes = 0.62f - 0.4f * restless;
     for (int j = 0; j < kWindow; ++j) {
       const Slot& s = slots_[size_t(j)];
@@ -236,16 +244,17 @@ template <class Dice> class Soloist {
       const float strength = (y[kFeelLoud] + y[kFeelGrit] + y[kFeelClimax] + y[kFeelTension]) / 4;
       c += 0.6f * (strength - 0.6f * up) * (strength - 0.6f * up);
       for (int k = 0; k < kFeels; ++k) { const float over = std::fabs(y[k]) - 0.85f; c += 0.25f * s.push[k] * s.push[k] + (over > 0 ? 4 * over * over : 0); }
-      ++share[s.form ? 2 : s.plan.kind == kNew ? 0 : s.plan.kind == kAgo ? 1 : s.plan.kind == kPause ? 3 : 4];
+      ++share[s.form ? 2 : s.plan.kind == kNew ? 0 : s.plan.kind == kAgo ? 1 : s.plan.kind == kPause ? 3 : s.plan.kind == kRiser ? 4 : 5];
+      if (s.plan.kind >= kWild) c += std::max(0.0f, -0.4f * up);
       if (s.plan.kind == kPause) c += std::max(0.0f, 0.3f * up);
       if (s.plan.kind == kRiser) c += std::max(0.0f, 0.3f - 0.5f * b), b = 0;
       else b += boredRate() * (likeness(j) - b);
       c += 1.2f * (b - likes) * (b - likes);
       sum += c * c * c;
     }
-    static constexpr float kShare[5] = {5, 5, 4, 1, 1};  // (of the 16; the more restless, the more new)
+    const float kShare[6] = {5 - 1.5f * wild, 5 - 1.5f * wild, 4, 1, 1, 3 * wild};  // (of the 16; the more restless, the more new)
     float miss = 0;
-    for (int k = 0; k < 5; ++k) miss += std::fabs(share[k] - kShare[k] - (k == 0 ? 1 : k == 1 ? -1 : 0) * 4 * (restless - 0.5f));
+    for (int k = 0; k < 6; ++k) miss += std::fabs(share[k] - kShare[k] - (k == 0 ? 1 : k == 1 ? -1 : 0) * 4 * (restless - 0.5f));
     return std::cbrt(sum / kWindow) + 0.05f * miss;
   }
   void search(int tries) {  // the pushes anywhere in the window; the kinds only beyond the 8 bars worked out, or where nothing is yet
@@ -283,20 +292,21 @@ template <class Dice> class Soloist {
     const int ago = slots_[size_t(j)].plan.ago, from = j - ago;
     if (!ago) return nullptr;
     if (from >= 0) return slots_[size_t(from)].made ? &slots_[size_t(from)].notes : nullptr;
-    return -from <= int(past_.size()) ? &past_[past_.size() - size_t(-from)].notes : nullptr;
+    return -from <= int(past_.size()) && past_[past_.size() - size_t(-from)].fine ? &past_[past_.size() - size_t(-from)].notes : nullptr;
   }
   bool work(int j) {  // the phrase as it comes, to be improved
     Slot& s = slots_[size_t(j)];
     if (!s.heard) return false;
     s.home = j ? slots_[size_t(j - 1)].home : home_;
     if (j ? slots_[size_t(j - 1)].plan.kind == kRiser : way.kind == kRiser && count_) s.home = (s.home == 0 ? (chance(0.5) ? 1 : -1) : 0) * (octave_ / 3);  // (somewhere else)
-    s.notes.clear(), s.model.clear();
+    s.notes.clear(), s.model.clear(), s.arms.clear();
     if (s.plan.ago) {
       const Phrase* p = source(j);
       if (!p || p->size() < 3) s.plan = {}, s.form = false;
       else s.model = s.notes = dual(*p, s.plan, j), s.like = s.plan.kind == kHomeA ? 0.8f : s.plan.kind == kDualB ? 0.85f : 0.9f - 0.3f * restless;
     }
     if (s.plan.kind == kRiser) riser(s.notes);
+    else if (s.plan.kind >= kWild) storm(j);
     else if (s.plan.kind == kNew || (s.plan.kind == kDualB && !s.plan.ago)) invent(j);
     return s.made = true;
   }
@@ -333,7 +343,9 @@ template <class Dice> class Soloist {
     const float rest = last == 0 ? 0 : s.plan.kind == kDualB || last == 2 || last == (octave_ == 7 ? 4 : 3) ? 0.15f : 0.4f;  // (B may stay open)
     float mean = 0;
     for (const SoloNote& n : p) mean += float(n.degree) / float(p.size());
-    e[4] = rest + 0.12f * float(std::min(tops - 1, 3)) + 1.5f * float(leaps + again) / float(p.size()) + 0.5f * std::max(0.0f, std::fabs(mean - middle(j)) / float(octave_) - 0.35f);
+    float adrift = 0;  // (the long ones linger from a beat on)
+    for (const SoloNote& n : p) adrift += n.len >= 6 && (n.step & 3) ? 1 : 0;
+    e[4] = 4 * adrift / float(p.size()) + rest + 0.12f * float(std::min(tops - 1, 3)) + 1.5f * float(leaps + again) / float(p.size()) + 0.5f * std::max(0.0f, std::fabs(mean - middle(j)) / float(octave_) - 0.35f);
     return e;
   }
   static Side weighed(const Side& w, const Side& e) {  // the badly kept rules weigh more in the next phrase, leaking back to 1
@@ -419,12 +431,40 @@ template <class Dice> class Soloist {
     };
     for (int s = first; s < end;) {
       if (!len || len > end - s || !chance(0.35)) len = kLengths[drawn(wantLength_, end - s)];  // (the same again now and then: runs, with the law as it is)
+      if (len >= 8 && (s & 3)) len = 4 - (s & 3) == 3 ? 3 : 4 - (s & 3);  // (up to the beat first)
       add(s, len), s += len;
       if (chance(rest)) s += (s & 1) ? 1 : 2;  // (a breath, back on to the eighths)
       if (s >= 16 && s < 20 && s % 4 == first % 4 && p.size() > 1 && p.back().step < 16 && chance(0.4)) {  // (the same rhythm answers)
         const size_t n = p.size();
         for (size_t i = 0; i < n; ++i) { const int at = p[i].step + s - first, l = p[i].len; if (at + l <= end) add(at, l); }
         break;
+      }
+    }
+  }
+  void storm(int j) {  // forearms and palms; under a held note only the lower manual, else both
+    Slot& s = slots_[size_t(j)];
+    const bool held = s.plan.kind == kHeld;
+    if (held) {
+      int best = highest();
+      float most = -1;
+      for (int d = highest() - 4; d <= highest(); ++d) { const float f = s.fits[0][d - kLowest] + s.fits[16][d - kLowest] + 0.2f * float(rng.unit()); if (f > most) most = f, best = d; }
+      s.notes.push_back({0, 30, best, 0.9f, false});
+    }
+    for (int hand = held ? 1 : 0; hand < 2; ++hand) {
+      const float low = hand ? 0.02f : 0.42f, room = hand ? 0.5f : 0.55f;
+      float at = low + room * float(rng.unit());
+      for (int step = held ? 4 : hand ? 0 : 4 * pick(3); step < 30;) {
+        static constexpr int kLen[6] = {4, 8, 2, 6, 12, 3};
+        const int len = std::min(30 - step, kLen[pick(6)]), wide = 4 + pick(10);
+        const float to = low + room * float(rng.unit());
+        const double u = rng.unit();
+        if (u < 0.28) s.arms.push_back({step, len, at, at, wide, wide, false, !hand});                      // a cluster, held
+        else if (u < 0.45) s.arms.push_back({step, len, at, std::max(low, at - 0.12f), 1, 12 + pick(14), false, !hand}), at = std::max(low, at - 0.12f);  // one that opens
+        else if (u < 0.85) s.arms.push_back({step, len, at, to, 2 + pick(4), 2 + pick(4), chance(0.7), !hand}), at = to;  // a stroke along the keys, mostly the white ones
+        else for (int k = 0; k + 2 <= len; k += 2) s.arms.push_back({step + k, 1, at, at, wide, wide, chance(0.5), !hand}), at = std::clamp(at + 0.06f, low, low + room);  // stabs, climbing
+        step += len;
+        if (chance(0.35)) step += 2 + 2 * pick(3);
+        step += step & 1;
       }
     }
   }
@@ -484,6 +524,9 @@ template <class Dice> class Soloist {
       if (x > most) most = x, peak = i;
     }
     float swell = 0, done = 0;
+    // this phrase's own hand: its vibrato's rate and patience, and the pull it is fond of
+    const float shake = half(feel[kFeelVibrato]), rate = 4.5f + 1.5f * shake + 0.35f * normal(), wait = 0.34f - 0.26f * shake + 0.06f * float(rng.unit());
+    const Pull fond = Pull(pick(4));
     size_t i = 0;
     for (int s = 0; s < kLong; ++s) {
       const float to = s >= now[peak].step - 6 && s <= now[peak].step + now[peak].len ? 1 : 0;
@@ -498,8 +541,15 @@ template <class Dice> class Soloist {
       t.late = rise ? 0 : 0.002f + 0.030f * std::max(0.0f, 0.3f + 0.7f * feel[kFeelLate] - 0.3f * up) + 0.012f * done * std::max(0.0f, -feel[kFeelEnding]);
       t.hold = (feel[kFeelTouch] > 0 ? 1.0f : 1.0f + 0.35f * feel[kFeelTouch]) * (i + 1 == now.size() ? 1 + 0.5f * feel[kFeelEnding] : 1);
       t.slur = !rise && i + 1 < now.size() && now[i + 1].step == n.step + n.len && chance(0.15 + 0.6 * half(feel[kFeelTouch]));  // (into the next one)
-      const float ask = (n.len >= 4 ? 0.3f : n.len >= 3 ? 0.15f : -0.2f) + (i == peak ? 0.35f : 0) + (i + 1 == now.size() ? 0.15f : 0) + 0.5f * feel[kFeelBend] + 0.5f * float(rng.unit());
+      const float ask = (n.len >= 4 ? 0.3f : n.len >= 3 ? 0.15f : -0.2f) + (i == peak ? 0.35f : 0) + (i + 1 == now.size() ? 0.15f : 0) + 0.5f * feel[kFeelBend] + 0.5f * float(rng.unit()) + 0.18f * strings;
       t.bend = rise || ask < 0.55f ? 0 : std::min(1.0f, 0.5f + ask / 2);
+      t.pull = chance(0.6) ? fond : Pull(pick(4));
+      if (t.pull == kLetDown && i + 1 == now.size()) t.pull = kUp;  // (the last one stays where it belongs)
+      if (t.pull == kUpAndBack && (n.len < 4 || i + 1 == now.size())) t.pull = kUp;
+      if (strings > 0 && !rise && (t.pull == kCurl || (t.bend == 0 && n.len >= 2 && chance(0.4)))) t.bend = 0, t.pull = kCurl, t.curl = (15 + 35 * float(rng.unit())) * (0.6f + 0.6f * half(feel[kFeelBend]));
+      else if (t.pull == kCurl) t.pull = kUp;
+      t.shake = rise || chance(0.1) ? 0 : std::clamp(0.25f + 0.65f * shake + 0.25f * up + 0.15f * normal(), 0.0f, 1.0f);
+      t.rate = std::clamp(rate + 0.2f * normal(), 3.8f, 7.0f), t.wait = std::max(0.04f, wait * (0.7f + 0.6f * float(rng.unit())));
       const int left = now.back().step + now.back().len - s;  // tension: up to the climax, let go to the end
       t.tension = rise ? 0.6f * float(s) / kLong : half(feel[kFeelTension]) * (s <= now[peak].step ? 0.25f + 0.75f * float(s + 1) / float(now[peak].step + 1) : std::min(1.0f, float(left - n.len) / 10));
       if (chance(0.07)) t.tension = float(rng.unit());  // (an exception)

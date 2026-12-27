@@ -61,7 +61,7 @@ Off until a sound is chosen: a synth lead, the distortion guitar (`../src/guitar
 and the knobs may have changed: a receding horizon.
 
 - One difference equation, a step for every phrase of 2 bars, carries how it plays: y[n+1] = (1 - leak) y[n] + C y[n] + g arc[n+1] + push[n+1] +
-  away(y, y the last time this material was played). y is late, loud, bright, touch, grit, bend, climax, ending, tension. Boredom and the weights
+  away(y, y the last time this material was played). y is late, loud, bright, touch, grit, bend, climax, ending, tension, vibrato. Boredom and the weights
   of the rules are leaky integrators beside it: a rule badly kept weighs more in the next phrase.
 - The plan: new phrases, ones from 2 to 32 bars ago (as they were, backwards, upside down or moved), a form A A B A with B a dual of A or new,
   pauses, and risers after which it begins elsewhere. The pushes and the plan are searched for so that what returns is played anew (Reinterpret), the
@@ -71,8 +71,16 @@ and the knobs may have changed: a receding horizon.
 - The hands (`solohands.h`): Plomp and Levelt's roughness over all pairs of partials picks double stops and power chords, and pulls the notes up to
   50 cents off the keyboard: at rest to where the spectra match, tense to where they grate. The guitar's volume knob, picking place, slurs and bends,
   and the rotary speakers' speed, follow the reading.
+- The guitarist shakes and pulls the strings as a matter of course: into a note, into it and back, struck pulled and let down, or a slow curl; each
+  phrase has its own vibrato (depth, rate, when it sets in) and its favourite pull. Linger adds long notes that start on a beat.
+- The organist has two manuals: locked hands on the upper, chords on the darker lower one, and in the wild phrases forearms and palms along the
+  keys, sometimes under one high held note. A compressor of its own (6 : 1 from one key's level on) keeps a forearm from drowning the beat.
 
 `soloist_test.cc` checks the composing alone, `solo.mjs` its sound.
+
+Valve amplifiers (`amps.h`, on the Audio engineering page): the drums' middle, the bass, the synth and the soloist may each go through one of six of
+pajupilli's (`../src/guitaramp.h`), before their compressors. Drive is the same measure of dirt for all, Blend how much goes through, and the
+loudness stays. The guitar is plugged into the one chosen instead of its own. `amps_test.cc` measures them.
 
 ## The variations' way home
 
