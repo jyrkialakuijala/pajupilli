@@ -11159,7 +11159,7 @@ def brass_section():
     # Falls: a full bend down over 0.15 s on a held C5: every player falls (two semitones: the GM
     # bend), not in parallel: their half-way times 10-60 ms apart.
     seq = 'on 72 100 wait 0.8 bend -0.25 wait 0.05 bend -0.5 wait 0.05 bend -0.75 wait 0.05 bend -1 wait 0.6 off 72 bend 0'
-    halves, depth = [], []
+    halves, depth, over = [], [], []
     for s in range(1, 4):
         fs, x = render(seq, {'PJ_BRASS_ONLY': str(s), 'PJ_BRASS_OCTAVE': '0'})
         f0 = 523.25
@@ -11169,11 +11169,13 @@ def brass_section():
         c = np.convolve(1200 * np.log2(fs / np.diff(zc) / f0), np.ones(9) / 9, 'same')
         pre, post = np.median(c[(t > 0.5) & (t < 0.78)]), np.median(c[(t > 1.25) & (t < 1.4)])
         depth.append(post - pre)
+        w = [np.median(c[(t >= u) & (t < u + 0.03)]) for u in np.arange(0.8, 1.38, 0.03) if ((t >= u) & (t < u + 0.03)).any()]
+        over.append(max(w) - pre)
         th = t[(t > 0.78) & (c < (pre + post) / 2)]
         halves.append(th[0] if len(th) else 9)
     spread = 1000 * (max(halves) - min(halves))
-    check('brass-section: falls (each trumpet two semitones down; the players 10-60 ms apart)',
-          max(depth) < -150 and 10 <= spread <= 60, ' '.join(f'{d:+.0f}' for d in depth) + f' c; half-way {spread:.0f} ms apart')
+    check('brass-section: falls (each trumpet two semitones down, never up on the way; the players 10-60 ms apart)',
+          max(depth) < -150 and max(over) < 40 and 10 <= spread <= 60, ' '.join(f'{d:+.0f}' for d in depth) + f' c; half-way {spread:.0f} ms apart; over the held note on the way by {max(over):.0f} c at most')
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.

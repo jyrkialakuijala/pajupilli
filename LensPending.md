@@ -21,7 +21,7 @@ Left from it:
 - `PJ_BRASS_NLSEAT` (0, off): `-fuzz` for stability and an A/B pair before it is turned on.
 - `PJ_BRASS_ROLLTUNE` (1): the tuning is applied to the lips twice when a player tunes to the others (the trombone's Eb4 +44 c); with 0 it comes within 4 c. An A/B pair to be made.
 - Tested since: `every_program`, `realtime` pass; `string_ensembles` its two old failures; `brass_section` four in the sound, all as before these edits:
-  - the section's fall (a bend of two semitones down from C5): each trumpet ends about 65 c **over** C5 instead of 190 c under it. Only with the seats calibrated; without (`PJ_NOCAL=1`) it falls right. To be fixed.
+  - fixed 2026-12-27: the section's fall (`PJ_BRASS_FALL`), the trumpets' lips raised while their valves went down. Left: at velocity 60 some falls land up to 55 c low, a bend held at 0.7 semitone sits up to 70 c high, one or two trombone notes jump up on the way.
   - stabs ring 0.50 s (limit 0.35), four keys +10.6 dB over one (4-9), velocity 40 to 127 31 dB (10-17), a key +5.9 dB over a trumpet (1-3): levels, by ear.
 
 ### trombone (45 findings)

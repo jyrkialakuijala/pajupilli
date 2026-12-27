@@ -1054,6 +1054,7 @@ struct BrassState {
     double habit = 0;         // its own lateness (s)
     double noteAt = -1e9;     // when its note began
     double bendDelay = 0, bendSpeed = 1, roll = 0;
+    double downAt = -1e9;     // when the bend last took it a semitone down
     int shift = 0;            // semitones it has glided away from its note (a fall, a doit)
     double vg = 1, vgTo = 1;  // its gain (the lead on top; velocity's, -play), now and its goal
     double vgFull = 0, vgBody = 0;  // (... the attack's and the body's: bodyNext; 0: none)
@@ -1496,6 +1497,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           if (s.cur >= 0 && s.cur + s.shift == ev.note + to) kid.drive(s.slot, s.cur + s.shift, 0, false), s.cur = -1;
           kid.drive(s.slot, ev.note + to, ev.vel, true, ev.body);
           s.noteAt = now_;
+          s.downAt = -1e9;
           s.vel = ev.vel;
           s.body = ev.body;
           s.curSrc = ev.src;
@@ -1579,10 +1581,23 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           p.forceGlideNext();
           kid.drive(s.slot, s.cur + to, s.vel, true);  // (explicit glide preserving breath dynamics)
           kid.drive(s.slot, s.cur + s.shift, 0, false);
+          s.downAt = to < s.shift ? now_ : -1e9;
           s.shift = to;
         }
       }
-      const double rest = semis - s.shift, lips = std::clamp(rest, -0.3, 0.3);
+      double rest = semis - s.shift;
+      // Down a semitone, the lips lead into the new note from below, as in a slur, and come up to what is left of the bend
+      // after it. Until 2026-12-27 they were raised at once, by up to 12 %, while the valves still went down: the trumpets
+      // stayed on the note's sharp side (a fall of two semitones from C5 ended 60 c over it). The dip is the trumpets' and
+      // the tuba's; the trombones, on their slides, fell right without. PJ_BRASS_FALL=0: as before.
+      static const bool kFall = knob("PJ_BRASS_FALL", 1) > 0;
+      const double dip = kind == kBrTrumpet || kind == kBrTuba ? 0.3 : 0;
+      if (kFall && kind != kBrTrombone) {
+        const double age = (now_ - s.downAt) / 0.12, off = std::exp(-age * age);
+        if (rest > 0) rest *= 1 - off;
+        rest -= dip * off;
+      }
+      const double lips = std::clamp(rest, -0.3, 0.3);
       p.setLipRoll(lips / 0.3);  // (the rest, by the lips: 30 c a unit)
       // (... and what the roll does not reach by the player's aim, at most what is left to the next semitone: until
       // 2026-12-20 a bend of 0.3 to 0.65 semitone sounded as 30 c, then jumped)
