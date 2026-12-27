@@ -56,9 +56,23 @@ hand takes what they did into the stack and puts them back to 0: the same sound.
 
 ## The soloist
 
-Off until a sound is chosen. It plays phrases of 8 beats: new ones, ones from 8, 16 or 32 beats ago, or a form A A B A whose B is A backwards,
-upside down, moved, or new. Boredom, a leaky integrator of how alike the last phrases were, says which. Intervals follow Zipf's law; on strong
-steps and long notes it takes the nearest note of the synth's or the bass's harmony.
+Off until a sound is chosen: a synth lead, the distortion guitar (`../src/guitarinst.h`) or the rock organ through its four rotary speakers
+(`../src/tonewheel.h`). It looks 32 bars ahead, works out the next 8 note by note, and solves both again at every step, as the beat, the chords
+and the knobs may have changed: a receding horizon.
+
+- One difference equation, a step for every phrase of 2 bars, carries how it plays: y[n+1] = (1 - leak) y[n] + C y[n] + g arc[n+1] + push[n+1] +
+  away(y, y the last time this material was played). y is late, loud, bright, touch, grit, bend, climax, ending, tension. Boredom and the weights
+  of the rules are leaky integrators beside it: a rule badly kept weighs more in the next phrase.
+- The plan: new phrases, ones from 2 to 32 bars ago (as they were, backwards, upside down or moved), a form A A B A with B a dual of A or new,
+  pauses, and risers after which it begins elsewhere. The pushes and the plan are searched for so that what returns is played anew (Reinterpret), the
+  intensity follows the 32 bars' arc and boredom stays in bounds.
+- The notes: small changes that lower the 3-norm of five errors: lengths and intervals against Zipf's law (the k-th most common in 1 / k^s: Usual
+  note, Lengths, Intervals), roughness against the tension wanted, likeness to the plan's model, the line's shape. A phrase may break one rule.
+- The hands (`solohands.h`): Plomp and Levelt's roughness over all pairs of partials picks double stops and power chords, and pulls the notes up to
+  50 cents off the keyboard: at rest to where the spectra match, tense to where they grate. The guitar's volume knob, picking place, slurs and bends,
+  and the rotary speakers' speed, follow the reading.
+
+`soloist_test.cc` checks the composing alone, `solo.mjs` its sound.
 
 ## The variations' way home
 

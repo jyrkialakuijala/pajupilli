@@ -6,6 +6,7 @@
 #include "../src/instrument.h"
 #include "../src/director.h"
 #include "../src/levels_data.h"
+#include "../src/room.h"
 #include "registry.h"
 
 namespace pajupilli {
@@ -21,6 +22,8 @@ const Instrument kOwn[] = {
     {"electric-bass", 0, 24, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "bass"},
     {"pick-bass", 0, 24, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "bass"},
     {"slap-bass-1", 0, 24, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "bass"},
+    {"distortion-guitar", 0, 28, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "guitar"},
+    {"rock-organ", 0, 24, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "tonewheel"},
     {"analog-kit", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
     {"PJ909", 0, 35, 75, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
     {"electronic-kit", 0, 36, 52, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kNoDesign, "drum"},
@@ -48,6 +51,8 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
 const NoteInfo* noteInfo(const Instrument& inst, int midi, int k) { return k == 0 ? noteInfo(inst, midi) : nullptr; }
 double noteFrequency(int midi, double a4) { return a4 * std::exp2((midi - 69) / 12.0); }
 
+bool& flamencoPiece() { static bool no = false; return no; }
+const RoomSpec* findRoom(const std::string&) { return nullptr; }  // (the organ keeps to its own room)
 bool& jazzPiece() { static bool no = false; return no; }
 double noteLead(const Instrument&) { return 0; }
 bool noteLeadsApplied() { return false; }

@@ -13,10 +13,14 @@
 
 #include "../src/drummachine.h"
 #include "../src/ebass.h"
+#include "../src/guitarinst.h"
 #include "../src/lead.h"
 #include "../src/rng.h"
+#include "../src/songclock.h"
+#include "../src/tonewheel.h"
 #include "compressors.h"
 #include "registry.h"
+#include "solohands.h"
 #include "soloist.h"
 
 #ifdef __EMSCRIPTEN__
@@ -34,7 +38,7 @@ constexpr int kRows = 28, kSteps = 16, kSlots = 4, kDrums = 12, kNotes = 8, kVoi
 constexpr double kAhead = 0.040;  // s: everything sounds this late, so that a player who needs time, or comes early, has it
 
 enum Param { kTempo, kSwing, kHuman, kDrive, kSpace, kEcho, kPump, kDecay, kTone, kTune, kBassCut, kBassRes, kBassGate, kSynthCut, kSynthRes,
-             kSynthGate, kRoot, kScale, kChords, kMaster, kLaid, kEnergy, kVary, kCycle, kPunch, kGlue, kHome, kScene, kBands, kOver, kSolo = kOver + beatbox::kOvers, kSoloLevel, kRestless, kParams };  // (kLaid -1 pushing .. 0 .. 1 laid back; kEnergy 0.5: as drawn; kVary: how far the variations go, 0 none; kCycle: the bars after which they are back)
+             kSynthGate, kRoot, kScale, kChords, kMaster, kLaid, kEnergy, kVary, kCycle, kPunch, kGlue, kHome, kScene, kBands, kOver, kSolo = kOver + beatbox::kOvers, kSoloLevel, kRestless, kUsual, kLengthLaw, kIntervalLaw, kReading, kParams };  // (kLaid -1 pushing .. 0 .. 1 laid back; kEnergy 0.5: as drawn; kVary: how far the variations go, 0 none; kCycle: the bars after which they are back)
 float gParam[kParams] = {120, 0, 0.2f, 0.2f, 0.25f, 0.2f, 0.3f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.6f, 0.5f, 0.5f, 0.6f, 9, 0, 0, 0.8f, 0, 0.5f, 0, 16, 0, 0, 0.5f};  // (kBands: 0 five bands, 1 .. 3: 32, 128, 256; from kOver on: scenes.h's shape)
 float gStack[beatbox::kStack];  // a stack of the beat's own (scenes.h)
 bool gOwn = false;
@@ -429,8 +433,8 @@ struct Voiced {  // an instrument and its player, asleep once it has been silent
 
 const char* const kKits[] = {"analog-kit", "PJ909", "electronic-kit"};
 const char* const kBasses[] = {"acid-bass", "synth-bass-1", "synth-bass-2", "electric-bass", "pick-bass", "slap-bass-1"};
-const char* const kSolos[] = {"lead-fusion", "lead-square", "lead-chiff", "lead-calliope", "lead-voice", "lead-charang"};
-constexpr float kSoloGain[] = {6.8f, 3.0f, 4.3f, 3.0f, 4.7f, 5.1f};  // (each to about the same loudness: solo.mjs)
+const char* const kSolos[] = {"lead-fusion", "lead-square", "lead-chiff", "lead-calliope", "lead-voice", "lead-charang", "distortion-guitar", "rock-organ"};
+constexpr float kSoloGain[] = {6.8f, 3.0f, 4.3f, 3.0f, 4.7f, 5.1f, 1.7f, 6.8f};  // (each to about the same loudness: solo.mjs)
 const char* const kSynths[] = {"lead-saw", "lead-square", "pad-polysynth", "synth-brass-1", "synth-strings-1", "pad-warm", "fx-crystal", "lead-calliope", "lead-fusion"};
 
 constexpr float kSynthGain[] = {2.0f, 1.7f, 1.8f, 1.7f, 1.8f, 3.6f, 0.65f, 1.9f, 3.2f};  // (each to about the same loudness)
@@ -439,7 +443,18 @@ struct Engine {
   Voiced drum[kDrums], bass, synth[kVoices], solo;
   beatbox::Soloist<Rng> soloist;  // (soloist.h)
   int soloKind = 0, soloKey = -1, soloBar = 0;
-  float soloNow = 0;
+  struct Stroke { int key = 60, next = -1; double secs = 0.1; bool slide = false; beatbox::Touch how; };  // (a note to come; next: the key slurred into, -1 none)
+  Stroke strokes[64];
+  int strokeNext = 0, strokeNow = -1, down[3] = {}, downs = 0;  // (the keys held, which a bend makes other than the notes heard)
+  float roll = 0, rollFrom = 0, rollTo = 0, pull = 0, held = 0, sinceOn = 0, bendSecs = 0.1f, shake = 0;
+  float toneNow = 0, toneTo = 0, gritNow = 0, gritTo = 0, levelNow = 1, levelTo = 1, potNow = -1, trebleNow = -1, in2 = 1e-6f, out2 = 1e-6f, tilt[2] = {};
+  GuitarModel* guitar = nullptr;
+  TonewheelModel* organ = nullptr;
+  double handAt = 7;  // (the guitarist's left hand: a fret, eased)
+  long long stopped = 0;  // (when: an organ hums on, and is faded out a second later)
+  int slurOn = -1;    // (the string that rings on into the next note)
+  float soloNow = 0, rise = 1, riseBy = 0, riseLoud = 0, riseA = 0, riseB = 0;  // (the riser: noise through a band going up, cut as the new begins)
+  Rng hiss;
   int key[kVoices] = {-1, -1, -1, -1}, bassKey = -1, bassKind = 0, synthKind = 0;
   long long age[kVoices] = {}, now = 0, nextStep = 0;
   int step = 0, slot = 0, chain = 1, lamp = -1, lampSlot = 0;
@@ -460,7 +475,7 @@ struct Engine {
 
   explicit Engine(uint64_t seed) {
     Rng root(seed);  // (one seed from outside; the four streams' seeds are drawn from it)
-    noise.reseed(root.next()), dice.reseed(root.next()), sway.reseed(root.next()), variations.rng.reseed(root.next()), soloist.rng.reseed(root.next());
+    noise.reseed(root.next()), dice.reseed(root.next()), sway.reseed(root.next()), variations.rng.reseed(root.next()), soloist.rng.reseed(root.next()), hiss.reseed(root.next());
     for (auto& e : echo) e.assign(96000, 0.0f);
     q.reserve(512);
     kit(0), setBass(0), setSynth(0);
@@ -507,8 +522,153 @@ struct Engine {
     knobs();
   }
   void setSolo(int k) {  // (0: none)
-    soloKind = k, soloKey = -1;
-    if (k) solo = lead(kSolos[k - 1], 301), solo.gain = kSoloGain[k - 1];
+    soloKind = k, soloKey = strokeNow = slurOn = -1, downs = 0, guitar = nullptr, organ = nullptr, potNow = trebleNow = -1, roll = rollTo = pull = 0;
+    if (!k) return;
+    const char* name = kSolos[k - 1];
+    if (!std::strcmp(name, "distortion-guitar")) {
+      Voiced v;
+      guitar = new GuitarModel(*toyInstrument(name));
+      v.m.reset(guitar), v.p.reset(new GuitarPlayer(*guitar));
+      v.p->seed(301);
+      solo = std::move(v);
+    } else if (!std::strcmp(name, "rock-organ")) {
+      Voiced v;
+      organ = new TonewheelModel(*toyInstrument(name));
+      v.m.reset(organ), v.p.reset(new TonewheelPlayer(*organ));
+      organ->seed(301), v.p->seed(301);
+      float none = 0;
+      organ->takeEarly(0, &none, &none, 1);  // (from now on heard in its room, by two microphones)
+      solo = std::move(v);
+    } else {
+      solo = lead(name, 301);
+    }
+    solo.gain = kSoloGain[k - 1];
+  }
+  // The guitarist reads his fingering by the song's clock: it runs only while he plays, so that the bass hears nothing of it.
+  struct Clocked {
+    SongClock& c = SongClock::get();
+    bool was = c.playing;
+    double then = c.now;
+    Clocked(bool on, double t) { if (on) c.playing = true, c.now = t; }
+    ~Clocked() { c.playing = was, c.now = then; }
+  };
+  bool inScale(int k) const {
+    const int* sc = kScales[std::clamp(int(gParam[kScale]), 0, 6)];
+    const int pc = (((k - int(gParam[kRoot])) % 12) + 12) % 12;
+    for (int d = 0; d < 8; ++d) if (sc[d] % 12 == pc) return true;
+    return false;
+  }
+  // Where on the neck: near the hand, and on a string where the next note can be slurred into, if it is to be.
+  void finger(const Stroke& s, int key) {
+    static constexpr int kOpen[6] = {40, 45, 50, 55, 59, 64};
+    JazzPlan plan;
+    JazzStroke j;
+    j.t = SongClock::get().now, j.key = key;
+    j.place = std::clamp(-0.8 * double(s.how.feel[beatbox::kFeelTouch]), -1.0, 1.0);
+    int best = -1;
+    double least = 1e9;
+    const int was = slurOn;
+    if (was >= 0 && key - kOpen[was] >= 1 && key - kOpen[was] <= 21 && std::abs(key - down[0]) <= 7) {
+      best = was, j.how = std::abs(key - down[0]) <= 3 && !s.slide ? JazzStroke::kSlur : JazzStroke::kSlide, j.secs = 0.05;
+    } else {
+      for (int k = 0; k < 6; ++k) {
+        const int f = key - kOpen[k];
+        if (f < 1 || f > 21) continue;
+        double c = std::fabs(f - handAt) + (f > 15 ? 0.5 * (f - 15) : 0);
+        if (s.next >= 0 && (s.next - kOpen[k] < 1 || s.next - kOpen[k] > 21)) c += 6;
+        if (c < least) least = c, best = k;
+      }
+    }
+    if (best >= 0) j.string = best, j.fret = key - kOpen[best], handAt += 0.5 * (j.fret - handAt);
+    j.joins = best >= 0 && s.next >= 0 && std::abs(s.next - key) <= 7;
+    slurOn = j.joins ? best : -1;
+    plan.on = true, plan.strokes.push_back(j);
+    static_cast<GuitarPlayer*>(solo.p.get())->setPlan(plan);
+  }
+  void letGo() { for (int k = 0; k < downs; ++k) solo.off(down[k]); downs = 0; }
+  void strike(int at, int vel) {
+    const Stroke& s = strokes[at];
+    const beatbox::Touch& how = s.how;
+    const auto& y = how.feel;
+    Clocked clock(guitar, double(now) / kFs);
+    int keys[3] = {s.key, 0, 0}, n = 1, bend = 0;
+    if (how.bend > 0 && !organ && slurOn < 0) bend = inScale(s.key - 2) || !inScale(s.key - 1) ? 2 : 1;  // (from the note under it in the scale)
+    else if ((guitar || organ) && !s.slide && slurOn < 0 && s.next < 0) {
+      const float heavy = 0.5f * (y[beatbox::kFeelLoud] + y[beatbox::kFeelGrit]);
+      if (hiss.unit() < 0.16 + 0.20 * heavy + 0.18 * how.tension + (how.climax ? 0.35 : 0) + (s.secs > 0.3 ? 0.10 : 0)) {
+        const beatbox::Stop more = beatbox::stopFor(s.key, how.tension, guitar ? 1 : 0.3f, heavy > 0.1f, guitar ? 40 : 36, [&](int k) { return inScale(k); }, hiss);
+        for (int k = 0; k < more.n; ++k) keys[n++] = s.key - more.down[k];
+      }
+    }
+    // what else sounds now: the synth and the bass
+    int others[kVoices + 1], m = 0;
+    for (int k : key) if (k >= 0) others[m++] = k;
+    if (bassKey >= 0) others[m++] = bassKey + 12;
+    pull = organ ? 0 : beatbox::pullFor(keys, n, others, m, how.tension);
+    const bool joined = downs == 1 && n == 1 && !bend && std::fabs(roll) < 0.3f && (slurOn >= 0 || s.slide || strokes[std::max(strokeNow, 0)].next >= 0);
+    if (!joined) letGo();
+    if (joined && s.slide && !guitar) solo.p->portamento(down[0], 0.10);
+    const int first = s.key - bend;
+    if (guitar) {
+      if (n == 1) finger(s, first); else slurOn = -1, static_cast<GuitarPlayer*>(solo.p.get())->setPlan({});
+    }
+    roll = 0, solo.p->setLipRoll(0), solo.p->setModWheel(organ ? (shake > 0.5f ? 1 : 0) : 0);
+    solo.p->setBrightness(1 + 0.6 * y[beatbox::kFeelBright]);
+    solo.p->setDynamics(0.5 + 0.35 * y[beatbox::kFeelLoud]);
+    const int was = downs ? down[0] : -1;
+    if (was != first) solo.on(first, vel); else if (joined) letGo(), solo.on(first, vel);
+    for (int k = 1; k < n; ++k) solo.on(keys[k], std::max(1, vel - 8));
+    if (joined && was != first) solo.off(was);
+    down[0] = first, downs = n;
+    for (int k = 1; k < n; ++k) down[k] = keys[k];
+    rollFrom = 0, rollTo = 0.5f * float(bend), sinceOn = 0, soloKey = s.key, strokeNow = at;
+    bendSecs = float(std::min(0.45 * s.secs, 0.07 + 0.10 * double(how.bend) + 0.05 * std::max(0.0f, y[beatbox::kFeelLate])));
+    toneTo = y[beatbox::kFeelBright], gritTo = y[beatbox::kFeelGrit];
+    levelTo = std::exp2(0.45f * y[beatbox::kFeelLoud] + (guitar || organ ? 1.3f * (how.v - 0.7f) : 0));
+    if (organ) shake = how.climax || how.tension > 0.62f || (y[beatbox::kFeelClimax] > 0.3f && how.tension > 0.35f) ? 1 : how.tension < 0.2f ? 0 : shake;  // (the Leslies: up for the climax, down again as it lets go)
+    if (!guitar && !organ) solo.p->soundController(74, 64 + 20 * y[beatbox::kFeelBright]);
+  }
+  // The solo's sound for n samples, in the middle and to the sides: the hand on the string and on the guitar's knobs, then what the reading asks of the tone.
+  void playSolo(float* mid, float* side, int n) {
+    std::fill(side, side + n, 0.0f);
+    if (!soloKind) { std::fill(mid, mid + n, 0.0f); return; }
+    const float dt = float(n / kFs), slow = 1 - std::exp(-dt / 0.03f);
+    sinceOn += dt;
+    if (!organ) {
+      const float u = std::clamp(sinceOn / std::max(bendSecs, 0.02f), 0.0f, 1.0f), in = std::min(1.0f, sinceOn / 0.05f);
+      roll = rollFrom + (rollTo - rollFrom) * u * u * (3 - 2 * u) + in * pull / 200;
+      solo.p->setLipRoll(roll);
+      const float deep = strokeNow >= 0 ? 0.35f + 0.35f * strokes[strokeNow].how.feel[beatbox::kFeelBend] : 0;
+      solo.p->setModWheel(downs ? deep * std::clamp((sinceOn - 0.25f) / 0.3f, 0.0f, 1.0f) : 0);
+    } else solo.p->setModWheel(shake > 0.5f ? 1 : 0);
+    toneNow += slow * (toneTo - toneNow), gritNow += slow * (gritTo - gritNow);
+    if (guitar) {  // the volume knob: turned down it drives the amplifier less; the treble with it
+      const GuitarSpec& g = guitar->guitar().spec();
+      const GuitarSpec::Pickup& p = g.pickups[g.select[0]];
+      const int c = g.select[1] >= 0 ? 2 : 1;
+      const float pot = float(std::exp2(5.5 * std::min(0.0, double(gritNow) - 0.35)));
+      if (std::fabs(pot - potNow) > 0.01f * pot) potNow = pot, guitar->amp()->connect({p.L / c, p.R / c, p.C * c, g.pots * pot});
+      const float treble = 0.6f + 0.3f * toneNow;
+      if (std::fabs(treble - trebleNow) > 0.01f) trebleNow = treble, guitar->amp()->setTone(treble, 0.5, 0.6);
+    }
+    { Clocked clock(guitar, double(now) / kFs); solo.render(mid, n); }
+    if (organ) {
+      float l[kBlock] = {}, r[kBlock] = {};
+      organ->takeEarly(n, l, r, solo.gain);
+      for (int s = 0; s < n; ++s) if (std::isfinite(l[s] + r[s])) mid[s] = 0.5f * (l[s] + r[s]), side[s] = 0.5f * (l[s] - r[s]); else mid[s] = 0;
+    }
+    const float push = guitar ? 0 : std::max(0.0f, gritNow + 0.1f), shelf = std::exp2(0.6f * toneNow) - 1;
+    static const float kLevel = float(tauStep(0.02)), kEven = float(tauStep(0.05)), kTilt = float(1 - std::exp(-2 * M_PI * 1500 / kFs));
+    float* x[2] = {mid, side};
+    for (int s = 0; s < n; ++s) {
+      levelNow += kLevel * (levelTo - levelNow);
+      if (push > 0.01f) {  // more dirt, no louder: the level before and after, leaky
+        const float dry = mid[s], pre = 1.5f + 6 * push, wet = std::tanh(pre * dry);
+        in2 += kEven * (dry * dry - in2), out2 += kEven * (wet * wet - out2);
+        mid[s] = dry + std::min(1.0f, 1.4f * push) * (wet * std::sqrt((in2 + 1e-9f) / (out2 + 1e-9f * pre * pre)) - dry);
+      }
+      for (int c = 0; c < 2; ++c) tilt[c] += kTilt * (x[c][s] - tilt[c]), x[c][s] = levelNow * (x[c][s] + shelf * (x[c][s] - tilt[c]));
+    }
   }
   // The key of a degree of the soloist's, 0 the root over middle C; on a strong step, or held, one of the harmony's: the synth's last
   // chord or note in this bar, or else the bass's, with the third and the fifth on it.
@@ -527,6 +687,29 @@ struct Engine {
       }
     }
     return 60 + int(gParam[kRoot]) - (gParam[kRoot] > 6 ? 12 : 0) + semis(degree);
+  }
+  static constexpr int kLongBars = 2;
+  int slotAfter(int bars) const {
+    int s = slot;
+    for (; bars > 0; --bars) for (int k = 1; k <= kSlots; ++k) if (chain >> ((s + k) & 3) & 1) { s = (s + k) & 3; break; }
+    return s;
+  }
+  // How well a degree sits in what a pattern's synth, or else its bass, plays at a step: 1 a note of the chord, 0.3 a semitone from one, 0.6 the rest.
+  float harmony(int in, int st, int degree) const {
+    const int* sc = kScales[std::clamp(int(gParam[kScale]), 0, 6)];
+    const int octave = octaveOf(sc);
+    auto pc = [&](int d) { return sc[((d % octave) + octave) % octave]; };
+    int on = 0, n = 3;
+    bool found = false;
+    for (int part = 1; part >= 0 && !found; --part)
+      for (int s = st; s >= 0 && !found; --s) for (int d = 0; d < kNotes; ++d) if (gCell[((in * kRows) + kDrums + part * kNotes + d) * kSteps + s]) { on = d, n = part && gParam[kChords] <= 0.5f ? 1 : 3, found = true; break; }
+    float best = 0.6f;
+    for (int j = 0; j < 3; ++j) if (n == 3 || j != 1) {
+      const int apart = std::abs(pc(degree) - pc(on + 2 * j));
+      if (apart == 0) return 1;
+      if (apart == 1 || apart == 11) best = 0.3f;
+    }
+    return best;
   }
   static int octaveOf(const int* sc) { int n = 0; while (n < 8 && sc[n] < 12) ++n; return n; }
   void setSynth(int k) {
@@ -579,11 +762,37 @@ struct Engine {
       }
     if (soloKind) {
       const int at32 = (soloBar & 1) * kSteps + step;
-      if (at32 == 0 || soloist.now.empty()) soloist.next(octaveOf(kScales[std::clamp(int(gParam[kScale]), 0, 6)]), gParam[kRestless], gParam[kEnergy]);
-      for (const beatbox::SoloNote& s : soloist.now) if (s.step == at32) {
-        const double at = t + 0.5 * lean(kDrums + 1) + early(0.012);
-        const int k = soloKeyOf(s.degree, (step & 3) == 0 || s.len >= 4);
-        put(at, 6, k | (s.slide ? 256 : 0), force(s.v, 0.10f, kDrums + 1)), put(at + len * (s.len - 0.12 + (s.slide ? 0.3 : 0)), 7, k, 0);
+      soloist.law = {std::exp2(std::round(3 * std::clamp(gParam[kUsual], 0.0f, 1.0f))), 3 * std::clamp(gParam[kLengthLaw], 0.0f, 1.0f), 3 * std::clamp(gParam[kIntervalLaw], 0.0f, 1.0f)};
+      soloist.restless = std::clamp(gParam[kRestless], 0.0f, 1.0f), soloist.drive = std::clamp(gParam[kEnergy], 0.0f, 1.0f), soloist.vary = std::clamp(gParam[kReading], 0.0f, 1.0f);
+      auto hear = [&](int j, int bars) {  // the harmony of the j-th phrase to come, so many bars from here, as the patterns are now
+        const int first = slotAfter(bars), second = slotAfter(bars + 1);
+        soloist.hear(j, [&](int s, int d) { return harmony(s < kSteps ? first : second, s & (kSteps - 1), d); });
+      };
+      const int octave = octaveOf(kScales[std::clamp(int(gParam[kScale]), 0, 6)]);
+      if (at32 == 0) {
+        if (!soloist.begun()) {
+          soloist.begin(octave);
+          for (int j = 0; j < 2; ++j) hear(j, 2 * j);
+          for (int k = 0; k < 6; ++k) soloist.think(60, 0);
+        }
+        soloist.take();
+        if (soloist.way.kind == beatbox::kRiser) put(t, 8, int(kLongBars * kSteps * len * kFs), 0);
+      } else {
+        soloist.setOctave(octave);
+      }
+      hear(at32 & 3, kLongBars * ((at32 & 3) + 1) - (soloBar & 1));  // (everything may have changed: heard again, and thought over again, at every step)
+      soloist.think(48, 16);
+      for (size_t i = 0; i < soloist.now.size(); ++i) if (soloist.now[i].step == at32) {
+        const beatbox::SoloNote& s = soloist.now[i];
+        const beatbox::Touch& how = soloist.touch[i];
+        auto keyFor = [&](size_t k) { const beatbox::SoloNote& o = soloist.now[k]; return soloKeyOf(o.degree, soloist.touch[k].tension < 0.45f && ((o.step & 3) == 0 || o.len >= 4)); };
+        const double at = t + 0.5 * lean(kDrums + 1) + early(0.012) + room * how.late;
+        const bool on = s.slide || how.slur;
+        Stroke& k = strokes[strokeNext];
+        k = {keyFor(i), on && i + 1 < soloist.now.size() ? keyFor(i + 1) : -1, len * s.len, i > 0 && soloist.now[i - 1].slide, how};
+        if (k.next == k.key) k.next = -1;
+        put(at, 6, strokeNext, force(how.v, 0.10f, kDrums + 1)), put(at + len * (s.len - 0.12 + (on ? 0.3 : 0)) * (on ? 1 : std::min(1.1f, how.hold)), 7, strokeNext, 0);
+        strokeNext = (strokeNext + 1) & 63;
       }
       if (step == kSteps - 1) ++soloBar;
     }
@@ -665,21 +874,19 @@ struct Engine {
       }
       case 4: for (int i = 0; i < kVoices; ++i) if (key[i] == e.a) synth[i].off(e.a), key[i] = -1; break;
       case 6: {
-        if (!soloKind) break;
-        const int k = e.a & 255, was = soloKey;
-        if (was >= 0 && was != k && e.a & 256) solo.p->portamento(was, 0.10);
-        solo.on(k, vel), soloKey = k;
-        if (was >= 0 && was != k) solo.off(was);
+        if (soloKind) strike(e.a, vel);
         break;
       }
-      case 7: if (soloKind && soloKey == e.a) solo.off(e.a), soloKey = -1; break;
+      case 8: rise = 0, riseBy = 1 / float(std::max(e.a, 4800)); break;
+      case 7: if (soloKind && strokeNow == e.a) { Clocked clock(guitar, double(now) / kFs); letGo(), soloKey = strokeNow = -1; } break;
       case 5: lamp = e.a & 255, lampSlot = e.a >> 8; break;
     }
   }
   void stop() {
+    if (playing) stopped = now;
     playing = false, q.clear(), lamp = -1;
-    if (soloKind && soloKey >= 0) solo.off(soloKey);
-    soloKey = -1, soloBar = 0, soloist.restart();
+    if (soloKind) letGo();
+    soloKey = strokeNow = slurOn = -1, shake = 0, soloBar = 0, rise = 1, soloist.restart();
     if (bassKey >= 0) bass.off(bassKey), bassKey = -1;
     for (int i = 0; i < kVoices; ++i) if (key[i] >= 0) synth[i].off(key[i]), key[i] = -1;
   }
@@ -712,8 +919,8 @@ struct Engine {
     static float mid[kBlock];
     std::fill(mid, mid + n, 0.0f);
     static constexpr float kPlace[kVoices] = {-0.35f, 0.35f, -0.12f, 0.12f};
-    static float side[kBlock], line[kBlock];
-    if (soloKind) solo.render(line, n); else std::fill(line, line + n, 0.0f);
+    static float side[kBlock], line[kBlock], wide[kBlock];
+    playSolo(line, wide, n);
     std::fill(side, side + n, 0.0f);
     for (int v = 0; v < kVoices; ++v) {
       synth[v].render(x, n);
@@ -728,12 +935,20 @@ struct Engine {
       float m = mid[s] * g * down, sd = side[s] * g * down, b = low[s] * (1 - 0.6f * fx[3] * duck);
       chainOf.many = many.bands > 0;
       if (glued) chainOf.parts(gParam[kGlue], L[s], R[s], &b, &m, &sd);
-      soloNow += kSmooth * ((soloKind ? gParam[kSoloLevel] * gParam[kSoloLevel] : 0) - soloNow);
+      soloNow += kSmooth * ((soloKind && (playing || now < stopped + 48000) ? gParam[kSoloLevel] * gParam[kSoloLevel] : 0) - soloNow);
+      if (rise < 1 || riseLoud > 1e-5f) {
+        rise = std::min(1.0f, rise + riseBy);
+        riseLoud += (rise < 1 ? kSmooth : 5 * kSmooth) * ((rise < 1 ? 0.30f * rise * rise : 0) - riseLoud);
+        const float f = std::min(1.0f, float(2 * M_PI / kFs) * 250 * std::exp2(4.8f * rise));
+        riseA += f * riseB, riseB += f * (float(2 * hiss.unit() - 1) - riseA - 0.7f * riseB);
+        line[s] += riseLoud * riseB;
+      }
+      float ownSide = soloNow * wide[s];
       float own = soloNow * line[s];  // (the soloist: in front, nothing pushes it down)
       float pump = down, dip[3] = {1, 1, 1};
       if (dipped) for (int k = 0; k < 3; ++k) dip[k] = dips[k + 1][s];
       if (many.bands) {
-        float* others[] = {&L[s], &R[s], &send[s], &pump, &chainOf.key(s), &own, &dip[0], &dip[1], &dip[2]};
+        float* others[] = {&L[s], &R[s], &send[s], &pump, &chainOf.key(s), &own, &ownSide, &dip[0], &dip[1], &dip[2]};
         many.step(chainOf.ask(), 0.5f * (L[s] + R[s]), &b, &m, &sd, others);
       }
       // the echo: three sixteenths, side to side, darker each time
@@ -756,7 +971,7 @@ struct Engine {
       const float w = 0.55f * fx[1] * (glued ? chainOf.room(s) : 1);
       float el = 0.75f * fx[2] * e[0] * pump + w * rl, er = 0.75f * fx[2] * e[1] * pump + w * rr;
       if (dipped || many.bands) b *= dip[0], m *= dip[1], sd *= dip[1], el *= dip[2], er *= dip[2];
-      float yl = L[s] + b + m + sd + el + own, yr = R[s] + b + m - sd + er + own;
+      float yl = L[s] + b + m + sd + el + own + ownSide, yr = R[s] + b + m - sd + er + own - ownSide;
       // the mix's compressor: leaky integrators on its level, then the drive's soft clip, even with its knob
       if (glued) chainOf.mix(&yl, &yr);
       const float lev = std::max(std::fabs(yl), std::fabs(yr));
@@ -807,7 +1022,11 @@ API void bb_kit(int k) { gE->kit(std::clamp(k, 0, 2)); }
 API void bb_bass(int k) { gE->setBass(std::clamp(k, 0, 5)); }
 API void bb_synth(int k) { gE->setSynth(std::clamp(k, 0, 8)); }
 API void bb_solo(int k) { gE->setSolo(std::clamp(k, 0, int(sizeof(kSolos) / sizeof(kSolos[0])))); }
-API int bb_solo_way() { return gE->soloKind && gE->playing ? gE->soloist.way : -1; }  // (beatbox::SoloWay)
+API int bb_solo_way() { return gE->soloKind && gE->playing ? gE->soloist.way.kind | gE->soloist.way.ago << 4 | gE->soloist.way.dual << 12 : -1; }  // (beatbox::SoloPlan)
+API int bb_solo_plan(int j) { const beatbox::SoloPlan& p = gE->soloist.planned(std::clamp(j, 0, beatbox::Soloist<Rng>::kWindow - 1)); return gE->soloKind && gE->playing && gE->soloist.begun() ? p.kind | p.ago << 4 | p.dual << 12 : -1; }  // (the j-th phrase to come)
+API float* bb_solo_feel() { static float f[beatbox::kFeels]; std::copy(gE->soloist.feel.begin(), gE->soloist.feel.end(), f); return f; }  // (soloist.h: Feel)
+API float bb_solo_bend() { return gE->rollTo * 200 + gE->pull; }  // (cents over the key held: the bend's end and the tuning)
+API int bb_solo_held(int k) { return k < gE->downs ? gE->down[k] : -1; }
 API int bb_solo_key() { return gE->soloKey; }
 API void bb_chain(int mask, int slot) { gE->chain = mask & 15 ? mask & 15 : 1; if (slot >= 0) gE->slot = slot & 3; }
 API void bb_play(int on) {

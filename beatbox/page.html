@@ -149,7 +149,7 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
   <p>Tap or drag over the steps to draw with the chosen stroke; tap a step again to clear it. A name plays its sound; on a wide screen the round lamp beside it mutes the row. Turn a knob by dragging up or down, or with the arrow keys; a double click puts it back. Space starts and stops.</p>
   <p>Feel changes how the pattern is played, never which notes. Laid back puts the snare and the chords behind the beat while kick and bass stay together; turned the other way the beat pushes ahead. Energy deepens the accents, tightens the timing and shortens the notes; low, all strokes come out softer and more alike. Human makes the timing and strength vary from stroke to stroke, with a slow drift that everyone shares.</p>
   <p>Punch squeezes the drums so that they hit and swell; Glue makes the bass and the synth give way to the drums and holds the whole mix together. Scene picks whose way of mixing they follow, whatever the pattern: automatic goes by the pattern and the tempo; choosing one turns both knobs up if they are at rest. The Audio engineering page shows the whole stack of compressors behind them as a flow chart, and lets you change it. Its Breathing, Carve, Crush, Density and Bloom work on the whole stack at once, over any scene. Variation plays around your pattern: it adds percussion, ghost strokes, bass notes and harmonies, and lets some of yours rest. Your steps are lit red, the added ones yellow, and a resting one is an empty red outline. It thinks in phrases of eight bars: the first has a clear one, few notes and a little more energy, the next ones grow fuller, and the eighth is the usual place for a break. Now and then it goes back to a simpler version from 4, 8 or 16 bars ago, and in the number of bars you choose it comes back towards your pattern, as far as Return says: at 50 % half of its ideas stay and go on into the next round. It can also move your bass and synth notes, in pitch or in time. It can also fill in a part you left empty. The square yellow lamp on a drum row, and Vary on the bass and the synth, say whether it may play with that track; with the lamp off, your own steps there play just as you drew them. Tap a yellow step to make it yours, or press Keep to take the whole bar.</p>
-  <p>The Soloist makes up a line over your beat in phrases of 8 beats, on the harmony of the synth and the bass. It gets bored with itself and looks for something new; now and then it goes back to what it had 8, 16 or 32 beats ago, or plays a form, A A B A, where B is A backwards, upside down, moved or something new. Restless says how soon it is bored.</p>
+  <p>The Soloist looks 32 bars ahead and works out the next 8 note by note, and thinks it all over again at every step, as you change the beat. It gets bored with itself and looks for something new, goes back to what it had 2 to 32 bars ago, as it was or backwards, upside down or moved, plays A A B A, rests, or lets a riser lead somewhere else. What comes back is played another way: later, softer, brighter, dirtier, bent more, with another climax and ending; Reinterpret says how differently. The guitar adds power chords and double stops, which grate as the tension builds and come to rest as it lets go, and bends its notes between the keys; the rock organ plays through four Leslies, which speed up for the climax. Restless says how soon it is bored. The lengths of its notes and the intervals between them follow Zipf's law: the k-th most common comes 1 / k<sup>s</sup> as often. Usual note is the length that comes first; Lengths and Intervals set s, from 0, all alike, to 3, nearly always the first.</p>
   <p>A roll repeats a drum inside its step. On the bass it slides into the next note, and on the synth it holds the note for four steps.</p>
 </section>
       </div>
@@ -174,16 +174,16 @@ const ROWS = 28, STEPS = 16, SLOTS = 4;
 const DRUMS = ["Kick", "Snare", "Clap", "Rim", "Closed hat", "Open hat", "Low tom", "High tom", "Conga", "Cowbell", "Maracas", "Cymbal"];
 const KITS = ["PJ808", "PJ909", "Electronic"], BASSES = ["Acid", "Synth bass 1", "Synth bass 2", "Fingered bass", "Picked bass", "Slap bass"];
 const SYNTHS = ["Saw lead", "Square lead", "Polysynth", "Synth brass", "Synth strings", "Warm pad", "Crystal", "Calliope", "Fusion lead"];
-const SOLOS = ["None", "Fusion lead", "Square lead", "Chiff", "Calliope", "Voice lead", "Charang"];
+const SOLOS = ["None", "Fusion lead", "Square lead", "Chiff", "Calliope", "Voice lead", "Charang", "Distortion guitar", "Rock organ"];
 const KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const SCALES = ["Minor", "Major", "Dorian", "Phrygian", "Minor pentatonic", "Major pentatonic", "Blues"];
 const CYCLES = [4, 8, 16, 32];
 const SCENES = ["Automatic", "Hip-hop", "House", "Trance", "Drum and bass", "Dub", "French touch"];  // (scenes.h)
 const SEMI = [[0,2,3,5,7,8,10,12],[0,2,4,5,7,9,11,12],[0,2,3,5,7,9,10,12],[0,1,3,5,7,8,10,12],[0,3,5,7,10,12,15,17],[0,2,4,7,9,12,14,16],[0,3,5,6,7,10,12,15]];
-const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36 };
+const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36, usual: 37, lengthLaw: 38, intervalLaw: 39, reading: 40 };
 // How far each number of a stack of the beat's own may go (scenes.h: StackAt).
 const LIMITS = [...Array(15).fill([0, 15]), [0, 1], [0, 1], [0, 1], ...Array(8).fill([0, 48]), [.03, 1], [-6, 9], [0, 4], [.5, 3], [1, 4], ...Array(14).fill([0, 2])];
-const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5];
+const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5, 1 / 3, 1.25 / 3, 1.25 / 3, .5];
 
 // The styles. Drums: s soft, x plain, X accent, r roll. Bass and synth: 1-8 a degree of the scale, a-h the same accented, A-H a slide
 // (bass) or a long note (synth). b: what changes in pattern B.
@@ -273,7 +273,7 @@ class Box {
   }
   news() {  // the bar being played, when it is another than last told
     const e = this.e, v = e.bb_played_version(); if (v === this.told) return null;
-    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), solo: e.bb_solo_way(), broke: e.bb_bar_break() };
+    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), solo: e.bb_solo_way(), ahead: Array.from({ length: 16 }, (_, j) => e.bb_solo_plan(j)), feel: [...new Float32Array(e.memory.buffer, e.bb_solo_feel(), 9)], broke: e.bb_bar_break() };
   }
   meters() { const e = this.e, m = e.bb_meters(), c = e.bb_curves(); return { meters: new Float32Array(e.memory.buffer, m, 37).slice(), curves: new Float32Array(e.memory.buffer, c, 96).slice() }; }
   tell(m) { if ("watch" in m) this.watch = m.watch; if (m.state) this.set(m.state); if ("play" in m) this.e.bb_play(m.play ? 1 : 0); if (m.hit) this.e.bb_hit(m.hit[0], m.hit[1]); }
@@ -475,11 +475,14 @@ function drawCell(row, s) {
 }
 // The bar now playing, as the engine varied it: { cells, slot }; a stroke, + 8 added, + 16 one of the pattern's own resting.
 let played = null;
-const SOLO_WAYS = ["new idea", "as 8 beats ago", "as 16 beats ago", "as 32 beats ago", "A again", "A backwards", "A upside down", "A moved", "a new B"];  // (soloist.h: SoloWay)
+const DUALS = ["", "backwards", "upside down", "moved"];  // (soloist.h: SoloPlan)
+const soloWay = w => { const kind = w & 15, ago = 2 * (w >> 4 & 255), dual = DUALS[w >> 12 & 3]; return w < 0 ? "listening" : ["new idea", `as ${ago} bars ago${dual && ", " + dual}`, "A again", dual ? `B, A ${dual}` : "a new B", "a pause", "riser"][kind]; };
+const FEELS = [["ahead", "laid back"], ["soft", "loud"], ["dark", "bright"], ["picked", "slurred"], ["clean", "dirty"], ["straight", "bent"], ["even", "climbing"], ["let go", "held at the end"], ["calm", "tense"]];  // (soloist.h: Feel)
+const soloFeel = f => f.map((x, k) => [Math.abs(x), FEELS[k][x > 0 ? 1 : 0]]).filter(x => x[0] > .3).sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]).join(", ");
 const over = i => played && played.slot === S.slot ? played.cells[i] : 0;
 const varied1 = () => !!played && played.slot === S.slot && played.cells.some(c => c & 24);
 function showPlayed(p) {
-  $("where").textContent = [p && S.params[P.vary] > 0 ? `Bar ${(p.number & 7) + 1} of 8${p.broke >= 0 ? ", break" : p.back ? `, as ${p.back} bars ago` : ""}` : "", p && S.params[P.solo] ? "Solo: " + (SOLO_WAYS[p.solo] || "new idea") : ""].filter(Boolean).join(". ");
+  $("where").textContent = [p && S.params[P.vary] > 0 ? `Bar ${(p.number & 7) + 1} of 8${p.broke >= 0 ? ", break" : p.back ? `, as ${p.back} bars ago` : ""}` : "", p && S.params[P.solo] ? "Solo: " + soloWay(p.solo) + (p.solo >= 0 && soloFeel(p.feel) ? ` (${soloFeel(p.feel)})` : "") + (p.solo >= 0 ? ", then " + soloWay(p.ahead[0]) : "") : ""].filter(Boolean).join(". ");
   const was = played; played = p; if (!was && !p) return;
   for (let i = 0; i < ROWS * STEPS; ++i) drawCell(Math.floor(i / STEPS), i & 15);
   $("keep").disabled = !varied1(); shown = -1;
@@ -523,7 +526,10 @@ function build() {
   redraw.push(() => { keep.disabled = !varied1(); });
   $("varyKnobs").append(param("Amount", "vary", { show: v => v ? Math.round(v * 100) + " %" : "off" }), choice("Towards home in", CYCLES.map(n => n + " bars"), () => CYCLES.indexOf(S.params[P.cycle]), v => { S.params[P.cycle] = CYCLES[v]; }), param("Return", "home", { show: v => v > .995 ? "all the way" : v < .005 ? "not at all" : Math.round(v * 100) + " % of the way" }), keep);
   $("mixKnobs").append(param("Drive", "drive"), param("Room", "space"), param("Echo", "echo"), param("Pump", "pump"), param("Punch", "punch"), param("Glue", "glue"), param("Volume", "master"));
-  $("soloKnobs").append(choice("Sound", SOLOS, () => S.params[P.solo], v => { S.params[P.solo] = v; }), param("Level", "soloLevel"), param("Restless", "restless", { show: v => v < .34 ? "likes to repeat itself" : v > .66 ? "soon bored" : "now and then" }));
+  const zipf = (low, high) => v => `1 / k^${(3 * v).toFixed(2)}${v < .05 ? ", " + low : v > .85 ? ", " + high : ""}`;
+  $("soloKnobs").append(choice("Sound", SOLOS, () => S.params[P.solo], v => { S.params[P.solo] = v; }), param("Level", "soloLevel"), param("Restless", "restless", { show: v => v < .34 ? "likes to repeat itself" : v > .66 ? "soon bored" : "now and then" }),
+    param("Reinterpret", "reading", { show: v => v < .15 ? "what comes back is played as before" : v > .66 ? "what comes back is played quite differently" : "what comes back is played a little differently" }),
+    choice("Usual note", ["1/16", "1/8", "1/4", "1/2"], () => Math.round(3 * S.params[P.usual]), v => { S.params[P.usual] = v / 3; }), param("Lengths", "lengthLaw", { step: 1 / 60, show: zipf("all lengths alike", "nearly always the usual one") }), param("Intervals", "intervalLaw", { step: 1 / 60, show: zipf("all intervals alike", "nearly always a step") }));
   buildMix();
   for (const [id, list, p] of [["root", KEYS, 16], ["scale", SCALES, 17]]) { list.forEach((n, i) => $(id).add(new Option(n, i))); $(id).onchange = e => { remember(); S.params[p] = +e.target.value; draw(); changed(); }; redraw.push(() => { $(id).value = S.params[p]; }); }
   partHead($("drums"), "Drums", [choice("Kit", KITS, () => S.kit, v => { S.kit = v; }), group("", param("Decay", "decay"), param("Tone", "tone"), param("Pitch", "tune"))]);

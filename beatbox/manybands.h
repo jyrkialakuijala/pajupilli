@@ -96,7 +96,7 @@ class ManyBands {
   }
 
  private:
-  static constexpr int kRing = 8192, kOthers = 9;
+  static constexpr int kRing = 8192, kOthers = 10;
   static double erb(double hz) { return 21.4 * std::log10(1 + 0.00437 * hz); }
   static double hertz(double e) { return (std::pow(10, e / 21.4) - 1) / 0.00437; }
   struct Band { int a, b; float at, place; float drums = 0, bass = 0, synth = 0, gb = 0, gs = 0; };  // bins a .. b - 1; its middle, Hz, and that among the five bands

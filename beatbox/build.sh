@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 [ -n "$(command -v em++)" ] || . "${EMSDK_DIR:-$HOME/emsdk}/emsdk_env.sh" > /dev/null 2>&1
-SRC="lead drummachine ebass tube performer bore compass guitaramp guitar basstune bassspec bassspeaker heard kicklength knobride maqam vibwheel kick membrane singer"
+SRC="lead drummachine ebass tube performer bore compass guitaramp guitar basstune bassspec bassspeaker heard kicklength knobride maqam vibwheel kick membrane singer guitarinst gtrtune handplan jazzplan riffplan tonewheel rotary"
 FLAGS="-O3 -msimd128 -ffast-math -fno-finite-math-only -std=c++17 -fno-exceptions -Wall -Wextra -include portability.h"
 mkdir -p build
 one() { [ "$2" -nt "$1" ] && [ -z "$(find ../src -maxdepth 1 -name '*.h' -newer "$2" -print -quit)" ] && [ -z "$(find . -maxdepth 1 -name '*.h' -newer "$2" -print -quit)" ] || { echo "$1"; em++ $FLAGS -c "$1" -o "$2"; }; }
