@@ -60,10 +60,12 @@ Off until a sound is chosen: a synth lead, the distortion guitar (`../src/guitar
 (`../src/tonewheel.h`). It looks 32 bars ahead, works out the next 8 note by note, and solves both again at every step, as the beat, the chords
 and the knobs may have changed: a receding horizon.
 
-- One difference equation, a step for every phrase of 2 bars, carries how it plays: y[n+1] = (1 - leak) y[n] + C y[n] + g arc[n+1] + push[n+1] +
+- One difference equation, a step for every phrase of 4 bars, carries how it plays: y[n+1] = (1 - leak) y[n] + C y[n] + g arc[n+1] + push[n+1] +
   away(y, y the last time this material was played). y is late, loud, bright, touch, grit, bend, climax, ending, tension, vibrato. Boredom and the weights
   of the rules are leaky integrators beside it: a rule badly kept weighs more in the next phrase.
-- The plan: new phrases, ones from 2 to 32 bars ago (as they were, backwards, upside down or moved), a form A A B A with B a dual of A or new,
+- The arch: each phrase has a centre, a long note on a beat near its middle. The line climbs to it, mostly by steps of the scale, and comes down to
+  rest; loudness, tension and vibrato build up and let go with it. Upside down, the centre is the lowest.
+- The plan: new phrases, ones from 4 to 32 bars ago (as they were, backwards, upside down or moved), a form A A B A (16 bars) with B a dual of A or new,
   pauses, and risers after which it begins elsewhere. The pushes and the plan are searched for so that what returns is played anew (Reinterpret), the
   intensity follows the 32 bars' arc and boredom stays in bounds.
 - The notes: small changes that lower the 3-norm of five errors: lengths and intervals against Zipf's law (the k-th most common in 1 / k^s: Usual
@@ -77,6 +79,9 @@ and the knobs may have changed: a receding horizon.
   keys, sometimes under one high held note. A compressor of its own (6 : 1 from one key's level on) keeps a forearm from drowning the beat.
 
 `soloist_test.cc` checks the composing alone, `solo.mjs` its sound.
+
+The soloist comes last: through its amplifier and a reverb of its own (a single line; chords send less, the organ has its own room), into the mix
+after the compressors, before the limiter. Only a kick may shadow it, by so many dB as the scene has it (`kSoloUnder` in `scenes.h`).
 
 Valve amplifiers (`amps.h`, on the Audio engineering page): the drums' middle, the bass, the synth and the soloist may each go through one of six of
 pajupilli's (`../src/guitaramp.h`), before their compressors. Drive is the same measure of dirt for all, Blend how much goes through, and the

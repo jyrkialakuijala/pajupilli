@@ -18,7 +18,7 @@ const pull = async (from, to) => { const [x, y] = await middle(from), [u, v] = a
 try {
   await cmd("Runtime.enable"); await cmd("Page.enable"); await cmd("Page.navigate", { url: new URL("index.html", import.meta.url).href }); await wait(1500);
   await run(`remember(); S = takeStyle(STYLES.find(s => s.name === "Disco")); draw(); changed(0)`);
-  await click("#toMix"); check(await run(`!$("mixPage").hidden && $("beatPage").hidden && document.querySelectorAll("#flow .node").length === 19`), "the page opens with its 19 boxes");
+  await click("#toMix"); check(await run(`!$("mixPage").hidden && $("beatPage").hidden && document.querySelectorAll("#flow .node").length === 20`), "the page opens with its 20 boxes");
   await run(`document.querySelector('#flow [data-key="ampBass"]').dispatchEvent(new MouseEvent("click", { bubbles: true }))`); await run(`{ const s = $("inspect").querySelector("select"); s.value = 5; s.dispatchEvent(new Event("change", { bubbles: true })); }`); await wait(300);
   check(await run(`S.params[P.ampBass] === 5 && document.querySelector('#flow [data-node="ampBass"] .told').textContent === "Bass stack" && $("inspect").querySelectorAll(".knob").length === 2`), "a bass amplifier can be plugged in, with its drive and blend"); await picture("amps"); await run(`S.params[P.ampBass] = 0; picked = null; draw(); changed()`);
   check(await run(`$("sceneSays").textContent.includes("Automatic: House") && $("sceneSays").textContent.includes("at rest")`), "it names the scene automatic picked, and says that it is at rest");

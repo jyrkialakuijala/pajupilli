@@ -149,7 +149,7 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
   <p>Tap or drag over the steps to draw with the chosen stroke; tap a step again to clear it. A name plays its sound; on a wide screen the round lamp beside it mutes the row. Turn a knob by dragging up or down, or with the arrow keys; a double click puts it back. Space starts and stops.</p>
   <p>Feel changes how the pattern is played, never which notes. Laid back puts the snare and the chords behind the beat while kick and bass stay together; turned the other way the beat pushes ahead. Energy deepens the accents, tightens the timing and shortens the notes; low, all strokes come out softer and more alike. Human makes the timing and strength vary from stroke to stroke, with a slow drift that everyone shares.</p>
   <p>Punch squeezes the drums so that they hit and swell; Glue makes the bass and the synth give way to the drums and holds the whole mix together. Scene picks whose way of mixing they follow, whatever the pattern: automatic goes by the pattern and the tempo; choosing one turns both knobs up if they are at rest. The Audio engineering page shows the whole stack of compressors behind them, and valve amplifiers for the drums, the bass, the synth and the soloist, as a flow chart, and lets you change it. Its Breathing, Carve, Crush, Density and Bloom work on the whole stack at once, over any scene. Variation plays around your pattern: it adds percussion, ghost strokes, bass notes and harmonies, and lets some of yours rest. Your steps are lit red, the added ones yellow, and a resting one is an empty red outline. It thinks in phrases of eight bars: the first has a clear one, few notes and a little more energy, the next ones grow fuller, and the eighth is the usual place for a break. Now and then it goes back to a simpler version from 4, 8 or 16 bars ago, and in the number of bars you choose it comes back towards your pattern, as far as Return says: at 50 % half of its ideas stay and go on into the next round. It can also move your bass and synth notes, in pitch or in time. It can also fill in a part you left empty. The square yellow lamp on a drum row, and Vary on the bass and the synth, say whether it may play with that track; with the lamp off, your own steps there play just as you drew them. Tap a yellow step to make it yours, or press Keep to take the whole bar.</p>
-  <p>The Soloist looks 32 bars ahead and works out the next 8 note by note, and thinks it all over again at every step, as you change the beat. It gets bored with itself and looks for something new, goes back to what it had 2 to 32 bars ago, as it was or backwards, upside down or moved, plays A A B A, rests, or lets a riser lead somewhere else. What comes back is played another way: later, softer, brighter, dirtier, bent more, with another climax and ending; Reinterpret says how differently. The guitar adds power chords and double stops, which grate as the tension builds and come to rest as it lets go, and shakes and pulls its strings, another way in every phrase; the rock organ plays through four Leslies, which speed up for the climax, holds chords with its left hand on a darker manual, and now and then goes wild: forearms and palms along the keys, sometimes under one high held note. Linger, Chords and Wild say how much of each. Restless says how soon it is bored. The lengths of its notes and the intervals between them follow Zipf's law: the k-th most common comes 1 / k<sup>s</sup> as often. Usual note is the length that comes first; Lengths and Intervals set s, from 0, all alike, to 3, nearly always the first.</p>
+  <p>The Soloist looks 32 bars ahead and works out the next 8 note by note, and thinks it all over again at every step, as you change the beat. It gets bored with itself and looks for something new, goes back to what it had 4 to 32 bars ago, as it was or backwards, upside down or moved, plays A A B A, rests, or lets a riser lead somewhere else. What comes back is played another way: later, softer, brighter, dirtier, bent more, with another climax and ending; Reinterpret says how differently. The guitar adds power chords and double stops, which grate as the tension builds and come to rest as it lets go, and shakes and pulls its strings, another way in every phrase; the rock organ plays through four Leslies, which speed up for the climax, holds chords with its left hand on a darker manual, and now and then goes wild: forearms and palms along the keys, sometimes under one high held note. Linger, Chords and Wild say how much of each. Restless says how soon it is bored. The lengths of its notes and the intervals between them follow Zipf's law: the k-th most common comes 1 / k<sup>s</sup> as often. Usual note is the length that comes first; Lengths and Intervals set s, from 0, all alike, to 3, nearly always the first.</p>
   <p>A roll repeats a drum inside its step. On the bass it slides into the next note, and on the synth it holds the note for four steps.</p>
 </section>
       </div>
@@ -174,6 +174,7 @@ const ROWS = 28, STEPS = 16, SLOTS = 4;
 const DRUMS = ["Kick", "Snare", "Clap", "Rim", "Closed hat", "Open hat", "Low tom", "High tom", "Conga", "Cowbell", "Maracas", "Cymbal"];
 const KITS = ["PJ808", "PJ909", "Electronic"], BASSES = ["Acid", "Synth bass 1", "Synth bass 2", "Fingered bass", "Picked bass", "Slap bass"];
 const SYNTHS = ["Saw lead", "Square lead", "Polysynth", "Synth brass", "Synth strings", "Warm pad", "Crystal", "Calliope", "Fusion lead"];
+const UNDER = ["As the scene has it", "Never", "A little", "Deep"], UNDER_DB = [0, 0, 2, 3, 0, 0, 5];  // (the soloist under the kick; scenes.h: kSoloUnder)
 const AMPS = ["None", "Clean combo", "British 30 W", "Crunch stack", "High gain", "Bass stack", "Flip-top bass"];  // (amps.h: AmpKind)
 const SOLOS = ["None", "Fusion lead", "Square lead", "Chiff", "Calliope", "Voice lead", "Charang", "Distortion guitar", "Rock organ"];
 const KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -181,10 +182,10 @@ const SCALES = ["Minor", "Major", "Dorian", "Phrygian", "Minor pentatonic", "Maj
 const CYCLES = [4, 8, 16, 32];
 const SCENES = ["Automatic", "Hip-hop", "House", "Trance", "Drum and bass", "Dub", "French touch"];  // (scenes.h)
 const SEMI = [[0,2,3,5,7,8,10,12],[0,2,4,5,7,9,11,12],[0,2,3,5,7,9,10,12],[0,1,3,5,7,8,10,12],[0,3,5,7,10,12,15,17],[0,2,4,7,9,12,14,16],[0,3,5,6,7,10,12,15]];
-const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36, usual: 37, lengthLaw: 38, intervalLaw: 39, reading: 40, linger: 41, accords: 42, wild: 43, amp: 44, ampDrive: 48, ampBlend: 52, ampDrums: 44, ampBass: 45, ampSynth: 46, ampSolo: 47 };
+const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36, usual: 37, lengthLaw: 38, intervalLaw: 39, reading: 40, linger: 41, accords: 42, wild: 43, amp: 44, ampDrive: 48, ampBlend: 52, ampDrums: 44, ampBass: 45, ampSynth: 46, ampSolo: 47, soloRoom: 56, soloUnder: 57 };
 // How far each number of a stack of the beat's own may go (scenes.h: StackAt).
 const LIMITS = [...Array(15).fill([0, 15]), [0, 1], [0, 1], [0, 1], ...Array(8).fill([0, 48]), [.03, 1], [-6, 9], [0, 4], [.5, 3], [1, 4], ...Array(14).fill([0, 2])];
-const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5, 1 / 3, 1.25 / 3, 1.25 / 3, .5, .5, .5, .35, 0, 0, 0, 0, .5, .5, .5, .5, .4, 1, 1, 1];
+const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5, 1 / 3, 1.25 / 3, .6, .5, .5, .5, .35, 0, 0, 0, 0, .5, .5, .5, .5, .4, 1, 1, 1, .35, 0];
 
 // The styles. Drums: s soft, x plain, X accent, r roll. Bass and synth: 1-8 a degree of the scale, a-h the same accented, A-H a slide
 // (bass) or a long note (synth). b: what changes in pattern B.
@@ -276,7 +277,7 @@ class Box {
     const e = this.e, v = e.bb_played_version(); if (v === this.told) return null;
     this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), solo: e.bb_solo_way(), ahead: Array.from({ length: 16 }, (_, j) => e.bb_solo_plan(j)), feel: [...new Float32Array(e.memory.buffer, e.bb_solo_feel(), 10)], broke: e.bb_bar_break() };
   }
-  meters() { const e = this.e, m = e.bb_meters(), c = e.bb_curves(); return { meters: new Float32Array(e.memory.buffer, m, 37).slice(), curves: new Float32Array(e.memory.buffer, c, 96).slice() }; }
+  meters() { const e = this.e, m = e.bb_meters(), c = e.bb_curves(); return { meters: new Float32Array(e.memory.buffer, m, 38).slice(), curves: new Float32Array(e.memory.buffer, c, 96).slice() }; }
   tell(m) { if ("watch" in m) this.watch = m.watch; if (m.state) this.set(m.state); if ("play" in m) this.e.bb_play(m.play ? 1 : 0); if (m.hit) this.e.bb_hit(m.hit[0], m.hit[1]); }
 }`;
 const workletCode = glue + `
@@ -302,7 +303,7 @@ function unpack(t) {
   const c = String(o.cells).replace(/z(\d{1,4})z/g, (_, n) => "0".repeat(Math.min(+n, f.cells.length)));
   if (c.length !== f.cells.length || /[^0-4]/.test(c)) throw new Error("cells");
   f.cells = Uint8Array.from(c, Number); f.name = String(o.name || "").slice(0, 40);
-  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : i === 27 ? SCENES.length - 1 : i === 28 ? 3 : i === 34 ? SOLOS.length - 1 : i > 43 && i < 48 ? AMPS.length - 1 : 1) : 200, i === 26 ? 1 : i === 23 ? 8 : d));  // (a beat kept from before there was a way to go only partly home: all of it)
+  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : i === 27 ? SCENES.length - 1 : i === 28 ? 3 : i === 34 ? SOLOS.length - 1 : i > 43 && i < 48 ? AMPS.length - 1 : i === 57 ? UNDER.length - 1 : 1) : 200, i === 26 ? 1 : i === 23 ? 8 : d));  // (a beat kept from before there was a way to go only partly home: all of it)
   f.params[16] = Math.round(f.params[16]); f.params[17] = Math.round(f.params[17]); f.params[18] = Math.round(f.params[18]); f.params[28] = Math.round(f.params[28]); f.params[34] = Math.round(f.params[34]); if (!CYCLES.includes(f.params[23])) f.params[23] = 8;
   f.mix = f.mix.map((d, i) => num(o.mix?.[i], 0, 1.5, d)); f.mute = f.mute.map((d, i) => !!o.mute?.[i]); f.hold = f.hold.map((d, i) => !!o.hold?.[i]);  // (hold: the variation keeps off this track)
   f.kit = Math.round(num(o.kit, 0, 2, 0)); f.bass = Math.round(num(o.bass, 0, 5, 0)); f.synth = Math.round(num(o.synth, 0, 8, 0)); f.slot = Math.round(num(o.slot, 0, 3, 0)); f.chain = !!o.chain;
@@ -477,7 +478,7 @@ function drawCell(row, s) {
 // The bar now playing, as the engine varied it: { cells, slot }; a stroke, + 8 added, + 16 one of the pattern's own resting.
 let played = null;
 const DUALS = ["", "backwards", "upside down", "moved"];  // (soloist.h: SoloPlan)
-const soloWay = w => { const kind = w & 15, ago = 2 * (w >> 4 & 255), dual = DUALS[w >> 12 & 3]; return w < 0 ? "listening" : ["new idea", `as ${ago} bars ago${dual && ", " + dual}`, "A again", dual ? `B, A ${dual}` : "a new B", "a pause", "riser", "clusters and glissandos", "a high note over clusters"][kind]; };
+const soloWay = w => { const kind = w & 15, ago = 4 * (w >> 4 & 255), dual = DUALS[w >> 12 & 3]; return w < 0 ? "listening" : ["new idea", `as ${ago} bars ago${dual && ", " + dual}`, "A again", dual ? `B, A ${dual}` : "a new B", "a pause, then a new idea", "riser", "clusters and glissandos", "a high note over clusters"][kind]; };
 const FEELS = [["ahead", "laid back"], ["soft", "loud"], ["dark", "bright"], ["picked", "slurred"], ["clean", "dirty"], ["straight", "bent"], ["even", "climbing"], ["let go", "held at the end"], ["calm", "tense"], ["still", "with much vibrato"]];  // (soloist.h: Feel)
 const soloFeel = f => f.map((x, k) => [Math.abs(x), FEELS[k][x > 0 ? 1 : 0]]).filter(x => x[0] > .3).sort((a, b) => b[0] - a[0]).slice(0, 3).map(x => x[1]).join(", ");
 const over = i => played && played.slot === S.slot ? played.cells[i] : 0;
@@ -592,7 +593,8 @@ const NODES = {
   roomRoom: { at: [600, 408], name: "Room breathes", c: "#c3a9ea", m: [8], knobs: ["swell"], says: "The drums hold the room down, and it swells up between them." },
   mix: { at: [1070, 190], h: 170, name: "Whole mix", c: "#eef1ea", m: [9, 10, 11, 12, 13], bands: true, a: A.mix, knobs: ["squeeze"], each: A.band, says: "Five bands, 2 : 1, partly tied together so that the mix moves as one." },
   drive: { at: [1280, 243], w: 130, name: "Drive, limiter", c: "#eef1ea", m: [], says: "The last stage: holds the loudness and adds warmth. It is always on." },
-  solo: { at: [320, 482], name: "Soloist", c: "#f3a6d0", m: [], says: "In front of all: nothing pushes it down. The rock organ has a compressor of its own, 6 : 1, which holds many keys at once near the loudness of one." },
+  solo: { at: [320, 482], name: "Soloist", c: "#f3a6d0", m: [37], says: "The last in the stack: over all the others, past the mix's compressor. Only where a scene pumps does the kick shadow it a little. The rock organ has a compressor of its own, 6 : 1, which holds many keys at once near the loudness of one." },
+  soloRoom: { at: [600, 482], name: "Solo reverb", c: "#f3a6d0", m: [], says: "The soloist's own room, before it comes into the mix: all of a single line goes there, less of chords. The rock organ has its own around the Leslies." },
   ampBass: { at: [20, 236], w: 140, amp: 1, name: "Bass amp", c: "var(--bass)", m: [], says: "A valve amplifier and its speaker. The bass stack and the flip-top are made for it; the others growl." },
   ampSynth: { at: [20, 322], w: 140, amp: 2, name: "Synth amp", c: "var(--synth)", m: [], says: "A valve amplifier and its speaker: chords get warm, then grainy; single notes sing." },
   ampSolo: { at: [20, 482], w: 140, amp: 3, name: "Solo amp", c: "#f3a6d0", m: [], says: "A valve amplifier and its speaker. The guitar is plugged into it instead of its own high-gain head." },
@@ -612,7 +614,7 @@ const pushOf = (from, node) => LAYER[node] && PUSH.find(p => p.from === from && 
 const there = (p, v = stackNow()) => p.i.some(i => v[i] > .001);
 const setPush = (p, on) => { remember(); const v = own(); p.i.forEach((i, k) => v[i] = on ? p.fresh[k] : 0); picked = on ? p : null; draw(); changed(); say(on ? `${SOURCES[p.from]} now pushes the ${LAYER[p.to]} down.` : `${SOURCES[p.from]} no longer pushes the ${LAYER[p.to]} down.`); };
 
-let picked = null, onMix = false, chart = {}, level = new Float32Array(37), curves = new Float32Array(96), heard = new Float32Array(37);
+let picked = null, onMix = false, chart = {}, level = new Float32Array(38), curves = new Float32Array(96), heard = new Float32Array(38);
 const svg = (tag, set, ...in_) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(set)) e.setAttribute(k, v); e.append(...in_); return e; };
 function pushPath(p) {
   const a = NODES[p.from], b = NODES[p.to], [ax, ay] = a.at, [bx, by] = b.at;
@@ -624,6 +626,7 @@ function pushPath(p) {
   const x = { bassRoom: 870, synthRoom: 892, roomRoom: 914 }[p.to], y = by + 18;
   return `M${x} ${ay + a.h} V${y - 12} Q${x} ${y} ${x - 12} ${y} H${bx + b.w + 9}`;
 }
+const soloDips = () => [S.params[P.glue] * (UNDER_DB[sceneNow()] + 12 * S.params[P.breathing] ** 1.5), 0, 3, 8][Math.round(S.params[P.soloUnder])];  // dB
 function drawChart() {
   if (!onMix) return;
   const host = $("flow"), v = stackNow(), focus = document.activeElement?.closest?.("#flow [data-key]")?.dataset.key, asleep = !S.params[P.punch] && !S.params[P.glue];
@@ -635,7 +638,7 @@ function drawChart() {
   for (const n of ["bus", "crushed"]) wire(550, 120, left(n), mid(n)), wire(right(n), mid(n), left("clip"), mid("clip"));
   g.append(svg("circle", { class: "sum", cx: 550, cy: 120, r: 5 }));
   for (const [a, b] of [["bass", "bassRoom"], ["synth", "synthRoom"], ["room", "roomRoom"], ["ampBass", "bass"], ["ampSynth", "synth"], ["ampSolo", "solo"], ["clip", "ampDrums"]]) wire(right(a), mid(a), left(b), mid(b));
-  g.append(svg("path", { class: "wire", d: "M1155 152V190" })); g.append(svg("path", { class: "wire", d: `M${right("solo")} ${mid("solo")} H940 C1010 ${mid("solo")}, 1000 348, 1070 348` })); wire(right("bassRoom"), mid("bassRoom") + 10, left("mix"), 260); wire(right("synthRoom"), mid("synthRoom") + 10, left("mix"), 295); wire(right("roomRoom"), mid("roomRoom") + 10, left("mix"), 330);
+  g.append(svg("path", { class: "wire", d: "M1155 152V190" })); wire(right("solo"), mid("solo"), left("soloRoom"), mid("soloRoom")); g.append(svg("path", { class: "wire", d: `M${right("soloRoom")} ${mid("soloRoom")} H1331 Q1345 ${mid("soloRoom")} 1345 ${mid("soloRoom") - 14} V307` })); wire(right("bassRoom"), mid("bassRoom") + 10, left("mix"), 260); wire(right("synthRoom"), mid("synthRoom") + 10, left("mix"), 295); wire(right("roomRoom"), mid("roomRoom") + 10, left("mix"), 330);
   wire(right("mix"), mid("mix"), left("drive"), mid("drive"));
   const key = (e, id, label, on, pick) => { e.dataset.key = id; e.setAttribute("tabindex", 0); e.setAttribute("role", "button"); e.setAttribute("aria-label", label); e.setAttribute("aria-pressed", on); e.onclick = pick; e.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); pick(); } }; };
   const pick = x => { picked = x; drawChart(); drawInspector(); };
@@ -645,6 +648,10 @@ function drawChart() {
     key(e, `${p.from}-${p.to}`, name, picked === p, () => pick(p));
     e.addEventListener("keydown", ev => { if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); setPush(p, false); } });
     chart.push.push({ p, line }); g.append(e);
+  }
+  if (soloDips()) {  // (the kick's shadow over the soloist)
+    const x = 320, y0 = 44, y1 = NODES.solo.at[1] + 16, e = svg("g", { class: "pushes" }, svg("title", {}, "Kick pushes the soloist down"), svg("path", { class: "push", d: `M${x} ${y0} C${x - 134} ${y0}, ${x - 134} ${y1}, ${x - 9} ${y1}`, "marker-end": "url(#tip-kick)", style: `stroke:${NODES.kick.c};stroke-width:${1.5 + soloDips() / 5}` }));
+    e.onclick = () => pick("solo"); g.append(e);
   }
   for (const [id, n] of Object.entries(NODES)) {
     const [x, y] = n.at, into = PUSH.filter(p => p.to === id), off = isOff(id, v), e = svg("g", { class: "node" + (off ? " off" : "") + (picked === id ? " picked" : ""), "data-node": id, style: `--c:${n.c}` }), bars = [];
@@ -668,7 +675,7 @@ function drawChart() {
   if (focus) host.querySelector(`[data-key="${focus}"]`)?.focus({ preventScroll: true });
   $("sceneSays").textContent = (S.stack ? "My own stack. Choose a scene to leave it; Undo brings it back." : `${S.params[P.scene] ? "" : "Automatic: "}${SCENES[sceneNow()]}. ${SCENE_SAYS[sceneNow()]}`) + (asleep ? " It is at rest: turn up Punch and Glue to hear it." : "");
 }
-const isOff = (id, v) => { const n = NODES[id], into = PUSH.filter(p => p.to === id && id.endsWith("Room")); return n.amp !== undefined ? !S.params[P.amp + n.amp] : n.a ? v[n.a] < .005 : n.off ? v[n.off] < .02 : into.length ? !into.some(p => there(p, v)) : false; };
+const isOff = (id, v) => { const n = NODES[id], into = PUSH.filter(p => p.to === id && id.endsWith("Room")); return id === "soloRoom" ? S.params[P.soloRoom] < .005 : n.amp !== undefined ? !S.params[P.amp + n.amp] : n.a ? v[n.a] < .005 : n.off ? v[n.off] < .02 : into.length ? !into.some(p => there(p, v)) : false; };
 // A new arrow, pulled out of a source's dot and let go over a box.
 function pull(ev, g, from, x, y) {
   if (ev.button) return; ev.preventDefault(); ev.stopPropagation();
@@ -710,6 +717,8 @@ function drawInspector() {
     const at = node.amp, plain = (label, i, show) => { const k = knob(label, { lo: 0, hi: 1, reset: () => DEFAULTS[i + at], get: () => S.params[i + at], set: x => { S.params[i + at] = x; drawChart(); }, show }); redraw.pop()(); k.classList.add("wide"); return k; };
     const c = choice("Amplifier", AMPS, () => S.params[P.amp + at], x => { S.params[P.amp + at] = x; drawChart(); }); redraw.pop()(); row.append(c, plain("Drive", P.ampDrive, x => x < .3 ? "clean" : x < .6 ? "warm" : x < .8 ? "dirty" : "torn"), plain("Blend", P.ampBlend, percentOf));
   }
+  if (picked === "solo") { const c = choice("Under the kick", UNDER, () => S.params[P.soloUnder], x => { S.params[P.soloUnder] = x; drawChart(); }); redraw.pop()(); row.append(c); }
+  if (picked === "soloRoom") { const k = param("Reverb", "soloRoom"); redraw.pop()(); k.classList.add("wide"); row.append(k); }
   if (picked === "drive") { const k = param("Drive", "drive"); redraw.pop()(); k.classList.add("wide"); row.append(k); }
   if (SOURCES[picked]) { const g = el("div", "from"); g.append(el("span", "", "Pushes down")); for (const p of PUSH) if (p.from === picked) g.append(button(LAYER[p.to][0].toUpperCase() + LAYER[p.to].slice(1), there(p, v), () => { const on = !there(p), stay = picked; setPush(p, on); picked = stay; drawChart(); drawInspector(); })); row.append(g); }
 }
@@ -717,7 +726,7 @@ const sceneSelects = [];
 function drawOwn() { drawChart(); for (const s of sceneSelects) s.value = S.stack ? SCENES.length : Math.round(S.params[P.scene]); for (const f of wakes) f(); }  // (while a knob is turned: all but the inspector)
 const wakes = [];
 function showMeters() {  // (once a frame)
-  for (let i = 0; i < 37; ++i) heard[i] = Math.max(playing ? level[i] : 0, .92 * heard[i]);
+  for (let i = 0; i < 38; ++i) heard[i] = Math.max(playing ? level[i] : 0, .92 * heard[i]);
   for (const { n, bars, told, line } of chart.nodes || []) {
     if (line) { const [x, y, w, h] = line.place; let d = `M${x} ${y}`, was = 0; for (let k = 0; k < 48; ++k) { const c = playing ? curves[n.curve + k] : 0; was = c || was * .9; d += `L${(x + w * k / 47).toFixed(1)} ${(y + h * Math.min(1, was / 9)).toFixed(1)}`; } line.setAttribute("d", d + `L${x + w} ${y}Z`); }
     const now = n.m.map(i => Math.max(heard[i], n.also ? heard[i + n.also] : 0)), most = Math.max(...now);

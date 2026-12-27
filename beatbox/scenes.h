@@ -28,6 +28,10 @@ constexpr Scene kSceneOf[kScenes] = {
     {{3, 2, 2, 2, 2}, {2, 2, 2, 2, 2}, 0.2f, 0.06f, 0.12f, 7.7f, 0.22f, 1.5f, 1.8f, 1.2f},             // the whole record gasps under the kick (owner, 2026-12-27: 7, then 0.5 dB more)
 };
 
+// The soloist is the last in the stack: over all the others, after the mix's compressor, held down by nothing. But where everything pumps, it
+// too dips so many dB at each kick, less than the rest.
+constexpr float kSoloUnder[kScenes] = {0, 0, 2, 3, 0, 0, 5};
+
 // The scene a pattern asks for by itself; `beat` s long, `floor`: a kick on each beat. 155 a minute and over is fast.
 inline int sceneFor(double beat, bool floor) { return beat < 60 / 155.0 ? kDrumAndBass : floor ? kHouse : kHipHop; }
 
