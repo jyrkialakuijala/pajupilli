@@ -2212,6 +2212,8 @@ def leads():
     slack = {'lead-charang': 9, 'synth-strings-1': 10, 'synth-strings-2': 8,
              'lead-voice': 6, 'synth-voice': 6, 'pad-new-age': 8, 'pad-warm': 7, 'pad-choir': 8,
              'pad-halo': 5, 'pad-polysynth': 6,
+             # (its C#3's second harmonic stands 16 dB over the first: the tracker reads that octave, +4 c; the partials are at +0.7 c)
+             'pad-bowed': 4,
              # (its pair 10 c apart: C2 read +7 c before; under it, the keys added 2026-12-03, +9 at D1)
              'pad-sweep': 10,
              # (the filter's wander moves the tracker's reading by a cent: with PJ_FILTERWANDER=0 F#4 reads +3 c,
@@ -6345,7 +6347,8 @@ def metal_perc():
         return 10 * math.log10(np.mean(y[int(t0 * fs):int(t1 * fs)] ** 2) + 1e-30)
     fs, x = render('triangle', 'on 81 100 wait 3 off 81')
     t60 = 60 * 1.0 / max(1e-3, band(fs, x, 2000, 6000, 0.2, 0.4) - band(fs, x, 2000, 6000, 1.2, 1.4))
-    check('triangle: the open stroke rings (2 - 6 kHz)', 1.5 < t60 < 6, f'T60 {t60:.1f} s')
+    # (the uncut decay since 2026-12-16, PJ_TRI_UNCUT: set 7.2 s at 2 kHz to 5.65 s at 6 kHz; 2.5 s with the knob at 0)
+    check('triangle: the open stroke rings (2 - 6 kHz)', 5 < t60 < 7.5, f'T60 {t60:.1f} s')
     fs, m = render('triangle', 'on 80 100 wait 1.5 off 80')
     t60m = 60 * 0.4 / max(1e-3, band(fs, m, 2000, 6000, 0.05, 0.15) - band(fs, m, 2000, 6000, 0.45, 0.55))
     check('triangle: the muted stroke (80) dies fast', t60m < 0.8, f'T60 {t60m:.2f} s')

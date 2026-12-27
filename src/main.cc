@@ -148,7 +148,9 @@ Result playNote(int midi, double secs, double dyn, std::vector<float>* keep) {
     if (gpow(f0) > 4.0 * gpow(0.5 * f0)) {
       double cHi = 0;
       const double fHi = estimatePitch(x.data() + a, len, kFs, f0 / 1.35, f0 * 1.35, &cHi);
-      if (fHi > 0) r.f = fHi, r.clarity = cHi;
+      // (Only a reading as clear: noise leaves both lags alike. A synth's real part an octave down, lead-fifths' pair or a
+      // sub-oscillator, makes the long period the true one, 1.00 against 0.24 .. 0.70: read at f0 it came out up to 466 c off.)
+      if (fHi > 0 && cHi > r.clarity - 0.1) r.f = fHi, r.clarity = cHi;
     }
   }
   r.rms = rms(x.data() + a, len);
