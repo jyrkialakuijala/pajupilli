@@ -15,7 +15,9 @@
 #include "../src/ebass.h"
 #include "../src/lead.h"
 #include "../src/rng.h"
+#include "compressors.h"
 #include "registry.h"
+#include "soloist.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -32,8 +34,15 @@ constexpr int kRows = 28, kSteps = 16, kSlots = 4, kDrums = 12, kNotes = 8, kVoi
 constexpr double kAhead = 0.040;  // s: everything sounds this late, so that a player who needs time, or comes early, has it
 
 enum Param { kTempo, kSwing, kHuman, kDrive, kSpace, kEcho, kPump, kDecay, kTone, kTune, kBassCut, kBassRes, kBassGate, kSynthCut, kSynthRes,
-             kSynthGate, kRoot, kScale, kChords, kMaster, kLaid, kEnergy, kVary, kCycle, kParams };  // (kLaid -1 pushing .. 0 .. 1 laid back; kEnergy 0.5: as drawn; kVary: how far the variations go, 0 none; kCycle: the bars after which they are back)
-float gParam[kParams] = {120, 0, 0.2f, 0.2f, 0.25f, 0.2f, 0.3f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.6f, 0.5f, 0.5f, 0.6f, 9, 0, 0, 0.8f, 0, 0.5f, 0, 8};
+             kSynthGate, kRoot, kScale, kChords, kMaster, kLaid, kEnergy, kVary, kCycle, kPunch, kGlue, kHome, kScene, kBands, kOver, kSolo = kOver + beatbox::kOvers, kSoloLevel, kRestless, kParams };  // (kLaid -1 pushing .. 0 .. 1 laid back; kEnergy 0.5: as drawn; kVary: how far the variations go, 0 none; kCycle: the bars after which they are back)
+float gParam[kParams] = {120, 0, 0.2f, 0.2f, 0.25f, 0.2f, 0.3f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.6f, 0.5f, 0.5f, 0.6f, 9, 0, 0, 0.8f, 0, 0.5f, 0, 16, 0, 0, 0.5f};  // (kBands: 0 five bands, 1 .. 3: 32, 128, 256; from kOver on: scenes.h's shape)
+float gStack[beatbox::kStack];  // a stack of the beat's own (scenes.h)
+bool gOwn = false;
+const float* stackOfScene(int k) {
+  static float all[beatbox::kScenes][beatbox::kStack];
+  static const bool made = [] { for (int s = 0; s < beatbox::kScenes; ++s) beatbox::stackOf(beatbox::kSceneOf[s], all[s]); return true; }();
+  return all[made ? k : 0];
+}
 
 // (natural minor, major, dorian, phrygian, the two pentatonics, blues: the semitones of 8 degrees)
 constexpr int kScales[7][8] = {{0, 2, 3, 5, 7, 8, 10, 12}, {0, 2, 4, 5, 7, 9, 11, 12}, {0, 2, 3, 5, 7, 9, 10, 12}, {0, 1, 3, 5, 7, 8, 10, 12},
@@ -76,9 +85,12 @@ struct Pink {
 // The variations. A cycle has a few ideas, drawn at its beginning and put in an order; a bar plays the first so many of them.
 // The number follows the bar's place in its phrase of eight, and rises and falls through the cycle: the ideas come in one by
 // one and leave one by one. An idea is applied afresh to the pattern in each bar, so it follows every edit.
+// At the cycle's end the beat comes towards home, kHome of the way (1: the pattern itself): the rest of the ideas stay and begin the
+// next cycle, with new ones after them. Each cycle keeps the same share, a leaky integrator: the beat wanders, never farther and farther.
 struct Variations {
   enum Kind { kGhosts, kOpenHats, kFigure, kSixteenths, kKickPush, kKickRest, kHatRest, kClapLayer, kBassOctave, kBassApproach, kBassRest,
-              kHarmony, kAnswer, kSynthRest, kGroundwork, kBassLine, kKinds };
+              kHarmony, kAnswer, kSynthRest, kGroundwork, kBassLine,
+              kBassTurn, kBassPush, kSynthTurn, kSynthShift, kKinds };
   struct Idea { int kind; float u[3]; } idea[kKinds];
   Rng rng;
   uint8_t seen[kRows * kSteps] = {};  // (the pattern as it was when the bar was made)
@@ -111,6 +123,31 @@ struct Variations {
     for (int k = 0; k < kNotes; ++k)
       for (int e : {d + k, d - k}) if (e >= 0 && e < kNotes && e != avoid && agrees(e, with)) return e;
     return std::clamp(d, 0, kNotes - 1);
+  }
+  int kept = 0, most = 0;  // (the ideas kept from the last cycle, the first in the order; the most a bar of this one has had)
+  void towardsHome(double home) {
+    Idea was[kKinds];
+    std::copy_n(idea, int(kKinds), was);
+    int n = std::min(most, int(kKinds));
+    const int keep = std::min(n, int(std::lround((1 - home) * n)));
+    for (int left = n; left > keep; --left) {  // (any of them may go, the old and the new; the others keep their order)
+      const int out = std::min(left - 1, int(rng.unit() * left));
+      std::copy(was + out + 1, was + left, was + out);
+    }
+    draw();
+    for (int k = keep - 1; k >= 0; --k) {
+      int at = 0;
+      while (idea[at].kind != was[k].kind) ++at;
+      std::copy_backward(idea, idea + at, idea + at + 1);
+      idea[0] = was[k];
+    }
+    kept = keep, most = 0;
+  }
+  static int noteAt(int from, int s) { for (int d = 0; d < kNotes; ++d) if (on(from + d, s)) return d; return -1; }
+  static void move(int from, int d, int s, int e, int t) {  // the note d at step s, to e at t: it rests, and the other sounds as hard as it
+    if (e < 0 || e >= kNotes || !live(from) || gPlayed[(from + e) * kSteps + t] || (t != s && anyOn(from, t))) return;
+    const int v = gPlayed[(from + d) * kSteps + s] & 7;
+    rest(from + d, s), add(from + e, t, v);
   }
   void draw() {
     for (int k = 0; k < kKinds; ++k) { idea[k].kind = k; for (float& u : idea[k].u) u = float(rng.unit()); }
@@ -222,6 +259,25 @@ struct Variations {
         for (int s = 0; s < kSteps; ++s) if (on(0, s)) add(bass, s, s ? 2 : 3);
         add(bass + near(3 + pick3, 0, 0), i.u[0] < 0.5f ? 14 : 11, 2);
         break;
+      case kBassTurn: {  // the line turns: one or two notes of the bar's second half go to another step of the scale; the root on one stays
+        for (int s = 8 + int(i.u[1] * 4), n = i.u[2] < 0.5f ? 1 : 2; s < kSteps && n; ++s)
+          if (const int d = noteAt(bass, s); d >= 0) move(bass, d, s, near(d + (i.u[0] < 0.5f ? 2 : -2), bassAt(0), d), s), --n;
+        break;
+      }
+      case kBassPush:  // a bass note on a beat comes a sixteenth early
+        for (int k = 0; k < 3; ++k)
+          if (const int s = 4 + 4 * ((pick3 + k) % 3), d = noteAt(bass, s); d >= 0 && !anyOn(bass, s - 1)) { move(bass, d, s, d, s - 1); break; }
+        break;
+      case kSynthTurn:  // the phrase ends elsewhere: its last note, or its last two, on other notes that agree with the bass
+        for (int s = kSteps - 1, n = i.u[1] < 0.5f ? 1 : 2; s > 0 && n; --s)
+          if (const int d = noteAt(syn, s); d >= 0) move(syn, d, s, near(d + (i.u[0] < 0.5f ? 1 : -1) * (i.u[2] < 0.6f ? 1 : 2), bassAt(s), d), s), --n;
+        break;
+      case kSynthShift:  // one note of the synth a sixteenth or an eighth late, or early
+        for (int k = 0; k < kSteps - 1; ++k) {
+          const int s = 1 + (int(i.u[0] * 15) + k) % 15, t = s + (i.u[1] < 0.4f ? -1 : i.u[1] < 0.75f ? 1 : 2), d = noteAt(syn, s);
+          if (d >= 0 && t < kSteps && !anyOn(syn, t)) { move(syn, d, s, near(d, bassAt(t), -1), t); break; }
+        }
+        break;
     }
   }
   // The break before a new phrase. The kick on one always stays; the pattern's own strokes rest to make room, and are back
@@ -270,13 +326,18 @@ struct Variations {
     std::copy_n(gCell + slot * kRows * kSteps, kRows * kSteps, seen);
     std::copy_n(seen, kRows * kSteps, gPlayed);
     if (number == 0) { for (Version& v : past) v.number = -1; back = 0; }
-    if (at == 0 || !drawn) draw();
+    const double home = std::clamp(double(gParam[kHome]), 0.0, 1.0);
+    if (number == 0) kept = most = 0;
+    if (at == 0 && number && drawn) towardsHome(home); else if (at == 0 || !drawn) draw();
     const double amount = std::clamp(double(gParam[kVary]), 0.0, 1.0);
     // (the cycle's own rise and fall over the phrase's: the pattern itself at its beginning, near it again before its end)
-    const double far = amount * std::min(1.0, 1.25 * kForm[place] * std::sin(M_PI * at / cycle));
+    const double from = kept ? 1 - home : 0;  // (where the cycle's rise begins)
+    const double far = amount * std::min(1.0, 1.25 * kForm[place] * (from + (1 - from) * std::sin(M_PI * at / cycle)));
     Version v;
     std::copy_n(idea, int(kKinds), v.idea);
     v.number = number, v.n = amount < 0.01 ? 0 : std::max(int(std::lround(far * 10)), place && at ? 1 : 0);
+    if (kept && amount >= 0.01) v.n = std::max(v.n, place ? kept : (3 * kept + 3) / 4);  // (a phrase's first bar still the simplest)
+    most = std::max(most, v.n);
     // Now and then a half phrase goes back to what was played 4, 8 or 16 bars ago, in the bars where that was simpler.
     const double turn = rng.unit(), which = rng.unit(), chance = rng.unit(), kind = rng.unit(), u = rng.unit();  // (the same count in every bar)
     if ((number & 3) == 0) { constexpr int lags[4] = {4, 8, 8, 16}; const int l = lags[int(which * 4)]; back = turn < 0.45 && number >= 4 ? (l <= number ? l : 4) : 0; }
@@ -368,12 +429,17 @@ struct Voiced {  // an instrument and its player, asleep once it has been silent
 
 const char* const kKits[] = {"analog-kit", "PJ909", "electronic-kit"};
 const char* const kBasses[] = {"acid-bass", "synth-bass-1", "synth-bass-2", "electric-bass", "pick-bass", "slap-bass-1"};
+const char* const kSolos[] = {"lead-fusion", "lead-square", "lead-chiff", "lead-calliope", "lead-voice", "lead-charang"};
+constexpr float kSoloGain[] = {6.8f, 3.0f, 4.3f, 3.0f, 4.7f, 5.1f};  // (each to about the same loudness: solo.mjs)
 const char* const kSynths[] = {"lead-saw", "lead-square", "pad-polysynth", "synth-brass-1", "synth-strings-1", "pad-warm", "fx-crystal", "lead-calliope", "lead-fusion"};
 
 constexpr float kSynthGain[] = {2.0f, 1.7f, 1.8f, 1.7f, 1.8f, 3.6f, 0.65f, 1.9f, 3.2f};  // (each to about the same loudness)
 
 struct Engine {
-  Voiced drum[kDrums], bass, synth[kVoices];
+  Voiced drum[kDrums], bass, synth[kVoices], solo;
+  beatbox::Soloist<Rng> soloist;  // (soloist.h)
+  int soloKind = 0, soloKey = -1, soloBar = 0;
+  float soloNow = 0;
   int key[kVoices] = {-1, -1, -1, -1}, bassKey = -1, bassKind = 0, synthKind = 0;
   long long age[kVoices] = {}, now = 0, nextStep = 0;
   int step = 0, slot = 0, chain = 1, lamp = -1, lampSlot = 0;
@@ -381,6 +447,10 @@ struct Engine {
   Rng noise, dice, sway;
   Pink timing, touch, drift;
   Variations variations;
+  beatbox::Chain chainOf;  // (the compressors)
+  beatbox::ManyBands many;  // (the layers giving way in more than five bands; 0: not in use)
+  float out = 1;            // (silent for a moment while the number of bands, and with it the delay, changes)
+  int wait = 0;
   int bar = 0;
   std::vector<Event> q;
   Room room;
@@ -390,7 +460,7 @@ struct Engine {
 
   explicit Engine(uint64_t seed) {
     Rng root(seed);  // (one seed from outside; the four streams' seeds are drawn from it)
-    noise.reseed(root.next()), dice.reseed(root.next()), sway.reseed(root.next()), variations.rng.reseed(root.next());
+    noise.reseed(root.next()), dice.reseed(root.next()), sway.reseed(root.next()), variations.rng.reseed(root.next()), soloist.rng.reseed(root.next());
     for (auto& e : echo) e.assign(96000, 0.0f);
     q.reserve(512);
     kit(0), setBass(0), setSynth(0);
@@ -436,6 +506,29 @@ struct Engine {
     }
     knobs();
   }
+  void setSolo(int k) {  // (0: none)
+    soloKind = k, soloKey = -1;
+    if (k) solo = lead(kSolos[k - 1], 301), solo.gain = kSoloGain[k - 1];
+  }
+  // The key of a degree of the soloist's, 0 the root over middle C; on a strong step, or held, one of the harmony's: the synth's last
+  // chord or note in this bar, or else the bass's, with the third and the fifth on it.
+  int soloKeyOf(int degree, bool strong) const {
+    const int* sc = kScales[std::clamp(int(gParam[kScale]), 0, 6)];
+    const int octave = octaveOf(sc);
+    auto semis = [&](int d) { const int o = d >= 0 ? d / octave : -((octave - 1 - d) / octave); return 12 * o + sc[d - o * octave]; };
+    if (strong) {
+      int on = -1, n = 3;
+      for (int part = 1; part >= 0 && on < 0; --part)
+        for (int s = step; s >= 0 && on < 0; --s) for (int d = 0; d < kNotes; ++d) if (cell(kDrums + part * kNotes + d, s)) { on = d; n = part && gParam[kChords] <= 0.5f ? 1 : 3; break; }
+      if (on >= 0) {
+        bool fits[12] = {};
+        for (int j = 0; j < 3; ++j) if (n == 3 || j != 1) fits[((semis(on + 2 * j) % 12) + 12) % 12] = true;
+        for (const int by : {0, -1, 1, -2, 2, -3, 3}) if (fits[((semis(degree + by) % 12) + 12) % 12]) { degree += by; break; }
+      }
+    }
+    return 60 + int(gParam[kRoot]) - (gParam[kRoot] > 6 ? 12 : 0) + semis(degree);
+  }
+  static int octaveOf(const int* sc) { int n = 0; while (n < 8 && sc[n] < 12) ++n; return n; }
   void setSynth(int k) {
     synthKind = k;
     for (int i = 0; i < kVoices; ++i) synth[i] = lead(kSynths[k], unsigned(201 + i)), synth[i].gain = kSynthGain[k], key[i] = -1;
@@ -466,7 +559,7 @@ struct Engine {
       level = drive > 0 ? level * std::exp2(drive * (0.12f + 0.5f * kWeight[step])) : level - 0.6f * drive * (0.55f - level);
       return std::clamp(level * weak * (1 + spread * float(human * (1 + 0.8 * human)) * touch.next(noise)), 0.05f, 1.0f);
     };
-    put(t, 5, step | slot << 8, 0);
+    put(t + many.delay / kFs, 5, step | slot << 8, 0);
     for (int r = 0; r < kDrums; ++r)
       if (const int c = cell(r, step)) {
         const float v = force(kLevels[c], 0.22f, r);
@@ -484,6 +577,16 @@ struct Engine {
         put(at + (c == 4 ? len * 1.12 : len * (0.25 + 1.0 * gParam[kBassGate]) * 0.8 * held), 2, k, 0);
         break;  // (one bass note at a time: the lowest)
       }
+    if (soloKind) {
+      const int at32 = (soloBar & 1) * kSteps + step;
+      if (at32 == 0 || soloist.now.empty()) soloist.next(octaveOf(kScales[std::clamp(int(gParam[kScale]), 0, 6)]), gParam[kRestless], gParam[kEnergy]);
+      for (const beatbox::SoloNote& s : soloist.now) if (s.step == at32) {
+        const double at = t + 0.5 * lean(kDrums + 1) + early(0.012);
+        const int k = soloKeyOf(s.degree, (step & 3) == 0 || s.len >= 4);
+        put(at, 6, k | (s.slide ? 256 : 0), force(s.v, 0.10f, kDrums + 1)), put(at + len * (s.len - 0.12 + (s.slide ? 0.3 : 0)), 7, k, 0);
+      }
+      if (step == kSteps - 1) ++soloBar;
+    }
     for (int d = 0; d < kNotes; ++d)
       if (const int c = cell(kDrums + kNotes + d, step)) {
         const double at = t + lean(kDrums + 1) + early(0.008), off = at + len * (c == 4 ? 4.0 : 0.3 + 3.2 * gParam[kSynthGate] * gParam[kSynthGate]);
@@ -495,6 +598,30 @@ struct Engine {
           put(at + (0.002 + 0.006 * std::max(laid, 0.0)) * j, 3, k, v * (n > 1 ? 0.8f : 1)), put(off, 4, k, 0);
         }
       }
+  }
+  // From a kick or a backbeat now to the next one (s), by the bar as it is played: the compressors come back in that time. The step
+  // that sounds now is the one kAhead ago; in the bar's last steps the next one's beginning is taken from this bar's.
+  double untilNext() const {
+    const double len = stepLength(), at = double(now - nextStep) / kFs / len - kAhead / len + step;  // (steps into the bar)
+    const int here = int(std::floor(at + 0.35));
+    for (int k = 1; k <= 8; ++k) {
+      const int st = (here + k) & 15;
+      for (int r = 0; r < 3; ++r) if (cell(r, st) > 1) return len * (k + 0.66 * gParam[kSwing] * ((st & 1) - (here & 1)));
+    }
+    return 8 * len;
+  }
+  const float* stack() const {  // the beat's own, or its scene's, and the knobs over it
+    const float* over = gParam + kOver;
+    static float shaped[beatbox::kStack];
+    const float* as = base();
+    if (std::all_of(over, over + beatbox::kOvers, [](float x) { return x <= 0; })) return as;
+    std::copy(as, as + beatbox::kStack, shaped), beatbox::shape(shaped, over);
+    return shaped;
+  }
+  const float* base() const {
+    if (gOwn) return gStack;
+    const int to = std::clamp(int(gParam[kScene]), 0, beatbox::kScenes - 1);
+    return stackOfScene(to ? to : beatbox::sceneFor(4 * stepLength(), cell(0, 0) > 1 && cell(0, 4) > 1 && cell(0, 8) > 1 && cell(0, 12) > 1));
   }
   void advance() {
     if (step == 0) variations.bar(slot, bar++);
@@ -515,6 +642,7 @@ struct Engine {
         if (e.a == 4 || e.a == 5) hatLevel = gMix[e.a];
         d.on(kKeys[e.a], vel);
         if (e.a == 0) duck = 1;
+        if (e.a <= 2) chainOf.follow(stack(), 4 * stepLength()), chainOf.stroke(untilNext(), e.a == 0);
         break;
       }
       case 1: {
@@ -536,11 +664,22 @@ struct Engine {
         break;
       }
       case 4: for (int i = 0; i < kVoices; ++i) if (key[i] == e.a) synth[i].off(e.a), key[i] = -1; break;
+      case 6: {
+        if (!soloKind) break;
+        const int k = e.a & 255, was = soloKey;
+        if (was >= 0 && was != k && e.a & 256) solo.p->portamento(was, 0.10);
+        solo.on(k, vel), soloKey = k;
+        if (was >= 0 && was != k) solo.off(was);
+        break;
+      }
+      case 7: if (soloKind && soloKey == e.a) solo.off(e.a), soloKey = -1; break;
       case 5: lamp = e.a & 255, lampSlot = e.a >> 8; break;
     }
   }
   void stop() {
     playing = false, q.clear(), lamp = -1;
+    if (soloKind && soloKey >= 0) solo.off(soloKey);
+    soloKey = -1, soloBar = 0, soloist.restart();
     if (bassKey >= 0) bass.off(bassKey), bassKey = -1;
     for (int i = 0; i < kVoices; ++i) if (key[i] >= 0) synth[i].off(key[i]), key[i] = -1;
   }
@@ -548,9 +687,18 @@ struct Engine {
     static float x[kBlock], L[kBlock], R[kBlock], send[kBlock], ech[kBlock], low[kBlock];
     std::fill(L, L + n, 0.0f), std::fill(R, R + n, 0.0f), std::fill(send, send + n, 0.0f), std::fill(ech, ech + n, 0.0f), std::fill(low, low + n, 0.0f);
     static const float kSmooth = float(tauStep(0.008)), kDuckA = float(tauStep(0.11)), kCompA = float(tauStep(0.004)), kCompR = float(tauStep(0.16));
+    const bool glued = chainOf.gluing(gParam[kGlue]);
+    chainOf.ease(n);
+    const float* dips[4];  // (the hats and the percussion, the bass, the synth, the echo and the room)
+    const bool dipped = glued && chainOf.dips(n, dips);
+    static constexpr int kCounts[4] = {0, 32, 128, 256};
+    const int bands = glued ? kCounts[std::clamp(int(gParam[kBands]), 0, 3)] : 0;
+    if (bands != many.bands && (now == 0 || !playing)) many.set(bands), out = 1, wait = 0;
     for (int i = 0; i < kDrums; ++i) {
       if (i == 5) continue;
       drum[i].render(x, n);
+      chainOf.drum(i, x, n, gParam[kPunch]);
+      if (dipped && i > 2) for (int s = 0; s < n; ++s) x[s] *= dips[0][s];
       const float to = i == 4 ? hatLevel : gMix[i], pl = std::sqrt(0.5f * (1 - kPan[i])) * 1.4142f, pr = std::sqrt(0.5f * (1 + kPan[i])) * 1.4142f;
       for (int s = 0; s < n; ++s) {
         mixNow[i] += kSmooth * (to - mixNow[i]);
@@ -558,12 +706,14 @@ struct Engine {
         L[s] += pl * y, R[s] += pr * y, send[s] += kRoomSend[i] * y;
       }
     }
+    chainOf.drums(L, R, n, gParam[kPunch]);
     bass.render(x, n);
     for (int s = 0; s < n; ++s) mixNow[kDrums] += kSmooth * (gMix[kDrums] - mixNow[kDrums]), low[s] = x[s] * mixNow[kDrums];
     static float mid[kBlock];
     std::fill(mid, mid + n, 0.0f);
     static constexpr float kPlace[kVoices] = {-0.35f, 0.35f, -0.12f, 0.12f};
-    static float side[kBlock];
+    static float side[kBlock], line[kBlock];
+    if (soloKind) solo.render(line, n); else std::fill(line, line + n, 0.0f);
     std::fill(side, side + n, 0.0f);
     for (int v = 0; v < kVoices; ++v) {
       synth[v].render(x, n);
@@ -575,7 +725,17 @@ struct Engine {
       for (int k = 0; k < 4; ++k) fx[k] += kSmooth * (gParam[kDrive + k] - fx[k]);  // (the drive, the space, the echo, the pump)
       duck -= kDuckA * duck;
       const float down = 1 - 0.85f * fx[3] * duck;
-      const float m = mid[s] * g * down, sd = side[s] * g * down, b = low[s] * (1 - 0.6f * fx[3] * duck);
+      float m = mid[s] * g * down, sd = side[s] * g * down, b = low[s] * (1 - 0.6f * fx[3] * duck);
+      chainOf.many = many.bands > 0;
+      if (glued) chainOf.parts(gParam[kGlue], L[s], R[s], &b, &m, &sd);
+      soloNow += kSmooth * ((soloKind ? gParam[kSoloLevel] * gParam[kSoloLevel] : 0) - soloNow);
+      float own = soloNow * line[s];  // (the soloist: in front, nothing pushes it down)
+      float pump = down, dip[3] = {1, 1, 1};
+      if (dipped) for (int k = 0; k < 3; ++k) dip[k] = dips[k + 1][s];
+      if (many.bands) {
+        float* others[] = {&L[s], &R[s], &send[s], &pump, &chainOf.key(s), &own, &dip[0], &dip[1], &dip[2]};
+        many.step(chainOf.ask(), 0.5f * (L[s] + R[s]), &b, &m, &sd, others);
+      }
       // the echo: three sixteenths, side to side, darker each time
       const float want = float(std::min(3 * stepLength() * kFs, 95000.0));
       echoLen += 0.0004f * (want - echoLen);
@@ -588,25 +748,35 @@ struct Engine {
         e[c] = a + f * (z - a);
         echoLp[c] += 0.28f * (e[c] - echoLp[c]);
       }
-      echo[0][echoAt] = 0.9f * (m + sd) + 0.52f * echoLp[1];
+      echo[0][echoAt] = 0.9f * (m + sd) + 0.7f * own + 0.52f * echoLp[1];
       echo[1][echoAt] = 0.52f * echoLp[0];
       if (++echoAt == 96000) echoAt = 0;
       float rl, rr;
-      room.step(send[s] + 0.45f * m + 0.3f * fx[2] * (e[0] + e[1]), &rl, &rr);
-      const float w = 0.55f * fx[1];
-      float yl = L[s] + b + m + sd + 0.75f * fx[2] * e[0] * down + w * rl, yr = R[s] + b + m - sd + 0.75f * fx[2] * e[1] * down + w * rr;
+      room.step(send[s] + 0.45f * m + 0.5f * own + 0.3f * fx[2] * (e[0] + e[1]), &rl, &rr);
+      const float w = 0.55f * fx[1] * (glued ? chainOf.room(s) : 1);
+      float el = 0.75f * fx[2] * e[0] * pump + w * rl, er = 0.75f * fx[2] * e[1] * pump + w * rr;
+      if (dipped || many.bands) b *= dip[0], m *= dip[1], sd *= dip[1], el *= dip[2], er *= dip[2];
+      float yl = L[s] + b + m + sd + el + own, yr = R[s] + b + m - sd + er + own;
       // the mix's compressor: leaky integrators on its level, then the drive's soft clip, even with its knob
+      if (glued) chainOf.mix(&yl, &yr);
       const float lev = std::max(std::fabs(yl), std::fabs(yr));
       comp += (lev > comp ? kCompA : kCompR) * (lev - comp);
-      const float over = comp > 0.5f ? std::pow(comp / 0.5f, -0.45f) : 1, pre = (1 + 5 * fx[0] * fx[0]) * over, post = 1 / (1 + 1.9f * fx[0]);
+      const float over = comp > 0.5f ? std::pow(comp / 0.5f, -0.45f * (1 - 0.6f * chainOf.glue())) : 1, pre = (1 + 5 * fx[0] * fx[0]) * over, post = 1 / (1 + 1.9f * fx[0]);
       float* y[2] = {&yl, &yr};
       for (int c = 0; c < 2; ++c) {
         float z = std::tanh(*y[c] * pre) * post;
         dc[c] = z - dcX[c] + 0.9993f * dc[c], dcX[c] = z;
         *y[c] = std::clamp(1.15f * gParam[kMaster] * dc[c], -0.99f, 0.99f);
       }
+      if (bands != many.bands || out < 1) {
+        if (wait > 0) --wait;
+        else if (bands == many.bands) out = std::min(1.0f, out + 1 / 240.0f);
+        else if ((out -= 1 / 240.0f) <= 0) out = 0, many.set(bands), wait = many.delay;
+        yl *= out, yr *= out;
+      }
       outL[s] = yl, outR[s] = yr;
     }
+    if (many.bands) chainOf.gave(many);
   }
   void render(int n) {
     if (playing) while (nextStep < now + n) advance();
@@ -632,14 +802,25 @@ API float* bb_params() { return gParam; }
 API float* bb_mix() { return gMix; }
 API uint8_t* bb_free() { return gFree; }
 API float* bb_out() { return gOut; }
-API void bb_changed() { gE->knobs(), gE->variations.edited(); }  // (after a write to bb_params)
+API void bb_changed() { gE->knobs(), gE->variations.edited(); if (gOwn) gE->chainOf.follow(gE->stack(), 4 * gE->stepLength()); }  // (after a write to bb_params)
 API void bb_kit(int k) { gE->kit(std::clamp(k, 0, 2)); }
 API void bb_bass(int k) { gE->setBass(std::clamp(k, 0, 5)); }
 API void bb_synth(int k) { gE->setSynth(std::clamp(k, 0, 8)); }
+API void bb_solo(int k) { gE->setSolo(std::clamp(k, 0, int(sizeof(kSolos) / sizeof(kSolos[0])))); }
+API int bb_solo_way() { return gE->soloKind && gE->playing ? gE->soloist.way : -1; }  // (beatbox::SoloWay)
+API int bb_solo_key() { return gE->soloKey; }
 API void bb_chain(int mask, int slot) { gE->chain = mask & 15 ? mask & 15 : 1; if (slot >= 0) gE->slot = slot & 3; }
 API void bb_play(int on) {
   if (on) { gE->stop(), gE->bar = 0, gE->playing = true, gE->step = 0, gE->nextStep = gE->now; } else gE->stop();
 }
+API float bb_taken(int k) { return gE->chainOf.taken(k); }  // (dB a compressor takes now: compressors.h)
+API float* bb_meters() { static float m[beatbox::Chain::kMeters]; gE->chainOf.meters(m); return m; }
+API float* bb_curves() { static float c[2 * beatbox::ManyBands::kPoints]; std::copy(gE->many.bassCurve, gE->many.bassCurve + beatbox::ManyBands::kPoints, c), std::copy(gE->many.synthCurve, gE->many.synthCurve + beatbox::ManyBands::kPoints, c + beatbox::ManyBands::kPoints); return c; }
+API const float* bb_shaped() { return gE->stack(); }  // (what is followed: the scene or the beat's own, under the knobs over it)
+API float* bb_stack() { return gStack; }  // (the beat's own stack, followed while bb_own is on)
+API void bb_own(int on) { gOwn = on != 0; }
+API const float* bb_scene(int k) { return stackOfScene(std::clamp(k, 1, beatbox::kScenes - 1)); }
+API int bb_scene_for(float tempo, int floor) { return beatbox::sceneFor(60.0 / std::clamp(tempo, 40.0f, 240.0f), floor); }
 API int bb_lamp() { return gE->lamp < 0 ? -1 : gE->lamp | gE->lampSlot << 8; }
 API uint8_t* bb_played() { return gPlayed; }  // the bar now playing (kMade, kAway), of the pattern bb_played_slot, new at each version
 API int bb_played_slot() { return gE->variations.slot; }

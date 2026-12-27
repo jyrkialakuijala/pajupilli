@@ -36,7 +36,7 @@ h1 small { display: block; font-size: 14px; font-weight: 500; margin-top: 4px; l
 .panel select, .panel input[type=text] { min-height: 44px; background: #35423b; color: #fff; border: 1px solid #56665c; border-radius: 6px; padding: 0 10px; max-width: 100%; }
 .panel label.pick { display: grid; gap: 2px; font-size: 14px; color: var(--dim); } .panel label.pick select { font-size: 16px; color: #fff; }
 .controls { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: end; justify-content: space-between; margin-bottom: 12px; }
-.feel { display: flex; gap: 12px; align-items: center; padding: 6px 10px 4px; margin: -6px 0 -4px; border-radius: 8px; background: #ffffff12; --c: #b9d86a; } .feel.vary { --c: var(--made); } .feel.vary > span { color: var(--made); } .feel > span { font-weight: 600; color: #cfe59a; }
+.feel { display: flex; gap: 12px; align-items: center; padding: 6px 10px 4px; margin: -6px 0 -4px; border-radius: 8px; background: #ffffff12; --c: #b9d86a; } .feel.vary { --c: var(--made); } .feel.vary > span { color: var(--made); } .feel.solo { --c: #f0a8d0; } .feel.solo > span { color: var(--c); } .feel > span { font-weight: 600; color: #cfe59a; }
 .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .stack { display: grid; gap: 12px; min-width: 0; } .part { min-width: 0; }
 .part > header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; margin-bottom: 10px; }
@@ -78,6 +78,21 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
 .more { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .more input { flex: 1 1 200px; min-width: 0; }
 .how { margin: 10px 4px 0; color: #333e37; font-size: 15px; } .how p { max-width: 70ch; margin: 6px 0; }
+.pages .key { min-height: 44px; }
+.stackTop { display: flex; flex-wrap: wrap; gap: 12px 22px; align-items: center; margin-bottom: 12px; } .stackTop p { flex: 1 1 320px; margin: 0; max-width: 70ch; }
+.flow { overflow-x: auto; } .flow svg { display: block; width: 100%; min-width: 980px; height: auto; font: 600 17px "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
+.flow.asleep { opacity: .55; }
+.wire { fill: none; stroke: #7f9086; stroke-width: 2; } .sum { fill: #7f9086; }
+.push { fill: none; stroke-dasharray: 7 5; pointer-events: none; } .grab { fill: none; stroke: transparent; stroke-width: 20; }
+.pushes, .node { cursor: pointer; outline: none; } .pushes.picked .push { stroke-dasharray: none; } .pushes:focus-visible .grab { stroke: #ffffff40; }
+.box { fill: #35423b; stroke: #5d6f64; stroke-width: 1.5; } .node:hover .box { fill: #3f4e46; } .node.picked .box { stroke: #fff; stroke-width: 3; } .node:focus-visible .box { stroke: #6db0ff; stroke-width: 4; } .node.open .box { stroke: var(--c); stroke-width: 3; stroke-dasharray: 6 4; }
+.title { fill: #fff; } .told { fill: #cfd8d0; font-size: 15px; font-variant-numeric: tabular-nums; } .well { fill: #161d19; } .node .bar { fill: var(--c); transform: scale(0); }
+.curve { fill: var(--c); }
+.node.off .box { fill: #262f2a; stroke-dasharray: 4 4; } .node.off .title { fill: #a9b5ac; } .node.off .bar { display: none; }
+.port { cursor: grab; touch-action: none; } .port .dot { fill: var(--c); stroke: #161d19; stroke-width: 3; }
+.inspect { margin-top: 12px; min-height: 176px; } .inspect h2 { margin: 0; font-size: 20px; } .inspect p { margin: 2px 0 12px; max-width: 75ch; color: #cfd8d0; } .inspect .bar { gap: 12px; align-items: start; }
+.knob.wide { width: 92px; } .from { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 8px; background: #ffffff12; }
+@media (min-width: 641px) { .inspect { position: sticky; bottom: 0; } }
 @media (min-width: 1081px) { #drums .cell, #drums .name, #drums .mute { height: 42px; } }
 @media (max-width: 1080px) { .parts { grid-template-columns: 1fr; } .side { display: contents; } .save { order: 2; } }
 @media (max-width: 640px) {
@@ -103,12 +118,15 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
       <button class="key" id="undo">Undo</button><button class="key" id="redo">Redo</button>
       <button class="key" id="random">New beat</button><button class="key" id="vary">Alter once</button>
     </div>
+    <div class="bar pages" role="group" aria-label="Page"><button class="key" id="toBeat" aria-pressed="true">Beat</button><button class="key" id="toMix" aria-pressed="false">Audio engineering</button></div>
   </div>
+  <div id="beatPage">
   <div class="panel controls">
     <label class="pick">Style<select id="style"></select></label>
     <div class="bar" id="timeKnobs"></div>
     <div class="feel" role="group" aria-label="Feel"><span>Feel</span><div class="bar" id="feelKnobs"></div></div>
     <div class="feel vary" role="group" aria-label="Variation"><span>Variation</span><div class="bar" id="varyKnobs"></div></div>
+    <div class="feel solo" role="group" aria-label="Soloist"><span>Soloist</span><div class="bar" id="soloKnobs"></div></div>
     <label class="pick">Key<select id="root"></select></label>
     <label class="pick">Scale<select id="scale"></select></label>
     <div class="bar" id="mixKnobs"></div>
@@ -130,7 +148,8 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
 <section class="how">
   <p>Tap or drag over the steps to draw with the chosen stroke; tap a step again to clear it. A name plays its sound; on a wide screen the round lamp beside it mutes the row. Turn a knob by dragging up or down, or with the arrow keys; a double click puts it back. Space starts and stops.</p>
   <p>Feel changes how the pattern is played, never which notes. Laid back puts the snare and the chords behind the beat while kick and bass stay together; turned the other way the beat pushes ahead. Energy deepens the accents, tightens the timing and shortens the notes; low, all strokes come out softer and more alike. Human makes the timing and strength vary from stroke to stroke, with a slow drift that everyone shares.</p>
-  <p>Variation plays around your pattern: it adds percussion, ghost strokes, bass notes and harmonies, and lets some of yours rest. Your steps are lit red, the added ones yellow, and a resting one is an empty red outline. It thinks in phrases of eight bars: the first has a clear one, few notes and a little more energy, the next ones grow fuller, and the eighth is the usual place for a break. Now and then it goes back to a simpler version from 4, 8 or 16 bars ago, and it comes home to your pattern in the number of bars you choose. It can also fill in a part you left empty. The square yellow lamp on a drum row, and Vary on the bass and the synth, say whether it may play with that track; with the lamp off, your own steps there play just as you drew them. Tap a yellow step to make it yours, or press Keep to take the whole bar.</p>
+  <p>Punch squeezes the drums so that they hit and swell; Glue makes the bass and the synth give way to the drums and holds the whole mix together. Scene picks whose way of mixing they follow, whatever the pattern: automatic goes by the pattern and the tempo; choosing one turns both knobs up if they are at rest. The Audio engineering page shows the whole stack of compressors behind them as a flow chart, and lets you change it. Its Breathing, Carve, Crush, Density and Bloom work on the whole stack at once, over any scene. Variation plays around your pattern: it adds percussion, ghost strokes, bass notes and harmonies, and lets some of yours rest. Your steps are lit red, the added ones yellow, and a resting one is an empty red outline. It thinks in phrases of eight bars: the first has a clear one, few notes and a little more energy, the next ones grow fuller, and the eighth is the usual place for a break. Now and then it goes back to a simpler version from 4, 8 or 16 bars ago, and in the number of bars you choose it comes back towards your pattern, as far as Return says: at 50 % half of its ideas stay and go on into the next round. It can also move your bass and synth notes, in pitch or in time. It can also fill in a part you left empty. The square yellow lamp on a drum row, and Vary on the bass and the synth, say whether it may play with that track; with the lamp off, your own steps there play just as you drew them. Tap a yellow step to make it yours, or press Keep to take the whole bar.</p>
+  <p>The Soloist makes up a line over your beat in phrases of 8 beats, on the harmony of the synth and the bass. It gets bored with itself and looks for something new; now and then it goes back to what it had 8, 16 or 32 beats ago, or plays a form, A A B A, where B is A backwards, upside down, moved or something new. Restless says how soon it is bored.</p>
   <p>A roll repeats a drum inside its step. On the bass it slides into the next note, and on the synth it holds the note for four steps.</p>
 </section>
       </div>
@@ -139,6 +158,12 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
       <section class="panel part long away" id="bass" style="--c:var(--bass)" aria-label="Bass"></section>
       <section class="panel part long away" id="synth" style="--c:var(--synth)" aria-label="Synth"></section>
     </div>
+  </div>
+  </div>
+  <div id="mixPage" hidden>
+    <div class="panel stackTop"><div class="bar" id="stackKnobs"></div><p id="sceneSays"></p></div>
+    <div class="panel flow" id="flow"></div>
+    <section class="panel inspect" id="inspect" aria-label="What is picked"></section>
   </div>
   <p class="status" id="status" role="status"></p>
 </main>
@@ -149,12 +174,16 @@ const ROWS = 28, STEPS = 16, SLOTS = 4;
 const DRUMS = ["Kick", "Snare", "Clap", "Rim", "Closed hat", "Open hat", "Low tom", "High tom", "Conga", "Cowbell", "Maracas", "Cymbal"];
 const KITS = ["PJ808", "PJ909", "Electronic"], BASSES = ["Acid", "Synth bass 1", "Synth bass 2", "Fingered bass", "Picked bass", "Slap bass"];
 const SYNTHS = ["Saw lead", "Square lead", "Polysynth", "Synth brass", "Synth strings", "Warm pad", "Crystal", "Calliope", "Fusion lead"];
+const SOLOS = ["None", "Fusion lead", "Square lead", "Chiff", "Calliope", "Voice lead", "Charang"];
 const KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const SCALES = ["Minor", "Major", "Dorian", "Phrygian", "Minor pentatonic", "Major pentatonic", "Blues"];
 const CYCLES = [4, 8, 16, 32];
+const SCENES = ["Automatic", "Hip-hop", "House", "Trance", "Drum and bass", "Dub", "French touch"];  // (scenes.h)
 const SEMI = [[0,2,3,5,7,8,10,12],[0,2,4,5,7,9,11,12],[0,2,3,5,7,9,10,12],[0,1,3,5,7,8,10,12],[0,3,5,7,10,12,15,17],[0,2,4,7,9,12,14,16],[0,3,5,6,7,10,12,15]];
-const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23 };
-const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 8];
+const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36 };
+// How far each number of a stack of the beat's own may go (scenes.h: StackAt).
+const LIMITS = [...Array(15).fill([0, 15]), [0, 1], [0, 1], [0, 1], ...Array(8).fill([0, 48]), [.03, 1], [-6, 9], [0, 4], [.5, 3], [1, 4], ...Array(14).fill([0, 2])];
+const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5];
 
 // The styles. Drums: s soft, x plain, X accent, r roll. Bass and synth: 1-8 a degree of the scale, a-h the same accented, A-H a slide
 // (bass) or a long note (synth). b: what changes in pattern B.
@@ -230,7 +259,9 @@ class Box {
     new Float32Array(m.buffer, e.bb_mix(), s.mix.length).set(s.mix);
     new Uint8Array(m.buffer, e.bb_free(), s.free.length).set(s.free);
     for (const k of ["kit", "bass", "synth"]) if (this[k] !== s[k]) e["bb_" + k](this[k] = s[k]);
-    e.bb_changed(); e.bb_chain(s.mask, s.jump);
+    if ((this.solo || 0) !== s.params[34]) e.bb_solo(this.solo = s.params[34]);
+    if (s.stack) new Float32Array(m.buffer, e.bb_stack(), s.stack.length).set(s.stack);
+    e.bb_own(s.stack ? 1 : 0); e.bb_changed(); e.bb_chain(s.mask, s.jump);
   }
   render(L, R) {
     const n = L.length, e = this.e;
@@ -242,16 +273,18 @@ class Box {
   }
   news() {  // the bar being played, when it is another than last told
     const e = this.e, v = e.bb_played_version(); if (v === this.told) return null;
-    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), broke: e.bb_bar_break() };
+    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), solo: e.bb_solo_way(), broke: e.bb_bar_break() };
   }
-  tell(m) { if (m.state) this.set(m.state); if ("play" in m) this.e.bb_play(m.play ? 1 : 0); if (m.hit) this.e.bb_hit(m.hit[0], m.hit[1]); }
+  meters() { const e = this.e, m = e.bb_meters(), c = e.bb_curves(); return { meters: new Float32Array(e.memory.buffer, m, 37).slice(), curves: new Float32Array(e.memory.buffer, c, 96).slice() }; }
+  tell(m) { if ("watch" in m) this.watch = m.watch; if (m.state) this.set(m.state); if ("play" in m) this.e.bb_play(m.play ? 1 : 0); if (m.hit) this.e.bb_hit(m.hit[0], m.hit[1]); }
 }`;
 const workletCode = glue + `
 registerProcessor("beatbox", class extends AudioWorkletProcessor {
-  constructor(o) { super(); this.lamp = -1; const p = o.processorOptions;
+  constructor(o) { super(); this.lamp = -1; this.blocks = 0; const p = o.processorOptions;
     this.box = new Box(new WebAssembly.Module(p.bytes), p.seed[0], p.seed[1]); this.port.onmessage = m => this.box.tell(m.data); }
   process(i, out) { const [L, R] = out[0]; this.box.render(L, R || new Float32Array(L.length));
-    const l = this.box.e.bb_lamp(); if (l !== this.lamp) this.port.postMessage(this.lamp = l); const b = this.box.news(); if (b) this.port.postMessage(b); return true; }
+    const l = this.box.e.bb_lamp(); if (l !== this.lamp) this.port.postMessage(this.lamp = l); const b = this.box.news(); if (b) this.port.postMessage(b);
+    if (this.box.watch && !(this.blocks = this.blocks + 1 & 7)) this.port.postMessage(this.box.meters()); return true; }
 });`;
 const Box = new Function(glue + "; return Box;");
 let module, toolBox;
@@ -261,17 +294,18 @@ const chance = () => tool().e.bb_dice();
 
 // ---- State
 let S, past = [], future = [], stroke = 2, clip = null, playing = false, lamp = -1;
-const fresh = () => ({ name: "", cells: new Uint8Array(SLOTS * ROWS * STEPS), params: DEFAULTS.slice(), mix: Array(14).fill(1), mute: Array(14).fill(false), hold: Array(14).fill(false), kit: 0, bass: 0, synth: 0, slot: 0, chain: false });
+const fresh = () => ({ name: "", cells: new Uint8Array(SLOTS * ROWS * STEPS), params: DEFAULTS.slice(), mix: Array(14).fill(1), mute: Array(14).fill(false), hold: Array(14).fill(false), kit: 0, bass: 0, synth: 0, slot: 0, chain: false, stack: null });
 const pack = s => JSON.stringify({ ...s, cells: Array.from(s.cells).join("").replace(/0{4,}/g, z => `z${z.length}z`) });
 function unpack(t) {
   const o = JSON.parse(t), f = fresh(), num = (x, lo, hi, d) => Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d;
   const c = String(o.cells).replace(/z(\d{1,4})z/g, (_, n) => "0".repeat(Math.min(+n, f.cells.length)));
   if (c.length !== f.cells.length || /[^0-4]/.test(c)) throw new Error("cells");
   f.cells = Uint8Array.from(c, Number); f.name = String(o.name || "").slice(0, 40);
-  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : 1) : 200, d));
-  f.params[16] = Math.round(f.params[16]); f.params[17] = Math.round(f.params[17]); f.params[18] = Math.round(f.params[18]); if (!CYCLES.includes(f.params[23])) f.params[23] = 8;
+  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : i === 27 ? SCENES.length - 1 : i === 28 ? 3 : i === 34 ? SOLOS.length - 1 : 1) : 200, i === 26 ? 1 : i === 23 ? 8 : d));  // (a beat kept from before there was a way to go only partly home: all of it)
+  f.params[16] = Math.round(f.params[16]); f.params[17] = Math.round(f.params[17]); f.params[18] = Math.round(f.params[18]); f.params[28] = Math.round(f.params[28]); f.params[34] = Math.round(f.params[34]); if (!CYCLES.includes(f.params[23])) f.params[23] = 8;
   f.mix = f.mix.map((d, i) => num(o.mix?.[i], 0, 1.5, d)); f.mute = f.mute.map((d, i) => !!o.mute?.[i]); f.hold = f.hold.map((d, i) => !!o.hold?.[i]);  // (hold: the variation keeps off this track)
   f.kit = Math.round(num(o.kit, 0, 2, 0)); f.bass = Math.round(num(o.bass, 0, 5, 0)); f.synth = Math.round(num(o.synth, 0, 8, 0)); f.slot = Math.round(num(o.slot, 0, 3, 0)); f.chain = !!o.chain;
+  if (Array.isArray(o.stack) && o.stack.length === LIMITS.length) { f.stack = LIMITS.map(([lo, hi], i) => num(o.stack[i], lo, hi, lo)); f.stack[17] = Math.max(f.stack[16], f.stack[17]); }  // (a stack of its own; without: the scene's)
   return f;
 }
 const ix = (row, step, slot = S.slot) => (slot * ROWS + row) * STEPS + step;
@@ -280,7 +314,7 @@ function forEngine(jump) {
   let mask = 1 << S.slot;
   if (S.chain) for (let k = 0; k < SLOTS; ++k) if (used(k)) mask |= 1 << k;
   if (S.chain && !used(S.slot) && mask !== 1 << S.slot) mask &= ~(1 << S.slot);
-  return { cells: S.cells.slice(), params: S.params.slice(), mix: S.mix.map((x, i) => S.mute[i] ? 0 : x * x), free: S.hold.map(h => h ? 0 : 1), kit: S.kit, bass: S.bass, synth: S.synth, mask, jump };
+  return { cells: S.cells.slice(), params: S.params.slice(), mix: S.mix.map((x, i) => S.mute[i] ? 0 : x * x), free: S.hold.map(h => h ? 0 : 1), kit: S.kit, bass: S.bass, synth: S.synth, stack: S.stack && S.stack.slice(), mask, jump };
 }
 let keepTimer;
 function changed(jump = playing ? -1 : S.slot) {
@@ -300,7 +334,7 @@ function cellsOf(style, over = {}) {
   return out;
 }
 function takeStyle(st) {
-  const f = fresh(); f.name = st.name; f.kit = st.kit; f.bass = st.bass; f.synth = st.synth; f.chain = true;
+  const f = fresh(); if (typeof S === "object" && S) f.params[P.bands] = S.params[P.bands]; f.name = st.name; f.kit = st.kit; f.bass = st.bass; f.synth = st.synth; f.chain = true;
   f.params[P.tempo] = st.tempo; f.params[P.swing] = st.swing || 0; f.params[P.root] = st.root; f.params[P.scale] = st.scale;
   for (const [k, v] of Object.entries(st.set || {})) f.params[P[k]] = v;
   f.cells.set(cellsOf(st)); f.cells.set(cellsOf(st, st.b), ROWS * STEPS);
@@ -309,7 +343,7 @@ function takeStyle(st) {
 // A new beat: each step's chance follows its place in the bar, the hats and the bass lock to what the kick does.
 function newBeat() {
   const f = fresh(), pick = n => Math.floor(chance() * n), on = p => chance() < p;
-  f.kit = pick(3); f.bass = pick(6); f.synth = pick(9); f.chain = true; f.name = "New beat";
+  f.params[P.bands] = S.params[P.bands]; f.kit = pick(3); f.bass = pick(6); f.synth = pick(9); f.chain = true; f.name = "New beat";
   const p = f.params; p[P.tempo] = 80 + pick(62); p[P.swing] = on(.45) ? chance() * .55 : 0; p[P.root] = pick(12); p[P.scale] = pick(7); p[P.chords] = on(.5) ? 1 : 0;
   for (const k of ["decay", "tone", "tune", "bassCut", "bassRes", "synthCut", "synthRes"]) p[P[k]] = .3 + .4 * chance();
   for (const k of ["drive", "space", "echo", "pump"]) p[P[k]] = .1 + .4 * chance();
@@ -364,16 +398,16 @@ function start() {
       try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([workletCode], { type: "text/javascript" }))); }
       catch { await ctx.audioWorklet.addModule("data:text/javascript;base64," + btoa(workletCode)); }  // (a page opened from a disk)
       const w = new AudioWorkletNode(ctx, "beatbox", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes, seed: [s[0], s[1]] } });
-      w.port.onmessage = m => { if (typeof m.data === "number") lamp = m.data; else if (playing) showPlayed(m.data); };
+      w.port.onmessage = m => { if (typeof m.data === "number") lamp = m.data; else if (m.data.meters) ({ meters: level, curves } = m.data); else if (playing) showPlayed(m.data); };
       w.onprocessorerror = () => say("The sound engine stopped. Reload the page to start it again.");
       w.connect(analyser); made = { tell: m => w.port.postMessage(m) };
     } catch (err) {  // (no audio worklet here: the same engine on the page's own thread)
       module ||= new WebAssembly.Module(bytes);
       const box = new (Box())(module, s[0], s[1]), sp = ctx.createScriptProcessor(2048, 0, 2);
-      sp.onaudioprocess = ev => { box.render(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1)); lamp = box.e.bb_lamp(); const b = box.news(); if (b && playing) showPlayed(b); };
+      sp.onaudioprocess = ev => { box.render(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1)); lamp = box.e.bb_lamp(); if (box.watch) ({ meters: level, curves } = box.meters()); const b = box.news(); if (b && playing) showPlayed(b); };
       sp.connect(analyser); made = { tell: m => box.tell(m), keep: sp };
     }
-    made.tell({ state: forEngine(S.slot) }); node = made;
+    made.tell({ state: forEngine(S.slot), watch: onMix }); node = made;
     for (const m of queue.splice(0)) node.tell(m);
   })().catch(err => { say("This browser cannot start the sound engine: " + err.message); playing = false; drawPlay(); });
 }
@@ -441,10 +475,11 @@ function drawCell(row, s) {
 }
 // The bar now playing, as the engine varied it: { cells, slot }; a stroke, + 8 added, + 16 one of the pattern's own resting.
 let played = null;
+const SOLO_WAYS = ["new idea", "as 8 beats ago", "as 16 beats ago", "as 32 beats ago", "A again", "A backwards", "A upside down", "A moved", "a new B"];  // (soloist.h: SoloWay)
 const over = i => played && played.slot === S.slot ? played.cells[i] : 0;
 const varied1 = () => !!played && played.slot === S.slot && played.cells.some(c => c & 24);
 function showPlayed(p) {
-  $("where").textContent = p && S.params[P.vary] > 0 ? `Bar ${(p.number & 7) + 1} of 8${p.broke >= 0 ? ", break" : p.back ? `, as ${p.back} bars ago` : ""}` : "";
+  $("where").textContent = [p && S.params[P.vary] > 0 ? `Bar ${(p.number & 7) + 1} of 8${p.broke >= 0 ? ", break" : p.back ? `, as ${p.back} bars ago` : ""}` : "", p && S.params[P.solo] ? "Solo: " + (SOLO_WAYS[p.solo] || "new idea") : ""].filter(Boolean).join(". ");
   const was = played; played = p; if (!was && !p) return;
   for (let i = 0; i < ROWS * STEPS; ++i) drawCell(Math.floor(i / STEPS), i & 15);
   $("keep").disabled = !varied1(); shown = -1;
@@ -486,8 +521,10 @@ function build() {
     played.cells.forEach((c, i) => { if (c & 8) S.cells[a + i] = c & 7; else if (c & 16) S.cells[a + i] = 0; }); played = null; draw(); changed(); say(`The variation is now pattern ${"ABCD"[S.slot]}. Undo brings the old one back.`);
   };
   redraw.push(() => { keep.disabled = !varied1(); });
-  $("varyKnobs").append(param("Amount", "vary", { show: v => v ? Math.round(v * 100) + " %" : "off" }), choice("Back home in", CYCLES.map(n => n + " bars"), () => CYCLES.indexOf(S.params[P.cycle]), v => { S.params[P.cycle] = CYCLES[v]; }), keep);
-  $("mixKnobs").append(param("Drive", "drive"), param("Room", "space"), param("Echo", "echo"), param("Pump", "pump"), param("Volume", "master"));
+  $("varyKnobs").append(param("Amount", "vary", { show: v => v ? Math.round(v * 100) + " %" : "off" }), choice("Towards home in", CYCLES.map(n => n + " bars"), () => CYCLES.indexOf(S.params[P.cycle]), v => { S.params[P.cycle] = CYCLES[v]; }), param("Return", "home", { show: v => v > .995 ? "all the way" : v < .005 ? "not at all" : Math.round(v * 100) + " % of the way" }), keep);
+  $("mixKnobs").append(param("Drive", "drive"), param("Room", "space"), param("Echo", "echo"), param("Pump", "pump"), param("Punch", "punch"), param("Glue", "glue"), param("Volume", "master"));
+  $("soloKnobs").append(choice("Sound", SOLOS, () => S.params[P.solo], v => { S.params[P.solo] = v; }), param("Level", "soloLevel"), param("Restless", "restless", { show: v => v < .34 ? "likes to repeat itself" : v > .66 ? "soon bored" : "now and then" }));
+  buildMix();
   for (const [id, list, p] of [["root", KEYS, 16], ["scale", SCALES, 17]]) { list.forEach((n, i) => $(id).add(new Option(n, i))); $(id).onchange = e => { remember(); S.params[p] = +e.target.value; draw(); changed(); }; redraw.push(() => { $(id).value = S.params[p]; }); }
   partHead($("drums"), "Drums", [choice("Kit", KITS, () => S.kit, v => { S.kit = v; }), group("", param("Decay", "decay"), param("Tone", "tone"), param("Pitch", "tune"))]);
   gridFor($("drums"), 0, DRUMS);
@@ -505,6 +542,187 @@ function build() {
   const tabs = document.querySelector(".tabs"), show = [["Drums", "drums"], ["Bass", "bass"], ["Synth", "synth"]].map(([n, id]) => { const b = el("button", "key", n); b.onclick = () => { for (const p of ["drums", "bass", "synth"]) $(p).classList.toggle("away", p !== id); show.forEach(x => x.setAttribute("aria-pressed", x === b)); }; b.setAttribute("aria-pressed", id === "drums"); tabs.append(b); return b; });
   const halves = ["Steps 1–8", "Steps 9–16"].map((n, i) => { const b = el("button", "key", n); b.onclick = () => { $("machine").classList.toggle("first", !i); $("machine").classList.toggle("second", !!i); halves.forEach(x => x.setAttribute("aria-pressed", x === b)); }; b.setAttribute("aria-pressed", !i); tabs.append(b); return b; });
 }
+// ---- Audio engineering: the stack of compressors as a flow chart, to see and to change. Its numbers (scenes.h: StackAt) are the
+// scene's, read from the engine, until something is changed; from then on they are the beat's own (S.stack).
+const K = { drumsOnBass: 0, drumsOnSynth: 5, bassOnSynth: 10, back: 15, backFrom: 16, backTo: 17, kickOn: 18, snareOn: 22, dipBack: 26, squeeze: 27, crushed: 28, clip: 29, swell: 30, amount: 31 };
+const A = { kick: 31, snare: 32, hats: 33, bus: 34, bass: 35, synth: 36, mix: 37, band: 38, clip: 43, room: 44 };
+const BANDS = ["Under 130 Hz", "130–500 Hz", "500–2000 Hz", "2000–6000 Hz", "Over 6000 Hz"];
+const SCENE_SAYS = ["", "The bass's lows step aside for the drums and are back at once; the rest hardly moves.", "Bass and synth swell up again in time with the beat after each drum stroke.", "Deep and tight: bass and synth give way a lot, so that an off-beat bass gallops.",
+  "The bass gets out of the way for a moment and is straight back: room for fast drums.", "The bass stays in front, the drums are clipped softly, and the room blooms between the strokes.", "Everything but the kick, the snare and the clap gasps under each kick."];
+const sceneNow = () => Math.round(S.params[P.scene]) || tool().e.bb_scene_for(S.params[P.tempo], [0, 4, 8, 12].every(s => S.cells[ix(0, s)] > 1) ? 1 : 0);
+const sceneStack = k => Array.from(new Float32Array(tool().e.memory.buffer, tool().e.bb_scene(k), LIMITS.length), x => +x.toFixed(5));
+const OVER = ["breathing", "carve", "crush", "density", "bloom"];  // (the knobs over a whole stack: scenes.h's shape)
+const BANDCOUNTS = ["5 bands", "32 bands", "128 bands", "256 bands"];
+const stackNow = () => {  // what is followed: the scene or the beat's own, under those knobs
+  const as = S.stack || sceneStack(sceneNow()), over = OVER.map(n => S.params[P[n]]); if (!over.some(x => x > 0)) return as;
+  const e = tool().e, m = e.memory; new Float32Array(m.buffer, e.bb_stack(), as.length).set(as); new Float32Array(m.buffer, e.bb_params(), DEFAULTS.length).set(over, P.breathing); e.bb_own(1);
+  return Array.from(new Float32Array(m.buffer, e.bb_shaped(), as.length), x => +x.toFixed(5));
+};
+const wake = () => { if (!S.params[P.punch] && !S.params[P.glue]) S.params[P.punch] = S.params[P.glue] = .7; };  // (a stack is heard through these two)
+const own = () => { const over = OVER.some(n => S.params[P[n]] > 0); if (!S.stack || over) S.stack = stackNow().slice(); for (const n of OVER) S.params[P[n]] = 0; wake(); return S.stack; };  // (what those knobs did goes into the numbers: the same sound, all of it now there to change)
+const sceneChoice = () => choice("Scene", [...SCENES, "My own"], () => S.stack ? SCENES.length : Math.round(S.params[P.scene]), v => { if (v === SCENES.length) own(); else { S.stack = null; S.params[P.scene] = v; if (v) wake(); } });
+
+const dB = v => (20 * Math.log10(v)).toFixed(1) + " dB", percentOf = v => v < .005 ? "off" : Math.abs(v - 1) < .005 ? "as made" : Math.round(v * 100) + " %";
+const numbers = {  // what a knob here can turn: [name, lowest, highest, how it is told]
+  back: ["Back in", .01, .6, v => Math.round(v * 100) + " % of a beat"], dipBack: ["Back in", .03, 1, v => Math.round(v * 100) + " % of a beat"],
+  squeeze: ["Squeeze", -6, 9, v => (v > 0 ? "+" : "") + v.toFixed(1) + " dB"], crushed: ["Level", 0, 4, v => v < .02 ? "off" : dB(v)], clip: ["Ceiling", .5, 3, dB], swell: ["Swell", 1, 4, dB] };
+// The boxes. m: its meters; a: its amount (0: bypassed); knobs: what else there is to turn in it.
+const NODES = {
+  kick: { at: [150, 12], name: "Kick", c: "var(--drum)", m: [0], a: A.kick, says: "4 : 1 with a 22 ms attack: the click passes, the body is held." },
+  snare: { at: [150, 88], name: "Snare and clap", c: "var(--made)", m: [1], a: A.snare, says: "4 : 1 with a 16 ms attack: the crack stands out of the body." },
+  hats: { at: [150, 164], name: "Hats, percussion", c: "#d8ddd6", m: [2], a: A.hats, says: "2.5 : 1 and quick: spikes are smoothed." },
+  bass: { at: [150, 262], name: "Bass", c: "var(--bass)", m: [6], a: A.bass, says: "Evens the bass, its lows apart from the rest." },
+  synth: { at: [150, 352], name: "Synth", c: "var(--synth)", m: [7], a: A.synth, says: "Evens the synth." },
+  room: { at: [150, 442], name: "Echo and room", c: "#c3a9ea", m: [], says: "The echo and the room of all parts. Set how much there is on the Beat page." },
+  bus: { at: [430, 40], name: "Drum bus", c: "var(--drum)", m: [3], a: A.bus, says: "All drums as one kit, 3.3 : 1. It lets go in time for the next stroke." },
+  crushed: { at: [430, 136], name: "Crushed copy", c: "var(--drum)", m: [4], off: K.crushed, knobs: ["crushed"], says: "The same drums without their lows, squashed 12 : 1 and mixed in underneath: ghost strokes, tails and the room come up." },
+  clip: { at: [660, 88], name: "Soft clip", c: "var(--drum)", m: [5], a: A.clip, knobs: ["clip"], says: "Rounds off the tallest peaks. A lower ceiling is harder." },
+  bassRoom: { at: [430, 262], w: 220, curve: 0, name: "Bass gives way", c: "var(--bass)", m: [14, 15, 16, 17, 18], bands: true, knobs: ["back"], says: "The bass steps aside in the bands where the drums are as loud as it is." },
+  synthRoom: { at: [430, 352], w: 220, curve: 48, name: "Synth gives way", c: "var(--synth)", m: [19, 20, 21, 22, 23], also: 5, bands: true, knobs: ["back"], says: "The synth steps aside in the bands where the drums or the bass are in its way." },
+  roomRoom: { at: [430, 442], name: "Room breathes", c: "#c3a9ea", m: [8], knobs: ["swell"], says: "The drums hold the room down, and it swells up between them." },
+  mix: { at: [900, 190], h: 170, name: "Whole mix", c: "#eef1ea", m: [9, 10, 11, 12, 13], bands: true, a: A.mix, knobs: ["squeeze"], each: A.band, says: "Five bands, 2 : 1, partly tied together so that the mix moves as one." },
+  drive: { at: [1110, 243], w: 130, name: "Drive, limiter", c: "#eef1ea", m: [], says: "The last stage: holds the loudness and adds warmth. It is always on." },
+};
+for (const n of Object.values(NODES)) n.w ||= 170, n.h ||= 64;
+// The arrows that push down. i: its numbers in the stack; to begin with (dB, or an amount): fresh.
+const PUSH = [];
+for (const [from, base, m] of [["kick", K.kickOn, 29], ["snare", K.snareOn, 33]]) ["hats", "bass", "synth", "room"].forEach((to, t) => PUSH.push({ from, to, i: [base + t], m: [m + t], fresh: [6], names: ["Depth"], hi: 48, back: "dipBack", says: `${from === "kick" ? "Each kick" : "Each snare or clap"} dips the ${["hats and the percussion", "bass", "synth", "echo and the room"][t]}`+ (t ? ", whatever it plays." : ", whatever they play.") }));
+PUSH.push({ from: "clip", to: "bassRoom", i: [0, 1, 2, 3, 4], m: [14, 15, 16, 17, 18], fresh: [7, 4, 3, 3, 3], names: BANDS, hi: 15, back: "back", says: "The bass gives the drums at most this much in each band, and only where they clash." },
+  { from: "clip", to: "synthRoom", i: [5, 6, 7, 8, 9], m: [19, 20, 21, 22, 23], fresh: [5, 4, 3.5, 3.5, 3], names: BANDS, hi: 15, back: "back", says: "The synth gives the drums at most this much in each band, and only where they clash." },
+  { from: "bassRoom", to: "synthRoom", i: [10, 11, 12, 13, 14], m: [24, 25, 26, 27, 28], fresh: [5, 4, 3.5, 3.5, 3], names: BANDS, hi: 15, back: "back", says: "The synth gives the bass at most this much in each band, and only where they clash." },
+  { from: "clip", to: "roomRoom", i: [A.room], m: [8], fresh: [1], names: ["Amount"], hi: 2, says: "The drums hold the room down; it swells up between them." });
+const SOURCES = { kick: "Kick", snare: "Snare and clap", clip: "The drums", bassRoom: "Bass" };
+const LAYER = { hats: "hats", bass: "bass", bassRoom: "bass", synth: "synth", synthRoom: "synth", room: "room", roomRoom: "room" };  // (a box and its second one: the same layer to drop an arrow on)
+const pushOf = (from, node) => LAYER[node] && PUSH.find(p => p.from === from && LAYER[p.to] === LAYER[node]);
+const there = (p, v = stackNow()) => p.i.some(i => v[i] > .001);
+const setPush = (p, on) => { remember(); const v = own(); p.i.forEach((i, k) => v[i] = on ? p.fresh[k] : 0); picked = on ? p : null; draw(); changed(); say(on ? `${SOURCES[p.from]} now pushes the ${LAYER[p.to]} down.` : `${SOURCES[p.from]} no longer pushes the ${LAYER[p.to]} down.`); };
+
+let picked = null, onMix = false, chart = {}, level = new Float32Array(37), curves = new Float32Array(96), heard = new Float32Array(37);
+const svg = (tag, set, ...in_) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(set)) e.setAttribute(k, v); e.append(...in_); return e; };
+function pushPath(p) {
+  const a = NODES[p.from], b = NODES[p.to], [ax, ay] = a.at, [bx, by] = b.at;
+  if (p.from === "kick" || p.from === "snare") {  // (an arc in the left margin)
+    const y0 = ay + a.h / 2, y1 = by + (p.from === "kick" ? 20 : 44), out = 24 + .24 * (y1 - y0) - (p.from === "snare" ? 6 : 0);
+    return `M${ax} ${y0} C${ax - out} ${y0}, ${ax - out} ${y1}, ${bx - 9} ${y1}`;
+  }
+  if (p.from === "bassRoom") return `M${ax + 60} ${ay + a.h} V${by - 9}`;
+  const x = { bassRoom: 700, synthRoom: 722, roomRoom: 744 }[p.to], y = by + 18;
+  return `M${x} ${ay + a.h} V${y - 12} Q${x} ${y} ${x - 12} ${y} H${bx + b.w + 9}`;
+}
+function drawChart() {
+  if (!onMix) return;
+  const host = $("flow"), v = stackNow(), focus = document.activeElement?.closest?.("#flow [data-key]")?.dataset.key, asleep = !S.params[P.punch] && !S.params[P.glue];
+  const g = svg("svg", { viewBox: "0 0 1260 516", role: "group", "aria-label": "The compression stack" }); chart = { nodes: [], push: [] };
+  g.append(svg("defs", {}, ...["kick", "snare", "clip", "bassRoom"].map(n => svg("marker", { id: "tip-" + n, viewBox: "0 0 10 10", refX: 5, refY: 5, markerWidth: 11, markerHeight: 11, markerUnits: "userSpaceOnUse", orient: "auto" }, svg("path", { d: "M0 0L10 5L0 10z", style: `fill:${NODES[n].c}` })))));
+  const mid = n => NODES[n].at[1] + NODES[n].h / 2, right = n => NODES[n].at[0] + NODES[n].w, left = n => NODES[n].at[0];
+  const wire = (x0, y0, x1, y1) => g.append(svg("path", { class: "wire", d: `M${x0} ${y0} C${(x0 + x1) / 2} ${y0}, ${(x0 + x1) / 2} ${y1}, ${x1} ${y1}` }));
+  for (const n of ["kick", "snare", "hats"]) wire(right(n), mid(n), 380, 120);
+  for (const n of ["bus", "crushed"]) wire(380, 120, left(n), mid(n)), wire(right(n), mid(n), left("clip"), mid("clip"));
+  g.append(svg("circle", { class: "sum", cx: 380, cy: 120, r: 5 }));
+  for (const [a, b] of [["bass", "bassRoom"], ["synth", "synthRoom"], ["room", "roomRoom"]]) wire(right(a), mid(a), left(b), mid(b));
+  wire(right("clip"), mid("clip"), left("mix"), 220); wire(right("bassRoom"), mid("bassRoom") + 10, left("mix"), 260); wire(right("synthRoom"), mid("synthRoom") + 10, left("mix"), 295); wire(right("roomRoom"), mid("roomRoom") + 10, left("mix"), 330);
+  wire(right("mix"), mid("mix"), left("drive"), mid("drive"));
+  const key = (e, id, label, on, pick) => { e.dataset.key = id; e.setAttribute("tabindex", 0); e.setAttribute("role", "button"); e.setAttribute("aria-label", label); e.setAttribute("aria-pressed", on); e.onclick = pick; e.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); pick(); } }; };
+  const pick = x => { picked = x; drawChart(); drawInspector(); };
+  for (const p of PUSH) if (there(p, v)) {
+    const d = pushPath(p), most = Math.min(1, Math.max(...p.i.map(i => v[i])) / (p.hi === 48 ? 24 : p.hi)), name = `${SOURCES[p.from]} pushes the ${LAYER[p.to]} down`;
+    const line = svg("path", { class: "push", d, "marker-end": `url(#tip-${p.from})`, style: `stroke:${NODES[p.from].c};stroke-width:${1.5 + 5 * most}` }), e = svg("g", { class: "pushes" + (picked === p ? " picked" : "") }, svg("title", {}, name), svg("path", { class: "grab", d }), line);
+    key(e, `${p.from}-${p.to}`, name, picked === p, () => pick(p));
+    e.addEventListener("keydown", ev => { if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); setPush(p, false); } });
+    chart.push.push({ p, line }); g.append(e);
+  }
+  for (const [id, n] of Object.entries(NODES)) {
+    const [x, y] = n.at, into = PUSH.filter(p => p.to === id), off = isOff(id, v), e = svg("g", { class: "node" + (off ? " off" : "") + (picked === id ? " picked" : ""), "data-node": id, style: `--c:${n.c}` }), bars = [];
+    e.append(svg("rect", { class: "box", x, y, width: n.w, height: n.h, rx: 9 }), svg("text", { class: "title", x: x + 12, y: y + 24 }, n.name));
+    const told = svg("text", { class: "told", x: x + n.w - 12, y: y + n.h - 12, "text-anchor": "end" }, off ? "off" : "");
+    let line = null;
+    if (n.curve !== undefined && S.params[P.bands]) { const top = y + 34, wide = n.w - 84, tall = n.h - 46; e.append(svg("rect", { class: "well", x: x + 12, y: top, width: wide, height: tall, rx: 2 })); line = svg("path", { class: "curve" }); e.append(line); line.place = [x + 12, top, wide, tall]; }
+    else if (n.bands) { const top = y + 34, tall = n.h - 46, wide = (n.w - 84) / 5; for (let k = 0; k < 5; ++k) { const at = { x: x + 12 + k * wide, y: top, width: wide - 4, height: tall, rx: 2 }; e.append(svg("rect", { ...at, class: "well" })); const b = svg("rect", { ...at, class: "bar" }); b.style.transformOrigin = `0 ${top}px`; bars.push(b); e.append(b); } }
+    else if (n.m.length) { const at = { x: x + 12, y: y + n.h - 22, width: n.w - 84, height: 9, rx: 2 }; e.append(svg("rect", { ...at, class: "well" })); const b = svg("rect", { ...at, class: "bar" }); b.style.transformOrigin = `${x + 12}px 0`; bars.push(b); e.append(b); }
+    e.append(told);
+    key(e, id, n.name + (off ? ", off" : ""), picked === id, () => pick(id));
+    if (!off && n.m.length) chart.nodes.push({ n, bars, told, line });
+    g.append(e);
+  }
+  for (const from of Object.keys(SOURCES)) {
+    const n = NODES[from], [x, y] = from === "clip" ? [n.at[0] + 20, n.at[1] + n.h] : from === "bassRoom" ? [n.at[0] + 60, n.at[1] + n.h] : [n.at[0], n.at[1] + n.h / 2];
+    const port = svg("g", { class: "port", style: `--c:${n.c}` }, svg("title", {}, `Drag to a part that ${SOURCES[from].toLowerCase()} should push down`), svg("circle", { cx: x, cy: y, r: 20, fill: "transparent" }), svg("circle", { class: "dot", cx: x, cy: y, r: 8 }));
+    port.onpointerdown = ev => pull(ev, g, from, x, y); g.append(port);
+  }
+  host.replaceChildren(g); host.classList.toggle("asleep", asleep);
+  if (focus) host.querySelector(`[data-key="${focus}"]`)?.focus({ preventScroll: true });
+  $("sceneSays").textContent = (S.stack ? "My own stack. Choose a scene to leave it; Undo brings it back." : `${S.params[P.scene] ? "" : "Automatic: "}${SCENES[sceneNow()]}. ${SCENE_SAYS[sceneNow()]}`) + (asleep ? " It is at rest: turn up Punch and Glue to hear it." : "");
+}
+const isOff = (id, v) => { const n = NODES[id], into = PUSH.filter(p => p.to === id && id.endsWith("Room")); return n.a ? v[n.a] < .005 : n.off ? v[n.off] < .02 : into.length ? !into.some(p => there(p, v)) : false; };
+// A new arrow, pulled out of a source's dot and let go over a box.
+function pull(ev, g, from, x, y) {
+  if (ev.button) return; ev.preventDefault(); ev.stopPropagation();
+  const line = svg("path", { class: "push pulling", style: `stroke:${NODES[from].c};stroke-width:3` }), at = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(g.getScreenCTM().inverse()); g.append(line);
+  const over = e => pushOf(from, document.elementFromPoint(e.clientX, e.clientY)?.closest?.("[data-node]")?.dataset.node);
+  for (const b of g.querySelectorAll("[data-node]")) b.classList.toggle("open", !!pushOf(from, b.dataset.node));
+  const move = e => { const q = at(e); line.setAttribute("d", `M${x} ${y} L${q.x} ${q.y}`); };
+  const end = e => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); const p = e.type === "pointerup" && over(e); if (p && !there(p)) return setPush(p, true); if (p) picked = p; drawChart(); drawInspector(); };
+  addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+}
+// What is picked, with its knobs.
+function drawInspector() {
+  if (!onMix) return;
+  const host = $("inspect"), v = stackNow(), row = el("div", "bar"), node = typeof picked === "string" ? NODES[picked] : null;
+  const turn = (label, i, lo, hi, show, get, set) => { const k = knob(label, { lo, hi, reset: () => { const was = S.stack; S.stack = null; const x = get ? get() : stackNow()[i]; S.stack = was; return x; }, get: get || (() => stackNow()[i]), set: set || (x => { own()[i] = +x.toFixed(4); drawOwn(); }), show }); redraw.pop()(); k.classList.add("wide"); return k; };
+  const named = k => {
+    const [label, lo, hi, show] = numbers[k];
+    if (k !== "back") return turn(label, K[k], lo, hi, show);
+    const beat = () => 60 / S.params[P.tempo];
+    return turn(label, 0, lo, hi, show, () => { const s = stackNow(); return Math.min(hi, Math.max(lo, Math.min(s[K.backTo], Math.max(s[K.backFrom], s[K.back] * beat())) / beat())); }, x => { const s = own(); s[K.back] = +x.toFixed(4); s[K.backFrom] = .005; s[K.backTo] = 1; drawOwn(); });
+  };
+  const button = (text, on, f) => { const b = el("button", "key", text); if (on !== null) b.setAttribute("aria-pressed", on); b.onclick = f; return b; };
+  const pushKnobs = p => p.i.map((i, k) => turn(p.names[k], i, 0, p.hi, p.hi === 2 ? percentOf : x => x < .05 ? "off" : x.toFixed(1) + " dB"));
+  const title = el("h2"), says = el("p"); host.replaceChildren(title, says, row);
+  if (!picked) { title.textContent = "Tap a box or an arrow"; says.textContent = "Dashed arrows push a part down. Pull a new one from a round dot to the part that should give way. Double-click a knob to put it back to the scene's."; return; }
+  if (!node) {
+    title.textContent = `${SOURCES[picked.from]} → ${LAYER[picked.to]}`; says.textContent = picked.says;
+    if (!there(picked, v)) { row.append(button("Add this arrow", null, () => setPush(picked, true))); return; }
+    row.append(...pushKnobs(picked)); if (picked.back) row.append(named(picked.back)); row.append(button("Remove arrow", null, () => setPush(picked, false))); return;
+  }
+  title.textContent = node.name; says.textContent = node.says;
+  const off = isOff(picked, v), into = PUSH.filter(p => p.to === picked && picked.endsWith("Room")), i = node.a || node.off;
+  if (i) row.append(button(off ? "Off" : "On", !off, () => { remember(); own()[i] = off ? node.off ? sceneStack(sceneNow())[i] || 1.5 : 1 : 0; draw(); changed(); say(`${node.name}: ${off ? "on" : "off"}`); }));
+  if (node.a) row.append(turn("Amount", node.a, 0, 2, percentOf));
+  for (const p of into) if (there(p, v)) { const g = el("div", "from"); g.append(el("span", "", `For ${p.from === "clip" ? "the drums" : "the bass"}`), ...pushKnobs(p)); row.append(g); }
+  if (node.knobs && !(into.length && off)) row.append(...node.knobs.map(named));
+  if (node.each) BANDS.forEach((b, k) => row.append(turn(b, node.each + k, 0, 2, percentOf)));
+  if (picked === "drive") { const k = param("Drive", "drive"); redraw.pop()(); k.classList.add("wide"); row.append(k); }
+  if (SOURCES[picked]) { const g = el("div", "from"); g.append(el("span", "", "Pushes down")); for (const p of PUSH) if (p.from === picked) g.append(button(LAYER[p.to][0].toUpperCase() + LAYER[p.to].slice(1), there(p, v), () => { const on = !there(p), stay = picked; setPush(p, on); picked = stay; drawChart(); drawInspector(); })); row.append(g); }
+}
+const sceneSelects = [];
+function drawOwn() { drawChart(); for (const s of sceneSelects) s.value = S.stack ? SCENES.length : Math.round(S.params[P.scene]); for (const f of wakes) f(); }  // (while a knob is turned: all but the inspector)
+const wakes = [];
+function showMeters() {  // (once a frame)
+  for (let i = 0; i < 37; ++i) heard[i] = Math.max(playing ? level[i] : 0, .92 * heard[i]);
+  for (const { n, bars, told, line } of chart.nodes || []) {
+    if (line) { const [x, y, w, h] = line.place; let d = `M${x} ${y}`, was = 0; for (let k = 0; k < 48; ++k) { const c = playing ? curves[n.curve + k] : 0; was = c || was * .9; d += `L${(x + w * k / 47).toFixed(1)} ${(y + h * Math.min(1, was / 9)).toFixed(1)}`; } line.setAttribute("d", d + `L${x + w} ${y}Z`); }
+    const now = n.m.map(i => Math.max(heard[i], n.also ? heard[i + n.also] : 0)), most = Math.max(...now);
+    bars.forEach((b, k) => b.style.transform = n.bands ? `scaleY(${Math.min(1, now[k] / 9)})` : `scaleX(${Math.min(1, now[0] / 12)})`);
+    if (!(tick & 7)) told.textContent = most > .05 ? `−${most.toFixed(1)} dB` : "0 dB";
+  }
+  for (const { p, line } of chart.push || []) line.style.opacity = .5 + .5 * Math.min(1, Math.max(...p.m.map(i => heard[i])) / 4);
+  ++tick;
+}
+let tick = 0;
+function showPage(mix) { onMix = mix; $("beatPage").hidden = mix; $("mixPage").hidden = !mix; $("toBeat").setAttribute("aria-pressed", !mix); $("toMix").setAttribute("aria-pressed", mix); draw(); send({ watch: mix }); }
+function buildMix() {
+  const n = redraw.length, scene = [sceneChoice(), sceneChoice()], heardBy = (label, name) => param(label, name, { set: v => { S.params[P[name]] = v; drawOwn(); } }), punch = heardBy("Punch", "punch"), glueKnob = heardBy("Glue", "glue"); wakes.push(...redraw.slice(n));
+  const over = (label, name, needs, told) => { const k = param(label, name, { set: v => { S.params[P[name]] = v; if (v && !S.params[P[needs]]) S.params[P[needs]] = .7; drawOwn(); }, show: v => v < .005 ? "as the scene" : "+" + Math.round(v * 100) + " %" }); wakes.push(redraw.at(-1)); k.setAttribute("aria-description", told); return k; };
+  const breathing = () => over("Breathing", "breathing", "glue", "All but the kick, the snare and the clap goes under at each kick; at the end nearly away.");
+  $("mixKnobs").append(breathing(), scene[0]);
+  $("stackKnobs").append(scene[1], choice("Give way in", BANDCOUNTS, () => S.params[P.bands], v => { S.params[P.bands] = v; }), punch, glueKnob, breathing(),
+    over("Carve", "carve", "glue", "The layers cut deeper holes for each other."), over("Crush", "crush", "punch", "More of the crushed copy and a lower ceiling: dirtier drums."),
+    over("Density", "density", "glue", "The whole mix squeezed flatter and fuller."), over("Bloom", "bloom", "glue", "The room swells further between the strokes."));
+  sceneSelects.push(...scene.map(l => l.querySelector("select")));
+  redraw.push(drawChart, drawInspector);
+  $("toBeat").onclick = () => showPage(false); $("toMix").onclick = () => showPage(true);
+}
+
 // Drawing on the grid: the first step touched says whether the drag draws or clears.
 function setCell(row, s, v) {
   if (S.cells[ix(row, s)] === v) return;
@@ -608,7 +826,7 @@ function frame() {
   const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); g.strokeStyle = "#1d2816"; g.lineWidth = 1.5 * dpr; g.beginPath();
   if (analyser) analyser.getFloatTimeDomainData(wave);
   for (let x = 0; x < cv.width; x += 2) { const y = cv.height * .66 - wave[Math.floor(x / cv.width * 2047)] * cv.height * .32; x ? g.lineTo(x, y) : g.moveTo(x, y); }
-  g.stroke(); requestAnimationFrame(frame);
+  g.stroke(); if (onMix) showMeters(); requestAnimationFrame(frame);
 }
 function boot(kept) {
   build();

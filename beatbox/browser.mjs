@@ -1,0 +1,49 @@
+// Tries the page in a real browser (Chrome without a window): the audio engineering page's flow chart, its meters as a beat plays, a
+// stage switched off, an arrow pulled out and taken away, undo, a beat code there and back, a phone's width.
+// node browser.mjs FOLDER (for pictures and the browser's own files)
+import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process";
+const folder = path.resolve(process.argv[2] || "build/browser"); fs.mkdirSync(folder, { recursive: true });
+const chrome = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--disable-gpu", "--mute-audio", "--no-first-run", "--autoplay-policy=no-user-gesture-required", "--remote-debugging-port=0", "--user-data-dir=" + folder + "/profile", "--window-size=1360,1000", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const url = await new Promise((yes, no) => { let t = ""; chrome.stderr.on("data", d => { t += d; const m = t.match(/ws:\/\/\S+/); if (m) yes(m[0]); }); chrome.on("exit", () => no(new Error(t))); setTimeout(() => no(new Error("no browser: " + t)), 20000); });
+const list = await (await fetch(url.replace("ws:", "http:").replace(/\/devtools.*/, "/json"))).json(), ws = new WebSocket(list.find(x => x.type === "page").webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
+let id = 0, failed = 0; const waiting = {}, errors = [];
+ws.onmessage = m => { const d = JSON.parse(m.data); if (d.id) waiting[d.id](d); else if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text); };
+const cmd = (method, params = {}) => new Promise(r => { waiting[++id] = r; ws.send(JSON.stringify({ id, method, params })); }), wait = ms => new Promise(r => setTimeout(r, ms));
+const run = async x => { const r = (await cmd("Runtime.evaluate", { expression: x, returnByValue: true, awaitPromise: true })).result; if (r.exceptionDetails) throw new Error(x + ": " + r.exceptionDetails.exception?.description); return r.result.value; };
+const check = (ok, t) => { if (!ok) failed++; console.log((ok ? "ok   " : "FAIL ") + t); }, picture = async n => fs.writeFileSync(`${folder}/${n}.png`, Buffer.from((await cmd("Page.captureScreenshot")).result.data, "base64"));
+const mouse = (type, x, y, buttons = 1) => cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+const middle = q => run(`(() => { const e = document.querySelector(${JSON.stringify(q)}); e.scrollIntoView({ block: "nearest", inline: "center" }); const b = e.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+const click = async q => { const [x, y] = await middle(q); await mouse("mousePressed", x, y); await mouse("mouseReleased", x, y, 0); await wait(80); };
+const pull = async (from, to) => { const [x, y] = await middle(from), [u, v] = await middle(to); await mouse("mousePressed", x, y); for (let k = 1; k <= 6; ++k) await mouse("mouseMoved", x + (u - x) * k / 6, y + (v - y) * k / 6); await mouse("mouseReleased", u, v, 0); await wait(100); };
+try {
+  await cmd("Runtime.enable"); await cmd("Page.enable"); await cmd("Page.navigate", { url: new URL("index.html", import.meta.url).href }); await wait(1500);
+  await run(`remember(); S = takeStyle(STYLES.find(s => s.name === "Disco")); draw(); changed(0)`);
+  await click("#toMix"); check(await run(`!$("mixPage").hidden && $("beatPage").hidden && document.querySelectorAll("#flow .node").length === 14`), "the page opens with its 14 boxes");
+  check(await run(`$("sceneSays").textContent.includes("Automatic: House") && $("sceneSays").textContent.includes("at rest")`), "it names the scene automatic picked, and says that it is at rest");
+  await run(`(s => { s.value = 2; s.onchange(); })(document.querySelector("#stackKnobs select"))`); check(await run(`S.params[P.punch] === .7 && S.params[P.glue] === .7 && !S.stack`), "choosing House wakes Punch and Glue");
+  await click("#play"); await wait(2500); check(await run(`playing && Math.max(...heard.slice(0, 14)) > .5 && document.querySelector('[data-node="kick"] .told').textContent.includes("dB")`), "the meters move as it plays"); await picture("house");
+  await click('[data-node="bus"] .title'); check(await run(`$("inspect").querySelector("h2").textContent === "Drum bus" && $("inspect").querySelectorAll(".knob").length === 1`), "a box shows its knobs");
+  await click("#inspect .key"); await wait(900); check(await run(`S.stack && S.stack[A.bus] === 0 && document.querySelector('[data-node="bus"]').classList.contains("off") && heard[3] < .05`), "the drum bus switched off takes nothing");
+  check(await run(`document.querySelector("#stackKnobs select").value == SCENES.length && document.querySelector("#mixKnobs select").value == SCENES.length`), "the scene is now My own, on both pages");
+  await click("#undo"); check(await run(`!S.stack && !document.querySelector('[data-node="bus"]').classList.contains("off")`), "undo brings the scene back");
+  const ports = `[...document.querySelectorAll("#flow .port")]`; await run(`${ports}.forEach((p, i) => p.id = "port" + i)`);
+  await pull("#port0", '[data-node="synth"] .title'); await wait(700); check(await run(`S.stack?.[K.kickOn + 2] === 6 && S.stack[K.kickOn] === 0 && !!document.querySelector('[data-key="kick-synth"]') && await new Promise(r => { let m = 0; const t = setInterval(() => m = Math.max(m, level[31]), 10); setTimeout(() => { clearInterval(t); r(m > 1); }, 1100); })`.replace(/^/, "(async () => ") + ")()"), "an arrow pulled from the kick to the synth is there and works");
+  check(await run(`$("inspect").querySelector("h2").textContent`) === "Kick → synth", "the new arrow is picked");
+  await pull("#inspect .knob i", "#toBeat"); check(await run(`S.stack[K.kickOn + 2] > 10`), "its knob makes it deeper"); await picture("arrow");
+  const code = await run(`pack(S)`); check(await run(`JSON.stringify(unpack(${JSON.stringify(code)}).stack) === JSON.stringify(S.stack)`), "the stack is kept in the beat code"); check(await run(`(o => { delete o.stack; return unpack(JSON.stringify(o)).stack === null; })(JSON.parse(pack(S)))`), "a beat code from before has its scene");
+  check(await run(`(o => { o.stack = o.stack.map(() => 1e9); const s = unpack(JSON.stringify(o)).stack; return s.every((x, i) => x <= LIMITS[i][1]); })(JSON.parse(pack(S)))`), "a broken beat code is held within the limits");
+  await run(`document.querySelector('[data-key="kick-synth"]').focus()`); await cmd("Input.dispatchKeyEvent", { type: "keyDown", key: "Delete" }); await wait(100); check(await run(`!document.querySelector('[data-key="kick-synth"]') && S.stack[K.kickOn + 2] === 0`), "Delete takes the arrow away");
+  for (const n of await run(`[...document.querySelectorAll("#flow .node")].map(n => n.dataset.node)`)) { await run(`document.querySelector('[data-node="${n}"]').dispatchEvent(new MouseEvent("click"))`); check(await run(`$("inspect").querySelector("h2").textContent === NODES["${n}"].name`), `${n}: opens`); }
+  await run(`(s => { s.value = 6; s.onchange(); })(document.querySelector("#stackKnobs select")); document.querySelector('[data-node="mix"]').dispatchEvent(new MouseEvent("click"))`); await wait(800); check(await run(`["hats", "bass", "synth", "room"].every(t => document.querySelector('[data-key="kick-' + t + '"]'))`), "French touch: the kick pushes four parts down"); await picture("french-touch");
+  await run(`(s => { s.value = 2; s.onchange(); })(document.querySelectorAll("#stackKnobs select")[1])`); await wait(1500); check(await run(`S.params[P.bands] === 2 && Math.max(...curves) > .5 && document.querySelector('[data-node="bassRoom"] .curve').getAttribute("d").length > 200`), "128 bands: the live curve moves"); await picture("bands");
+  await run(`(s => { s.value = 1; s.onchange(); })(document.querySelector("#stackKnobs select"))`); await run(`[...document.querySelectorAll("#stackKnobs .knob")].find(k => k.getAttribute("aria-label") === "Breathing").id = "breathing"`); await middle("#toBeat"); await pull("#breathing i", "#toBeat"); await wait(300);
+  check(await run(`S.params[P.breathing] > .1 && !S.stack && !!document.querySelector('[data-key="kick-synth"]')`), "Breathing turned up: the kick's arrows appear"); await picture("breathing");
+  check(await run(`(() => { const a = stackNow().slice(), b = own(); return S.params[P.breathing] === 0 && a.every((x, i) => Math.abs(x - b[i]) < 1e-3) && b[K.kickOn] > 1; })()`), "changing a number then keeps what Breathing did, in the numbers");
+  await run(`S.params[P.solo] = 1; draw(); changed()`); await wait(2600); check(await run(`$("where").textContent.includes("Solo: ")`), "the soloist plays, and the page tells what it is at"); await run(`S.params[P.solo] = 0; changed()`);
+  await run(`S = takeStyle(STYLES[4]); draw(); changed(0)`); check(await run(`S.params[P.bands] === 2 && S.params[P.breathing] === 0`), "another style keeps the number of bands, not the knobs over the stack");
+  await cmd("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true }); await wait(300); check(await run(`document.documentElement.scrollWidth <= innerWidth + 1`), "a phone: the page itself does not scroll sideways"); await run(`$("flow").scrollIntoView()`); await picture("phone");
+  await run(`$("toBeat").click()`); check(await run(`!$("beatPage").hidden && $("mixPage").hidden`), "back to the beat"); await wait(200);
+  await cmd("Emulation.clearDeviceMetricsOverride"); await wait(300); await run(`scrollTo(0, 0)`); await picture("beat");
+  check(!errors.length, "no errors in the page" + (errors.length ? ": " + errors.join("; ").slice(0, 600) : ""));
+} catch (err) { failed++; console.log("FAIL " + err.message, errors.join("; ").slice(0, 600)); }
+ws.close(); chrome.kill(); process.exit(failed ? 1 : 0);

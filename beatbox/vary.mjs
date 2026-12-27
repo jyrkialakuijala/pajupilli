@@ -6,11 +6,11 @@ const { P, STYLES, takeStyle, SEMI } = new Function(cut("const ROWS =", "const $
 const imp = {}; for (const i of WebAssembly.Module.imports(mod)) (imp[i.module] ??= {})[i.name] = () => 0;
 const e = new WebAssembly.Instance(mod, imp).exports; e._initialize?.(); e.bb_init(11, 12);
 let failed = 0; const check = (ok, t) => { if (!ok) failed++; console.log((ok ? "ok   " : "FAIL ") + t); };
-const use = (s, mix = Array(14).fill(1)) => { new Uint8Array(e.memory.buffer, e.bb_cells(), 1792).set(s.cells); new Float32Array(e.memory.buffer, e.bb_params(), 24).set(s.params); new Float32Array(e.memory.buffer, e.bb_mix(), 14).set(mix); };
+const use = (s, mix = Array(14).fill(1)) => { new Uint8Array(e.memory.buffer, e.bb_cells(), 1792).set(s.cells); new Float32Array(e.memory.buffer, e.bb_params(), s.params.length).set(s.params); new Float32Array(e.memory.buffer, e.bb_mix(), 14).set(mix); };
 const bar = (slot, n) => { e.bb_try_bar(slot, n); return new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(); };
 const strayed = b => b.reduce((n, c) => n + !!(c & 24), 0), seen = Array(28).fill(0), bad = { bass: 0, one: 0, back: 0, clash: 0, full: 0, lost: 0, first: 0, clear: 0, same: 0 };
 const place = [...Array(8)].map(() => ({ bars: 0, added: 0, rests: 0, breaks: 0, strokes: 0 })), backs = { 4: 0, 8: 0, 16: 0 }, home = {}, kindsOfBreak = Array(5).fill(0);
-const styles = STYLES.map(takeStyle); let rested = 0, bars = 0;
+const styles = STYLES.map(takeStyle); for (const s of styles) s.params[P.home] = 1; let rested = 0, bars = 0;
 for (const s of styles) for (const cycle of [4, 8, 16, 32]) {
   s.params[P.vary] = 1; s.params[P.cycle] = cycle; use(s); const kept = [];
   for (let n = 0; n < 40 * 8; ++n) {
@@ -47,4 +47,9 @@ for (const c of [4, 8, 16, 32]) console.log(`     home in ${c} bars, steps away:
   check(!held && open > 0, `tracks closed to the variations: ${held} changes, the open ones ${open}`);
   let b; for (let n = 0; !(b?.some((c, i) => c & 8 && i >> 4 === 9)) && n < 800; ++n) b = bar(0, n); new Uint8Array(e.memory.buffer, e.bb_free(), 14).fill(0); e.bb_changed(); check(strayed(new Uint8Array(e.memory.buffer, e.bb_played(), 448)) === 0, "closed while it plays: as drawn at once"); new Uint8Array(e.memory.buffer, e.bb_free(), 14).fill(1); }
 { const s = styles[0]; s.cells.fill(0); s.params[P.vary] = 1; s.params[P.cycle] = 8; use(s); const got = new Set(); for (let n = 0; n < 400; ++n) bar(0, n).forEach((c, i) => { if (c & 8) got.add(i >> 4); }); check([0, 4].every(r => got.has(r)) && (got.has(1) || got.has(2)) && [...got].some(r => r >= 12 && r < 20) && [...got].some(r => r >= 20), "blanks filled: kick, backbeat, hats, bass and synth in an empty pattern"); }
+{ // part of the way home: how far each cycle's first bar is from the pattern, and whether it wanders off for good
+  const away = home => { let early = 0, late = 0, m = 0, peak = 0, k = 0, line = [0, 0]; for (const s of styles) { s.params[P.vary] = .8; s.params[P.cycle] = 16; s.params[P.home] = home; use(s); for (let n = 0; n < 16 * 60; ++n) { const b = bar(0, n), d = strayed(b); if (n && n % 16 === 0) { m++; if (n < 16 * 10) early += d / 9; else late += d / 50; } if (n % 16 === 6) peak += d, k++; b.forEach((c, i) => { if (c & 16 && i >> 4 >= 12) line[i >> 4 >= 20 ? 1 : 0]++; }); } } return { early: early / styles.length, late: late / styles.length, peak: peak / k, line }; };
+  const h = [1, .75, .5, .25, 0].map(away); console.log("     16 bars, steps away at the cycle's first bar, home 100, 75, 50, 25, 0 %: " + h.map(x => x.late.toFixed(1)).join(", ") + "; in the fullest bar: " + h.map(x => x.peak.toFixed(1)).join(", "));
+  check(h.every((x, i) => !i || x.late > h[i - 1].late), "the less home, the farther from the pattern a cycle begins"); check(h.slice(0, 4).every(x => x.late < 1.35 * x.early + 2), "it wanders, and not farther and farther: " + h.map(x => `${x.early.toFixed(1)} -> ${x.late.toFixed(1)}`).join(", "));
+  check(h[2].line.every(Boolean), `the bass's and the synth's own notes moved or rested: ${h[2].line.join(", ")}`); }
 process.exit(failed ? 1 : 0);

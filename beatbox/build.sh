@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 SRC="lead drummachine ebass tube performer bore compass guitaramp guitar basstune bassspec bassspeaker heard kicklength knobride maqam vibwheel kick membrane singer"
 FLAGS="-O3 -msimd128 -ffast-math -fno-finite-math-only -std=c++17 -fno-exceptions -Wall -Wextra -include portability.h"
 mkdir -p build
-one() { [ "$2" -nt "$1" ] && [ -z "$(find ../src -maxdepth 1 -name '*.h' -newer "$2" -print -quit)" ] && [ "$2" -nt portability.h ] || { echo "$1"; em++ $FLAGS -c "$1" -o "$2"; }; }
+one() { [ "$2" -nt "$1" ] && [ -z "$(find ../src -maxdepth 1 -name '*.h' -newer "$2" -print -quit)" ] && [ -z "$(find . -maxdepth 1 -name '*.h' -newer "$2" -print -quit)" ] || { echo "$1"; em++ $FLAGS -c "$1" -o "$2"; }; }
 export -f one; export FLAGS
 { for f in $SRC; do echo "../src/$f.cc build/$f.o"; done; echo "registry.cc build/registry.o"; echo "engine.cc build/engine.o"; } | xargs -P "${JOBS:-1}" -L 1 bash -c 'one "$0" "$1"'
 em++ -O3 -msimd128 build/*.o -o build/engine.wasm --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=32MB -sSTACK_SIZE=1MB -sFILESYSTEM=0

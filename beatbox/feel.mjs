@@ -1,5 +1,6 @@
-// Measures the feel knobs: when each part sounds and how hard, against the knobs at rest. node feel.mjs [part: knobs, variations, or a pair's name; all without it] [folder for the listening pairs]
+// Measures the feel knobs: when each part sounds and how hard, against the knobs at rest. KEEP=1 with a folder: only the after files are made anew. node feel.mjs [part: knobs, variations, or a pair's name; all without it] [folder for the listening pairs]
 import fs from "node:fs";
+import { K, lufs } from "./loudness.mjs";
 const here = new URL(".", import.meta.url), load = f => fs.existsSync(new URL(f, here)) ? WebAssembly.compile(fs.readFileSync(new URL(f, here))) : null;
 const now = await load("build/engine.wasm"), old = await load("build/before.wasm");  // (before.wasm: an earlier build, if there is one)
 const page = fs.readFileSync(new URL("page.html", here), "utf8"), cut = (a, b) => page.slice(page.indexOf(a), page.indexOf(b));
@@ -46,11 +47,21 @@ if (doing("variations")) { // the variations: tracks closed to them sound just a
   const lift = top(only, 8, 4) - top(only, 0, 4); check(lift > .5 && lift < 4, `the snare's backbeat in bar 8 (& 7 = 0) over the very first bar's: +${lift.toFixed(1)} dB`);
 }
 const dir = process.argv[3];
-if (dir) for (const [name, style, change, secs = 14, bars = 0] of [["laid-back", "Boom bap", s => { s.params[P.laid] = .8; }], ["energy", "Disco", s => { s.params[P.energy] = 1; }], ["human", "Chicago house", s => { s.params[P.human] = 1; }], ["phrase", "Disco", s => { s.params[P.vary] = .8; s.params[P.cycle] = 16; }, 20, 7]]) if (doing(name)) {
-  const st = STYLES.find(x => x.name === style), bar = 240 / st.tempo, from = bars ? bars * bar - 2 + .02 : bar - 2 + .02 + (bar < 2 ? bar : 0), turn = from + 2 - .02, a = [["before", () => {}], ["after", change]];
+if (dir) for (const [name, style, change, secs = 14, bars = 0, base = () => {}, level = false] of [  // (base: both files' settings from the beginning; level: the after as loud as the before)
+  ["laid-back", "Boom bap", s => { s.params[P.laid] = .8; }], ["energy", "Disco", s => { s.params[P.energy] = 1; }], ["human", "Chicago house", s => { s.params[P.human] = 1; }], ["phrase", "Disco", s => { s.params[P.vary] = .8; s.params[P.cycle] = 16; s.params[P.home] = 1; }, 20, 7],
+  ["punch", "Chicago house", s => { s.params[P.punch] = .8; }, 14, 0, undefined, true], ["glue", "Garage", s => { s.params[P.glue] = .8; }, 14, 0, undefined, true], ["both", "Boom bap", s => { s.params[P.punch] = .7; s.params[P.glue] = .7; }, 14, 0, undefined, true],
+  ["home", "Acid house", s => { s.params[P.home] = .5; }, 22, 16, s => { s.params[P.vary] = .7; s.params[P.cycle] = 16; s.params[P.home] = 1; }]]) if (doing(name)) {
+  const st = STYLES.find(x => x.name === style), bar = 240 / st.tempo, from = bars ? bars * bar - 2 + .02 : bar - 2 + .02 + (bar < 2 ? bar : 0), turn = from + 2 - .02, a = [["before", () => {}], ["after", change]]; let was;
   for (const [w, c] of a) {
-    const s = takeStyle(st); s.params[P.laid] = 0; s.params[P.energy] = .5; s.params[P.human] = name === "human" ? 0 : s.params[P.human];
-    const [L, R] = render(now, s, from + secs, c, turn - .003), i0 = Math.round(from * 48000), n = L.length - i0, b = Buffer.alloc(44 + 4 * n);
+    if (process.env.KEEP && w === "before") {  // (a new try at the after: the before is the file there is)
+      const f = fs.readFileSync(`${dir}/${name}-before.wav`), v = new Int16Array(f.buffer.slice(f.byteOffset + 44, f.byteOffset + f.length)), from = Math.round(2.23 * 48000), ch = c => Float32Array.from({ length: v.length / 2 - from }, (_, i) => v[2 * (from + i) + c] / 32767);
+      was = lufs(K(ch(0)), K(ch(1))); if (level) console.log(`     ${name} before, as it is: ${was.toFixed(1)} LUFS`); continue;
+    }
+    const s = takeStyle(st); s.params[P.laid] = 0; s.params[P.energy] = .5; s.params[P.human] = name === "human" ? 0 : s.params[P.human]; base(s);
+    const [L, R] = render(now, s, from + secs, c, turn - .003), i0 = Math.round(from * 48000), n = L.length - i0, i1 = Math.round((turn + .25) * 48000), loud = lufs(K(L.subarray(i1)), K(R.subarray(i1))), to = level && w === "after" ? 10 ** ((was - loud) / 20) : 1; was = loud;
+    for (let i = Math.round((turn - .003) * 48000), g = 1; i < L.length; ++i) { g += .0026 * (to - g); L[i] *= g; R[i] *= g; }  // (as quick as the knob itself)
+    if (level) console.log(`     ${name} ${w}: ${loud.toFixed(1)} LUFS` + (to !== 1 ? `, set to ${was = loud + 20 * Math.log10(to), was.toFixed(1)}` : ""));
+    const b = Buffer.alloc(44 + 4 * n);
     b.write("RIFF", 0); b.writeUInt32LE(36 + 4 * n, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(48000, 24); b.writeUInt32LE(192000, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(4 * n, 40);
     for (let i = 0; i < n; ++i) { b.writeInt16LE(Math.round(32767 * L[i0 + i]), 44 + 4 * i); b.writeInt16LE(Math.round(32767 * R[i0 + i]), 46 + 4 * i); }
     fs.writeFileSync(`${dir}/${name}-${w}.wav`, b);
