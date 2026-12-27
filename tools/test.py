@@ -2868,49 +2868,47 @@ def hit_decoration():
     e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.1) * fs)] ** 2) + 1e-20) if len(x) > 1.8 * fs else 0.0
     check('hit decoration: a hit let go in the middle of its turn falls silent', e(0.22) - e(1.5) > 40, f'{e(0.22) - e(1.5):.0f} dB down 1.2 s after')
 
-def hit_chords():
-    """The orchestra hit moving through chords (src/hitvoicing.cc, src/hitchord.cc), a file's II-V-I: the chords named; every
-    note of each played, no two players a semitone apart, the bass under them; some players hold, some slur, some strike; the
-    oboes at their whole-number ratios; the piccolo's solo at each change; silent after the last key; one key alone: no chord."""
+def hit_play(chords, env):
+    """Chords (start s, end s, keys, velocity) played by the orchestra hit from a file: its log, the rate, the sound in mono."""
     import struct
     import numpy as np
     from scipy.io import wavfile
+    ev = sorted([(round(a * 960), 1, bytes([0x90, p, v])) for a, b, K, v in chords for p in K] +
+                [(round(b * 960), 0, bytes([0x80, p, 64])) for a, b, K, v in chords for p in K])
+    data, t = bytes([0, 0xc0, 55]), 0
+    for x, _, m in ev:
+        n, d = x - t, [(x - t) & 127]
+        while n > 127:
+            n >>= 7
+            d.insert(0, n & 127 | 128)
+        data += bytes(d) + m
+        t = x
+    data += bytes([0, 0xff, 0x2f, 0])
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'c.mid'), os.path.join(d, 'c.wav')
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+        r = run(['-play', mid, '-director', 'off', '-room', 'dry', '-o', wav], env={'PJ_HIT_LOG': '1', **env})
+        if r.returncode:
+            return r.stderr, 48000, np.zeros(1)
+        fs, x = wavfile.read(wav)
+    x = x.astype(float)
+    return r.stderr, fs, x.mean(1) if x.ndim > 1 else x
+
+# (one key, then a II-V-I)
+HIT_SONG = [(0, 1.5, [48], 100), (1.5, 3.5, [50, 53, 57, 60, 64], 100), (3.5, 5.5, [43, 53, 59, 64, 69], 100), (5.5, 7.5, [48, 52, 55, 59, 62], 100)]
+
+def hit_chords():
+    """The orchestra hit moving through chords (src/hitvoicing.cc, src/hitchord.cc), a file's II-V-I: the chords named; every
+    note of each played, no two players a semitone apart, the bass under them; some players hold, some slur, some strike; the
+    piccolo's solo at each change; silent after the last key; one key alone: no chord. The players not calibrated
+    (PJ_NOCAL=1: the plan is the same, and a new build needs seconds in place of 16 minutes); their tuning: hit_chord_tuning."""
+    import numpy as np
     def play(chords, env):
-        ev = sorted([(round(a * 960), 1, bytes([0x90, p, v])) for a, b, K, v in chords for p in K] +
-                    [(round(b * 960), 0, bytes([0x80, p, 64])) for a, b, K, v in chords for p in K])
-        data, t = bytes([0, 0xc0, 55]), 0
-        for x, _, m in ev:
-            n, d = x - t, [(x - t) & 127]
-            while n > 127:
-                n >>= 7
-                d.insert(0, n & 127 | 128)
-            data += bytes(d) + m
-            t = x
-        data += bytes([0, 0xff, 0x2f, 0])
-        with tempfile.TemporaryDirectory() as d:
-            mid, wav = os.path.join(d, 'c.mid'), os.path.join(d, 'c.wav')
-            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
-            r = run(['-play', mid, '-director', 'off', '-room', 'dry', '-o', wav], env={'PJ_HIT_LOG': '1', **env})
-            if r.returncode:
-                return r.stderr, 48000, np.zeros(1)
-            fs, x = wavfile.read(wav)
-        x = x.astype(float)
-        return r.stderr, fs, x.mean(1) if x.ndim > 1 else x
-    song = [(0, 1.5, [48], 100), (1.5, 3.5, [50, 53, 57, 60, 64], 100), (3.5, 5.5, [43, 53, 59, 64, 69], 100), (5.5, 7.5, [48, 52, 55, 59, 62], 100)]
+        return hit_play(chords, dict(env, PJ_NOCAL='1'))
+    song = HIT_SONG
     err, fs, x = play(song, {'PJ_HIT_ONLY': 'oboe'})
     names = re.findall(r'hit: [\d.]+ s (\S+), roughness', err)
     check('hit chords: II-V-I named', names == ['Dm7(9)', 'G7(9,13)', 'Cmaj7(9)'], ' '.join(names))
-    # The oboes, in unison on D5, F5 and E5: the root, 16:9 over G and 5:4 over C.
-    def cents(p, t0, t1):
-        y = x[int(t0 * fs):int(t1 * fs)]
-        if len(y) < 1000: return 999.0
-        A, f = np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 20)), np.fft.rfftfreq(1 << 20, 1 / fs)
-        f0 = 440 * 2 ** ((p - 69) / 12)
-        m = (f > f0 * 0.97) & (f < f0 * 1.03)
-        return 1200 * np.log2(f[m][A[m].argmax()] / f0)
-    got, want = [cents(74, 2.4, 3.4), cents(77, 4.4, 5.3), cents(76, 6.3, 7.4)], (0, -3.9, -13.7)
-    check('hit chords: the oboes at their whole-number ratios (D5, F5 16:9 over G, E5 5:4 over C, within 5 c)',
-          all(abs(g - w) < 5 for g, w in zip(got, want)), ' '.join(f'{g:+.1f} ({w:+.1f})' for g, w in zip(got, want)) + ' c')
     db = lambda a, b: 10 * np.log10(np.mean(x[int(a * fs):int(b * fs)] ** 2) + 1e-20) if len(x) > b * fs else 0.0
     check('hit chords: silent after the last key', len(x) < 8.4 * fs or db(6.3, 7.3) - db(8.2, 8.4) > 40, f'{len(x) / fs:.1f} s')
     # The whole orchestra's plan: who plays what.
@@ -2939,6 +2937,23 @@ def hit_chords():
     check('hit chords: the piccolo solos at each change', min(lev) > -12 and min(seen) >= 6, f'{seen} notes in the first second')
     err, fs, x = play([(0, 0.6, [48], 100), (0.6, 1.2, [55], 100), (1.2, 1.8, [48, 60], 100)], {'PJ_HIT_ONLY': 'oboe'})
     check('hit chords: single keys and octaves are no chord', 'roughness' not in err and 'velocity' not in err, '')
+
+def hit_chord_tuning():
+    """The orchestra hit's chords in tune: the oboes, calibrated (they alone: under a minute in a new build), at their
+    whole-number ratios over the II-V-I of hit_chords."""
+    import numpy as np
+    err, fs, x = hit_play(HIT_SONG, {'PJ_HIT_ONLY': 'oboe'})
+    # The oboes, in unison on D5, F5 and E5: the root, 16:9 over G and 5:4 over C.
+    def cents(p, t0, t1):
+        y = x[int(t0 * fs):int(t1 * fs)]
+        if len(y) < 1000: return 999.0
+        A, f = np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 20)), np.fft.rfftfreq(1 << 20, 1 / fs)
+        f0 = 440 * 2 ** ((p - 69) / 12)
+        m = (f > f0 * 0.97) & (f < f0 * 1.03)
+        return 1200 * np.log2(f[m][A[m].argmax()] / f0)
+    got, want = [cents(74, 2.4, 3.4), cents(77, 4.4, 5.3), cents(76, 6.3, 7.4)], (0, -3.9, -13.7)
+    check('hit chords: the oboes at their whole-number ratios (D5, F5 16:9 over G, E5 5:4 over C, within 5 c)',
+          all(abs(g - w) < 5 for g, w in zip(got, want)), ' '.join(f'{g:+.1f} ({w:+.1f})' for g, w in zip(got, want)) + ' c')
 
 
 def string_ensembles():
@@ -13597,7 +13612,7 @@ def every_program():
 def orchestra_hit():
     """The orchestra hit's floor (every_program's checks, General MIDI 56): the whole orchestra strikes one key, its players
     not calibrated (PJ_NOCAL=1: they are in their own groups): 13 s in place of more than 4 minutes in a new build. How it
-    is scored and moves: hit_decoration, hit_chords."""
+    is scored and moves: hit_decoration, hit_chords, hit_chord_tuning."""
     _, _, ok, why, pre, dc = program_sound((56, 'orchestra-hit'), keys=[60], env={'PJ_NOCAL': '1'})
     check('orchestra hit: sounds, finite and bounded', ok, why)
     check('orchestra hit: silent before its first key (dry; under -100 dBFS)', pre < -100, f'{pre:.0f} dBFS')
@@ -14452,7 +14467,7 @@ def no_clicks():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, hit_decoration, hit_chords, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())
