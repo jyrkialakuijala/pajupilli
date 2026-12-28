@@ -354,6 +354,8 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   glissFing_ = midi;
   fallLeft_ = 0;
   fallStep_ = 0;
+  wheelStep_ = 0;
+  wheelAt_ = -1;
   // Percussive reed slap tongue (PJ_REED_SLAP_TONGUE, OrchestraReview Flute/Clarinet #13):
   // auto (default) triggers on short loud jazz/pop attacks on bass clarinet, baritone or tenor sax
   // (velocity 115+, note under 160 ms); 1 on any detached note at velocity 110+; 2 on every detached
@@ -588,7 +590,7 @@ void ReedPlayer::noteOff(int midi) {
     // on held accented notes in -seq): smoothly drops pitch ~3-4 semitones over 120 ms on release.
     static const double kFall = knob("PJ_SAX_FALL", 1.0);
     const bool isSax = std::strcmp(inst_.family, "sax") == 0;
-    const bool wantFall = isSax && kFall > 0 && sinceOn_ >= 0.25 && keyVel_ >= 70 && note_ >= inst_.lo + inst_.transpose + 4 &&
+    const bool wantFall = isSax && kFall > 0 && wheelAt_ < 0 && sinceOn_ >= 0.25 && keyVel_ >= 70 && note_ >= inst_.lo + inst_.transpose + 4 &&
                           (kFall >= 2.0 || ((jazzPiece() || popPiece() || ampedPiece()) && cued_ && cue_.v[kCuePhraseEnd] > 0.5f));
     // Armenian duduk expressive falling sob on phrase-end releases (PJ_DUDUK_EXPRESS=1,
     // OrchestraReview World p.2518; 2 forces in -seq, 0 off).
@@ -1364,6 +1366,33 @@ void ReedPlayer::render(float* out, int n) {
           reed_.setHoles(holesOf(note_), 0.35);
         }
       }
+      // A saxophone's fall the file writes at a phrase's end (the wheel down 1.5 semitones or more, its time read ahead:
+      // kCueFall, src/midifile.cc fallTime): the fingers run down to a fifth (PJ_SAX_FALL_TO, 7 semitones; 0: the lips' bend
+      // alone, 25 to 100 c) and are on their way until the key's release, softer as they go, the jaw with them: the brass section's fall.
+      static const int kSaxTo = int(std::lround(std::clamp(knob("PJ_SAX_FALL_TO", 7), 0.0, 12.0)));
+      if (kSaxTo > 0 && note_ >= 0 && cued_ && cue_.v[kCueFall] > 0 && std::strcmp(inst_.family, "sax") == 0) {
+        constexpr double kOff = -0.02;  // (fallTime's)
+        if (roll_ < kOff && wheelWas_ >= kOff && blowing_) wheelAt_ = 0, wheelSecs_ = std::max(0.1, double(cue_.v[kCueFall]));
+        if (roll_ >= kOff && wheelAt_ >= 0) {
+          if (wheelStep_ > 0 && info(note_)) reed_.setHoles(holesOf(note_), 1.0);
+          wheelAt_ = -1, wheelStep_ = 0;
+        }
+        if (wheelAt_ >= 0) {
+          wheelAt_ += bdt;
+          const double t = std::pow(std::min(1.0, wheelAt_ / wheelSecs_), 1.2), u = t * t * (3 - 2 * t);
+          int to = kSaxTo;
+          while (to > 0 && !info(note_ - to)) --to;
+          lungTarget *= 1.0 - 0.35 * t * t;
+          lip *= std::exp(-kRollLip_ * roll_ * u);  // (the wheel's own bend let go as the fingers take it over: the high notes fell 300 c past the fifth)
+          const double at = u * to;
+          const int step = std::min(to, int(at + 0.5));
+          if (step > wheelStep_) wheelStep_ = step, reed_.setHoles(info(note_ - step)->holes, 2.0);
+          const int k = std::min(int(at), std::max(0, to - 1));
+          const double c0 = std::log(coverAt(note_ - k, dyn)), c1 = std::log(coverAt(note_ - std::min(to, k + 1), dyn));
+          lip *= std::exp(c0 + (at - k) * (c1 - c0)) / coverAt(note_, dyn);
+        }
+      }
+      wheelWas_ = roll_;
       if (fallLeft_ > 0) {
         fallLeft_ = std::max(0.0, fallLeft_ - bdt);
         const double fu = 1.0 - fallLeft_ / std::max(1e-3, fallDur_);

@@ -135,6 +135,8 @@ class ReedPlayer : public WindPlayer {
   double backClock_ = 1e9, backClose_ = 0.003, backHeld_ = 0, backRelease_ = 0.01, backFloor_ = 0.1, backMouth_ = 1;
   double backPush_ = 0, backLip_ = 0;
   // Jazz/blues saxophone phrase-end downward fall (PJ_SAX_FALL=1, OrchestraReview Saxophones #4).
+  int wheelStep_ = 0;                           // (a saxophone's fall written by the wheel, PJ_SAX_FALL_TO: the semitones run down so far)
+  double wheelAt_ = -1, wheelSecs_ = 0, wheelWas_ = 0;  // ... since when (s; -1: none), its time, the wheel before
   double fallLeft_ = 0, fallDur_ = 0.12;
   int fallStep_ = 0;
   // Armenian duduk expressive phrase-end falling sob (PJ_DUDUK_EXPRESS=1, OrchestraReview World p.2518).

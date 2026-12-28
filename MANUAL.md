@@ -583,6 +583,8 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   The pitch wheel bends a reed with the lips, and the player's ear aims where the wheel takes the
   note (before 2026-12-03 it pulled the note back: 2-9 c): a full wheel a sax 100 c down and 40 up,
   the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (`PJ_REEDBEND`, 0: as before).
+  Such a fall written on a phrase's last note a saxophonist plays with the fingers, down through the notes to a fifth
+  (`PJ_SAX_FALL_TO`, 7 semitones; 0: the lips' bend alone), the breath easing off, as the brass section does.
   In a jazz piece a saxophonist scoops some tongued notes: started 40-80 c under and in within
   ~0.1 s, more often on accents, phrase starts and leaps up (`PJ_SAX_SCOOP`, `PJ_SCOOPLIP`).
 - **Nonlinear tone-hole losses**: at playing levels the flow in a small open hole separates and
@@ -985,7 +987,8 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
   Down a step, the lips lead into the lower note (`PJ_BRASS_FALL=0`: raised at once, as before). Inside a
   phrase, played live or without the director, a fall goes as the wheel does. On a phrase's last note a fall of 1.5
   semitones or more goes on to a fifth down (`PJ_BRASS_FALL_TO`, 7 semitones; 0: as far as the wheel): one glide,
-  slower at first, every player by the same interval, landing when the wheel reaches its bottom (the file read ahead);
+  every player by the same interval, on their way from where the wheel leaves the note until the key's release (at most
+  0.6 s; the file read ahead), and softer as they go (`PJ_BRASS_FALL_FADE`, 3 dB, and the half-open valves);
   a smaller one, or with `PJ_BRASS_FALL_TO=0`, starts slower and then goes faster (`PJ_BRASS_FALL_EASE`, 0.1 s; 0: never).
 - A CC 11 ride inside a held note (an fp<, a swell) moves the players' breath as well as the
   fader: the brass darkens and brightens with it.

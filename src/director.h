@@ -90,7 +90,7 @@ enum {
   kCueExposed,      // a cello's or bowed double bass's note: how much its part is heard alone (0 .. 1, src/midifile.cc): a
                     // player by themselves then shakes wider and with more variety (BowPlayer, PJ_VIB_EXPOSED)
   kCueFeeling,      // ... and how intense the line is there (about -1.2 .. 1.2; 0: neither way)
-  kCueFall,         // a brass section's note the wheel lets fall at a phrase's end: the time the fall takes (s; 0: none), src/midifile.cc fallTime
+  kCueFall,         // a brass section's or a saxophone's note the wheel lets fall at a phrase's end: the time the fall takes (s; 0: none), src/midifile.cc fallTime
   kCueDims
 };
 struct Cue {
