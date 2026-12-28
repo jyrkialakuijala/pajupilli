@@ -11238,8 +11238,8 @@ def brass_section():
             A = np.sqrt(np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16)))
             return c[sum(np.interp(top * 2 ** (c / 1200) * n, f, A) for n in range(1, 7)).argmax()]
         ups.append((high(2.02, 2.06) - high(1.6, 1.88), high(2.2, 2.24) - high(1.6, 1.88)) if len(x) >= 3 * fs else (0, 0))
-    check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, and ends a sixth up",
-          all(50 <= a <= b - 150 and 750 <= b <= 1050 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
+    check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, slowly at first, and ends a sixth up",
+          all(50 <= a <= 0.5 * b and 750 <= b <= 1050 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.

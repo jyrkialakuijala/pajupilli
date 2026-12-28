@@ -1673,7 +1673,10 @@ void Ensemble::brassRender(float* left, float* right, int n) {
         // the trumpets above A4 and the trombones above D4 stayed on the partial over it, 200 to 300 c high.
         const double a = now_ - s.gone, u = std::clamp(3 * a / s.fallSecs, 0.0, 1.0), v = std::max(0.0, a - 0.9 * s.fallSecs) / 0.05;
         // (up, the trumpets' by 2: with less they stopped at the partial under the director's height, the trombones there)
-        rest = (s.way < 0 ? -0.5 : kind == kBrTrumpet ? 2 : 0.5) * u * u * (3 - 2 * u) * std::exp(-v * v);
+        // (... and only once the glide has begun to run: from the start, they were half-way up in a third of the time)
+        const bool late = s.way > 0 && kind == kBrTrumpet;
+        const double w = late ? std::clamp((a / s.fallSecs - 0.35) / 0.5, 0.0, 1.0) : u;
+        rest = (s.way < 0 ? -0.5 : late ? 2 : 0.5) * w * w * (3 - 2 * w) * std::exp(-v * v);
       }
       const double lips = s.fallSecs > 0 ? 0 : std::clamp(rest, -0.3, 0.3);
       p.setLipRoll(lips / 0.3);  // (the rest, by the lips: 30 c a unit)
