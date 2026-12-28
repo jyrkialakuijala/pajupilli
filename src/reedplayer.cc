@@ -356,6 +356,7 @@ void ReedPlayer::noteOn(int midi, int velocity) {
   fallStep_ = 0;
   wheelStep_ = 0;
   wheelAt_ = -1;
+  wheelInto_ = std::fabs(roll_) > 0.25;
   // Percussive reed slap tongue (PJ_REED_SLAP_TONGUE, OrchestraReview Flute/Clarinet #13):
   // auto (default) triggers on short loud jazz/pop attacks on bass clarinet, baritone or tenor sax
   // (velocity 115+, note under 160 ms); 1 on any detached note at velocity 110+; 2 on every detached
@@ -1366,6 +1367,24 @@ void ReedPlayer::render(float* out, int n) {
           reed_.setHoles(holesOf(note_), 0.35);
         }
       }
+      // A saxophonist's fingers `at` semitones of `to` away from the note (way: 1 up, -1 down), the jaw with them.
+      const auto runTo = [&](double at, int to, int way) {
+        const int step = std::min(to, int(at + 0.5));
+        if (step != wheelStep_) wheelStep_ = step, reed_.setHoles(info(note_ + way * step)->holes, 2.0);
+        const int k = std::min(int(at), std::max(0, to - 1));
+        const double c0 = std::log(coverAt(note_ + way * k, dyn)), c1 = std::log(coverAt(note_ + way * std::min(to, k + 1), dyn));
+        lip *= std::exp(c0 + (at - k) * (c1 - c0)) / coverAt(note_, dyn);
+      };
+      // A scoop or a plop the file writes: the note begun with the wheel away from it, the fingers follow it home (General MIDI's
+      // two semitones; the lips alone gave 0.3 and were home at once).
+      if (wheelInto_ && note_ >= 0 && std::strcmp(inst_.family, "sax") == 0) {
+        const int way = roll_ > 0 ? 1 : -1;
+        int to = 2;
+        while (to > 0 && !info(note_ + way * to)) --to;
+        lip *= std::exp(-kRollLip_ * roll_);
+        runTo(std::min(double(to), 2 * std::fabs(roll_)), to, way);
+        if (std::fabs(roll_) < 0.02) wheelInto_ = false;
+      }
       // A saxophone's fall the file writes at a phrase's end (the wheel down 1.5 semitones or more, its time read ahead:
       // kCueFall, src/midifile.cc fallTime): the fingers run down to a fifth (PJ_SAX_FALL_TO, 7 semitones; 0: the lips' bend
       // alone, 25 to 100 c) and are on their way until the key's release, softer as they go, the jaw with them: the brass section's fall.
@@ -1387,11 +1406,7 @@ void ReedPlayer::render(float* out, int n) {
           lungTarget *= 1.0 - (way < 0 ? 0.35 : 0.5) * t * t;
           lip *= std::exp(-kRollLip_ * roll_ * u);  // (the wheel's own bend let go as the fingers take it over: the high notes fell 300 c past the fifth)
           const double at = u * to;
-          const int step = std::min(to, int(at + 0.5));
-          if (step > wheelStep_) wheelStep_ = step, reed_.setHoles(info(note_ + way * step)->holes, 2.0);
-          const int k = std::min(int(at), std::max(0, to - 1));
-          const double c0 = std::log(coverAt(note_ + way * k, dyn)), c1 = std::log(coverAt(note_ + way * std::min(to, k + 1), dyn));
-          lip *= std::exp(c0 + (at - k) * (c1 - c0)) / coverAt(note_, dyn);
+          runTo(at, to, way);
         }
       }
       wheelWas_ = roll_;

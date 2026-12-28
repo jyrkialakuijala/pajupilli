@@ -11180,7 +11180,7 @@ def brass_section():
           max(depth) < -150 and max(over) < 40 and 10 <= spread <= 60, ' '.join(f'{d:+.0f}' for d in depth) + f' c; half-way {spread:.0f} ms apart; over the held note on the way by {max(over):.0f} c at most')
     # A fall on a phrase's last note starts slower (PJ_BRASS_FALL_EASE), one inside a phrase does not: one tune with its fall
     # before a bar's rest, or in the line going on after it (long enough for the director to read its phrases). Without a director (-seq): the plain one.
-    def fallfile(ends, prog=61, down=0, up=False, **env):
+    def fallfile(ends, prog=61, down=0, up=False, into=0, **env):  # (into: that note begins with the wheel down, -1, or up, 1, and home in 0.12 s)
         notes = [(0, 0.9, 67), (1, 0.9, 70), (2, 0.45, 72), (2.5, 2.0, 74), (8, 0.9, 67), (9, 1.4, 72), (10.5, 0.45, 70), (11, 0.9, 72),
                  (12, 0.45, 74), (12.5, 1.4, 72), (14, 0.9, 70), (15, 0.9, 67), (16, 2.2, 72)]
         notes = [(*x, x[0] == (2.5 if ends else 9)) for x in notes]
@@ -11188,7 +11188,11 @@ def brass_section():
         for t, d, p, f in notes:
             a, b = int(t * 480), int((t + d) * 480)
             ev += [(a, 2, bytes([0x90, p - down, 100 + p % 7])), (b, 0, bytes([0x80, p - down, 64]))]
-            if f:
+            if f and into:
+                for i in range(13):
+                    x = max(0, min(16383, 8192 + int(into * 8191 * (1 - i / 12))))
+                    ev.append((a + 10 * i - (10 if i == 0 else 0), 1, bytes([0xe0, x & 127, x >> 7])))
+            elif f:
                 for i in range(1, 17):
                     x = min(16383, 8192 + 546 * i) if up else max(0, 8192 - 546 * i)
                     ev.append((b - 336 + 10 * i, 1, bytes([0xe0, x & 127, x >> 7])))
@@ -11242,6 +11246,20 @@ def brass_section():
         ups.append((high(2.02, 2.06) - high(1.6, 1.88), high(2.2, 2.24) - high(1.6, 1.88)) if len(x) >= 3 * fs else (0, 0))
     check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, slowly at first, and ends a sixth up",
           all(50 <= a <= 0.5 * b and 750 <= b <= 1050 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
+    # ... and a saxophonist's fingers run into a note begun with the wheel away from it, from two semitones: a scoop, a plop.
+    intos = []
+    for prog, down in ((65, 5), (66, 10)):
+        for into in (-1, 1):
+            x = fallfile(True, prog, down, into=into).astype(float)
+            x = x.mean(1) if x.ndim > 1 else x
+            top, f, c = 587.33 * 2 ** (-down / 12), np.fft.rfftfreq(1 << 16, 1 / 48000), np.arange(-350, 350, 5.0)
+            def off(a, b):
+                y = x[int(a * 48000):int(b * 48000)]
+                A = np.sqrt(np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16)))
+                return c[sum(np.interp(top * 2 ** (c / 1200) * n, f, A) for n in range(1, 7)).argmax()]
+            intos.append((into * (off(1.27, 1.31) - off(1.6, 1.88)), into * (off(1.42, 1.48) - off(1.6, 1.88))) if len(x) >= 3 * 48000 else (0, 999))
+    check('alto-sax, tenor-sax: a note begun with the wheel two semitones under or over it starts there and is home in 0.17 s',
+          all(100 <= a <= 260 and abs(b) <= 25 for a, b in intos), ' '.join(f'{a:.0f},{b:.0f}' for a, b in intos) + ' c')
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.

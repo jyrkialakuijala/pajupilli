@@ -135,6 +135,7 @@ class ReedPlayer : public WindPlayer {
   double backClock_ = 1e9, backClose_ = 0.003, backHeld_ = 0, backRelease_ = 0.01, backFloor_ = 0.1, backMouth_ = 1;
   double backPush_ = 0, backLip_ = 0;
   // Jazz/blues saxophone phrase-end downward fall (PJ_SAX_FALL=1, OrchestraReview Saxophones #4).
+  bool wheelInto_ = false;                      // (a saxophone's note begun with the wheel away from it: a scoop, a plop)
   int wheelStep_ = 0;                           // (a saxophone's fall written by the wheel, PJ_SAX_FALL_TO: the semitones run down so far)
   double wheelAt_ = -1, wheelSecs_ = 0, wheelWas_ = 0;  // ... since when (s; -1: none), its time, the wheel before
   double fallLeft_ = 0, fallDur_ = 0.12;
