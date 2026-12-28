@@ -53,7 +53,7 @@ template <class Dice> class Soloist {
   struct Law { double usual = 2, lengths = 1.25, intervals = 1.25; };  // Zipf's, the k-th in 1 / k^s: the length that comes first, in steps; s of the lengths and of the intervals (0: all alike, 3: nearly always the first)
   using Side = std::array<float, kRules>;  // the rules' errors: lengths, intervals, harmony, plan, line, arch
   struct Frame { int centre = 36, up = 1; };  // the step a phrase leads to, and leaves; 1: from below, -1: from above (one upside down)
-  struct Slot { SoloPlan plan; bool form = false, made = false, heard = false; int home = 0, breaks = -1; Reading push{}; std::array<float, kSoloKinds> taste{}; Phrase notes, model; std::vector<Gesture> arms; float like = 0.8f; Frame frame; float fits[kLong][18] = {}; };
+  struct Slot { SoloPlan plan; bool form = false, made = false, heard = false, pinned = false; int home = 0, breaks = -1; Reading push{}; std::array<float, kSoloKinds> taste{}; Phrase notes, model; std::vector<Gesture> arms; float like = 0.8f; Frame frame; float fits[kLong][18] = {}; };
   Dice rng, hand;  // (hand: for the ornaments alone, so that they do not change the tune)
   Law law;
   float restless = 0.5f, drive = 0.5f, vary = 0.5f;  // (vary: how differently what comes back is played, 0 .. 1)
@@ -126,6 +126,13 @@ template <class Dice> class Soloist {
     ++count_, append(kWindow - 1);
     for (int j = 0; j < kNear; ++j) slots_[j].heard = false;  // (heard again before it is needed: hear())
     return now;
+  }
+  // The j-th phrase from now is to be a riser (unless it is a show's). j < 0 or beyond the window: nothing.
+  void lead(int j) {
+    if (j < 0 || j >= kWindow || shows(j) || slots_[size_t(j)].plan.kind == kRiser) { if (j >= 0 && j < kWindow) slots_[size_t(j)].pinned = true; return; }
+    for (int k = std::max(0, j - phase(j)); k < std::min(int(kWindow), j - phase(j) + 4); ++k) slots_[size_t(k)].form = false;
+    Slot& s = slots_[size_t(j)];
+    s.plan = {kRiser, 0, 0, 0}, s.made = false, s.pinned = true, s.notes.clear();
   }
   const SoloPlan& planned(int j) const { return slots_[j].plan; }
   // The equation, one phrase on. `last`: how this material was played the last time (nullptr: it is new).
@@ -292,7 +299,7 @@ template <class Dice> class Soloist {
         p += 0.25f * normal();
         const float c = costOf();
         if (c <= best) best = c; else p = was;
-      } else if (ph == 0 && j + 3 < kWindow && !shows(j) && chance(0.3)) {  // a form instead of four free ones, or the other way
+      } else if (ph == 0 && j + 3 < kWindow && !shows(j) && !(slots_[size_t(j)].pinned || slots_[size_t(j + 1)].pinned || slots_[size_t(j + 2)].pinned || slots_[size_t(j + 3)].pinned) && chance(0.3)) {  // a form instead of four free ones, or the other way
         SoloPlan was[4];
         const bool form = slots_[size_t(j)].form;
         for (int k = 0; k < 4; ++k) {
@@ -301,7 +308,7 @@ template <class Dice> class Soloist {
         }
         const float c = costOf() + (form ? 0.0f : 0.02f);
         if (c <= best) best = c; else for (int k = 0; k < 4; ++k) slots_[size_t(j + k)].plan = was[k], slots_[size_t(j + k)].form = form;
-      } else if (!slots_[size_t(j)].form) {
+      } else if (!slots_[size_t(j)].form && !slots_[size_t(j)].pinned) {
         SoloPlan& p = slots_[size_t(j)].plan;
         const SoloPlan was = p;
         p = somePlan(j);

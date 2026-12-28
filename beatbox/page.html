@@ -23,7 +23,7 @@ h1 { font-size: 27px; line-height: 1; margin: 0; font-weight: 700; letter-spacin
 h1 small { display: block; font-size: 14px; font-weight: 500; margin-top: 4px; letter-spacing: 0; color: #4b574f; }
 .window { flex: 1 1 260px; min-width: 200px; height: 62px; border-radius: 7px; background: #aebd8f; box-shadow: inset 0 2px 7px #0007, 0 1px 0 #fff; position: relative; overflow: hidden; color: #1d2816; }
 .window canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-#where { position: absolute; right: 10px; top: 5px; font-size: 16px; font-weight: 600; }
+#where { position: absolute; left: 10px; right: 10px; bottom: 3px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .window output { position: absolute; left: 10px; top: 5px; font-size: 16px; font-weight: 600; }
 .key { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 7px; background: linear-gradient(#fbfcf9, #dfe4db); color: #222b26; font-weight: 600; box-shadow: inset 0 1px 0 #fff, 0 2px 0 #8a9488, 0 3px 5px #0004; }
 .key:active { transform: translateY(2px); box-shadow: inset 0 1px 0 #fff, 0 0 0 #8a9488; }
@@ -126,6 +126,7 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
     <div class="bar" id="timeKnobs"></div>
     <div class="feel" role="group" aria-label="Feel"><span>Feel</span><div class="bar" id="feelKnobs"></div></div>
     <div class="feel vary" role="group" aria-label="Variation"><span>Variation</span><div class="bar" id="varyKnobs"></div></div>
+    <div class="feel morph" role="group" aria-label="Morph"><span>Morph</span><div class="bar" id="morphKnobs"></div></div>
     <div class="feel solo" role="group" aria-label="Soloist"><span>Soloist</span><div class="bar" id="soloKnobs"></div></div>
     <label class="pick">Key<select id="root"></select></label>
     <label class="pick">Scale<select id="scale"></select></label>
@@ -149,8 +150,10 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
   <p>Tap or drag over the steps to draw with the chosen stroke; tap a step again to clear it. A name plays its sound; on a wide screen the round lamp beside it mutes the row. Turn a knob by dragging up or down, or with the arrow keys; a double click puts it back. Space starts and stops.</p>
   <p>Feel changes how the pattern is played, never which notes. Laid back puts the snare and the chords behind the beat while kick and bass stay together; turned the other way the beat pushes ahead. Energy deepens the accents, tightens the timing and shortens the notes; low, all strokes come out softer and more alike. Human makes the timing and strength vary from stroke to stroke, with a slow drift that everyone shares.</p>
   <p>Punch squeezes the drums so that they hit and swell; Glue makes the bass and the synth give way to the drums and holds the whole mix together. Scene picks whose way of mixing they follow, whatever the pattern: automatic goes by the pattern and the tempo; choosing one turns both knobs up if they are at rest. The Audio engineering page shows the whole stack of compressors behind them, and valve amplifiers for the drums, the bass, the synth and the soloist, as a flow chart, and lets you change it. Its Breathing, Carve, Crush, Density and Bloom work on the whole stack at once, over any scene. Variation plays around your pattern: it adds percussion, ghost strokes, bass notes and harmonies, and lets some of yours rest. Your steps are lit red, the added ones yellow, and a resting one is an empty red outline. It thinks in phrases of eight bars: the first has a clear one, few notes and a little more energy, the next ones grow fuller, and the eighth is the usual place for a break. Now and then it goes back to a simpler version from 4, 8 or 16 bars ago, and in the number of bars you choose it comes back towards your pattern, as far as Return says: at 50 % half of its ideas stay and go on into the next round. It can also move your bass and synth notes, in pitch or in time. It can also fill in a part you left empty. The square yellow lamp on a drum row, and Vary on the bass and the synth, say whether it may play with that track; with the lamp off, your own steps there play just as you drew them. Tap a yellow step to make it yours, or press Keep to take the whole bar.</p>
+  <p>Morph turns the beat slowly into another while it plays, in 16, 32 or 64 bars: first the hats change, then the percussion, the synth, the bass, the backbeat and at last the kick, a beat of the bar at a time, each part's sound with it, while the tempo and the knobs glide. The last four bars are a riser, and where it lands the key changes. The Soloist plays on over it. With a style that fits, or a new beat, it goes on to another one after that. The soloist, the mix and the variations stay as you set them.</p>
   <p>The Soloist looks 32 bars ahead and works out the next 8 note by note, and thinks it all over again at every step, as you change the beat. It gets bored with itself and looks for something new, goes back to what it had 4 to 32 bars ago, as it was or backwards, upside down or moved, plays A A B A, rests, or lets a riser lead somewhere else. What comes back is played another way: later, softer, brighter, dirtier, bent more, with another climax and ending; Reinterpret says how differently. The guitar adds power chords and double stops, which grate as the tension builds and come to rest as it lets go, and shakes and pulls its strings, another way in every phrase; now and then it plays a show of 16 bars: long power chords, some of them grating, a fugue in quick arpeggios that climbs the neck, long high bends sung through a wah pedal, and tapped fireworks; or it climbs on two strings, one to four times, into a long note; about once in 64 bars its hand slides along the neck; every 32 bars it chooses less, medium or full distortion, each on an amplifier of its own; the rock organ plays through four Leslies, which speed up for the climax, holds chords with its left hand on a darker manual, and now and then goes wild: forearms and palms along the keys, sometimes under one high held note. Linger, Chords and Wild say how much of each. Restless says how soon it is bored. The lengths of its notes and the intervals between them follow Zipf's law: the k-th most common comes 1 / k<sup>s</sup> as often. Usual note is the length that comes first; Lengths and Intervals set s, from 0, all alike, to 3, nearly always the first.</p>
   <p>A roll repeats a drum inside its step. On the bass it slides into the next note, and on the synth it holds the note for four steps.</p>
+  <p>The electric bass is one bass, played with the fingers, a pick or the thumb. Layer brings in a synth bass under it on the same notes: the synth carries the lowest octave, the strings keep the growl and the snap.</p>
 </section>
       </div>
     </div>
@@ -172,7 +175,7 @@ button.free[aria-pressed="false"]::before { background: #46524b; }
 const ENGINE = "@ENGINE@";
 const ROWS = 28, STEPS = 16, SLOTS = 4;
 const DRUMS = ["Kick", "Snare", "Clap", "Rim", "Closed hat", "Open hat", "Low tom", "High tom", "Conga", "Cowbell", "Maracas", "Cymbal"];
-const KITS = ["PJ808", "PJ909", "Electronic"], BASSES = ["Acid", "Synth bass 1", "Synth bass 2", "Fingered bass", "Picked bass", "Slap bass"];
+const KITS = ["PJ808", "PJ909", "Electronic"], BASSES = ["Acid", "Synth bass 1", "Synth bass 2", "Electric bass"], HANDS = ["Fingers", "Pick", "Slap"];  // (a beat's bass: 0 .. 2 the synths, from 3 on the electric one by the hand: engine.cc)
 const SYNTHS = ["Saw lead", "Square lead", "Polysynth", "Synth brass", "Synth strings", "Warm pad", "Crystal", "Calliope", "Fusion lead"];
 const UNDER = ["As the scene has it", "Never", "A little", "Deep"], UNDER_DB = [0, 0, 2, 3, 0, 0, 5];  // (the soloist under the kick; scenes.h: kSoloUnder)
 const AMPS = ["None", "Clean combo", "British 30 W", "Crunch stack", "High gain", "Bass stack", "Flip-top bass"];  // (amps.h: AmpKind)
@@ -182,10 +185,11 @@ const SCALES = ["Minor", "Major", "Dorian", "Phrygian", "Minor pentatonic", "Maj
 const CYCLES = [4, 8, 16, 32];
 const SCENES = ["Automatic", "Hip-hop", "House", "Trance", "Drum and bass", "Dub", "French touch"];  // (scenes.h)
 const SEMI = [[0,2,3,5,7,8,10,12],[0,2,4,5,7,9,11,12],[0,2,3,5,7,9,10,12],[0,1,3,5,7,8,10,12],[0,3,5,7,10,12,15,17],[0,2,4,7,9,12,14,16],[0,3,5,6,7,10,12,15]];
-const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36, usual: 37, lengthLaw: 38, intervalLaw: 39, reading: 40, linger: 41, accords: 42, wild: 43, amp: 44, ampDrive: 48, ampBlend: 52, ampDrums: 44, ampBass: 45, ampSynth: 46, ampSolo: 47, soloRoom: 56, soloUnder: 57, ornate: 58, mouthy: 59 };
+const P = { tempo: 0, swing: 1, human: 2, drive: 3, space: 4, echo: 5, pump: 6, decay: 7, tone: 8, tune: 9, bassCut: 10, bassRes: 11, bassGate: 12, synthCut: 13, synthRes: 14, synthGate: 15, root: 16, scale: 17, chords: 18, master: 19, laid: 20, energy: 21, vary: 22, cycle: 23, punch: 24, glue: 25, home: 26, scene: 27, bands: 28, breathing: 29, carve: 30, crush: 31, density: 32, bloom: 33, solo: 34, soloLevel: 35, restless: 36, usual: 37, lengthLaw: 38, intervalLaw: 39, reading: 40, linger: 41, accords: 42, wild: 43, amp: 44, ampDrive: 48, ampBlend: 52, ampDrums: 44, ampBass: 45, ampSynth: 46, ampSolo: 47, soloRoom: 56, soloUnder: 57, ornate: 58, mouthy: 59, under: 60, underSound: 61 };
+const TURNS = [16, 32, 64];  // (bars a morph takes: whole forms of the soloist's)
 // How far each number of a stack of the beat's own may go (scenes.h: StackAt).
 const LIMITS = [...Array(15).fill([0, 15]), [0, 1], [0, 1], [0, 1], ...Array(8).fill([0, 48]), [.03, 1], [-6, 9], [0, 4], [.5, 3], [1, 4], ...Array(14).fill([0, 2])];
-const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5, 1 / 3, 1.25 / 3, .6, .5, .5, .5, .35, 0, 0, 0, 0, .5, .5, .5, .5, .4, 1, 1, 1, .35, 0, .5, .35];
+const DEFAULTS = [120, 0, .2, .2, .25, .2, .3, .5, .5, .5, .5, .5, .6, .5, .5, .6, 9, 0, 0, .8, 0, .5, 0, 16, 0, 0, .5, 0, 0, 0, 0, 0, 0, 0, 0, .7, .5, 1 / 3, 1.25 / 3, .6, .5, .5, .5, .35, 0, 0, 0, 0, .5, .5, .5, .5, .4, 1, 1, 1, .35, 0, .5, .35, 0, 1];
 
 // The styles. Drums: s soft, x plain, X accent, r roll. Bass and synth: 1-8 a degree of the scale, a-h the same accented, A-H a slide
 // (bass) or a long note (synth). b: what changes in pattern B.
@@ -252,10 +256,16 @@ class Box {
     for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ||= {})[i.name] = i.name === "proc_exit" ? () => { throw new Error("engine stopped"); } : () => 0;
     this.e = new WebAssembly.Instance(module, imports).exports;
     if (this.e._initialize) this.e._initialize();
-    this.e.bb_init(a, b); this.kit = this.bass = this.synth = 0;
+    this.e.bb_init(a, b); this.e.bb_ready(); this.landed = 0; this.kit = this.bass = this.synth = 0;
   }
   set(s) {
     const e = this.e, m = e.memory;
+    if (e.bb_landed() !== this.landed) { this.landed = e.bb_landed(); ({ kit: this.kit, bass: this.bass, synth: this.synth } = this.next); }  // (the next beat is the beat now)
+    if (s.landed !== this.landed) return;  // (sent before the page heard of it: it sends another)
+    if (this.next = s.next) {
+      new Uint8Array(m.buffer, e.bb_next_cells(), s.next.cells.length).set(s.next.cells); new Float32Array(m.buffer, e.bb_next_params(), s.next.params.length).set(s.next.params);
+      e.bb_next(s.next.kit, s.next.bass, s.next.synth, s.next.mask, s.next.bars, s.next.id);
+    } else e.bb_next(0, 0, 0, 1, 0, 0);
     new Uint8Array(m.buffer, e.bb_cells(), s.cells.length).set(s.cells);
     new Float32Array(m.buffer, e.bb_params(), s.params.length).set(s.params);
     new Float32Array(m.buffer, e.bb_mix(), s.mix.length).set(s.mix);
@@ -275,7 +285,7 @@ class Box {
   }
   news() {  // the bar being played, when it is another than last told
     const e = this.e, v = e.bb_played_version(); if (v === this.told) return null;
-    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), number: e.bb_bar_number(), back: e.bb_bar_back(), solo: e.bb_solo_way(), dirt: e.bb_solo_dirt(), ahead: Array.from({ length: 16 }, (_, j) => e.bb_solo_plan(j)), feel: [...new Float32Array(e.memory.buffer, e.bb_solo_feel(), 10)], broke: e.bb_bar_break() };
+    this.told = v; return { cells: new Uint8Array(e.memory.buffer, e.bb_played(), 448).slice(), slot: e.bb_played_slot(), landed: e.bb_landed(), morph: e.bb_morph(), tempo: e.bb_now(0), number: e.bb_bar_number(), back: e.bb_bar_back(), solo: e.bb_solo_way(), dirt: e.bb_solo_dirt(), ahead: Array.from({ length: 16 }, (_, j) => e.bb_solo_plan(j)), feel: [...new Float32Array(e.memory.buffer, e.bb_solo_feel(), 10)], broke: e.bb_bar_break() };
   }
   meters() { const e = this.e, m = e.bb_meters(), c = e.bb_curves(); return { meters: new Float32Array(e.memory.buffer, m, 38).slice(), curves: new Float32Array(e.memory.buffer, c, 96).slice() }; }
   tell(m) { if ("watch" in m) this.watch = m.watch; if (m.state) this.set(m.state); if ("play" in m) this.e.bb_play(m.play ? 1 : 0); if (m.hit) this.e.bb_hit(m.hit[0], m.hit[1]); }
@@ -296,27 +306,64 @@ const chance = () => tool().e.bb_dice();
 
 // ---- State
 let S, past = [], future = [], stroke = 2, clip = null, playing = false, lamp = -1;
-const fresh = () => ({ name: "", cells: new Uint8Array(SLOTS * ROWS * STEPS), params: DEFAULTS.slice(), mix: Array(14).fill(1), mute: Array(14).fill(false), hold: Array(14).fill(false), kit: 0, bass: 0, synth: 0, slot: 0, chain: false, stack: null });
+const fresh = () => ({ name: "", cells: new Uint8Array(SLOTS * ROWS * STEPS), params: DEFAULTS.slice(), mix: Array(14).fill(1), mute: Array(14).fill(false), hold: Array(14).fill(false), kit: 0, bass: 0, synth: 0, slot: 0, chain: false, stack: null, morph: [0, 32] });
 const pack = s => JSON.stringify({ ...s, cells: Array.from(s.cells).join("").replace(/0{4,}/g, z => `z${z.length}z`) });
 function unpack(t) {
   const o = JSON.parse(t), f = fresh(), num = (x, lo, hi, d) => Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d;
   const c = String(o.cells).replace(/z(\d{1,4})z/g, (_, n) => "0".repeat(Math.min(+n, f.cells.length)));
   if (c.length !== f.cells.length || /[^0-4]/.test(c)) throw new Error("cells");
   f.cells = Uint8Array.from(c, Number); f.name = String(o.name || "").slice(0, 40);
-  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : i === 27 ? SCENES.length - 1 : i === 28 ? 3 : i === 34 ? SOLOS.length - 1 : i > 43 && i < 48 ? AMPS.length - 1 : i === 57 ? UNDER.length - 1 : 1) : 200, i === 26 ? 1 : i === 23 ? 8 : d));  // (a beat kept from before there was a way to go only partly home: all of it)
-  f.params[16] = Math.round(f.params[16]); f.params[17] = Math.round(f.params[17]); f.params[18] = Math.round(f.params[18]); f.params[28] = Math.round(f.params[28]); f.params[34] = Math.round(f.params[34]); if (!CYCLES.includes(f.params[23])) f.params[23] = 8;
+  f.params = f.params.map((d, i) => num(o.params?.[i], i ? (i === 20 ? -1 : 0) : 50, i ? (i === 16 ? 11 : i === 17 ? 6 : i === 23 ? 64 : i === 27 ? SCENES.length - 1 : i === 28 ? 3 : i === 34 ? SOLOS.length - 1 : i > 43 && i < 48 ? AMPS.length - 1 : i === 57 ? UNDER.length - 1 : i === 61 ? 2 : 1) : 200, i === 26 ? 1 : i === 23 ? 8 : d));  // (a beat kept from before there was a way to go only partly home: all of it)
+  f.params[16] = Math.round(f.params[16]); f.params[17] = Math.round(f.params[17]); f.params[18] = Math.round(f.params[18]); f.params[28] = Math.round(f.params[28]); f.params[34] = Math.round(f.params[34]); f.params[61] = Math.round(f.params[61]); if (!CYCLES.includes(f.params[23])) f.params[23] = 8;
   f.mix = f.mix.map((d, i) => num(o.mix?.[i], 0, 1.5, d)); f.mute = f.mute.map((d, i) => !!o.mute?.[i]); f.hold = f.hold.map((d, i) => !!o.hold?.[i]);  // (hold: the variation keeps off this track)
   f.kit = Math.round(num(o.kit, 0, 2, 0)); f.bass = Math.round(num(o.bass, 0, 5, 0)); f.synth = Math.round(num(o.synth, 0, 8, 0)); f.slot = Math.round(num(o.slot, 0, 3, 0)); f.chain = !!o.chain;
   if (Array.isArray(o.stack) && o.stack.length === LIMITS.length) { f.stack = LIMITS.map(([lo, hi], i) => num(o.stack[i], lo, hi, lo)); f.stack[17] = Math.max(f.stack[16], f.stack[17]); }  // (a stack of its own; without: the scene's)
+  if (Array.isArray(o.morph)) f.morph = [Math.round(num(o.morph[0], 0, STYLES.length + 2, 0)), TURNS.includes(o.morph[1]) ? o.morph[1] : 32];
   return f;
 }
 const ix = (row, step, slot = S.slot) => (slot * ROWS + row) * STEPS + step;
 const used = k => S.cells.subarray(k * ROWS * STEPS, (k + 1) * ROWS * STEPS).some(Boolean);
+function maskOf(s) {
+  const has = k => s.cells.subarray(k * ROWS * STEPS, (k + 1) * ROWS * STEPS).some(Boolean); let mask = 1 << s.slot;
+  if (s.chain) for (let k = 0; k < SLOTS; ++k) if (has(k)) mask |= 1 << k;
+  if (s.chain && !has(s.slot) && mask !== 1 << s.slot) mask &= ~(1 << s.slot);
+  return mask;
+}
 function forEngine(jump) {
-  let mask = 1 << S.slot;
-  if (S.chain) for (let k = 0; k < SLOTS; ++k) if (used(k)) mask |= 1 << k;
-  if (S.chain && !used(S.slot) && mask !== 1 << S.slot) mask &= ~(1 << S.slot);
-  return { cells: S.cells.slice(), params: S.params.slice(), mix: S.mix.map((x, i) => S.mute[i] ? 0 : x * x), free: S.hold.map(h => h ? 0 : 1), kit: S.kit, bass: S.bass, synth: S.synth, stack: S.stack && S.stack.slice(), mask, jump };
+  return { cells: S.cells.slice(), params: S.params.slice(), mix: S.mix.map((x, i) => S.mute[i] ? 0 : x * x), free: S.hold.map(h => h ? 0 : 1), kit: S.kit, bass: S.bass, synth: S.synth, stack: S.stack && S.stack.slice(), mask: maskOf(S), jump, landed, next: comes() };
+}
+// The beat this one turns into (morph.h): S.morph is [0 none, 1 a style that fits, 2 a new beat, 3 .. a style; in how many bars]. What a
+// style says about itself comes from it, the rest (the soloist, the mix, the variations) stays as it is.
+let next = null, nextFor = "", nextId = 0, landed = 0, lately = [];
+const COMES = ["tempo", "swing", "human", "drive", "space", "echo", "pump", "decay", "tone", "tune", "bassCut", "bassRes", "bassGate", "synthCut", "synthRes", "synthGate", "root", "scale", "chords", "laid", "energy"].map(k => P[k]);
+const withParams = b => { const p = S.params.slice(); for (const k of COMES) p[k] = b.params[k]; return p; };
+function nearKey(b) {  // a key with many of this one's notes
+  const pcs = (r, s) => new Set(SEMI[s].map(x => (x + r) % 12)), here = pcs(S.params[P.root], S.params[P.scale]);
+  const worth = [...Array(12).keys()].map(r => [...pcs(r, b.params[P.scale])].filter(x => here.has(x)).length + (r === b.params[P.root]) - (r === S.params[P.root]) + .5 * chance());
+  b.params[P.root] = worth.indexOf(Math.max(...worth));
+}
+function pickNext(to) {
+  if (to > 2) return takeStyle(STYLES[to - 3]);
+  let b;
+  if (to === 2) { b = newBeat(); b.params[P.tempo] = Math.round(Math.min(180, Math.max(65, S.params[P.tempo] * 2 ** (.4 * chance() - .2)))); }
+  else {  // (the nearer in tempo, the likelier; none of the last few)
+    const w = STYLES.map(s => s.name === S.name || lately.includes(s.name) ? 0 : Math.exp(-Math.abs(Math.log2(s.tempo / S.params[P.tempo])) / .1));
+    let x = chance() * w.reduce((a, c) => a + c, 0), k = w.findIndex(v => (x -= v) <= 0 && v > 0); if (k < 0) k = w.indexOf(Math.max(...w));
+    b = takeStyle(STYLES[k]);
+  }
+  nearKey(b); return b;
+}
+function comes() {
+  const [to, bars] = S.morph, key = to ? [to, bars, S.name].join() : "";
+  if (key !== nextFor) { nextFor = key; next = to ? pickNext(to) : null; ++nextId; }
+  return next && { cells: next.cells.slice(), params: withParams(next), kit: next.kit, bass: next.bass, synth: next.synth, mask: maskOf(next), bars, id: nextId };
+}
+function arrived(n) {  // the engine has gone over to the next beat: so does the page
+  if (n === landed) return;
+  landed = n; if (!next) return;
+  remember(); lately = [S.name, ...lately].slice(0, 4); const b = next;
+  S = { ...S, name: b.name, cells: b.cells, params: withParams(b), kit: b.kit, bass: b.bass, synth: b.synth, slot: b.slot, chain: b.chain, morph: [S.morph[0] > 2 ? 0 : S.morph[0], S.morph[1]] };
+  nextFor = ""; next = null; draw(); changed(-1); say(`${S.name} it is now. Undo brings the last beat back.`);
 }
 let keepTimer;
 function changed(jump = playing ? -1 : S.slot) {
@@ -336,7 +383,7 @@ function cellsOf(style, over = {}) {
   return out;
 }
 function takeStyle(st) {
-  const f = fresh(); if (typeof S === "object" && S) f.params[P.bands] = S.params[P.bands]; f.name = st.name; f.kit = st.kit; f.bass = st.bass; f.synth = st.synth; f.chain = true;
+  const f = fresh(); if (typeof S === "object" && S) f.params[P.bands] = S.params[P.bands], f.morph = S.morph; f.name = st.name; f.kit = st.kit; f.bass = st.bass; f.synth = st.synth; f.chain = true;
   f.params[P.tempo] = st.tempo; f.params[P.swing] = st.swing || 0; f.params[P.root] = st.root; f.params[P.scale] = st.scale;
   for (const [k, v] of Object.entries(st.set || {})) f.params[P[k]] = v;
   f.cells.set(cellsOf(st)); f.cells.set(cellsOf(st, st.b), ROWS * STEPS);
@@ -345,7 +392,7 @@ function takeStyle(st) {
 // A new beat: each step's chance follows its place in the bar, the hats and the bass lock to what the kick does.
 function newBeat() {
   const f = fresh(), pick = n => Math.floor(chance() * n), on = p => chance() < p;
-  f.params[P.bands] = S.params[P.bands]; f.kit = pick(3); f.bass = pick(6); f.synth = pick(9); f.chain = true; f.name = "New beat";
+  f.params[P.bands] = S.params[P.bands]; f.morph = S.morph; f.kit = pick(3); f.bass = pick(6); f.synth = pick(9); f.chain = true; f.name = "New beat";
   const p = f.params; p[P.tempo] = 80 + pick(62); p[P.swing] = on(.45) ? chance() * .55 : 0; p[P.root] = pick(12); p[P.scale] = pick(7); p[P.chords] = on(.5) ? 1 : 0;
   for (const k of ["decay", "tone", "tune", "bassCut", "bassRes", "synthCut", "synthRes"]) p[P[k]] = .3 + .4 * chance();
   for (const k of ["drive", "space", "echo", "pump"]) p[P[k]] = .1 + .4 * chance();
@@ -400,13 +447,13 @@ function start() {
       try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([workletCode], { type: "text/javascript" }))); }
       catch { await ctx.audioWorklet.addModule("data:text/javascript;base64," + btoa(workletCode)); }  // (a page opened from a disk)
       const w = new AudioWorkletNode(ctx, "beatbox", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { bytes, seed: [s[0], s[1]] } });
-      w.port.onmessage = m => { if (typeof m.data === "number") lamp = m.data; else if (m.data.meters) ({ meters: level, curves } = m.data); else if (playing) showPlayed(m.data); };
+      w.port.onmessage = m => { if (typeof m.data === "number") lamp = m.data; else if (m.data.meters) ({ meters: level, curves } = m.data); else { arrived(m.data.landed); if (playing) showPlayed(m.data); } };
       w.onprocessorerror = () => say("The sound engine stopped. Reload the page to start it again.");
       w.connect(analyser); made = { tell: m => w.port.postMessage(m) };
     } catch (err) {  // (no audio worklet here: the same engine on the page's own thread)
       module ||= new WebAssembly.Module(bytes);
       const box = new (Box())(module, s[0], s[1]), sp = ctx.createScriptProcessor(2048, 0, 2);
-      sp.onaudioprocess = ev => { box.render(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1)); lamp = box.e.bb_lamp(); if (box.watch) ({ meters: level, curves } = box.meters()); const b = box.news(); if (b && playing) showPlayed(b); };
+      sp.onaudioprocess = ev => { box.render(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1)); lamp = box.e.bb_lamp(); if (box.watch) ({ meters: level, curves } = box.meters()); const b = box.news(); if (b) { arrived(b.landed); if (playing) showPlayed(b); } };
       sp.connect(analyser); made = { tell: m => box.tell(m), keep: sp };
     }
     made.tell({ state: forEngine(S.slot), watch: onMix }); node = made;
@@ -485,7 +532,7 @@ const over = i => played && played.slot === S.slot ? played.cells[i] : 0;
 const varied1 = () => !!played && played.slot === S.slot && played.cells.some(c => c & 24);
 function showPlayed(p) {
   $("where").textContent = [p && S.params[P.vary] > 0 ? `Bar ${(p.number & 7) + 1} of 8${p.broke >= 0 ? ", break" : p.back ? `, as ${p.back} bars ago` : ""}` : "", p && S.params[P.solo] ? "Solo: " + soloWay(p.solo) + (p.solo >= 0 && soloFeel(p.feel) ? ` (${soloFeel(p.feel)})` : "") + (p.solo >= 0 && p.dirt >= 0 ? ["; less distortion", "; medium distortion", "; full distortion"][p.dirt] : "") + (p.solo >= 0 ? ", then " + soloWay(p.ahead[0]) : "") : ""].filter(Boolean).join(". ");
-  const was = played; played = p; if (!was && !p) return;
+  const was = played; played = p; drawTitle(); if (!was && !p) return;
   for (let i = 0; i < ROWS * STEPS; ++i) drawCell(Math.floor(i / STEPS), i & 15);
   $("keep").disabled = !varied1(); shown = -1;
 }
@@ -496,14 +543,18 @@ function drawBar() {
   slotKeys.forEach((b, i) => { b.setAttribute("aria-pressed", i === S.slot); b.style.fontWeight = used(i) ? 700 : 400; b.setAttribute("aria-label", `Pattern ${"ABCD"[i]}${used(i) ? "" : ", empty"}`); });
   $("chain").setAttribute("aria-pressed", S.chain);
   strokeKeys.forEach((b, i) => b.setAttribute("aria-checked", i + 1 === stroke));
-  $("title").textContent = `${S.name || "My beat"}, ${Math.round(S.params[0])} BPM`;
+  drawTitle();
+}
+function drawTitle() {
+  const on = played && next && S.morph[0] && played.morph >= 0;  // (on its way to the next beat)
+  $("title").textContent = on ? `${S.name || "My beat"} → ${next.name}, bar ${played.morph + 1} of ${S.morph[1]}, ${Math.round(played.tempo)} BPM` : `${S.name || "My beat"}, ${Math.round(S.params[0])} BPM${next && S.morph[0] ? `, then ${next.name}` : ""}`;
 }
 function draw() {
   const semi = SEMI[S.params[P.scale]], root = S.params[P.root];
   for (let d = 0; d < 8; ++d) names[12 + d].textContent = names[20 + d].textContent = KEYS[(root + semi[d]) % 12] + (semi[d] >= 12 ? " high" : "");
   redraw.forEach(f => f());
   for (let r = 0; r < ROWS; ++r) for (let s = 0; s < STEPS; ++s) drawCell(r, s);
-  for (const b of document.querySelectorAll("#bass .filter .knob")) b.setAttribute("aria-disabled", S.bass > 2);
+  for (const b of document.querySelectorAll("#bass .filter .knob")) b.setAttribute("aria-disabled", S.bass > 2 && !S.params[P.under]);
   $("bass").classList.toggle("muted", S.mute[12]); $("synth").classList.toggle("muted", S.mute[13]);
   drawBar();
 }
@@ -527,6 +578,7 @@ function build() {
   };
   redraw.push(() => { keep.disabled = !varied1(); });
   $("varyKnobs").append(param("Amount", "vary", { show: v => v ? Math.round(v * 100) + " %" : "off" }), choice("Towards home in", CYCLES.map(n => n + " bars"), () => CYCLES.indexOf(S.params[P.cycle]), v => { S.params[P.cycle] = CYCLES[v]; }), param("Return", "home", { show: v => v > .995 ? "all the way" : v < .005 ? "not at all" : Math.round(v * 100) + " % of the way" }), keep);
+  $("morphKnobs").append(choice("Turn into", ["Nothing", "A style that fits", "A new beat", ...STYLES.map(s => s.name)], () => S.morph[0], v => { S.morph = [v, S.morph[1]]; }), choice("In", TURNS.map(n => n + " bars"), () => TURNS.indexOf(S.morph[1]), v => { S.morph = [S.morph[0], TURNS[v]]; }));
   $("mixKnobs").append(param("Drive", "drive"), param("Room", "space"), param("Echo", "echo"), param("Pump", "pump"), param("Punch", "punch"), param("Glue", "glue"), param("Volume", "master"));
   const zipf = (low, high) => v => `1 / k^${(3 * v).toFixed(2)}${v < .05 ? ", " + low : v > .85 ? ", " + high : ""}`;
   $("soloKnobs").append(choice("Sound", SOLOS, () => S.params[P.solo], v => { S.params[P.solo] = v; }), param("Level", "soloLevel"), param("Restless", "restless", { show: v => v < .34 ? "likes to repeat itself" : v > .66 ? "soon bored" : "now and then" }),
@@ -543,7 +595,9 @@ function build() {
   gridFor($("drums"), 0, DRUMS);
   const level = (n, ch) => { const m = el("button", "key", "Mute"); m.onclick = () => { remember(); S.mute[ch] = !S.mute[ch]; draw(); changed(); }; redraw.push(() => m.setAttribute("aria-pressed", S.mute[ch]));
     const f = el("button", "key free", "Vary"); f.title = `Let the variation play with the ${n.toLowerCase()}`; f.onclick = () => holdTrack(ch, n); redraw.push(() => f.setAttribute("aria-pressed", !S.hold[ch])); return [knob("Level", { hi: 1.22, reset: () => 1, get: () => Math.min(1.22, S.mix[ch]), set: v => { S.mix[ch] = v; } }), m, f]; };
-  partHead($("bass"), "Bass", [choice("Sound", BASSES, () => S.bass, v => { S.bass = v; }), group("filter", param("Cutoff", "bassCut"), param("Reso", "bassRes")), group("", param("Length", "bassGate"), ...level("Bass", 12))]);
+  let hand = 0; const hands = choice("Played with", HANDS, () => S.bass > 2 ? hand = S.bass - 3 : hand, v => { hand = v; if (S.bass > 2) S.bass = 3 + v; }); redraw.push(() => { hands.hidden = S.bass < 3; });
+  const layer = [choice("Synth under", BASSES.slice(0, 3), () => S.params[P.underSound], v => { S.params[P.underSound] = v; }), param("Layer", "under")]; redraw.push(() => { for (const x of layer) x.hidden = S.bass < 3; });
+  partHead($("bass"), "Bass", [choice("Sound", BASSES, () => Math.min(3, S.bass), v => { S.bass = v < 3 ? v : 3 + hand; }), hands, ...layer, group("filter", param("Cutoff", "bassCut"), param("Reso", "bassRes")), group("", param("Length", "bassGate"), ...level("Bass", 12))]);
   gridFor($("bass"), 12, Array(8).fill("C"));
   const chords = el("button", "key", "Chords"); chords.onclick = () => { remember(); S.params[P.chords] = 1 - S.params[P.chords]; draw(); changed(); }; redraw.push(() => chords.setAttribute("aria-pressed", !!S.params[P.chords]));
   partHead($("synth"), "Synth", [choice("Sound", SYNTHS, () => S.synth, v => { S.synth = v; }), group("", param("Cutoff", "synthCut"), param("Reso", "synthRes"), param("Length", "synthGate"), ...level("Synth", 13), chords)]);
@@ -786,14 +840,25 @@ async function renderWav() {
   const s = seeds(), box = new (Box())(tool() && module, s[0], s[1]), st = forEngine(S.slot), count = [0, 1, 2, 3].filter(k => st.mask >> k & 1).length;
   if (!(st.mask >> S.slot & 1)) st.jump = Math.log2(st.mask & -st.mask);
   const cycle = S.params[P.vary] > 0 ? S.params[P.cycle] : 0, bars = count * Math.max(count > 2 ? 2 : 4, Math.ceil(cycle / count)), n = Math.round(bars * 240 / S.params[0] * 48000), total = n + 96000, L = new Float32Array(total), R = new Float32Array(total);
-  box.tell({ state: st, play: true });
+  st.landed = 0; box.tell({ state: st, play: true });
+  if (st.next) return wavOf(await turned(box, st.next.bars + 8));
   const cut = n - (n % 128);
   for (let at = 0; at < total; at += 24064) {
     const end = Math.min(total, at + 24064);
     if (at <= cut && end > cut) { box.render(L.subarray(at, cut), R.subarray(at, cut)); box.tell({ play: false }); box.render(L.subarray(cut, end), R.subarray(cut, end)); } else box.render(L.subarray(at, end), R.subarray(at, end));
     say(`Rendering: ${Math.round(100 * end / total)} %`); await new Promise(r => setTimeout(r));
   }
-  const v = new DataView(new ArrayBuffer(44 + 4 * total)), tag = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  return wavOf([L, R]);
+}
+async function turned(box, bars) {  // a beat turning into the next, and 8 bars of that: as long as its tempo makes it
+  const L = [], R = [], piece = async () => { const l = new Float32Array(24064), r = new Float32Array(24064); let k = 0; for (; k < 24064 && !(playingOn && box.e.bb_bar_number() >= bars); k += 128) box.render(l.subarray(k, k + 128), r.subarray(k, k + 128)); L.push(l.subarray(0, k)); R.push(r.subarray(0, k)); await new Promise(r => setTimeout(r)); };
+  let playingOn = true;
+  while (box.e.bb_bar_number() < bars) { await piece(); say(`Rendering: ${Math.round(100 * box.e.bb_bar_number() / bars)} %`); }
+  playingOn = false; box.tell({ play: false }); for (let k = 0; k < 4; ++k) await piece();
+  return [L, R].map(x => { const y = new Float32Array(x.reduce((n, v) => n + v.length, 0)); let at = 0; for (const v of x) y.set(v, at), at += v.length; return y; });
+}
+function wavOf([L, R]) {
+  const total = L.length, v = new DataView(new ArrayBuffer(44 + 4 * total)), tag = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   tag(0, "RIFF"); v.setUint32(4, 36 + 4 * total, true); tag(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, 48000, true); v.setUint32(28, 192000, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); tag(36, "data"); v.setUint32(40, 4 * total, true);
   for (let i = 0; i < total; ++i) { v.setInt16(44 + 4 * i, Math.round(32767 * L[i]), true); v.setInt16(46 + 4 * i, Math.round(32767 * R[i]), true); }
   return new Blob([v.buffer], { type: "audio/wav" });

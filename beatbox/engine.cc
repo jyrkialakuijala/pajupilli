@@ -20,6 +20,8 @@
 #include "../src/songclock.h"
 #include "../src/tonewheel.h"
 #include "amps.h"
+#include "morph.h"
+#include "onebass.h"
 #include "compressors.h"
 #include "registry.h"
 #include "solohands.h"
@@ -43,7 +45,7 @@ constexpr int kRows = 28, kSteps = 16, kSlots = 4, kDrums = 12, kNotes = 8, kVoi
 constexpr double kAhead = 0.040;  // s: everything sounds this late, so that a player who needs time, or comes early, has it
 
 enum Param { kTempo, kSwing, kHuman, kDrive, kSpace, kEcho, kPump, kDecay, kTone, kTune, kBassCut, kBassRes, kBassGate, kSynthCut, kSynthRes,
-             kSynthGate, kRoot, kScale, kChords, kMaster, kLaid, kEnergy, kVary, kCycle, kPunch, kGlue, kHome, kScene, kBands, kOver, kSolo = kOver + beatbox::kOvers, kSoloLevel, kRestless, kUsual, kLengthLaw, kIntervalLaw, kReading, kLinger, kAccords, kWildness, kAmpKind, kAmpDrive = kAmpKind + 4, kAmpBlend = kAmpDrive + 4, kSoloRoom = kAmpBlend + 4, kSoloUnder, kOrnate, kMouthy, kParams };  // (kLaid -1 pushing .. 0 .. 1 laid back; kEnergy 0.5: as drawn; kVary: how far the variations go, 0 none; kCycle: the bars after which they are back)
+             kSynthGate, kRoot, kScale, kChords, kMaster, kLaid, kEnergy, kVary, kCycle, kPunch, kGlue, kHome, kScene, kBands, kOver, kSolo = kOver + beatbox::kOvers, kSoloLevel, kRestless, kUsual, kLengthLaw, kIntervalLaw, kReading, kLinger, kAccords, kWildness, kAmpKind, kAmpDrive = kAmpKind + 4, kAmpBlend = kAmpDrive + 4, kSoloRoom = kAmpBlend + 4, kSoloUnder, kOrnate, kMouthy, kLayer, kLayerSound, kParams };  // (kLaid -1 pushing .. 0 .. 1 laid back; kEnergy 0.5: as drawn; kVary: how far the variations go, 0 none; kCycle: the bars after which they are back)
 float gParam[kParams] = {120, 0, 0.2f, 0.2f, 0.25f, 0.2f, 0.3f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.6f, 0.5f, 0.5f, 0.6f, 9, 0, 0, 0.8f, 0, 0.5f, 0, 16, 0, 0, 0.5f};  // (kBands: 0 five bands, 1 .. 3: 32, 128, 256; from kOver on: scenes.h's shape)
 float gStack[beatbox::kStack];  // a stack of the beat's own (scenes.h)
 bool gOwn = false;
@@ -70,7 +72,11 @@ constexpr double kEarly[kDrums + 2] = {0.002, 0.007, 0.008, 0.007, 0.009, 0.009,
 // Each sixteenth's weight in the bar: what energy lifts (over 0) and lets down (under 0).
 constexpr float kWeight[kSteps] = {0.5f, -0.9f, 0.05f, -0.7f, 0.4f, -0.9f, 0.1f, -0.7f, 0.45f, -0.9f, 0.05f, -0.7f, 0.4f, -0.9f, 0.15f, -0.6f};
 
-uint8_t gCell[kSlots * kRows * kSteps];
+uint8_t gCell[kSlots * kRows * kSteps];  // (the patterns as they are now: the page's, or on their way to the next beat's)
+using Beat = beatbox::Beat<kSlots, kRows, kSteps, kParams>;
+Beat gBeat = [] { Beat b; std::copy(gParam, gParam + kParams, b.knobs.begin()); return b; }(), gNext;  // what the page asks for, and the beat it turns into (morph.h)
+int gMorphBars = 0, gMorphId = 0;  // (0: it stays; a number for each next beat)
+bool switches(int p) { return p == kRoot || p == kScale || p == kChords || p == kCycle || p == kScene || p == kBands || p == kSolo || (p >= kAmpKind && p < kAmpKind + 4) || p == kSoloUnder || p == kLayerSound; }
 // The bar as it is played: the pattern with this bar's variations over it. A stroke (1..4), kMade added by the variations,
 // kAway one of the pattern's own that rests in this bar.
 constexpr uint8_t kMade = 8, kAway = 16;
@@ -397,7 +403,7 @@ struct Variations {
   }
 };
 
-struct Event { long long at; int kind, a; float v; };  // kind: 0 a drum's stroke, 1 bass on, 2 bass off, 3 synth on, 4 synth off, 5 the step's lamp
+struct Event { long long at; int kind, a; float v; };  // kind: 0 a drum's stroke, 1 bass on, 2 bass off, 3 synth on, 4 synth off, 5 the step's lamp, 12 and 13 the synth under the electric bass on and off
 
 // The room: eight delay lines through a Hadamard mix; each line's loss grows with the frequency, so the lows ring longest.
 struct Room {
@@ -462,8 +468,10 @@ struct Voiced {  // an instrument and its player, asleep once it has been silent
   void off(int key) { if (p) p->noteOff(key); }
 };
 
+constexpr float kUnderGain[3] = {0.78f, 0.75f, 1.2f};  // (each synth bass under the electric one: its fundamental as loud as the string's)
 const char* const kKits[] = {"analog-kit", "PJ909", "electronic-kit"};
-const char* const kBasses[] = {"acid-bass", "synth-bass-1", "synth-bass-2", "electric-bass", "pick-bass", "slap-bass-1"};
+const char* const kBasses[] = {"acid-bass", "synth-bass-1", "synth-bass-2", "electric-bass"};  // (from the fourth on one bass, by the hand that plays it: onebass.h)
+constexpr float kHandGain[beatbox::kHands] = {1, 1.88f, 0.68f};  // (a player evens out his hands: within 1.5 dB of each other)
 const char* const kSolos[] = {"lead-fusion", "lead-square", "lead-chiff", "lead-calliope", "lead-voice", "lead-charang", "distortion-guitar", "rock-organ", "flute", "alto"};
 constexpr float kHeadGain[beatbox::kAmpKinds] = {1, 3.0f, 1.95f, 2.75f, 1, 0.32f, 0.91f};  // (the guitar through each amplifier as loud as through its own)
 constexpr float kSoloGain[] = {5.86f, 2.8f, 4.17f, 2.99f, 4.28f, 4.64f, 1.39f, 7.57f, 1.9f, 3.85f};  // (each to about the same loudness: solo.mjs)
@@ -475,6 +483,9 @@ struct Engine {
   Voiced drum[kDrums], bass, synth[kVoices], solo;
   beatbox::Soloist<Rng> soloist;  // (soloist.h)
   int soloKind = 0, soloKey = -1, soloBar = 0;
+  Voiced under;  // (a synth bass under the electric one: the same notes, the fundamental its own)
+  int underKind = -1, underKey = -1;
+  float underNow = 0, underSwell = 0, splitHz = 90, split[4] = {};
   struct Stroke { int key = 60, next = -1, under = -1; double secs = 0.1; bool slide = false; unsigned chord = 0; beatbox::Touch how; };  // (a note to come; next: the key slurred into, -1 none; chord: the harmony's keys, a bit each of the 12)
   Stroke strokes[64];
   int strokeNext = 0, strokeNow = -1, down[8] = {}, downs = 0;  // (the keys held, which a bend makes other than the notes heard)
@@ -537,21 +548,19 @@ struct Engine {
     q.reserve(512);
     kit(0), setBass(0), setSynth(0);
   }
-  void kit(int k) {
-    for (int i = 0; i < kDrums; ++i) {
-      if (i == 5) continue;  // (the open hat is the closed one's circuit: they choke each other)
-      const Instrument* in = toyInstrument(k == 2 && !(drumMachineKey(false, kKeys[i])) ? "analog-kit" : kKits[k]);
-      auto* m = new DrumMachineModel(*in);
-      drum[i].m.reset(m), drum[i].p.reset(new DrumMachinePlayer(*m)), drum[i].quiet = 1 << 30, drum[i].gain = 1.2f * kBalance[i];
-      m->seed(unsigned(1 + i + 16 * k));
-    }
-    knobs();
+  void kit(int k) { for (int i = 0; i < kDrums; ++i) setDrum(i, k); knobs(); }
+  void setDrum(int i, int k) {
+    if (i == 5) return;  // (the open hat is the closed one's circuit: they choke each other)
+    const Instrument* in = toyInstrument(k == 2 && !(drumMachineKey(false, kKeys[i])) ? "analog-kit" : kKits[k]);
+    auto* m = new DrumMachineModel(*in);
+    drum[i].m.reset(m), drum[i].p.reset(new DrumMachinePlayer(*m)), drum[i].quiet = 1 << 30, drum[i].gain = 1.2f * kBalance[i], kitNow[i] = k;
+    m->seed(unsigned(1 + i + 16 * k));
   }
   void knobs() {
     auto two = [](float x) { return std::exp2(2.4 * (x - 0.5)); };
     for (auto& d : drum) if (d.m) static_cast<DrumMachineModel*>(d.m.get())->setKnobs(two(gParam[kDecay]), std::exp2(1.2 * (gParam[kTune] - 0.5)), two(gParam[kTone]));
     auto cc = [](Voiced& v, float cut, float res) { if (v.p) v.p->soundController(74, int(127 * cut)), v.p->soundController(71, int(127 * res)); };
-    cc(bass, gParam[kBassCut], gParam[kBassRes]);
+    cc(bass, gParam[kBassCut], gParam[kBassRes]), cc(under, gParam[kBassCut], gParam[kBassRes]);
     for (auto& s : synth) cc(s, gParam[kSynthCut], gParam[kSynthRes]);
   }
   static Voiced lead(const char* name, unsigned seed) {
@@ -561,22 +570,130 @@ struct Engine {
     m->seed(seed), v.p->seed(seed);
     return v;
   }
+  static Voiced bassOf(int k) {
+    Voiced v;
+    if (k < 3) { v = lead(kBasses[k], 101), v.gain = k == 0 ? 2.3f : 2.1f; return v; }
+    const Instrument& in = *toyInstrument(kBasses[3]);
+    auto* m = new beatbox::OneBass(in);
+    v.m.reset(m), v.p.reset(new beatbox::BassHands(*m));
+    m->seed(101), v.p->seed(101);
+    handTo(v, k);
+    return v;
+  }
+  static void handTo(Voiced& v, int k) {  // the electric bass to the fingers, the pick or the thumb
+    static_cast<beatbox::BassHands*>(v.p.get())->take(k - 3);
+    v.gain = 1.7f * float(levelTrim(*toyInstrument(kBasses[3]))) * kHandGain[k - 3], v.lead = std::min(v.p->latency(), kAhead);
+  }
   void setBass(int k) {
-    bassKind = k, bassKey = -1;
-    const char* n = kBasses[k];
-    if (k < 3) {
-      bass = lead(n, 101), bass.gain = k == 0 ? 2.3f : 2.1f;
-    } else {
-      Voiced v;
-      const Instrument& in = *toyInstrument(n);
-      auto* m = new ElectricBassModel(in);
-      v.m.reset(m);
-      v.p.reset(k == 3 ? static_cast<Performer*>(new ElectricBassPlayer(*m)) : k == 4 ? static_cast<Performer*>(new PickBassPlayer(*m)) : new SlapBassPlayer(*m, 1));
-      m->seed(101), v.p->seed(101);
-      v.gain = float(levelTrim(in)) * (k == 5 ? 1.5f : 1.7f), v.lead = std::min(v.p->latency(), kAhead);
-      bass = std::move(v);
+    if (bassKind >= 3 && k >= 3 && bass.p) handTo(bass, k); else bass = bassOf(k);
+    bassKind = k, bassKey = -1, knobs();
+  }
+
+  // The synth bass under the electric one, as in a studio: it has the fundamental, at an even level, the electric bass what is over it.
+  // It comes after the bass's amplifier, and swells in behind the string's attack.
+  bool layered() const { return bassKind >= 3 && gParam[kLayer] > 0; }
+  void underSound() {
+    const int k = std::clamp(int(gParam[kLayerSound] + 0.5f), 0, 2);
+    if (k == underKind) return;
+    under = bassOf(k), under.gain *= kUnderGain[k], underKind = k, underKey = -1, knobs();
+  }
+  void layer(float* x, int n) {
+    const float to = layered() ? gParam[kLayer] : 0;
+    if (to <= 0 && underNow < 1e-4f) { underNow = 0; if (underKey >= 0) under.off(underKey), underKey = -1; return; }
+    static float y[kBlock];
+    static const float kEase = float(tauStep(0.02)), kSwell = float(tauStep(0.018));
+    under.render(y, n);
+    // (the lows are taken from the bass as far as the knob is up; the synth is kept dark, the more so the lower its Cutoff)
+    const float a = 1 - std::exp(float(-2 * M_PI / kFs) * splitHz), dark = 1 - std::exp(float(-2 * M_PI / kFs) * 150 * std::exp2(3 * gParam[kBassCut]));
+    for (int s = 0; s < n; ++s) {
+      underNow += kEase * (to - underNow), underSwell += kSwell * (1 - underSwell);
+      split[0] += a * (x[s] - split[0]), split[1] += a * (split[0] - split[1]);
+      split[2] += dark * (y[s] - split[2]), split[3] += dark * (split[2] - split[3]);
+      x[s] += underNow * (underSwell * split[3] - split[1]);
     }
-    knobs();
+  }
+
+  // ---- The next beat (morph.h). A sound that goes rings out under the new one.
+  struct Leaving { Voiced v; float level = 0; int kind = -1; };
+  Leaving gone[kDrums + 1 + kVoices];  // (the drums, the bass, the synth's voices)
+  Voiced spare;                        // (the electric bass takes 5 to 10 ms to build: made beforehand, and kept)
+  int kitNow[kDrums] = {};
+  beatbox::Morph morph;
+  int morphBar = -1, morphId = 0, landed = 0;  // (bars into it, -1: not begun)
+  float morphNow = 0;
+  bool arrived = false;  // (this bar is the next beat's first)
+  bool turning() const { return morphBar >= 0 && gMorphBars > 0; }
+  void ready() { if (!spare.p) spare = bassOf(3); }  // (before it plays)
+  void leave(int i, Voiced& v, int kind = -1) {
+    Leaving& g = gone[i];
+    keep(g), g.v = std::move(v), g.level = 1, g.kind = kind;
+  }
+  void keep(Leaving& g) { if (g.kind >= 3 && !spare.p) spare = std::move(g.v); g.v = {}, g.kind = -1, g.level = 0; }
+  void ringOut(int i, float* x, int n) {
+    Leaving& g = gone[i];
+    if (!g.v.p) return;
+    static float y[kBlock];
+    static const float kLess = float(std::exp(-1 / (0.6 * kFs)));
+    g.v.render(y, n);
+    for (int s = 0; s < n; ++s) x[s] += (g.level *= kLess) * y[s];
+    if (g.level < 1e-3f || g.v.quiet > kFs / 2) keep(g);
+  }
+  void sounds(float m) {  // each part's sound: this beat's, or the next one's
+    bool changed = false;
+    auto has = [&](int part) { return m >= beatbox::Morph::soundAt(part); };
+    for (int i = 0; i < kDrums; ++i) {
+      const int k = has(beatbox::Morph::partOf(i)) ? gNext.kit : gBeat.kit;
+      if (i != 5 && k != kitNow[i]) leave(i, drum[i]), setDrum(i, k), changed = true;
+    }
+    if (const int k = has(beatbox::kMorphBass) ? gNext.bass : gBeat.bass; k != bassKind) {
+      if (bassKey >= 0) bass.off(bassKey);
+      if (bassKind >= 3 && k >= 3) handTo(bass, k);  // (the same bass, another hand)
+      else {
+        Voiced v = k >= 3 && spare.p ? std::move(spare) : bassOf(k);
+        if (k >= 3) handTo(v, k);
+        leave(kDrums, bass, bassKind), bass = std::move(v);
+      }
+      bassKind = k, bassKey = -1, changed = true;
+    }
+    if (const int k = has(beatbox::kMorphSynth) ? gNext.synth : gBeat.synth; k != synthKind) {
+      for (int i = 0; i < kVoices; ++i) { if (key[i] >= 0) synth[i].off(key[i]); leave(kDrums + 1 + i, synth[i]), synth[i] = lead(kSynths[k], unsigned(201 + i)), synth[i].gain = kSynthGain[k], key[i] = -1; }
+      synthKind = k, changed = true;
+    }
+    if (changed) knobs();
+  }
+  // What the page asks for, as far on its way to the next beat as it is.
+  void settle() {
+    if (!turning()) { std::copy(gBeat.cells.begin(), gBeat.cells.end(), gCell), std::copy(gBeat.knobs.begin(), gBeat.knobs.end(), gParam); return; }
+    morph.cells(gBeat, gNext, morphNow, gCell);
+    const float by = beatbox::Morph::glide(beatbox::Morph::far(morphBar + step / double(kSteps), gMorphBars));
+    for (int p = 0; p < kParams; ++p) {
+      const float a = gBeat.knobs[size_t(p)], b = gNext.knobs[size_t(p)];
+      gParam[p] = p == kChords ? (morphNow >= beatbox::Morph::soundAt(beatbox::kMorphSynth) ? b : a) : switches(p) || a == b ? a : p == kTempo ? a * std::pow(b / a, by) : a + by * (b - a);
+    }
+  }
+  int soloIn() const { return soloKind ? soloBar % kLongBars : bar % kLongBars; }  // (bars into the phrase)
+  void nextBar() {  // as a bar begins
+    if (gMorphBars > 0 && morphId != gMorphId) { if (morphBar >= 0) backHome(); if (soloIn() == 0) morphId = gMorphId, morphBar = 0, morphNow = 0, morph.draw(sway); }
+    else if (turning() && ++morphBar >= gMorphBars) land();
+    else if (gMorphBars == 0 && morphBar >= 0) backHome();
+    if (turning()) morphNow = beatbox::Morph::far(morphBar, gMorphBars), sounds(morphNow);
+    settle();
+    if (turning() && morphBar == gMorphBars - beatbox::Morph::kRiserBars) put(nextStep / kFs + kAhead, 8, int(beatbox::Morph::kRiserBars * kSteps * stepLength() * kFs), 0);
+  }
+  void mark() {  // for the page: what is not in its own pattern is added, what is gone from it rests
+    for (int i = 0; i < kRows * kSteps; ++i) {
+      const uint8_t mine = gBeat.cells[size_t(slot * kRows * kSteps + i)], now = gCell[slot * kRows * kSteps + i];
+      uint8_t& c = gPlayed[i];
+      if (mine != now && (c & 7) && !(c & kAway)) c |= kMade;
+      if (mine && !now && !c) c = mine | kAway;
+    }
+  }
+  void backHome() { morphBar = -1, morphNow = 0, sounds(0), settle(), knobs(); }
+  void land() {
+    sounds(1);
+    gBeat = gNext, chain = gBeat.chain, gMorphBars = 0, morphBar = -1, morphNow = 0, ++landed;
+    for (slot = 0; slot < kSlots - 1 && !(chain >> slot & 1);) ++slot;
+    settle(), knobs(), arrived = true;
   }
   void setSolo(int k) {  // (0: none)
     soloKind = k, soloKey = strokeNow = slurOn = -1, downs = 0, guitar = nullptr, organ = nullptr, flute = nullptr, fingersAll = fingerNext = 0, mouth.quiet(), dropAll(), potNow = trebleNow = -1, roll = rollTo = pull = 0;
@@ -1039,8 +1156,10 @@ struct Engine {
       if (const int c = cell(kDrums + d, step)) {
         const double at = t + lean(kDrums) + early(0.006) - bass.lead, held = 1 + 0.15 * laid - 0.2 * base;
         const int k = noteOf(d, 24) + (noteOf(d, 24) < 28 ? 12 : 0);
-        put(at, 1, k, force(c == 4 ? 0.8f : kLevels[c], 0.08f, kDrums));
-        put(at + (c == 4 ? len * 1.12 : len * (0.25 + 1.0 * gParam[kBassGate]) * 0.8 * held), 2, k, 0);
+        const float hit = force(c == 4 ? 0.8f : kLevels[c], 0.08f, kDrums);
+        const double off = at + (c == 4 ? len * 1.12 : len * (0.25 + 1.0 * gParam[kBassGate]) * 0.8 * held);
+        put(at, 1, k, hit), put(off, 2, k, 0);
+        if (layered() && !(bassKind == 5 && 127 * hit < 39.5f)) put(at + bass.lead, 12, k, 0), put(off + bass.lead, 13, k, 0);  // (a slapped dead note has no pitch to double)
         break;  // (one bass note at a time: the lowest)
       }
     if (soloKind) {
@@ -1062,6 +1181,8 @@ struct Engine {
           for (int j = 0; j < kNear; ++j) hear(j, kLongBars * j);
           for (int k = 0; k < 6; ++k) soloist.think(60, 0);
         }
+        if (arrived) { soloist.setOctave(octave); for (int j = 0; j < kNear; ++j) hear(j, kLongBars * j); }  // (another key, other chords)
+        if (const int left = gMorphBars - morphBar; turning() && left % kLongBars == 0) soloist.lead(left / kLongBars - 1);  // (his riser is to be the morph's)
         soloist.take();
         if (soloist.way.kind == beatbox::kRiser) put(t, 8, int(kLongBars * kSteps * len * kFs), 0);
         if (organ) organ->setUpperGoal(soloist.way.kind == beatbox::kHeld ? std::array<double, 9>{8, 8, 8, 0, 0, 0, 0, 5, 8} : upperBars);  // (the held note sings over the arms)
@@ -1164,8 +1285,17 @@ struct Engine {
     return asked ? kAsked[asked] : gParam[kGlue] * (beatbox::kSoloUnder[sceneNow()] + 12 * breath * std::sqrt(breath));
   }
   void advance() {
-    if (step == 0) variations.bar(slot, bar++);
+    if (step == 0) {
+      nextBar(), variations.bar(slot, bar++);
+      if (turning() && morphBar == gMorphBars - 1 && variations.broke < 0) variations.breakBar(variations.broke = int(5 * sway.unit()), float(sway.unit()));
+      if (arrived) Variations::add(11, 0, 3);
+      if (turning()) mark();
+    } else if (turning()) {
+      settle();
+      if (step % 4 == 0) knobs();
+    }
     plan();
+    if (step == 0) arrived = false;
     const double len = stepLength();
     nextStep += (long long)(len * kFs);
     if (++step == kSteps) {
@@ -1194,6 +1324,17 @@ struct Engine {
         break;
       }
       case 2: if (bassKey == e.a) bass.off(e.a), bassKey = -1; break;
+      case 12: {
+        if (!layered()) break;
+        underSound();
+        const int was = underKey;
+        if (was >= 0) under.p->portamento(was, 0.12); else underSwell = 0.25f;
+        underKey = e.a, under.on(e.a, 90);  // (even: the electric bass has the dynamics)
+        if (was >= 0 && was != e.a) under.off(was);
+        splitHz = std::clamp(float(1.4 * 440 * std::exp2((e.a - 69) / 12.0)), 60.0f, 140.0f);
+        break;
+      }
+      case 13: if (underKey == e.a) under.off(e.a), underKey = -1; break;
       case 3: {
         int v = 0;
         for (int i = 0; i < kVoices; ++i) if (key[i] == e.a) { v = i; goto have; }
@@ -1221,7 +1362,10 @@ struct Engine {
     playing = false, q.clear(), lamp = -1;
     if (soloKind) letGo(), dropAll();
     soloKey = strokeNow = slurOn = -1, shake = 0, soloBar = 0, rise = 1, soloist.restart();
+    if (morphBar >= 0) backHome();
+    morphId = -1, arrived = false;
     if (bassKey >= 0) bass.off(bassKey), bassKey = -1;
+    if (underKey >= 0) under.off(underKey), underKey = -1;
     for (int i = 0; i < kVoices; ++i) if (key[i] >= 0) synth[i].off(key[i]), key[i] = -1;
   }
   static constexpr float kHall = 0.21f;
@@ -1240,7 +1384,7 @@ struct Engine {
     if (bands != many.bands && (now == 0 || !playing)) many.set(bands), out = 1, wait = 0;
     for (int i = 0; i < kDrums; ++i) {
       if (i == 5) continue;
-      drum[i].render(x, n);
+      drum[i].render(x, n), ringOut(i, x, n);
       chainOf.drum(i, x, n, gParam[kPunch]);
       if (dipped && i > 2) for (int s = 0; s < n; ++s) x[s] *= dips[0][s];
       const float to = i == 4 ? hatLevel : gMix[i], pl = std::sqrt(0.5f * (1 - kPan[i])) * 1.4142f, pr = std::sqrt(0.5f * (1 + kPan[i])) * 1.4142f;
@@ -1256,8 +1400,9 @@ struct Engine {
       amplify(0, x, n);
       for (int s = 0; s < n; ++s) L[s] += x[s], R[s] += x[s];
     }
-    bass.render(x, n);
+    bass.render(x, n), ringOut(kDrums, x, n);
     amplify(1, x, n);
+    layer(x, n);
     for (int s = 0; s < n; ++s) mixNow[kDrums] += kSmooth * (gMix[kDrums] - mixNow[kDrums]), low[s] = x[s] * mixNow[kDrums];
     static float mid[kBlock];
     std::fill(mid, mid + n, 0.0f);
@@ -1266,7 +1411,7 @@ struct Engine {
     playSolo(line, wide, n);
     std::fill(side, side + n, 0.0f);
     for (int v = 0; v < kVoices; ++v) {
-      synth[v].render(x, n);
+      synth[v].render(x, n), ringOut(kDrums + 1 + v, x, n);
       for (int s = 0; s < n; ++s) mid[s] += x[s], side[s] += kPlace[v] * x[s];
     }
     amplify(2, mid, n);
@@ -1353,6 +1498,7 @@ struct Engine {
     if (many.bands) chainOf.gave(many);
   }
   void render(int n) {
+    if (!turning()) settle();
     if (playing) while (nextStep < now + n) advance();
     int done = 0;
     while (done < n) {
@@ -1370,17 +1516,29 @@ struct Engine {
 std::unique_ptr<Engine> gE;
 }  // namespace
 
-API void bb_init(uint32_t a, uint32_t b) { for (float& m : gMix) m = 1; for (uint8_t& f : gFree) f = 1; gE.reset(new Engine(uint64_t(a) << 32 | b)); }
-API uint8_t* bb_cells() { return gCell; }
-API float* bb_params() { return gParam; }
+API void bb_init(uint32_t a, uint32_t b) { for (float& m : gMix) m = 1; for (uint8_t& f : gFree) f = 1; gMorphBars = 0; gE.reset(new Engine(uint64_t(a) << 32 | b)); }
+API uint8_t* bb_cells() { return gBeat.cells.data(); }
+API float* bb_params() { return gBeat.knobs.data(); }
 API float* bb_mix() { return gMix; }
 API uint8_t* bb_free() { return gFree; }
 API float* bb_out() { return gOut; }
-API void bb_changed() { gE->knobs(), gE->variations.edited(); if (gOwn) gE->chainOf.follow(gE->stack(), 4 * gE->stepLength()); }  // (after a write to bb_params)
-API void bb_kit(int k) { gE->kit(std::clamp(k, 0, 2)); }
-API void bb_bass(int k) { gE->setBass(std::clamp(k, 0, 5)); }
-API void bb_synth(int k) { gE->setSynth(std::clamp(k, 0, 8)); }
-API void bb_solo(int k) { gE->setSolo(std::clamp(k, 0, int(sizeof(kSolos) / sizeof(kSolos[0])))); }
+API void bb_changed() { gE->settle(), gE->knobs(), gE->variations.edited(); if (gOwn) gE->chainOf.follow(gE->stack(), 4 * gE->stepLength()); }  // (after a write to bb_params)
+API void bb_kit(int k) { gBeat.kit = std::clamp(k, 0, 2); if (gE->turning()) gE->sounds(gE->morphNow); else gE->settle(), gE->kit(gBeat.kit); }
+API void bb_bass(int k) { gBeat.bass = std::clamp(k, 0, 5); if (gE->turning()) gE->sounds(gE->morphNow); else gE->settle(), gE->setBass(gBeat.bass); }
+API void bb_synth(int k) { gBeat.synth = std::clamp(k, 0, 8); if (gE->turning()) gE->sounds(gE->morphNow); else gE->settle(), gE->setSynth(gBeat.synth); }
+// The beat this one turns into (morph.h): its patterns and settings written first, then this. bars 0: none. Another id: begun anew.
+API uint8_t* bb_next_cells() { return gNext.cells.data(); }
+API float* bb_next_params() { return gNext.knobs.data(); }
+API void bb_next(int kit, int bass, int synth, int chain, int bars, int id) {
+  gNext.kit = std::clamp(kit, 0, 2), gNext.bass = std::clamp(bass, 0, 5), gNext.synth = std::clamp(synth, 0, 8), gNext.chain = chain & 15 ? chain & 15 : 1;
+  gMorphBars = bars > 0 ? std::clamp(bars, 8, 256) : 0, gMorphId = id;
+}
+API void bb_ready() { gE->ready(); }                      // (the sounds that take long to build, before it plays)
+API int bb_landed() { return gE->landed; }                // (how often a next beat has become the beat)
+API int bb_morph() { return gE->turning() ? gE->morphBar : -1; }  // (bars into it)
+API int bb_sounds() { int n = gE->bassKind << 4 | gE->synthKind << 8; for (int i = 0; i < kDrums; ++i) n |= i == 5 ? 0 : gE->kitNow[i] << (12 + (beatbox::Morph::partOf(i) == beatbox::kMorphKick ? 0 : beatbox::Morph::partOf(i) == beatbox::kMorphHats ? 2 : 4)); return n; }
+API float bb_now(int p) { return gParam[std::clamp(p, 0, kParams - 1)]; }  // (a setting as it is now)
+API void bb_solo(int k) { gE->settle(), gE->setSolo(std::clamp(k, 0, int(sizeof(kSolos) / sizeof(kSolos[0])))); }
 API int bb_solo_way() { return gE->soloKind && gE->playing ? gE->soloist.way.kind | gE->soloist.way.ago << 4 | gE->soloist.way.dual << 12 : -1; }  // (beatbox::SoloPlan)
 API int bb_solo_plan(int j) { const beatbox::SoloPlan& p = gE->soloist.planned(std::clamp(j, 0, beatbox::Soloist<Rng>::kWindow - 1)); return gE->soloKind && gE->playing && gE->soloist.begun() ? p.kind | p.ago << 4 | p.dual << 12 : -1; }  // (the j-th phrase to come)
 API float* bb_solo_feel() { static float f[beatbox::kFeels]; std::copy(gE->soloist.feel.begin(), gE->soloist.feel.end(), f); return f; }  // (soloist.h: Feel)
@@ -1391,14 +1549,15 @@ API float bb_solo_roll() { return gE->roll * 200; }  // (cents the strings are b
 API int bb_solo_held(int k) { return k < gE->downs ? gE->down[k] : -1; }
 API int bb_solo_keys(int div) { int n = 0; for (int k = 0; k < 128; ++k) n += gE->pressed[div & 1][k] > 0; return n; }  // (the organ's keys down on a manual: 0 the upper, 1 the lower)
 API int bb_solo_key() { return gE->soloKey; }
-API void bb_chain(int mask, int slot) { gE->chain = mask & 15 ? mask & 15 : 1; if (slot >= 0) gE->slot = slot & 3; }
+API void bb_chain(int mask, int slot) { gE->chain = mask & 15 ? mask & 15 : 1; gBeat.chain = gE->chain; if (slot >= 0) gE->slot = slot & 3; }
 API void bb_play(int on) {
+  gE->settle();
   if (on) { gE->stop(), gE->bar = 0, gE->playing = true, gE->step = 0, gE->nextStep = gE->now; } else gE->stop();
 }
 API float bb_taken(int k) { return gE->chainOf.taken(k); }  // (dB a compressor takes now: compressors.h)
 API float* bb_meters() { static float m[beatbox::Chain::kMeters + 1]; gE->chainOf.meters(m), m[beatbox::Chain::kMeters] = gE->soloKind ? 6.02f * gE->underBy * gE->underKick : 0; return m; }  // (the last: what a kick takes from the soloist)
 API float* bb_curves() { static float c[2 * beatbox::ManyBands::kPoints]; std::copy(gE->many.bassCurve, gE->many.bassCurve + beatbox::ManyBands::kPoints, c), std::copy(gE->many.synthCurve, gE->many.synthCurve + beatbox::ManyBands::kPoints, c + beatbox::ManyBands::kPoints); return c; }
-API const float* bb_shaped() { return gE->stack(); }  // (what is followed: the scene or the beat's own, under the knobs over it)
+API const float* bb_shaped() { gE->settle(); return gE->stack(); }  // (what is followed: the scene or the beat's own, under the knobs over it)
 API float* bb_stack() { return gStack; }  // (the beat's own stack, followed while bb_own is on)
 API void bb_own(int on) { gOwn = on != 0; }
 API const float* bb_scene(int k) { return stackOfScene(std::clamp(k, 1, beatbox::kScenes - 1)); }
@@ -1410,8 +1569,9 @@ API int bb_played_version() { return gE->variations.version; }
 API int bb_bar_number() { return gE->variations.number; }
 API int bb_bar_back() { return gE->variations.wasBack; }  // this bar goes back so many bars (0: it does not)
 API int bb_bar_break() { return gE->variations.broke; }  // the break in it (-1: none)
-API void bb_try_bar(int slot, int number) { gE->variations.bar(slot & 3, number); }  // (a bar made and not played: vary.mjs)
+API void bb_try_bar(int slot, int number) { gE->settle(), gE->variations.bar(slot & 3, number); }  // (a bar made and not played: vary.mjs)
 API void bb_hit(int row, int degree) {  // (one sound now, to hear a row or a note)
+  gE->settle();
   const double t = gE->now / kFs;
   if (row < kDrums) gE->put(t, 0, row, 0.8f);
   else if (row == kDrums) { const int k = gE->noteOf(degree, 24), key = k < 28 ? k + 12 : k; gE->put(t, 1, key, 0.8f), gE->put(t + 0.25, 2, key, 0); }

@@ -1,7 +1,7 @@
 # Pajupilli beatbox
 
 A beat toy in one web page: three drum kits (PJ808, PJ909 and Electronic: pajupilli's
-`analog-kit`, `PJ909` and `electronic-kit`), six basses and nine synths, all pajupilli's own models built to
+`analog-kit`, `PJ909` and `electronic-kit`), four basses (the electric one played with the fingers, a pick or the thumb) and nine synths, all pajupilli's own models built to
 WebAssembly, with sixteen styles, feel knobs (laid back, energy, human) and variations that go
 out and come back towards the pattern in a cycle of 4 to 32 bars.
 
@@ -29,6 +29,10 @@ The beatbox uses pajupilli; pajupilli does not know the beatbox. Keep it so:
 - `manybands.h`: the layers giving way in 32, 128 or 256 bands, by FFTs of five lengths at once. `soloist.h`: the line made up over the beat.
 - `node solo.mjs [FOLDER [STYLE [SECONDS]]]`: the soloist's loudness, scale and silence; what each of its sounds plays.
 - `node stack.mjs [older engine.wasm]`: a beat's own stack: every stage left out, every arrow, the ends of all numbers.
+- `onebass.h`: the electric bass, one instrument for the fingers, the pick and the thumb. Synth under and Layer (off at first) put a synth bass
+  under it, on the same notes: the synth has the fundamental, dark and even, and swells in behind the string's attack; the strings keep what is
+  over it. A slapped dead note has none. Cutoff and Reso are then the synth's. `node morph.mjs bass` checks both.
+- `morph.h`: a beat turning into the next one; `node morph.mjs [turns | sound | bass]` checks it, `node morph.mjs FOLDER FROM TO BARS SOLO` writes one.
 - `node browser.mjs FOLDER`: the page tried in Chrome without a window, pictures into FOLDER.
 - `node layer.mjs OLD.wasm NEW.wasm NAME STYLE PUNCH GLUE FOLDER`: a listening pair of two builds, the difference at 2 s.
 - On claude.ai a WAV is saved inside a zip: its downloads take no `.wav`.
@@ -53,6 +57,13 @@ in `scenes.h`; the page reads a scene's from the engine (`bb_scene`) and has onl
 hears (long windows low down, short ones high up). More bands leave the rest of a layer alone, but all sound comes 21, 43 or 85 ms later.
 Breathing, Carve, Crush, Density and Bloom work on a whole stack at once (`shape` in `scenes.h`); at 0 it is as it was. A number changed by
 hand takes what they did into the stack and puts them back to 0: the same sound.
+
+## The morph
+
+A beat turns into the next one in 16, 32 or 64 bars while it plays (`morph.h`). It stays for an eighth of that; then each part has its time: hats,
+percussion, synth, bass, backbeat, kick. In that time its notes go over a beat of the bar at a time, the weak beats first, and halfway its sound,
+the old one ringing out under the new. Tempo and knobs glide. The last four bars are a riser, which the soloist plans for beforehand; key and scale change
+where it lands. The page then takes the next beat as its own, and sends another one if it is to go on.
 
 ## The soloist
 
