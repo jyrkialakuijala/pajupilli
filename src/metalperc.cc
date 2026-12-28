@@ -238,11 +238,13 @@ void MetalPercModel::excite(double where, double place) {
     const bool top = p >= 0.5;
     const double u = top ? (p - 0.5) * 2 : p * 2;  // where within the zone, 0 .. 1
     // (PJ_COWBELL_EVEN=1, OrchestraReview Drums #8: keep mouth/body/crown within ~4-5 dB at equal
-    // velocity while preserving top strokes' drier, brighter tonal contrast over the mouth; 0: as before.)
+    // velocity while preserving top strokes' drier, brighter tonal contrast over the mouth; 0: as before.
+    // 2026-12-27: by a faster swing of the light tip alone. The 11 g tip and the larger shapes of 2026-12-16 made the top
+    // 1 - 2 dB louder than the open mouth, the accent, and took 3 - 4 dB of their contrast in colour.)
     static const bool kEven = knob("PJ_COWBELL_EVEN", 1) > 0;
-    static const double kLowBody = knob("PJ_COWBELL_BODY_LOW", kEven ? 0.42 : 0.4),
-                        kLowCrown = knob("PJ_COWBELL_CROWN_LOW", kEven ? 0.28 : 0.2),
-                        kHiTop = knob("PJ_COWBELL_TOP_HI", kEven ? 1.5 : 1.0);
+    static const double kLowBody = knob("PJ_COWBELL_BODY_LOW", kEven ? 0.33 : 0.4),
+                        kLowCrown = knob("PJ_COWBELL_CROWN_LOW", 0.2),
+                        kHiTop = knob("PJ_COWBELL_TOP_HI", 1.0);
     const double low = top ? kLowBody + (kLowCrown - kLowBody) * u : 1 - 0.2 * u;
     for (int k = 0; k < d.n; ++k) {
       if (k >= kBellN) {
@@ -292,8 +294,8 @@ void MetalPercModel::strikeBell(double speed, double where, double place, double
   // high modes). The tip is further out on the stick than the shoulder: it
   // moves faster for the same swing (x 1.4).
   static const bool kEven = knob("PJ_COWBELL_EVEN", 1) > 0;
-  static const double kTipSpeed = knob("PJ_COWBELL_TIP_SPEED", kEven ? 2.45 : 1.9),
-                      kTipMass = knob("PJ_COWBELL_TIP", kEven ? 0.011 : 0.007);
+  static const double kTipSpeed = knob("PJ_COWBELL_TIP_SPEED", kEven ? 2.3 : 1.9),
+                      kTipMass = knob("PJ_COWBELL_TIP", 0.007);
   const bool top = p >= 0.5;
   const double mass = top ? kTipMass : knob("PJ_COWBELL_STICK", 0.02), K = knob("PJ_COWBELL_K", 2e9) * (top ? 2 : 1);
   set_.strike(0, mass, speed * (top ? kTipSpeed : 1), K, 1.5);
