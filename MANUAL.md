@@ -996,6 +996,8 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
   semitone or two, rarely a third or a fourth; further in louder notes and at the piece's end; every player the same, the
   saxophones too (`PJ_DOIT_TO`: always so many semitones; 0: as far as the wheel). It is slow at first and then ever faster, until the key's release, where the tongue stops it. The lips catch on the
   partials as they go, and may end on the one just under.
+- A rip: on a brass with valves a glide up of a fourth or more (a soft key under a held one, played live) steps from
+  partial to partial in 0.15-0.26 s (`PJ_HORN_RIP`, 0: a plain glide). A file writes one as quick slurred notes.
 - A short note (under 0.3 s) with a rest after it ends with the tongue, a stab; the others with the breath.
 - In a big band the lead trumpet shakes a long, high, loud note (1.2 s, F5, velocity 90 or more): the lips tip up
   into the next partial, a minor third to a fourth, and back, at the vibrato's rate (`PJ_BRASS_SHAKE`, 0.35; 0: never).

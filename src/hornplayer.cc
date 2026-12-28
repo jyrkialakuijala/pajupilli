@@ -330,13 +330,13 @@ void HornPlayer::applyNote(Attack a) {
     }
   }
   // Horn upward rip (PJ_HORN_RIP=1, OrchestraReview Brass #10): on a wide upward glide (>= 5 semis)
-  // on the French horn, pace the lip sweep across 150-260 ms so it audibly walks partials 9-15 on
+  // on a brass with valves (the horn alone until 2026-12-28), pace the lip sweep across 150-260 ms so it audibly walks partials 9-15 on
   // the destination valve series, and damp the arrival pressure spike instead of jumping +10 dB.
   // 0: prior glide timing and pressure step.
   static const bool kHornRip = knob("PJ_HORN_RIP", 1) > 0;
   ripActive_ = false;
   ripTail_ = 0;
-  if (kHornRip && glide && std::strcmp(inst_.family, "horn") == 0 && prevNote_ >= 0 && note_ - prevNote_ >= 5) {
+  if (kHornRip && glide && !horn_.hasSlide() && prevNote_ >= 0 && note_ - prevNote_ >= 5) {
     ripActive_ = true;
     glideDur_ = std::clamp(glideDur_, 0.15, 0.26);
     horn_.setGlide(0.0);  // (set destination valve combination cleanly so upper partials 9-15 align in one series)
@@ -599,7 +599,14 @@ void HornPlayer::render(float* out, int n) {
       const double dyn = kDynFree ? wantDyn
                                   : std::clamp(wantDyn, dynLo[note_], std::max(dynLo[note_], dynHi[note_]));
       if (kHornFf && !kDynFree && isHornFam && wantDyn > dyn) hornOver = wantDyn - dyn;
-      const double f = glideFrequency();  // (a glide: the lips slide through the partials)
+      double f = glideFrequency();  // (a glide: the lips slide through the partials)
+      // (a rip: they step from partial to partial of the new note's valves; held between two, the tone died away, -35 dB)
+      if (ripActive_ && gliding() && played(note_) && played(note_)->harmonic > 0) {
+        const double top = blownHz(note_), one = top / played(note_)->harmonic;
+        // (early, and over the top one a little until the landing: stepping half-way, some stuck on the partial under it)
+        f = std::max(std::floor(f / one + 0.95) * one, std::min(f, top));
+        if (f >= top) f = top + 0.3 * one;
+      }
       // ~ f^1.45 (the calibration's choice: x0.65 at F2, x1.4 at A4 of ~ f).
       const double low = kLowHz_ > 0 && kLowP_ != 0 && f < kLowHz_ ? fastPow(kLowHz_ / f, kLowP_) : 1.0;  // (the low register's)
       const double p0 = std::clamp(lp.k * f * fastPow(f / 261.6, 0.45) * low, lp.pressLo, lp.pressHi);

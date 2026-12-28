@@ -11278,6 +11278,21 @@ def brass_section():
             intos.append((into * (off(1.27, 1.31) - off(1.6, 1.88)), into * (off(1.42, 1.48) - off(1.6, 1.88))) if len(x) >= 3 * 48000 else (0, 999))
     check('alto-sax, tenor-sax: a note begun with the wheel two semitones under or over it starts there and is home in 0.17 s',
           all(100 <= a <= 260 and abs(b) <= 25 for a, b in intos), ' '.join(f'{a:.0f},{b:.0f}' for a, b in intos) + ' c')
+    # A rip, a soft key far over a held one: the lips step up the partials, the tone going on, and arrive (gliding between them the
+    # horn fell to -40 dB, and some of the trumpet's stuck two semitones under the key).
+    # (without the calibration the trumpet's from F4 up still stick; with it 47 of 48 arrive, 2026-12-28)
+    rips = []
+    for one, keys in (('trumpet', ((58, 70), (60, 72), (63, 75))), ('horn', ((53, 65), (55, 67), (57, 69)))):
+        x = render(' '.join(f'on {a} 110 wait 0.52 on {b} 20 wait 0.01 off {a} wait 1.2 off {b} wait 0.77' for a, b in keys), {'PJ_NOCAL': '1'}, one)[1].astype(float)
+        x = x.mean(1) if x.ndim > 1 else x
+        for i, (_, k) in enumerate(keys):
+            s, f, c = 2.5 * i + 0.52, np.fft.rfftfreq(1 << 16, 1 / 48000), np.arange(-400, 400, 5.0)
+            level = lambda t: 10 * np.log10(np.mean(x[int((s + t - 0.02) * 48000):int((s + t + 0.02) * 48000)] ** 2) + 1e-20)
+            y = x[int((s + 0.5) * 48000):int((s + 0.9) * 48000)]
+            A = np.sqrt(np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16)))
+            rips.append((c[sum(np.interp(440 * 2 ** ((k - 69 + c / 100) / 12) * n, f, A) for n in range(1, 7)).argmax()], min(level(t) for t in np.arange(0, 0.5, 0.02)) - level(0.9)))
+    check('trumpet, horn: a rip of an octave arrives, and does not die away on the way',
+          all(abs(c) <= 45 and d >= -22 for c, d in rips), ' '.join(f'{c:+.0f} c,{d:.0f} dB' for c, d in rips))
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.
