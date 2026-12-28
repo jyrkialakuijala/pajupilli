@@ -231,6 +231,7 @@ class BassBody {
   float hp_[2][5] = {}, hpS_[kLobeOut][2] = {};
   float shelfP_[3] = {}, shelfA_[3] = {1, 1, 1}, shelfLp_[3] = {};
   void lobeFilter(float* y);
+  void easeModes();  // (PJ_VIOLIN_EASE)
   void buildLobes();
   const BodyData& d_;
   float stepOne(float bassFoot, float trebleFoot);

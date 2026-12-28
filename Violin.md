@@ -134,6 +134,15 @@ octave toward the top" (2026-11-20) no longer holds before or after. The centroi
 (`tools/levels.py`'s measure: 0.1 dB from the 12-02 violin). Viola, cello and double bass render bit for bit as
 before.
 
+**The 1.3 .. 1.4 kHz peak eased** (2026-12-28, heard: better after, violin and fiddle). The body answered -4 dB at 659 Hz
+and +19 .. +20 dB at 1319 .. 1397 Hz (`-bodyclick` over its `PJ_BODY_OUT`), so the open E's fundamental lay 17 .. 20 dB under
+its octave on the fiddle and the tuning check read it an octave up; the string itself slipped once a period (its odd partials
+as strong as the even). The modes there (1315, 1331, 1389 Hz) now radiate 6 dB less, a Gaussian of 0.15 octave about 1350 Hz
+(`PJ_VIOLIN_EASE`, 0: as designed); what the strings and the bow feel at the feet is the design's. The fiddle's E5 +1205 ->
++1 c. D#5 comes out ~3.5 dB and D#6 ~5.5 dB softer (they stood out), the median key 0.4 dB, made up in the level trims.
+F5's octave is still ~16 dB over its fundamental: the hollow at 640 .. 700 Hz is the refit's (Step 8). (`PJ_VIOLIN_BANK=0`
+is no test of the bank: it swaps in the cello's kind, 280 Hz .. 4 kHz; 0.0001 silences it.)
+
 **Still open**: B1- at 370 Hz and the weak open A (Step 8, a body refit); the body's 1.3 ..
 1.5 kHz peak (D#6 .. F6 still 5 .. 8 dB over the median with the table, which evens only against neighbours);
 whether the pp is now too dark above 4 kHz (A4 v25: -46 dB; the recordings' louder frames are not brighter: the

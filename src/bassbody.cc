@@ -90,6 +90,27 @@ float postBehind(const BodyData& d) {
 }
 }  // namespace
 
+// The violin's modes at 1.3 .. 1.4 kHz (two of the top's, the f-holes' at 1389 Hz) radiate too strongly: against 17
+// recorded violins the body stands ~15 dB over there (Violin.md, the split), and 23 dB over its answer at 659 Hz, so that the
+// open E's fundamental lay 17 .. 20 dB under its octave. PJ_VIOLIN_EASE (dB, 6; 0: as designed): their radiation less by so
+// much at PJ_VIOLIN_EASE_HZ, falling off over PJ_VIOLIN_EASE_OCT (a Gaussian's sd, octaves). The sound alone (outputs
+// 0 .. 5): the feet's motion, which the strings and the bow feel (6 .. 9), stays the design's.
+void BassBody::easeModes() {
+  static const double kEase = knob("PJ_VIOLIN_EASE", 6), kHz = knob("PJ_VIOLIN_EASE_HZ", 1350), kOct = knob("PJ_VIOLIN_EASE_OCT", 0.15);
+  if (kEase == 0 || &d_ != &kViolinBodyData) return;
+  auto m = std::make_shared<BodyModes>(*modes_);
+  for (int k = 0; k < m->modes; ++k) {
+    BodyModes::Group& G = m->groups[size_t(k / 16)];
+    const int l = k % 16;
+    const double f = std::fabs(std::arg(std::complex<double>(G.lr[l], G.li[l]))) * fs_ / (2 * M_PI);
+    if (f < 1) continue;
+    const double o = std::log2(f / kHz) / kOct;
+    const float g = float(std::pow(10, -kEase * std::exp(-0.5 * o * o) / 20));
+    for (int j = 0; j < 6; ++j) G.wr[j][l] *= g, G.wi[j][l] *= g;
+  }
+  modes_ = m;
+}
+
 void BassBody::prepare() {
   dirty_ = false;
   static const bool kGrid = knob("PJ_BODY_GRID", 0) > 0;
@@ -99,6 +120,7 @@ void BassBody::prepare() {
     return;
   }
   modes_ = bodyModes({&d_, fs_, rate_, stiff_, airRate_, plateK_, airKs_, postBehind(d_), sides_, plugs_, holeK_});
+  easeModes();
   zr_.assign(modes_->groups.size(), BodyModes::v16{});
   zi_.assign(modes_->groups.size(), BodyModes::v16{});
   std::memset(phi_, 0, sizeof phi_);

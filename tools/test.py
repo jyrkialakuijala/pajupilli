@@ -2787,7 +2787,8 @@ def bowed_body_modes():
             dump = os.path.join(d, 'imp.bin')
             run(['-inst', inst, '-imp', '60'], env={'PJ_BASS_SYMP': '0', 'PJ_IMPOUT': '1', 'PJ_IMPDUMP': dump,
                                                    'PJ_BODY_GRID': str(grid), 'PJ_SEAT': str(seat),
-                                                   'PJ_BODY_B1_SPLIT': '1'})  # (the split is the modes' alone)
+                                                   'PJ_BODY_B1_SPLIT': '1',  # (the split is the modes' alone,
+                                                   'PJ_VIOLIN_EASE': '0'})  # and so is the violin's eased radiation)
             return np.fromfile(dump)
     for inst, seat in (('contrabass', 0), ('cello', 0), ('viola', 0), ('violin', 0), ('viola', 14), ('violin', 5), ('cello', 20)):
         g, m = imp(inst, 1, seat), imp(inst, 0, seat)

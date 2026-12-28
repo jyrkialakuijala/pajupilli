@@ -93,9 +93,9 @@ constexpr LevelTrim kLevelTrims[] = {
     {"cello", -5.4f},
     {"viola", -5.1f},  // (measured against the cello; tools/levels.py -emit will redo it)
     {"classical-viola", 0.5f},  // (by hand 2026-12-20: a part at velocity 90 as loud as the viola's, A-weighted, in -play; 5.6 dB under it at the viola's trim)
-    {"violin", -8.8f},  // (measured against the viola; tools/levels.py -emit will redo it. Violin.md Step 1: 2.6 dB louder; the bow's place by loudness 1.5)
-    {"fiddle", -9.7f},  // (the violin's, and 0.9 dB louder than it, measured: Violin.md Step 2)
-    {"kontra", -9.7f},  // (Transylvanian flat-bridge kontra: fiddle setup)
+    {"violin", -8.4f},  // (measured against the viola; tools/levels.py -emit will redo it. Violin.md Step 1: 2.6 dB louder; the bow's place by loudness 1.5)
+    {"fiddle", -9.3f},  // (the violin's, and 0.9 dB louder than it, measured: Violin.md Step 2)
+    {"kontra", -9.3f},  // (Transylvanian flat-bridge kontra: fiddle setup)
     {"grand-piano", 11.8f},  // (by hand, 2026-11-28: 2 dB over tools/levels.py's 9.8, by ear)
     {"bright-piano", 10.7f},  // (with gmlevels_data.h's -4.5: at the grand's level, C3-C5 as played in the room, A-weighted)
     {"upright-piano", 4.1f},  // (2026-12-03: 6.2 less the 2.1 dB the grand's later work added, tools/levels.py's measure)
