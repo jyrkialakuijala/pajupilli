@@ -1,20 +1,21 @@
 // A listening pair of two builds of the engine: both files play the older one to 2 s, then the after goes on with the newer.
 // SCENE=n: the after is in that scene (page.html's SCENES). SET=bands:2,breathing:.6: the after has these (page.html's P).
-// BASE=solo:1: both have these. OLDN=n: the older build knows only the first n settings. SEED=n: another take.
+// BASE=solo:1: both have these. OLDN=n: the older build knows only the first n settings. SEED=n: another take. AT=s: the newer one from there on.
+// DIRT=0 or 1: a guitar with less or neutral distortion in the after, all of it before.
 // node layer.mjs OLD.wasm NEW.wasm NAME STYLE PUNCH GLUE FOLDER [seconds]
 import fs from "node:fs";
 import { K, lufs } from "./loudness.mjs";
 const [oldF, newF, name, style, punch, glue, dir, secs = "14"] = process.argv.slice(2), here = new URL(".", import.meta.url);
 const page = fs.readFileSync(new URL("page.html", here), "utf8"), cut = (a, b) => page.slice(page.indexOf(a), page.indexOf(b));
 const { P, STYLES, takeStyle } = new Function(cut("const ROWS =", "const $ =") + cut("const fresh =", "const pack =") + cut("function cellsOf", "// A new beat") + "return { P, STYLES, takeStyle };")();
-const st = STYLES.find(x => x.name === style), bar = 240 / st.tempo, from = bar - 2 + (bar < 2 ? bar : 0), turn = from + 2;
+const st = STYLES.find(x => x.name === style), bar = 240 / st.tempo, from = process.env.AT ? +process.env.AT - 2 : bar - 2 + (bar < 2 ? bar : 0), turn = from + 2;
 const settings = t => Object.fromEntries((t || "").split(",").filter(Boolean).map(x => [x.split(":")[0], +x.split(":")[1]])), base = settings(process.env.BASE), set = { ...base, ...settings(process.env.SET) };
 async function render(f, scene) {
   const mod = await WebAssembly.compile(fs.readFileSync(f)), s = takeStyle(st); s.params[P.laid] = 0; s.params[P.energy] = .5; s.params[P.punch] = +punch; s.params[P.glue] = +glue; { if (scene !== undefined || process.env.BASE) s.params[P.scene] = +(process.env.SCENE || 0); for (const [k, v] of Object.entries(scene !== undefined ? set : base)) s.params[P[k]] = v; if (scene === undefined && process.env.OLDN) s.params.length = +process.env.OLDN; }
   const imp = {}; for (const i of WebAssembly.Module.imports(mod)) (imp[i.module] ??= {})[i.name] = () => 0;
   const e = new WebAssembly.Instance(mod, imp).exports; e._initialize?.(); e.bb_init(5, +(process.env.SEED || 6));
   new Uint8Array(e.memory.buffer, e.bb_cells(), s.cells.length).set(s.cells); new Float32Array(e.memory.buffer, e.bb_params(), s.params.length).set(s.params); e.bb_changed();
-  e.bb_kit(s.kit); e.bb_bass(s.bass); e.bb_synth(s.synth); if (scene !== undefined ? set.solo : base.solo) e.bb_solo(scene !== undefined ? set.solo : base.solo); e.bb_chain(1, 0); e.bb_play(1);
+  e.bb_kit(s.kit); e.bb_bass(s.bass); e.bb_synth(s.synth); if (scene !== undefined ? set.solo : base.solo) e.bb_solo(scene !== undefined ? set.solo : base.solo); if (process.env.DIRT && e.bb_solo_dirt_hold) e.bb_solo_dirt_hold(scene !== undefined ? +process.env.DIRT : 2); e.bb_chain(1, 0); e.bb_play(1);
   const late = f === newF && scene !== undefined ? [0, 1023, 2047, 4095][set.bands || 0] : 0;  // (many bands come later: brought back in step)
   const n = Math.ceil((from + +secs) * 375) + Math.ceil(late / 128), L = new Float32Array(n * 128), R = new Float32Array(n * 128);
   for (let b = 0; b < n; ++b) { e.bb_render(128); const o = new Float32Array(e.memory.buffer, e.bb_out(), 256); L.set(o.subarray(0, 128), b * 128); R.set(o.subarray(128), b * 128); }

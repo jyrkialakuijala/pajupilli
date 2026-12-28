@@ -4,4 +4,6 @@
 namespace pajupilli {
 const Instrument* toyInstrument(const char* name);
 double levelTrim(const Instrument& inst);
+struct Calibration;
+Calibration toyCalibration(const Instrument& in);  // (a flute's: flutenotes_data.h)
 }

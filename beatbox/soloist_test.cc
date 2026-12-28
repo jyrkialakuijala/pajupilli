@@ -53,7 +53,7 @@ int main() {
     check(home > 0.95 * ends, "%.0f %% of the phrases end on the chord", 100 * home / ends);
     check(top / played > 2.5 * last / played, "tension %.2f at the climax, %.2f at the end", top / played, last / played);
     bool all = true;
-    for (int k : kinds) all = all && k > n / 80;
+    for (int k = 0; k < kPowers; ++k) all = all && kinds[k] > n / 80;  // (the rest are a guitar's)
     check(all, "every kind of phrase comes");
     check(apart / back > before + 0.3 && (vary == 0 || least > 0.6), "what comes back is %.2f away from the last time, never under %.2f", apart / back, least);
     before = apart / back;
@@ -134,6 +134,90 @@ int main() {
       for (int i = 0; i < Solo::kLong; ++i) if (turned && i >= Solo::kLong - 22) z.hear(i & 3, other), z.think(48, 16); else step(z, i);
     }
     check(on > 1.5 * late, "the chords change under it 22 steps before a phrase: %.0f %% of its strong notes are on the new ones, %.0f %% on the old", 100.0 * on / all, 100.0 * late / all);
+  }
+  {  // a flute's ornaments: plainer the first time, more and other ones when a tune comes back
+    Solo z;
+    z.rng.reseed(17), z.wind = 1, z.ornate = 0.5f, z.mouthy = 0.35f, start(z);
+    double did[4] = {}, all[4] = {}, same = 0, pairs = 0, rolled = 0, blown = 0, notes = 0, boxed = 0, phrases = 0, broken = 0;
+    int rolling = 0, lastRoll = -99, nearest = 9999, stray = 0;
+    int kinds[kOrnaments] = {}, bad = 0;
+    std::vector<std::pair<Phrase, std::vector<Touch>>> past;
+    std::vector<SoloPlan> ways;
+    for (int k = 0; k < 2000; ++k) {
+      const Phrase p = z.take();
+      past.push_back({p, z.touch}), ways.push_back(z.way);
+      if (z.rolls) nearest = std::min(nearest, k - lastRoll), lastRoll = k, ++rolling, stray += z.times == 0;
+      else for (const Touch& t : z.touch) stray += t.tongue == kRolled;
+      if (!z.rolls) for (const Box& b : z.boxes) stray += b.what == 5;
+      if (z.way.kind < kPause && p.size() > 2) {
+        const int at = std::min(z.times, 3);
+        ++phrases, boxed += !z.boxes.empty();
+        for (size_t i = 1; i < p.size(); ++i) broken += p[i].step > p[i - 1].step + p[i - 1].len;
+        for (size_t i = 0; i < p.size(); ++i) {
+          ++all[at], did[at] += z.touch[i].ornament != kPlain, ++kinds[z.touch[i].ornament];
+          ++notes, rolled += z.touch[i].tongue == kRolled, blown += z.touch[i].tongue == kBlownS;
+          bad += z.touch[i].ornament == kTrill && p[i].len < 4 && i + 2 != p.size();
+          if (z.way.ago && z.way.ago <= k && z.way.dual == kAsItWas && z.touch[i].ornament != kPlain)
+            for (size_t j = 0; j < past[k - z.way.ago].first.size(); ++j)
+              if (past[k - z.way.ago].first[j].step == p[i].step && past[k - z.way.ago].second[j].ornament != kPlain) ++pairs, same += past[k - z.way.ago].second[j].ornament == z.touch[i].ornament;
+        }
+        for (const Box& b : z.boxes) bad += b.step < 0 || b.step >= Solo::kLong || b.what < 1 || b.what > 5;
+      }
+      for (int i = 0; i < Solo::kLong; ++i) step(z, i);
+    }
+    check(!bad, "every ornament has the time it needs");
+    check(did[0] / all[0] < 0.35 && did[2] / all[2] > 1.4 * did[0] / all[0], "ornamented: %.0f %% of the notes the first time, %.0f %% the second, %.0f %% the third", 100 * did[0] / all[0], 100 * did[1] / all[1], 100 * did[2] / all[2]);
+    check(same < 0.12 * pairs, "a note ornamented both times has the same ornament in %.0f %% of %.0f", 100 * same / pairs, pairs);
+    bool every = true;
+    for (int k : kinds) every = every && k > notes / 200;
+    check(every, "trills %.0f, turns %.0f, graces %.0f and the others too", kinds[kTrill], kinds[kTurn], kinds[kGrace]);
+    check(blown > 0.02 * notes && boxed > 0.1 * phrases && boxed < 0.5 * phrases, "s's %.0f %% of the notes, beatboxed phrases %.0f %%", 100 * blown / notes, 100 * boxed / phrases);
+    check(!stray && rolled > rolling && nearest >= 12 && 8000.0 / rolling > 52 && 8000.0 / rolling < 80, "a rolled r in one reading of a tune that comes back, every %.0f bars, never sooner than after %.0f", 8000.0 / rolling, 4.0 * nearest);
+    check(broken < 1.0 * phrases, "a flute's phrase of 4 bars is one line: %.1f breaths in it", broken / phrases);
+  }
+  {  // a guitar's show: power chords, a fugue, long bends, fireworks, in this order
+    Solo z;
+    z.rng.reseed(23), z.strings = 1, z.wild = 0.35f, start(z);
+    int kinds[kSoloKinds] = {}, whole = 0, bad = 0, was = -1, inRow = 0, picked = 0, slurs = 0, steady = 0, slides = 0, lastSlide = -99, nearest = 999, climbs = 0, repeats[5] = {}, grates = 0, chords = 0, vowels[5] = {}, bends = 0, dirts[3] = {}, dirt = 2, turned = 0, early = 0;
+    double low[4] = {}, high[4] = {}, n[4] = {};
+    for (int k = 0; k < 2000; ++k) {
+      const Phrase p = z.take();
+      const int kind = z.way.kind, a = kind - kPowers;
+      ++dirts[z.dirt], turned += z.dirt != dirt, early += z.dirt != dirt && (k % 8 || (kind > kPowers && kind != kClimbs && inRow > 0 && inRow < 4)), dirt = z.dirt;
+      ++kinds[kind], inRow = a == 0 ? 1 : a > 0 && was == kind - 1 && inRow ? inRow + 1 : 0, whole += inRow == 4, was = kind;
+      for (const Touch& t : z.touch) if (t.neck) ++slides, nearest = std::min(nearest, k - lastSlide), lastSlide = k;
+      if (kind == kClimbs) {
+        ++climbs;
+        int row = 0;
+        for (size_t i = 0; i < p.size(); ++i) {
+          bad += p[i].step + p[i].len > Solo::kLong || p[i].degree - z.touch[i].under < -2 || !z.touch[i].under || z.touch[i].slur || (i && p[i].step != p[i - 1].step + p[i - 1].len);
+          if (p[i].len == 1) { ++row; if (i && p[i - 1].len == 1 && std::abs(p[i].degree - p[i - 1].degree) == 1) continue; ++repeats[0]; }
+          else bad += p[i].len < 8 || (p[i].step & 15) || row < 4, row = 0;
+        }
+      } else if (a >= 0) {
+        for (size_t i = 0; i < p.size(); ++i) {
+          const Touch& t = z.touch[i];
+          bad += p[i].step < 0 || p[i].step + p[i].len > Solo::kLong || p[i].degree < -2 || p[i].degree > 15 || (i && p[i].step < p[i - 1].step + p[i - 1].len);
+          if (kind == kPowers) ++chords, grates += t.tension > 0.6f, bad += !t.chord || p[i].len < 4 || (t.tension > 0.6f && (i + 1 == p.size() || z.touch[i + 1].tension > 0));
+          if (kind == kFugue) ++picked, slurs += t.slur, steady += p[i].len == 1;
+          if (kind == kWails && p[i].len >= 6) ++bends, ++vowels[t.vowel], bad += t.deep < 2 || t.slur;
+          if (p[i].step < 16) low[a] += p[i].degree, ++n[a];
+        }
+        double up = 0, m = 0;
+        for (const SoloNote& x : p) if (x.step >= 40) up += x.degree, ++m;
+        high[a] += up / m;
+      }
+      for (int i = 0; i < Solo::kLong; ++i) step(z, i);
+    }
+    check(!bad, "the show's notes are in their places, every grating chord comes to rest");
+    check(whole > 70 && whole < 200 && kinds[kWild] + kinds[kHeld] == 0, "%.0f whole shows of 16 bars in 500, %.0f fugues, no organ's clusters", whole, kinds[kFugue]);
+    check(climbs > 60 && repeats[0] > 3 * climbs, "%.0f phrases of climbs, %.1f climbs in each", climbs, double(repeats[0]) / climbs);
+    check(!early && turned > 150 && turned < 240 && std::min({dirts[0], dirts[1], dirts[2]}) > 500, "another distortion %.0f times in 250 times 32 bars, never inside a form; the rarest in %.0f of 2000 phrases, the commonest in %.0f", turned, std::min({dirts[0], dirts[1], dirts[2]}), std::max({dirts[0], dirts[1], dirts[2]}));
+    check(8000.0 / slides > 50 && 8000.0 / slides < 80 && nearest >= 11, "a slide along the neck every %.0f bars, never sooner than after %.0f", 8000.0 / slides, 4.0 * nearest);
+    check(slurs < 0.05 * picked && steady > 0.97 * picked, "the fugue's notes: %.1f %% slurred, %.1f %% sixteenths", 100.0 * slurs / picked, 100.0 * steady / picked);
+    check(grates > 0.1 * chords && grates < 0.45 * chords, "%.0f %% of the power chords grate", 100.0 * grates / chords);
+    check(low[1] / n[1] + 5 < high[1] / kinds[kFugue], "the fugue climbs from degree %.1f to %.1f", low[1] / n[1], high[1] / kinds[kFugue]);
+    check(vowels[kNoVowel] == 0 && vowels[kWah] > bends / 6 && vowels[kUuh] > bends / 6 && vowels[kWahWah] > bends / 6, "long bends: %.0f wah, %.0f uuh, %.0f wah-wah", vowels[kWah], vowels[kUuh], vowels[kWahWah]);
   }
   {  // the hands
     pajupilli::Rng dice(3);

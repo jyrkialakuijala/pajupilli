@@ -64,7 +64,7 @@ and the knobs may have changed: a receding horizon.
   away(y, y the last time this material was played). y is late, loud, bright, touch, grit, bend, climax, ending, tension, vibrato. Boredom and the weights
   of the rules are leaky integrators beside it: a rule badly kept weighs more in the next phrase.
 - The arch: each phrase has a centre, a long note on a beat near its middle. The line climbs to it, mostly by steps of the scale, and comes down to
-  rest; loudness, tension and vibrato build up and let go with it. Upside down, the centre is the lowest.
+  rest, in one long line with a breath or two (a flute often none); loudness, tension and vibrato build up and let go with it. Upside down, the centre is the lowest.
 - The plan: new phrases, ones from 4 to 32 bars ago (as they were, backwards, upside down or moved), a form A A B A (16 bars) with B a dual of A or new,
   pauses, and risers after which it begins elsewhere. The pushes and the plan are searched for so that what returns is played anew (Reinterpret), the
   intensity follows the 32 bars' arc and boredom stays in bounds.
@@ -75,10 +75,21 @@ and the knobs may have changed: a receding horizon.
   and the rotary speakers' speed, follow the reading.
 - The guitarist shakes and pulls the strings as a matter of course: into a note, into it and back, struck pulled and let down, or a slow curl; each
   phrase has its own vibrato (depth, rate, when it sets in) and its favourite pull. Linger adds long notes that start on a beat.
+- The guitarist's show (Wild), 16 bars: long power chords, some dissonant, each resolved by the next; a fugue in sixteenths (a subject, its answer a
+  fifth higher, perhaps upside down, a sequence, a stretto) up the neck; four long bends of 2 to 4 semitones, sung by a wah pedal's three formants (wah,
+  uuh, wah-wah); then tapping, two notes to a sixteenth, squeals, and a last bend. A fugue or the bends may also come alone, and climbs: two
+  strings a third, fourth or sixth apart, in picked sixteenths, 1 to 4 times, each a bit further on, into a long steady one. About once in 64 bars the hand
+  slides along the neck.
+- Every 32 bars the guitarist chooses less, neutral or more distortion: a British combo that just breaks up, behind a compressor pedal; a crunch stack;
+  the high-gain head. The fireworks are always on the last. With an amplifier chosen on the page, it is that one's gain that is turned down.
 - The organist has two manuals: locked hands on the upper, chords on the darker lower one, and in the wild phrases forearms and palms along the
   keys, sometimes under one high held note. A compressor of its own (6 : 1 from one key's level on) keeps a forearm from drowning the beat.
 
 `soloist_test.cc` checks the composing alone, `solo.mjs` its sound.
+- The flutists (pajupilli's flute and alto flute, `../src/flute.h`, their notes calibrated beforehand by `flutenotes.cc`) play trills, mordents, turns,
+  graces and slides on the real fingerings. A tune is fairly plain at first; when it comes back it has more ornaments, and other ones than before on
+  the same notes. The mouth (`mouth.h`): a rolled r (flutter tongue; a rarity, in one reading
+  of a tune about every 64 bars), an s that turns the tone into wind, and phrases with a beatboxer's b, ts and k.
 
 The soloist comes last: through its amplifier and a reverb of its own (a single line; chords send less, the organ has its own room), into the mix
 after the compressors, before the limiter. Only a kick may shadow it, by so many dB as the scene has it (`kSoloUnder` in `scenes.h`).
