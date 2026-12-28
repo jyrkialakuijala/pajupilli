@@ -66,10 +66,10 @@ constexpr GmLevel kGmLevels[] = {
     {"guitar-harmonics", 8.4f},  // GM 32 Guitar Harmonics
     {"double-bass", 1.1f},  // GM 33 Acoustic Bass
     {"electric-bass", 7.8f},  // GM 34 Finger Bass
-    {"pick-bass", 8.1f},  // GM 35 Pick Bass
+    {"pick-bass", 12.3f},  // GM 35 Pick Bass
     {"fretless-bass", 1.7f},  // GM 36 Fretless Bass
-    {"slap-bass-1", 3.7f},  // GM 37 Slap Bass 1
-    {"slap-bass-2", 3.9f},  // GM 38 Slap Bass 2
+    {"slap-bass-1", 2.3f},  // GM 37 Slap Bass 1
+    {"slap-bass-2", 3.6f},  // GM 38 Slap Bass 2
     {"synth-bass-1", 3.9f},  // GM 39 Synth Bass 1
     {"synth-bass-2", 7.7f},  // GM 40 Synth Bass 2
     {"synth-bass-1-clean", 3.9f},  // (by hand: the synth-bass-1 of before 2026-11-30)

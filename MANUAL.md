@@ -2531,7 +2531,7 @@ of 557): the E string tuned down, drop D)`.
 - **The strings as tuned:** drop D is the same E string at 0.79 of its tension: its inharmonicity up, its internal damping
   down with its pitch, its losses above the fundamental kept where they were in frequency, and the same hand's stroke swings
   it 12 % wider. The five-string's B is its own string: a .130 at 34 in., 147 N, its stiffness, losses, steel under the
-  pickups (the split coil's E/A half on the pick bass), a little more height over the frets and the pole pieces; the other four
+  pickups, a little more height over the frets and the pole pieces; the other four
   as on the four-string.
 - **The stretch (on a retuned bass):** a swinging string is longer, its tension higher (its steel core's E A, ~40 % of the
   gauge), so a hard stroke starts sharp and glides down as the string quiets; as 1 / T^2, a slacker string glides more. Each
@@ -2943,10 +2943,6 @@ strings.
     hears the string's velocity); FluidR3's is a boomier, P-like or tone-rolled-off sample. Ours
     brightens with velocity (the first 100 ms's centroid 141 / 154 / 173 Hz at v40 / 80 / 120),
     FluidR3's does not move.
-  - Prepared in the module, not yet played ("bass-stack" is GM 35's: Pick bass, below): "slap-di"
-    (GM 37: the DI 75 % with the VPF scoop, a clean solid-state head's EQ into a 4x10 with a horn,
-    a FET compressor) and "slap-squash" (GM 38: a stomp compressor, a tube-emulation drive on the DI, the FET compressor
-    at 8:1). `tools/bassamp.cc` checks the module's bass blocks on their own.
 - **The bassist:** each note to a string and fret near the hand, low on the neck, open strings
   welcome; index and middle fingers in turn while notes come within 0.4 s (the middle a little
   deeper, a few mm further along), rest strokes ~10 cm from the saddle between the pickups (a hard
@@ -2971,17 +2967,10 @@ strings.
 ### Pick bass
 
 `-inst pick-bass` (GM 35, Electric Bass (pick); `research/pick_bass.md`, `src/ebass.cc`,
-`src/bassspec.cc`): a split-coil bass played with a pick into a bass stack, as 1970s rock records
-have it. The finger bass's strings, neck and fretting hand; a new pickup, a new right hand and the
-amp module's "bass-stack".
-- **The Precision** (`precisionBass()`): one split coil, the E/A half 149 mm from the saddle and the
-  D/G half 124 mm, each string under one half; 6.4 H, 10.5 kΩ, 30 pF, wound hotter than a J coil
-  (`PJ_PBASS_VOLTS`); its field along the string a Gaussian of 5 mm (`PJ_PBASS_WIDTH`: what a pick's
-  top keeps above 3 kHz); one 250 k volume and a 250 k tone with 0.047 µF (`PJ_PBASS_TONE`, 1 open:
-  the R-C branch as a parallel R and C at 1.2 kHz); with the 700 pF cable a resonance near 2.3 kHz.
-  Picked over the E/A coil the open E loses its 6th harmonic (the pick's comb and the coil's at
-  once). `PJ_PBASS_FLATS=1`: flatwounds (the overtones' loss x2.5, `PJ_PBASS_FLATLOSS`; B x1.2;
-  10 % more tension): the open E's decay from 4.5 to 6 dB/s, the attack unchanged.
+`src/bassspec.cc`): the finger bass itself, its strings, neck, two pickups, frets, stack and 8x10, played with a pick. A band
+has one electric bass: since 2026-12-28 GM 34, 35, 37 and 38 are one instrument in different hands (before, 35 was a split-coil
+bass on its own channel, 38 an active bass, 37 and 38 went into a solid-state head and a 4x10). Under a pick or a thumb the
+strings' modes are reckoned to 10 kHz (`PJ_SLAP_TOP`), under the fingers to 5 (`PJ_EBASS_TOP`): a finger hardly drives those.
 - **The pick** (`Guitar::pickContact`, new): not a force but a place. The hand carries the pick's
   tip aside along a raised cosine; the tip is a spring (6 kN/m for a 1 mm pick, `PJ_PICK_MM`: ~t^2.6)
   against the string where it is now, pushing only; at the end of the push (or when a thin pick has
@@ -3007,33 +2996,18 @@ amp module's "bass-stack".
     E's 4th harmonic gone in 0.11 s, its fundamental thudding on to -30 dB at 0.46 s. Carol Kaye's
     felt (`PJ_PICK_FELT=1`, depth 2 at 10 mm under all four strings): 20 dB/s;
   - `PJ_PICK_CHORDS=1`: strings ring into each other (drones, Lemmy's chords).
-- **The amp:** "bass-stack" (`research/bass_amps.md` 10.2; `src/guitaramp.cc`): the bass stack's 12AU7-like and
-  12AX7 stages with its James stack, +3 dB at 800 Hz, six 6550s at 4x into an 8x10 with a kick-drum microphone,
-  the DI 35 % lined up, a FET compressor at 4:1 (its threshold now 0.04 V: a mf line hardly touched, a ff one
-  ~2.5 dB; E1 v40 to v120 11 dB after it). The hardest attack (E1 v127) is at 4 % distortion in its
-  first 100 ms, a mf note under 1 %: the preamp's triodes, not the power stage.
-- **Against FluidR3's Picked Bass** (a real P-like bass sampled string by string): E1 v120, the first
-  100 ms in octave bands from 20-60 Hz to 4-8 kHz, ours -19 -2 0 -10 -19 -21 -30 -66, FluidR3's -9
-  -4 0 -14 -12 -21 -29 -42. Alike from 120 Hz to 4 kHz (the pick's bark at 1-4 kHz within 1 dB);
-  above 4 kHz ours is far darker (the P's coil resonance into the cable, the 8x10); A2's centroid
-  344 Hz (FluidR3 373). Decays 1.3-4.1 dB/s on E1-A3 (FluidR3 1.9-5.4; the open A1 rings longest, its fall slowed by the FET compressor). FluidR3's samples change
-  only in level with velocity; ours brightens.
-- Not yet: fret clank on hard strokes (the string against the frets: much of a real pick bass's
-  growl), the through-neck bass and the active single-humbucker bass, the "bass-stack-flat" session chain, XG's muted pick bass on
-  bank 28 (the files' bank select is not passed on), a click of the pick itself (through a pickup
-  there is none to speak of). 0.6 % of a core for the strings and the DI, 2.4 % with the bass stack at 4x.
+- Not yet: XG's muted pick bass on bank 28 (the files' bank select is not passed on).
 
 `-inst slap-bass-1` (GM 37, Slap Bass 1) and `-inst slap-bass-2` (GM 38, Slap Bass 2;
 `research/slap_bass_1.md`, `research/slap_bass_2.md`, `src/ebass.cc` `SlapBassPlayer`, `src/guitar.cc`
-the frets and the thumb, `tools/slapfret.cc`): the finger bass's two-pickup bass slapped and popped, its
-frets struck. 37 thumb-led and passive, 38 pop-forward, active, on stainless strings.
+the frets and the thumb, `tools/slapfret.cc`): the finger bass slapped and popped, its frets struck. 37 thumb-led, 38
+pop-forward: the same bass and amplifier, another way of playing.
 - **The frets as obstacles** (`GuitarSpec::fretContact`, off for every other guitar): 20 crowns on a
-  plane with 0.3 mm of relief (a parabola, `PJ_SLAP_RELIEF`), each its own ±0.03 mm; the open string
-  0.5 mm over the first fret and 2.4 mm over the 17th on the E (a little less towards the G,
-  `PJ_SLAP_ACTION`); a fretted string runs from its fret's crown to the saddle (~0.2 mm over the
+  plane with 0.3 mm of relief (a parabola), each its own ±0.03 mm; the open string
+  0.5 mm over the first fret and 2.4 mm over the 17th on the E (a little less towards the G); a fretted string runs from its fret's crown to the saddle (~0.2 mm over the
   next fret). Each sample the string's displacement towards the board at each crown over the
   sounding part (each mode's shape there through its askew axes); one that has passed a crown has
-  its speed into it reflected, 0.6 of it given back (`PJ_SLAP_BOUNCE`: the modes' masses are equal,
+  its speed into it reflected, 0.6 of it given back (the modes' masses are equal,
   so the reflection keeps or takes energy, never gives it; stopping it dead instead drained a pop of
   70 % of its energy in 50 ms in 128 modes, and 1.0 came out three times too bright against
   FluidR3's recorded slaps), and what is deeper than 0.01 mm is moved back by the least stretch
@@ -3041,7 +3015,7 @@ frets struck. 37 thumb-led and passive, 38 pop-forward, active, on stainless str
   every crown every sample; otherwise only the crowns each mode's swing could reach together, found
   every 16 samples, the modes above the 32nd first bounded. The modes run to 10 kHz
   (`PJ_SLAP_TOP`), a stopped string's losing as the open one's at the same frequency.
-  `PJ_SLAP_FRETS=0`: no frets. Measured: a thumb on the open E meets the 20th fret 2 ms in and is
+  `PJ_EBASS_FRETS=0`: no frets. Measured: a thumb on the open E meets the 20th fret 2 ms in and is
   pinned there for most of its contact; a popped open G (3.6 mm at 22 cm, Issanchou's case) meets
   the frets 3.9 ms after its release, at 10 frets, dense until 43 ms (Issanchou: 0-90); a 1.2 mm
   pop touches nothing; with the frets the thumbed E1's 30-100 ms centroid is 316 Hz against 88
@@ -3086,20 +3060,7 @@ frets struck. 37 thumb-led and passive, 38 pop-forward, active, on stainless str
   (on 37: 9 %). A released note is damped at 60/s (`PJ_SLAP_OFFDAMP`): -63 dB 0.12 s after a short
   note's release. `PJ_SLAP_COUNT=1` prints the counts, `PJ_SLAP_LOG=1` every stroke and every fret
   contact; `PJ_SLAP_FORCE=1/2` thumbs or pops everything (for measuring).
-- **GM 38's bass**: active: a buffer at the coils (the two volumes' 125 k across them, the wiring's
-  ~20 pF: the J pair's resonance from 4.4 kHz to ~8.8, broad; `PJ_SLAP2_POTS`, `PJ_SLAP2_WIRING`;
-  `PJ_SLAP2_ACTIVE=0` passive), its two shelves +4 dB at 4 kHz and +4 dB at 50 Hz
-  (`PJ_SLAP2_TREBLE`, `PJ_SLAP2_BASS`; 37 has the same knobs at 0, `PJ_SLAP_TREBLE`/`_BASS`);
-  stainless strings losing 15 % less above the fundamental (`PJ_SLAP2_LOSS1` 0.85; the research's
-  0.65 and +6 dB came out 3-6 dB brighter at 0.3-0.8 s than every reference set).
-- **The chain**: 37 "slap-di" (the DI 75 % with the VPF at noon, a GK-like head into a 4x10 and
-  horn, a FET compressor at 4:1, 0.8 ms / 150 ms: 3-4 dB of gain reduction on a v100 line); 38
-  "slap-squash", revised after `research/slap_bass_2.md` 4: every SoundFont's 38 is brighter than
-  its 37 and rings longer but is no more squashed, so the same chain with the DI at 80 % and the
-  FET compressor's attack at 1.5 ms (the snap kept), release 120 ms; the stomp compressor (`PJ_BAMP_STOMP`)
-  and the drive (`PJ_BAMP_DRIVEMIX`) off unless asked. In -play the velocity is a gain on the voice
-  as well (a GM curve; the frets cap how loud a slap rings: E1 v40 to v120 +14 dB at the DI, +10
-  after the chain; a pop's own rise is ~5 dB).
+- In -play the velocity is a gain on the voice as well (a GM curve; the frets cap how loud a slap rings).
 - **Against the references:** thumb against pop on the same note (D2 G2 C3), the share above 2 kHz
   at 30-100 ms +4 / +10 / +5 dB for the pop (FluidR3's two recordings: +4..+9), the two within
   4.4 dB after the FET compressor (K-weighted); 38 against 37 from E2 up: the first 100 ms 2.4-4.4 times as
@@ -3107,10 +3068,7 @@ frets struck. 37 thumb-led and passive, 38 pop-forward, active, on stainless str
   in the first 30 ms (not an EQ), decaying as fast or faster, its E3 above 2 kHz +23 dB from v32 to
   v127 (Jnsgm2 +24). The thumb's first 10 ms are its loudest, but its crest factor is ~19-22 dB
   against the samples' 11-16.
-- GM 34 is untouched (bit for bit); `PJ_EBASS_FRETS=1` gives the finger bass the same frets: no
-  contact at v40, a light buzz from v80 (2-4 kHz up 15-30 dB from a very low floor, the first
-  100 ms's centroid +3 to +50 %).
-- Not yet: rakes, slides, the active single-humbucker bass (`PJ_SLAP2_BASS=humbucker-bass` of the research), the
+- Not yet: rakes, slides, the
   thumb's measured mass and speed (assumed); fretted notes buzz on the next fret for 0.2-0.3 s
   after a hard stroke. ~2 % of a core for the strings and the frets (2.1× the finger bass), 3 %
   with the chain.

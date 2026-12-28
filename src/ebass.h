@@ -27,11 +27,8 @@
 // along). Pitch bend bends the last note's string.
 //
 // The pick bass (-inst pick-bass; GM 35, "Electric Bass (pick)"; research/pick_bass.md): the
-// same strings and neck on a split-coil bass (src/bassspec.cc splitCoilBass(): one split coil,
-// the E/A half 149 mm from the saddle, the D/G half 124 mm, 6.4 H, 10.5 kOhm; one volume, one
-// tone; PJ_PBASS_FLATS=1 flatwounds), the same fretting hand (BassLinePlayer), a pick held by a
-// hand instead of the fingers (PickBassPlayer, Guitar::pickContact), into an bass stack and its
-// 8x10 with the DI, a FET compressor (guitaramp.h's "bass-stack").
+// same bass and amplifier, the same fretting hand (BassLinePlayer), a pick held by a hand instead of the fingers
+// (PickBassPlayer, Guitar::pickContact). The slap basses (GM 37, 38): the same bass again, thumbed and popped (SlapBassPlayer).
 #pragma once
 
 #include <memory>
@@ -53,8 +50,7 @@ bool pickBassInstrument(const Instrument& inst);
 int slapBassInstrument(const Instrument& inst);  // 1: GM 37, 2: GM 38, 0: neither
 GuitarSpec twoPickupBass();
 double bassDiShare();
-int bassChannel(bool pick);  // the bass stack's channel: 1 "Bright", 2 "Normal" (the bassist's)  // the DI's share of the record: 0.8 in jazz (the director's verdict), else 0.2
-GuitarSpec splitCoilBass();
+int bassChannel();  // the bass stack's channel: 1 "Bright", 2 "Normal"  // the DI's share of the record: 0.8 in jazz (the director's verdict), else 0.2
 // The spec retuned (src/basstune.h; src/bassspec.cc): drop D's slack E, the five-string's B; stretch: the strings' tension
 // modulated by their swing (GuitarSpec::stretch).
 // tuneMm: the fundamental's swing (mm, at the middle) the player's own v80 stroke leaves, its attack over, which he tunes by.
@@ -95,19 +91,6 @@ class ElectricBassModel : public Tube {
   // The amp, the DI and the compressor; or (PJ_EBASS_DI) the bare DI: the coils with their pots
   // and cable into 1 MOhm (a biquad). The level.
   std::unique_ptr<GuitarAmp> amp_;
-  // The slap basses' onboard preamp (GM 38's active J: research/slap_bass_2.md 2.3): a bass and a
-  // treble shelf on the buffered coils' EMF (0 dB: none).
-  struct Shelf {
-    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
-    double run(double x) {
-      const double y = b0 * x + z1;
-      z1 = b1 * x - a1 * y + z2;
-      z2 = b2 * x - a2 * y;
-      return y;
-    }
-  };
-  Shelf shelf_[2];
-  bool shelves_ = false;
   double b0_ = 1, b1_ = 0, b2_ = 0, a1_ = 0, a2_ = 0, z1_ = 0, z2_ = 0, out_ = 1;
   float last_ = 0;
   std::vector<float> sideOut_;

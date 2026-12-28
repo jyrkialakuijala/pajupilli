@@ -24,11 +24,8 @@ int slapBassInstrument(const Instrument& inst) {
 // PJ_BAMP_BLEND sets it.
 double bassDiShare() { return knob("PJ_BAMP_BLEND", jazzPiece() ? 0.8 : 0.2); }
 
-// The bassist's channel on the bass stack (the user: the bass player picks it): the pick bass
-// outside jazz on channel one, "Bright" (the lows left to the DI, the attack cutting through);
-// the fingers, and everything in jazz, on channel two, "Normal" (full range, no tone stack).
-// PJ_BAMP_CHANNEL 1 / 2 sets it.
-int bassChannel(bool pick) { return int(knob("PJ_BAMP_CHANNEL", pick && !jazzPiece() ? 1 : 2)); }
+// The channel on the bass stack: two, "Normal" (full range, no tone stack); PJ_BAMP_CHANNEL=1: "Bright".
+int bassChannel() { return int(knob("PJ_BAMP_CHANNEL", 2)); }
 
 bool electricBassInstrument(const Instrument& inst) {
   return std::strcmp(inst.name, "electric-bass") == 0 || pickBassInstrument(inst) || slapBassInstrument(inst);
@@ -36,38 +33,15 @@ bool electricBassInstrument(const Instrument& inst) {
 
 namespace {
 
-// The two-pickup bass slapped (research/slap_bass_1.md 5.1-5.2, slap_bass_2.md 5.2): the frets as
-// obstacles, the modes to 10 kHz (the slap's 2-8 kHz; 128 reach 10.9 kHz on the open E). The
-// action at the 17th fret (PJ_SLAP_ACTION, mm on the E; the others a little lower as set up),
-// the relief (PJ_SLAP_RELIEF, mm); PJ_SLAP_FRETS=0: no frets (to hear what they make). GM 38: new
-// stainless roundwounds, their partials losing 15 % less (PJ_SLAP2_LOSS1, 0.85 of loss1: the
-// research's 0.65 came out brighter than every reference set).
-// GM 34 (the finger bass) has its frets (buzzing from v80, 2-6 kHz +17..+34 dB at E1-E3: heard 2026-12-05, "better", on;
-// PJ_EBASS_FRETS=0 takes them off); GM 35 (the pick bass) gets them only with PJ_EBASS_FRETS=1.
+// One electric bass for GM 34, 35, 37 and 38 (a band has one): the two-pickup bass with its frets (PJ_EBASS_FRETS=0: none),
+// into the same stack; the programs are the player's hands (fingers, pick, thumb and pop: src/voice.cc). Under a pick or a thumb
+// its modes are reckoned to 10 kHz (PJ_SLAP_TOP), each losing by its own frequency; a finger hardly drives those over 5 kHz.
 GuitarSpec bassFor(const Instrument& inst) {
-  if (pickBassInstrument(inst)) {
-    GuitarSpec g = splitCoilBass();
-    if (knob("PJ_EBASS_FRETS", 0) > 0.5) g.fretContact = true;
-    return g;
-  }
   GuitarSpec g = twoPickupBass();
-  const int slap = slapBassInstrument(inst);
-  if (!slap) {
-    if (knob("PJ_EBASS_FRETS", 1) > 0.5) g.fretContact = true;
-    return g;
-  }
-  g.fretContact = knob("PJ_SLAP_FRETS", 1) > 0.5;
+  g.fretContact = knob("PJ_EBASS_FRETS", 1) > 0.5;
+  if (!pickBassInstrument(inst) && !slapBassInstrument(inst)) return g;
   g.topHz = knob("PJ_SLAP_TOP", 10000);
-  const double act = knob("PJ_SLAP_ACTION", 2.4) * 1e-3 / g.action[0];
-  for (double& a : g.action) a *= act;
-  g.relief = knob("PJ_SLAP_RELIEF", 0.3) * 1e-3;
-  g.fretBounce = knob("PJ_SLAP_BOUNCE", 0.6);
   g.lossByFrequency = knob("PJ_SLAP_LOSSHZ", 1) > 0.5;
-  g.fretWidth = knob("PJ_SLAP_FRETWIDTH", 0.0);
-  if (slap == 2) {
-    const double l1 = knob("PJ_SLAP2_LOSS1", 0.85);
-    for (int i = 0; i < 4; ++i) g.str[i].loss1 *= l1;
-  }
   return g;
 }
 
@@ -107,54 +81,10 @@ ElectricBassModel::ElectricBassModel(const Instrument& inst)
   // The DI: the coils (two in parallel: half the inductance and resistance, twice the
   // capacitance) with the cable's 700 pF and the pots in parallel with the input's 1 MOhm:
   // H(s) = 1 / (L C s^2 + (L / Rl + R C) s + 1 + R / Rl), bilinear, warped at its resonance.
-  const bool pick = pickBassInstrument(inst);
   const GuitarSpec& s = g_.spec();
   const GuitarSpec::Pickup& p = s.pickups[s.select[0]];
   const int n = s.select[1] >= 0 ? 2 : 1;
-  double coilC = p.C * n, pots = s.pots;
-  if (pick) {
-    // The P's tone (PJ_PBASS_TONE: 1 open, 0 closed): the 250 k audio-taper pot in series with
-    // 0.047 uF across the coil, beside the 250 k volume. As a resistance and a capacitance in
-    // parallel, taken at 1.2 kHz (exact closed and open; between, near the coil's resonance
-    // where it matters [E]).
-    const double t = std::clamp(knob("PJ_PBASS_TONE", 1.0), 0.0, 1.0);
-    const double rs = 250e3 * (fastPow(10.0, 2 * t) - 1) / 99, ct = 0.047e-6, w = 2 * M_PI * 1200;
-    const double x = w * ct * rs, gp = w * ct * x / (1 + x * x);
-    pots = 1 / (1 / 250e3 + gp);
-    coilC += ct / (1 + x * x);
-  }
-  // GM 38's active J (research/slap_bass_2.md 2.3): a buffer at the coils; only the coils' own
-  // capacitance and the wiring's load them (~200 pF in all: the resonance from 4.4 kHz to ~8.8);
-  // then its two shelves (PJ_SLAP2_TREBLE dB at 4 kHz, PJ_SLAP2_BASS
-  // dB at 50 Hz). GM 37 passive, its shelves 0 unless asked (PJ_SLAP_TREBLE, PJ_SLAP_BASS: the
-  // Bartolini-like smile).
-  const int slap = slapBassInstrument(inst);
-  const bool active = slap == 2 && knob("PJ_SLAP2_ACTIVE", 1) > 0.5;
-  // (The two 250 k volumes stay in front of the buffer; the passive tone is gone: 125 k across
-  // the coils, so the resonance is broad, Q ~1, not a 12 dB peak.)
-  if (active) pots = knob("PJ_SLAP2_POTS", 125e3);
-  const double cable = active ? knob("PJ_SLAP2_WIRING", 20e-12) : knob("PJ_EBASS_CABLE", 700e-12);
-  if (slap) {
-    const double tre = slap == 2 ? knob("PJ_SLAP2_TREBLE", 4) : knob("PJ_SLAP_TREBLE", 0);
-    const double bas = slap == 2 ? knob("PJ_SLAP2_BASS", 4) : knob("PJ_SLAP_BASS", 0);
-    // (RBJ shelves, S = 1.)
-    auto shelf = [&](Shelf& b, double f, double db, bool high) {
-      const double A = fastPow(10.0, db / 40), w = 2 * M_PI * f / inst.fs, cw = std::cos(w), al = std::sin(w) / 2 * std::sqrt(2.0);
-      const double sA = 2 * std::sqrt(A) * al;
-      double b0, b1, b2, a0, a1, a2;
-      if (high) {
-        b0 = A * ((A + 1) + (A - 1) * cw + sA); b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - sA);
-        a0 = (A + 1) - (A - 1) * cw + sA; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - sA;
-      } else {
-        b0 = A * ((A + 1) - (A - 1) * cw + sA); b1 = 2 * A * ((A - 1) - (A + 1) * cw); b2 = A * ((A + 1) - (A - 1) * cw - sA);
-        a0 = (A + 1) + (A - 1) * cw + sA; a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - sA;
-      }
-      b.b0 = b0 / a0; b.b1 = b1 / a0; b.b2 = b2 / a0; b.a1 = a1 / a0; b.a2 = a2 / a0;
-    };
-    shelf(shelf_[0], 50, bas, false);
-    shelf(shelf_[1], 4000, tre, true);
-    shelves_ = tre != 0 || bas != 0;
-  }
+  const double coilC = p.C * n, pots = s.pots, cable = knob("PJ_EBASS_CABLE", 700e-12);
   const double L = p.L / n, R = p.R / n, C = coilC + cable;
   const double Rl = 1 / (1 / pots + 1 / 1e6);
   const double A = L * C, Bq = L / Rl + R * C, D = 1 + R / Rl;
@@ -167,17 +97,10 @@ ElectricBassModel::ElectricBassModel(const Instrument& inst)
   a2_ = (A * c * c - Bq * c + D) / a0;
   out_ = knob("PJ_EBASS_OUT", 1.0);
   // The amp and the studio after it (unless PJ_EBASS_DI): told the same coils, pots and cable.
-  // GM 34 and 35 the bass stack and its 8x10 with the DI (an optical compressor; a FET one); the
-  // slap basses a solid-state head and a 4x10. The DI's share the bassist's (bassDiShare).
+  // The bass stack and its 8x10 with the DI, an optical compressor. The DI's share the bassist's (bassDiShare).
   if (knob("PJ_EBASS_DI", 0) > 0) return;
-  GuitarAmp::Preset ap = pick ? GuitarAmp::bassStack() : slap == 1 ? GuitarAmp::slapDi() : slap == 2 ? GuitarAmp::slapSquash() : GuitarAmp::fingerStack();
-  if (!slap) ap = GuitarAmp::svtChannel(ap, bassChannel(pick));
-  // (PJ_SLAP_RIG=1, OrchestraReview Guitars #1: keep slapDi's 75 % and slapSquash's 80 % DI share
-  // instead of overwriting them with bassDiShare()'s non-jazz 20 %; 0: overwrite as before.)
-  static const bool kSlapRig = knob("PJ_SLAP_RIG", 1) > 0;
-  // (PJ_BAMP_BLEND set by hand: that share on every bass.)
-  if (!slap || !kSlapRig) ap.blend = bassDiShare();
-  else ap.blend = knob("PJ_BAMP_BLEND", ap.blend);
+  GuitarAmp::Preset ap = GuitarAmp::svtChannel(GuitarAmp::fingerStack(), bassChannel());
+  ap.blend = bassDiShare();
   amp_.reset(new GuitarAmp(inst.fs, ap));
   amp_->connect({L, R, coilC, pots}, cable);
 }
@@ -200,7 +123,6 @@ void ElectricBassModel::resetAir() {
   Tube::resetAir();
   g_.reset();
   z1_ = z2_ = 0;
-  for (Shelf& b : shelf_) b.z1 = b.z2 = 0;
   if (amp_) amp_->reset();
   last_ = 0;
 }
@@ -219,8 +141,7 @@ float ElectricBassModel::strings() {
 }
 
 float ElectricBassModel::sample() {
-  double x = strings();
-  if (shelves_) x = shelf_[1].run(shelf_[0].run(x));
+  const double x = strings();
   double out;
   if (amp_) {
     out = amp_->process(float(x)) * out_;
@@ -537,8 +458,7 @@ void BassLinePlayer::render(float* out, int n) {
       if (q.last > -1e8 && std::lround(at) != std::lround(q.last)) g.crown(s, 0.03, 0.008);
       // Roundwound finger-on-winding slide squeak on fretted electric/pick basses (PJ_EBASS_SLIDESQUEAK=1).
       static const bool kSlideSqueak = knob("PJ_EBASS_SLIDESQUEAK", 1) > 0;
-      const bool flats = pickBassInstrument(m_.instrument()) && knob("PJ_PBASS_FLATS", 0) > 0.5;
-      if (kSlideSqueak && !flats && q.last > -1e8) {
+      if (kSlideSqueak && q.last > -1e8) {
         const double scale = g.spec().scale;
         const double posNow = scale * (1.0 - std::exp2(-at / 12.0));
         const double posPrev = scale * (1.0 - std::exp2(-q.last / 12.0));
@@ -551,7 +471,7 @@ void BassLinePlayer::render(float* out, int n) {
       q.last = at;
       g.stop(s, x >= 1 ? q.to : f + step * step * (3 - 2 * step));
       if (x >= 1) {
-        if (kSlideSqueak && !flats) g.rub(s, 0, 0);
+        if (kSlideSqueak) g.rub(s, 0, 0);
         q.on = false;
       }
     }

@@ -25,9 +25,17 @@ void write(const std::string& path, const std::vector<float>& x) {
   std::fclose(f);
 }
 
+// The electric bass as src/ebass.cc has it under a pick: its modes to 10 kHz.
+GuitarSpec underPick() {
+  GuitarSpec g = twoPickupBass();
+  g.topHz = 10000;
+  g.lossByFrequency = true;
+  return g;
+}
+
 template <class Strike>
 std::vector<float> note(Strike strike, double secs = 1.0) {
-  Guitar g(kFs, splitCoilBass());
+  Guitar g(kFs, underPick());
   for (int s = 1; s < 4; ++s) g.damp(s, 40);
   strike(g);
   std::vector<float> x(size_t(secs * kFs));
@@ -52,7 +60,7 @@ int main(int argc, char** argv) {
   write(dir + "/contact_149.f32", note([&](Guitar& g) { g.pickContact(0, 2.5e-3, 0.149, 0.25, 0.006, 0.00015, 6000); }));
   // Stability: 1000 picks, each string, fret, place (4-27 cm), depth (0.3-4 mm), stiffness
   // (2-20 kN/m), push, slip and direction at random, over strings left ringing.
-  Guitar g(kFs, splitCoilBass());
+  Guitar g(kFs, underPick());
   Rng r(2026);
   auto ur = [&]() { return r.unit(); };
   double peak[4] = {}, worst = 0;
@@ -76,7 +84,7 @@ int main(int argc, char** argv) {
   double one = 0;
   for (int s = 0; s < 4; ++s)
     for (double place : {0.04, 0.27}) {
-      Guitar h(kFs, splitCoilBass());
+      Guitar h(kFs, underPick());
       for (int o = 0; o < 4; ++o) if (o != s) h.damp(o, 40);
       h.fret(s, 20);
       h.pickContact(s, 4e-3, place, 0.25, 0.002, 0.0001, 20000);

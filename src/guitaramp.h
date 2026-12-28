@@ -67,10 +67,9 @@
 //     (a DFT: the solve is exact for degree < 8), their roots taken over by the bilinear transform
 //     one by one (two biquads). Flat at noon (no built-in scoop, unlike the American amp stack), 22-23
 //     dB lower. After the stages fixed filters (the bass stack's mid at its switch's frequencies, Ultra Lo/Hi).
-//   - Bass cabinets with their microphones (4.3): an 8x10 with a kick-drum microphone, a 1x15 with an broadcast dynamic microphone, a 4x10
-//     with a horn; or none.
-//   - The DI: the pickup's own signal, a filter or two, a tube-emulation drive if the preset has
-//     one, blended with the amp's (level-matched at 200 Hz). Its polarity and its phase below a
+//   - Bass cabinets with their microphones (4.3): an 8x10 with a kick-drum microphone, a 1x15 with a
+//     broadcast dynamic microphone; or none.
+//   - The DI: the pickup's own signal, a filter or two, blended with the amp's (level-matched at 200 Hz). Its polarity and its phase below a
 //     few hundred Hz turned to the mic's (an allpass: what an engineer's phase-alignment box does;
 //     the cabinet's high-pass would otherwise cancel the E1's fundamental against the DI's); the
 //     mic's distance as a delay.
@@ -163,7 +162,6 @@ class GuitarAmp {
     int diPolarity = 0;                   // the DI against the mic: +1, -1, 0: the one that keeps more low end
     bool diAlign = false;                 // the DI's phase turned to the mic's at the low end (an allpass)
     double micDelay = 0;                  // the mic's distance (samples at the base rate; 0: aligned)
-    double driveAt = 0, driveMix = 0;     // a tube-emulation drive on the DI: its knee (V at the pickup; 0: none), its share
     int studio = 0;                       // the studio compressor after the blend: 0 none, 1 opto (optical compressor), 2 FET (FET compressor)
     double stRatio = 3, stAt = 0.1;       // its ratio, its threshold (V rms at the pickup, as the DI has it)
     double stAttack = 0.01, stRelease = 0.06, stTail = 1.0, stMakeup = 0;  // s, s (opto: to half), s (opto's slow part), dB
@@ -215,8 +213,6 @@ class GuitarAmp {
   static Preset svtChannel(Preset p, int channel);
   static Preset fingerStack();       // GM 34: a two-pickup bass, fingerstyle, into the bass stack and its 8x10, the DI, optical compressor
   static Preset bassStack();         // GM 35: a Precision with a pick, an bass stack and an 8x10, the DI, FET compressor
-  static Preset slapDi();      // GM 37: the DI first, a clean solid-state head and a 4x10, FET compressor
-  static Preset slapSquash();  // GM 38: as 37, the DI 80 %, the FET compressor 4:1 with a slower attack (no squash)
   static Preset fretlessDi();  // GM 36: the DI 70 % with a mid push (+3 dB at 800 Hz), the fliptop 30 %, optical compressor
   // GM 27: a clean solid-state jazz amp (Polytone-like: research/jazz_guitar.md 5, 9.2): no tube
   // stage driven, an active EQ instead of the American amp stack, a closed 1x15, and the speaking strip.
@@ -296,7 +292,7 @@ class GuitarAmp {
   // The James stack: two biquads (at the stages' rate); the fixed filters after the stages.
   Biquad jb_[2], voice_[6];
   // Bass: the DI's filters, its allpass, its drive's high-pass and low-pass; the mic's delay.
-  Biquad di_[4], diAp_, drHp_, drLp_;
+  Biquad di_[4], diAp_;
   bool bass_ = false, diApOn_ = false;
   double diSign_ = 1, ampNorm_ = 1;
   std::vector<double> delay_;

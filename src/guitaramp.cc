@@ -270,17 +270,6 @@ BassSpeaker::Spec fliptop115() {
   s.otHz = 4; s.otR = 16; s.otSat = 0.1;
   return s;
 }
-// A 4x10 with a horn (ported, ~50 l a driver, tuned near 40 Hz [E]: -2.4 dB at 45 Hz, -4.7 at 40,
-// the 410HLF's -3 at 48 [S]; the port heard as the cones are); 8 Ohm drivers two by two (8
-// Ohm); a solid-state head (300 W, 49 V peak; damping factor ~200: a voltage source, no
-// transformer).
-BassSpeaker::Spec ss410() {
-  BassSpeaker::Spec s = tenInch();
-  s.vb = knob("PJ_410_VB", 0.05); s.fb = knob("PJ_410_FB", 40); s.sp = 0.006; s.portHeard = knob("PJ_410_PORT", 1.0);
-  s.series = 2; s.parallel = 2; s.nominal = 8;
-  s.volts = 49; s.damping = 200; s.otHz = 0;
-  return s;
-}
 }  // namespace
 
 // GM 34: a two-pickup bass on a splitter into an active DI (10 MOhm) and an fliptop bass amp's 1966 channel
@@ -455,74 +444,6 @@ GuitarAmp::Preset GuitarAmp::fingerStack() {
   p.stRelease = 0.06;
   p.stTail = 1.0;
   p.stMakeup = knob("PJ_BAMP_MAKEUP", 4);
-  return p;
-}
-
-// GM 37 (src/ebass.cc SlapBassPlayer): the DI first (75 %; the bass amp-like VPF at noon:
-// +4 dB at 35 Hz, -6 at 380, +4 at 10 kHz), a clean solid-state head (GK-like: op-amp stages
-// straight, its EQ with the Mid Contour in) into a 4x10 with a horn; a FET compressor at 4:1 (research/
-// bass_amps.md 10.4).
-GuitarAmp::Preset GuitarAmp::slapDi() {
-  Preset p{};
-  p.name = "slap-di";
-  p.stage[0] = {4, 0, 3, 0};
-  p.stage[0].swing = 20;
-  p.stages = 1;
-  p.stackAfter = -1;
-  p.voice[0] = {4, 60, 0.7, 3};
-  p.voice[1] = {2, 250, 1.0, -3};
-  p.voice[2] = {2, 500, 1.4, -8};
-  p.voice[3] = {2, 1000, 1.0, 2};
-  p.voice[4] = {3, 4000, 0.7, 3};
-  p.voices = 5;
-  p.volume = 1;
-  p.master = 1;
-  p.clip = 200;
-  p.knee = 3;
-  p.sagDepth = 0;
-  p.hpOut = 8;
-  p.cabinet = 5;
-  p.physical = true;
-  p.spk = ss410();
-  p.oversample = 1;
-  p.inputR = 0.9e6;
-  p.blend = knob("PJ_BAMP_BLEND", 0.75);
-  p.di[0] = {4, 35, 0.7, 4};
-  p.di[1] = {2, 380, 0.7, -6};
-  p.di[2] = {3, 10000, 0.7, 4};
-  p.dis = 3;
-  p.diAlign = true;
-  // (PJ_SLAP_RIG=1, OrchestraReview Guitars #1: faster, firmer FET limiting catches 3.6x slap peaks
-  // before the master limiter pulls the band down, while balancing pop and thumb cleanly; 0: as before.)
-  static const bool kSlapRig = knob("PJ_SLAP_RIG", 1) > 0;
-  p.studio = int(knob("PJ_BAMP_STUDIO", 2));
-  p.stRatio = knob("PJ_BAMP_RATIO", kSlapRig ? 6 : 4);
-  p.stAt = knob("PJ_BAMP_THRESHOLD", kSlapRig ? 0.045 : 0.08);
-  p.stAttack = kSlapRig ? 0.0004 : 0.0008;
-  p.stRelease = 0.15;
-  p.stMakeup = knob("PJ_BAMP_MAKEUP", kSlapRig ? 2.8 : 4);
-  return p;
-}
-
-// GM 38 (research/slap_bass_2.md 4, 5.3, revising bass_amps.md 10.5): every SoundFont's 38 is
-// brighter than its 37 and rings longer, but no more squashed (its crest factor as high or
-// higher): the brightness is the active bass's (src/ebass.cc), not the chain's. So 37's chain,
-// the DI a little more of the blend (80 %), the FET compressor at 4:1 with a slower attack (1.5 ms: the
-// pop's snap kept) and a quicker release (120 ms). The stomp compressor (PJ_BAMP_STOMP: its
-// ratio, 0 off) and the tube-emulation drive on the DI (PJ_BAMP_DRIVEMIX: its share, 0 off) as
-// bass_amps.md 10.5 had them, off unless asked.
-GuitarAmp::Preset GuitarAmp::slapSquash() {
-  Preset p = slapDi();
-  p.name = "slap-squash";
-  p.blend = knob("PJ_BAMP_BLEND", 0.8);
-  p.compRatio = knob("PJ_BAMP_STOMP", 0);
-  p.compAt = knob("PJ_BAMP_COMPAT", 0.05);
-  p.compRef = 0.2;
-  p.driveMix = knob("PJ_BAMP_DRIVEMIX", 0);
-  p.driveAt = p.driveMix > 0 ? knob("PJ_BAMP_DRIVE", 0.03) : 0;
-  p.stRatio = knob("PJ_BAMP_RATIO", 4);
-  p.stAttack = knob("PJ_BAMP_ATTACK", 0.0015);
-  p.stRelease = 0.12;
   return p;
 }
 
@@ -782,14 +703,14 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
   // The bass cabinets with their microphones (research/bass_amps.md 4.3: fitted to the 810E's
   // published range and the Eminence drivers' measured curves; the mics' presence and proximity
   // [M]). Relative to 200 Hz: the 8x10 -11 dB at 40 Hz, -3 at 58, -20 at 5 kHz; the 1x15 -4 at 40,
-  // -23 at 5 kHz; the 4x10 with its horn -5.5 at 40, -1.6 at 5 kHz. (Their cones' break-up floor
+  // -23 at 5 kHz. (Their cones' break-up floor
   // at 8-12 kHz, -35 dB and under, is left out. The research's numbers are the analog filters':
   // here the 8x10's and the 1x15's low-passes 5-6 % higher, the bilinear's squeeze made good.)
   // As physical speakers (p.physical: src/bassspeaker.h; research/bass_amps.md 13) the box's and
   // the mic's high-passes go (the drivers on their air make the low end), and the coil's
   // inductance (Re / 2 pi Le: the measured curves were taken with it) is taken back out by a zero
   // there; the rest stays: the cone's break-up and the mic.
-  const bool phys = p.physical && p.cabinet >= 3 && p.cabinet <= 5 && knob("PJ_BAMP_SPEAKER", 1) > 0;
+  const bool phys = p.physical && p.cabinet >= 3 && p.cabinet <= 4 && knob("PJ_BAMP_SPEAKER", 1) > 0;
   if (p.cabinet == 3) {
     // An 8x10 bass cabinet (8x10, sealed), a kick-drum microphone ~5 cm off the centre of one cone.
     const Eq e[8] = {{1, 60, 0.8, 0}, {1, 40, 0.6, 0}, {2, 95, 1.0, 3}, {2, 470, 1.4, -3}, {2, 2000, 2.5, 5}, {0, 2440, 1.0, 0}, {0, 3070, 0.7, 0}, {2, 4000, 2.0, 3}};
@@ -798,10 +719,6 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
     // The fliptop's 1x15 (ported), an broadcast dynamic microphone at ~15 cm (no proximity: its Variable-D).
     const Eq e[6] = {{1, 44, 1.0, 0}, {1, 38, 0.7, 0}, {2, 600, 1.5, -2}, {2, 1900, 3.0, 7}, {0, 2310, 1.1, 0}, {0, 2940, 0.7, 0}};
     for (int i = phys ? 2 : 0; i < 6; ++i) cab_[nCab_++] = eq(e[i], fs);
-  } else if (p.cabinet == 5) {
-    // A 4x10 with a horn (ported), the mic between a cone and the horn; the horn's L-pad at noon.
-    const Eq e[7] = {{1, 48, 1.0, 0}, {1, 35, 0.6, 0}, {2, 500, 1.4, -2}, {2, 1800, 2.0, 2.5}, {0, 2600, 0.8, 0}, {3, 3800, 0.9, 12}, {0, 14000, 0.7, 0}};
-    for (int i = phys ? 2 : 0; i < 7; ++i) cab_[nCab_++] = eq(e[i], fs);
   }
   // Guitar paper-cone breakup (PJ_AMP_CONE_BREAKUP=1, OrchestraReview Guitars #10, Amplification.md 7.1):
   // when a 12" paper cone is driven hard (2x12 open back or 4x12 25 W British), standing bending waves
@@ -934,10 +851,6 @@ GuitarAmp::GuitarAmp(double fs, const Preset& p) : fs_(fs), fsOs_(fs * std::max(
     p_.dis = std::clamp(p_.dis, 0, 4);
     for (int i = 0; i < p_.voices; ++i) voice_[i] = eq(p_.voice[i], fsOs_);
     for (int i = 0; i < p_.dis; ++i) di_[i] = eq(p_.di[i], fs);
-    if (p.driveAt > 0) {
-      drHp_ = rbj(1, fs, 150, 0.707);
-      drLp_ = rbj(0, fs, 5000, 0.707);
-    }
     if (p.micDelay >= 1) delay_.assign(size_t(p.micDelay) + 1, 0.0);
     msA_ = 1 - std::exp(-1 / (0.01 * fs));
     stAtk_ = 1 - std::exp(-1 / (std::max(1e-5, p.stAttack) * fs));
@@ -1209,10 +1122,6 @@ void GuitarAmp::align() {
 double GuitarAmp::di(double x) {
   for (int i = 0; i < p_.dis; ++i) x = di_[i].run(x);
   if (diApOn_) x = diAp_.run(x);
-  if (p_.driveAt > 0) {
-    const double v = drHp_.run(x) / p_.driveAt;
-    x += p_.driveMix * drLp_.run(p_.driveAt * v / std::sqrt(1 + v * v));
-  }
   return diSign_ * x;
 }
 
@@ -1525,7 +1434,7 @@ void GuitarAmp::reset() {
   for (Biquad& b : jb_) b.z1 = b.z2 = 0;
   for (Biquad& b : voice_) b.z1 = b.z2 = 0;
   for (Biquad& b : di_) b.z1 = b.z2 = 0;
-  diAp_.z1 = diAp_.z2 = drHp_.z1 = drHp_.z2 = drLp_.z1 = drLp_.z2 = 0;
+  diAp_.z1 = diAp_.z2 = 0;
   std::fill(delay_.begin(), delay_.end(), 0.0);
   ms1_ = ms2_ = grFast_ = grSlow_ = 0;
   tsIn_.z = tsLeg_.z = tsCap_.z = tsTone_.z = 0;

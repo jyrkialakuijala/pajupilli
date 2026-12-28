@@ -1,5 +1,5 @@
-// The electric basses' instruments (src/ebass.h): the strings and the neck they share, the Jazz
-// Bass's two pickups (GM 34), the split-coil bass's split coil (GM 35). Only guitar.h and the knobs: the
+// The electric basses' instruments (src/ebass.h): the strings, the neck and the two pickups (GM 34, 35,
+// 37, 38: one bass, src/ebass.cc). Only guitar.h and the knobs: the
 // unit checks (tools/pickcontact.cc) build them without the rest.
 #include <algorithm>
 #include <cmath>
@@ -13,11 +13,9 @@ namespace pajupilli {
 
 namespace {
 
-// What the two basses share (research/bass_section.md 2, 4, 5): 34 in., 20 frets, the strings,
-// the neck, the steel in each string. flats: flatwounds instead of roundwounds (research/
-// pick_bass.md 2.4, 9.2a [E]: the wrap's turns rub on each other: the overtones lose more; a
-// little stiffer; a heavier set, ~10 % more tension).
-void bassStrings(GuitarSpec& g, bool flats) {
+// The strings and the neck (research/bass_section.md 2, 4, 5): 34 in., 20 frets, the strings,
+// the neck, the steel in each string.
+void bassStrings(GuitarSpec& g) {
   g.strings = 4;
   g.scale = 0.864;
   g.frets = 20;
@@ -32,14 +30,6 @@ void bassStrings(GuitarSpec& g, bool flats) {
   const double lossT = knob("PJ_EBASS_LOSS", 1.0), lossHigh = knob("PJ_EBASS_LOSSHIGH", 1.0);
   for (int i = 0; i < 6; ++i)
     g.str[i] = {f[i], T[i], B[i], lossT * (M_PI * eta[i] * f[i] + 0.17), lossT * lossHigh * 0.02 * fastPow(f[i] / 41.2, 1.2)};
-  if (flats) {
-    const double fl = knob("PJ_PBASS_FLATLOSS", 2.5);
-    for (int i = 0; i < 4; ++i) {
-      g.str[i].loss1 *= fl;
-      g.str[i].B *= 1.2;
-      g.str[i].tension *= 1.1;
-    }
-  }
   g.ring = g.ringOvertones = g.ringOvertones45 = 1;
   g.modes = Guitar::kMaxModes;
   g.topHz = knob("PJ_EBASS_TOP", 5000);
@@ -74,7 +64,7 @@ void bassStrings(GuitarSpec& g, bool flats) {
 GuitarSpec twoPickupBass() {
   GuitarSpec g;
   g.name = "electric-bass";
-  bassStrings(g, false);
+  bassStrings(g);
   // The J pickups: neck 156 mm, bridge 55 mm from the saddle; two poles a string, the field
   // ~15 mm wide; 3.3 H, 7.4 kOhm, 90 pF; gaps [E] (2.5-3 mm fretted out: more at rest).
   const double volts = 0.15 * knob("PJ_EBASS_VOLTS", 1.0), width = knob("PJ_EBASS_WIDTH", 7e-3);
@@ -90,29 +80,6 @@ GuitarSpec twoPickupBass() {
   return g;
 }
 
-// The split-coil bass (research/pick_bass.md 2.1, 9.2a; bass_section.md 3): the two-pickup bass's strings
-// and neck (roundwounds; PJ_PBASS_FLATS=1 flatwounds), one split coil: the E/A half 149 mm from
-// the saddle, the D/G half 124 mm, each string under one half; 6.4 H, 10.5 kOhm, 30 pF, its
-// field as wide as the J's. Wound hotter than a J coil (twice the inductance: ~1.4 times the
-// turns, the EMF with them [E]). One 250 k volume, one 250 k tone with 0.047 uF (the model's
-// ElectricBassModel: PJ_PBASS_TONE).
-GuitarSpec splitCoilBass() {
-  GuitarSpec g;
-  g.name = "pick-bass";
-  bassStrings(g, knob("PJ_PBASS_FLATS", 0) > 0.5);
-  // Raise pick-bass modal ceiling from 5 kHz to 8.5 kHz so hard plectrum strokes retain 4-8 kHz air
-  // on A1..G3+ (PJ_PBASS_AIR=1; 0 restores 5 kHz).
-  if (knob("PJ_PBASS_AIR", 1) > 0) g.topHz = knob("PJ_EBASS_TOP", 8500);
-  // (The field along the string: a 4.8 mm pole 3.4 mm under it, ~12 mm at half its height:
-  // a Gaussian's sigma ~5 mm [E]; the J's 7 is as uncertain. What a pick's top keeps above 3 kHz.)
-  const double volts = 0.15 * std::sqrt(6.4 / 3.3) * knob("PJ_PBASS_VOLTS", 1.0), width = knob("PJ_PBASS_WIDTH", 5e-3);
-  g.pickups = {{"split", {0.149, 0.149, 0.124, 0.124, 0.124, 0.124}, {3.5e-3, 3.4e-3, 3.3e-3, 3.2e-3, 3.2e-3, 3.2e-3}, width, 0, 6.4, 10.5e3, 30e-12, volts}};
-  g.select[0] = 0;
-  g.select[1] = -1;
-  g.pots = 125e3;  // (the volume and the tone full up)
-  return g;
-}
-
 // The bass retuned (src/basstune.h): drop D the E string slackened; the five-string a low B string under the four. Built from the
 // instrument's own E string (whatever its strings are: flatwounds, stainless, the fretless's), so each bass keeps its set.
 //   - Drop D: the same string at r = 2^(-2/12) of its pitch: tension x r^2 (0.79: 123 N), B / r^2, the internal damping's
@@ -123,7 +90,7 @@ GuitarSpec splitCoilBass() {
 //     3.0e-4 (research/bass_section.md: Kemp's measured .132 B string; the four's own trend, d^2.9 / T, gave 4.2e-4); its
 //     internal damping eta 0.0013 [E] (the E's 0.001, the A's 0.00055: heavier wound strings lose more); loss1 by its
 //     frequency as the others'; its steel under the pickups (d^2)^0.8; its pole pieces a little further off (+0.1 mm, the
-//     neck's relief and the radius) and its height over the 17th fret +0.1 mm; under the split coil's E/A half.
+//     neck's relief and the radius) and its height over the 17th fret +0.1 mm.
 //   - stretch: each string's steel core's E A (cores ~40 % of the gauge [E]: B .052 in., E .040, A .032, D .026, G .018; E
 //     200 GPa) for its tension's modulation (GuitarSpec::stretch), each string tuned by the player's mezzo-forte stroke
 //     (GuitarSpec::stretchTuned); false: none, as the four-string has been heard.
