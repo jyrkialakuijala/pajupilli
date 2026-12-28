@@ -4140,6 +4140,12 @@ void BowPlayer::render(float* out, int n) {
       const double lean = cued_ && !(ds_[s]) ? double(cue_.v[kCueIntone]) : 0.0;
       if (seatNoteCents_[s] != 0.0) seatNoteCents_[s] *= std::exp(-bdt / 0.5);
       aimCents_[s] = cents + own + 200 * roll_ + kTremor * wander_ * tremor_ + seatCents_ + seatNoteCents_[s] + (hears ? earCents_ : 0.0) + dsPure_[s] + detune + lean;
+      // (A section's shaken bows: the string loses about a tenth of a period each time the bow turns, so its strokes add up
+      // to a flat tone, 7 c under the bowed section from C3 to G4; the finger stops it that much higher. PJ_TREM_LOST: periods
+      // lost per stroke, 0 as before 2026-12-28. Not the double basses, which lose less, nor a solo player, in tune.)
+      static const double kTremLost = knob("PJ_TREM_LOST", 0.09);
+      if (trem && kTremLost > 0 && seatId_ > 0 && (kBassToo || std::strcmp(inst_.name, "contrabass") != 0))
+        aimCents_[s] += 1200 / M_LN2 * kTremLost * tremStrokes(inst_.name) / b.tunedHz(s);
       aimBase_[s] = aimCents_[s] - cents - own;
       // Old-time fiddle quick upward grace slide & open-string sympathetic drone (PJ_FIDDLE_SLIDE=1,
       // PJ_FIDDLE_DRONE=1; OrchestraReview Violin #20 / World #4): accented stopped fiddle notes scoop

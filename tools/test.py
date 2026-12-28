@@ -2959,13 +2959,9 @@ def hit_chord_tuning():
 
 
 def string_ensembles():
-    """The string sections (src/stringsect.cc: 24 bowed players) and the orchestra hit: -note and
-    -seq play the section itself (they were a sitar before 2026-12-03, a placeholder's Voice), the
-    bowed sections in tune. The pizzicato section (GM 46) plucks every key at once, every seat
-    with the double basses (BowPlayer::pizzKey; until 2026-12-03 it bowed them, 3 dB down): each
-    key dies away while held (a bowed one holds), at its pitch, its level even over the compass
-    (its own key levels, src/gmkeys_data.h), every key sounding promptly and alike (it was 2 to
-    169 ms: the basses held back 100 ms, the bows' slow starts)."""
+    """The bowed string sections (src/stringsect.cc: 24 bowed players): -note and -seq play the section itself (they were a
+    sitar before 2026-12-03, a placeholder's Voice), in tune. (The hit: orchestra_hit; the bass drum: gran_cassa; plucked:
+    pizzicato_section.)"""
     import numpy as np
     from scipy.io import wavfile
     # Live keys at once (since 2026-12-05; -seq is live): the bowed sections' first sound within 50 ms of the key
@@ -2988,49 +2984,32 @@ def string_ensembles():
     e = lambda t: 10 * np.log10(np.mean(x[int(t * fs):int((t + 0.1) * fs)] ** 2) + 1e-20)
     check('strings: the pizzicato switch plucks the bowed section (a held chord dies away > 10 dB in 1 s)',
           e(0.1) - e(1.1) > 10, f'{e(0.1) - e(1.1):.1f} dB from 0.1 to 1.1 s')
-    for inst in ('strings', 'slow-strings', 'tremolo-strings'):
+    for inst in ('strings', 'slow-strings'):
         r = run(['-inst', inst, '-note', '60', '-secs', '3'])
         c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+) rms ([0-9.]+)', r.stdout)
         check(f'{inst}: -note plays the section, in tune', bool(c) and abs(int(c.group(1))) <= 12 and float(c.group(2)) >= 0.8
               and float(c.group(3)) > 0.01, r.stdout.strip()[:120])
-    r = run(['-inst', 'orchestra-hit', '-note', '60', '-secs', '1'])
-    c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+) rms ([0-9.]+)', r.stdout)
-    # (its octaves under the key: read modulo the octave; a sitar's level was 0.001)
-    check('orchestra-hit: -note plays the orchestra', bool(c) and abs(((int(c.group(1)) + 600) % 1200) - 600) <= 15
-          and float(c.group(3)) > 0.01, r.stdout.strip()[:120])
-    # The hit's gran cassa (src/kick.cc): its heads' lowest pair tuned to 45 Hz, undamped (a long boom).
+    # The shaken bows, over the compass: each turn of the bow costs the string a part of a period (PJ_TREM_LOST, src/bassinst.cc:
+    # 6 c flat without it, up to 16). (No clarity asked: a bow that starts anew 14 times a second reads 0.6 .. 0.98.)
+    got = []
+    for k in (49, 52, 55, 58, 61, 64, 67, 73, 79):
+        r = run(['-inst', 'tremolo-strings', '-note', str(k), '-secs', '3'])
+        c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+) rms ([0-9.]+)', r.stdout)
+        got.append((k, int(c.group(1)), float(c.group(3))) if c else (k, 999, 0))
+    cents = sorted(c for _, c, _ in got)
+    check('tremolo-strings: -note plays the section, in tune over the compass (median within 4 c, no key beyond 9)',
+          abs(cents[len(cents) >> 1]) <= 4 and max(map(abs, cents)) <= 9 and min(g[2] for g in got) > 0.01,
+          ' '.join(f'{k}:{c:+d}' for k, c, _ in got))
+
+
+def pizzicato_section():
+    """The pizzicato section (GM 46) plucks every key at once, every seat
+    with the double basses (BowPlayer::pizzKey; until 2026-12-03 it bowed them, 3 dB down): each
+    key dies away while held (a bowed one holds), at its pitch, its level even over the compass
+    (its own key levels, src/gmkeys_data.h), every key sounding promptly and alike (it was 2 to
+    169 ms: the basses held back 100 ms, the bows' slow starts)."""
     import numpy as np
     from scipy.io import wavfile
-    with tempfile.TemporaryDirectory() as d:
-        wav = os.path.join(d, 'gc.wav')
-        run(['-inst', 'concert-bass-drum', '-seq', 'on 36 110, wait 4, off 36', '-room', 'dry', '-o', wav])
-        fs, y = wavfile.read(wav)
-        y = y.astype(float).mean(1) if y.ndim > 1 else y.astype(float)
-        y = y[np.argmax(np.abs(y) > 1e-3 * np.abs(y).max()):]
-        a = y[:fs]
-        F = np.abs(np.fft.rfft(a * np.hanning(len(a)), 4 * len(a)))
-        f = np.fft.rfftfreq(4 * len(a), 1 / fs)
-        m = (f > 20) & (f < 400)
-        peak = f[m][np.argmax(F[m])]
-        e = np.array([np.sqrt(np.mean(y[i:i + 480] ** 2)) for i in range(0, len(y) - 480, 480)])
-        k = int(np.argmax(e))
-        t20 = (k + int(np.argmax(e[k:] < 0.1 * e[k]))) * 0.01
-    # (a roll, 24 strokes 0.1 s apart at one velocity: the hand off the drum, so it swells to a rumble, at this pace 4 dB over
-    # the one with the hand on after every stroke (at 7 or 14 strokes a second they are alike in level); let go, it is damped)
-    def cassaRoll(env=None):
-        with tempfile.TemporaryDirectory() as d:
-            wav = os.path.join(d, 'o.wav')
-            run(['-inst', 'concert-bass-drum', '-seq', 'on 36 70 wait 0.08 off 36 wait 0.02 ' * 24 + 'wait 1.5', '-room', 'dry', '-o', wav], env=env or {})
-            fs, x = wavfile.read(wav)
-        x = x.astype(float)
-        x = x.mean(1) if x.ndim > 1 else x
-        return [10 * np.log10(np.mean(x[int(t * fs):int((t + 0.2) * fs)] ** 2) + 1e-20) for t in np.arange(1.0, 2.2, 0.2)], 10 * np.log10(np.mean(x[int(3.4 * fs):int(3.6 * fs)] ** 2) + 1e-20)
-    (roll, end), (choked, _) = cassaRoll(), cassaRoll({'PJ_CASSA_ROLL': '0'})
-    check('concert-bass-drum: a roll is one rumble, not choked stroke by stroke, and damped at its end',
-          max(roll) - min(roll) < 7 and np.mean(roll) - np.mean(choked) > 2 and np.mean(roll) - end > 15,
-          f'{max(roll) - min(roll):.1f} dB within it, {np.mean(roll) - np.mean(choked):+.1f} dB over the choked one, {np.mean(roll) - end:.0f} dB down 1 s after')
-    check('concert-bass-drum: its lowest pair at 45 Hz, ringing over a second to -20 dB',
-          abs(peak - 45) <= 3 and t20 >= 1.0, f'{peak:.1f} Hz, -20 dB at {t20:.2f} s')
     r = run(['-inst', 'pizzicato-strings', '-demo'])
     check('pizzicato-strings: -demo refused clearly (a section)', r.returncode != 0 and 'section' in r.stderr, r.stderr.strip()[:120])
 
@@ -3085,6 +3064,43 @@ def string_ensembles():
     lo = key(55, 40)['loud']
     check('pizzicato-strings: velocity is the pull (G3: v40 12 .. 22 dB under v100)', 12 <= R[55]['loud'] - lo <= 22,
           f'{R[55]["loud"] - lo:.1f} dB')
+
+
+def gran_cassa():
+    """The concert bass drum (src/kick.cc), the orchestra hit's too: its pitch, its ring, and a roll that is one rumble."""
+    # The hit's gran cassa (src/kick.cc): its heads' lowest pair tuned to 45 Hz, undamped (a long boom).
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, 'gc.wav')
+        run(['-inst', 'concert-bass-drum', '-seq', 'on 36 110, wait 4, off 36', '-room', 'dry', '-o', wav])
+        fs, y = wavfile.read(wav)
+        y = y.astype(float).mean(1) if y.ndim > 1 else y.astype(float)
+        y = y[np.argmax(np.abs(y) > 1e-3 * np.abs(y).max()):]
+        a = y[:fs]
+        F = np.abs(np.fft.rfft(a * np.hanning(len(a)), 4 * len(a)))
+        f = np.fft.rfftfreq(4 * len(a), 1 / fs)
+        m = (f > 20) & (f < 400)
+        peak = f[m][np.argmax(F[m])]
+        e = np.array([np.sqrt(np.mean(y[i:i + 480] ** 2)) for i in range(0, len(y) - 480, 480)])
+        k = int(np.argmax(e))
+        t20 = (k + int(np.argmax(e[k:] < 0.1 * e[k]))) * 0.01
+    # (a roll, 24 strokes 0.1 s apart at one velocity: the hand off the drum, so it swells to a rumble, at this pace 4 dB over
+    # the one with the hand on after every stroke (at 7 or 14 strokes a second they are alike in level); let go, it is damped)
+    def cassaRoll(env=None):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 'o.wav')
+            run(['-inst', 'concert-bass-drum', '-seq', 'on 36 70 wait 0.08 off 36 wait 0.02 ' * 24 + 'wait 1.5', '-room', 'dry', '-o', wav], env=env or {})
+            fs, x = wavfile.read(wav)
+        x = x.astype(float)
+        x = x.mean(1) if x.ndim > 1 else x
+        return [10 * np.log10(np.mean(x[int(t * fs):int((t + 0.2) * fs)] ** 2) + 1e-20) for t in np.arange(1.0, 2.2, 0.2)], 10 * np.log10(np.mean(x[int(3.4 * fs):int(3.6 * fs)] ** 2) + 1e-20)
+    (roll, end), (choked, _) = cassaRoll(), cassaRoll({'PJ_CASSA_ROLL': '0'})
+    check('concert-bass-drum: a roll is one rumble, not choked stroke by stroke, and damped at its end',
+          max(roll) - min(roll) < 7 and np.mean(roll) - np.mean(choked) > 2 and np.mean(roll) - end > 15,
+          f'{max(roll) - min(roll):.1f} dB within it, {np.mean(roll) - np.mean(choked):+.1f} dB over the choked one, {np.mean(roll) - end:.0f} dB down 1 s after')
+    check('concert-bass-drum: its lowest pair at 45 Hz, ringing over a second to -20 dB',
+          abs(peak - 45) <= 3 and t20 >= 1.0, f'{peak:.1f} Hz, -20 dB at {t20:.2f} s')
 
 
 def solo_strings():
@@ -7512,12 +7528,12 @@ def accordions():
     # octave apart beating at ~0.5 Hz, 5 dB deep) moved the two windows' ratio by more than the bend did.)
     def bend_render(bent):
         trk = b''.join([vlq(0) + bytes([0xC0, 23]), vlq(0) + bytes([0x90, 69, 90]), vlq(1440) + bytes([0xE0, 0, 0x20 if bent else 0x40]),
-                        vlq(2880) + bytes([0x80, 69, 0])]) + b'\x00\xff\x2f\x00'
+                        vlq(17280) + bytes([0x80, 69, 0])]) + b'\x00\xff\x2f\x00'
         mid_path = os.path.join(ROOT, 'tools', '.bend.mid')
         with open(mid_path, 'wb') as fh:
             fh.write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
         wav = os.path.join(ROOT, 'tools', '.bend.wav')
-        run(['-play', mid_path, '-o', wav])
+        run(['-play', mid_path, '-room', 'dry', '-o', wav])
         os.remove(mid_path)
         fs_, x_ = wavfile.read(wav)
         os.remove(wav)
@@ -7529,12 +7545,14 @@ def accordions():
         m = (f > 400) & (f < 460)
         # (2026-12-05: the bent note held 3 s and its level read over 2.5 s: a bend detunes the 4' from the 8'
         # (the 4' bends less), and their beat of ~2 Hz swings the level 1-3 dB, more than the bend's own fall
-        # over 0.8 s windows; the octave pair's slow beat unbent likewise)
+        # over 0.8 s windows; the octave pair's slow beat unbent likewise. 2026-12-28: dry, held 18 s and read over
+        # 17.5: unbent the pair may beat as slowly as once in ~15 s, 5 dB deep, and in the room a steady tone moved by
+        # 21 c meets its reflections anew: +0.3 dB there for -2.2 dry)
         return f[m][sp[m].argmax()], np.sqrt(np.mean(seg ** 2))
     fs, x = bend_render(False)
-    (_, u0), (_, u1) = pitch(0.6, 1.4), pitch(1.9, 4.4)
+    (_, u0), (_, u1) = pitch(0.6, 1.4), pitch(1.9, 19.4)
     fs, x = bend_render(True)
-    (f0, l0), (f1, l1) = pitch(0.6, 1.4), pitch(1.9, 4.4)
+    (f0, l0), (f1, l1) = pitch(0.6, 1.4), pitch(1.9, 19.4)
     bend, drop = 1200 * math.log2(f1 / f0), 20 * math.log10(l1 / l0) - 20 * math.log10(u1 / u0)
     check('bandoneon: pitch bend pulls the reeds down (EMS21: 10-35 c), a little quieter than unbent', -60 < bend < -8 and drop < 0,
           f'{bend:+.0f} c, {drop:+.1f} dB')
@@ -13706,6 +13724,11 @@ def orchestra_hit():
     check('orchestra hit: sounds, finite and bounded', ok, why)
     check('orchestra hit: silent before its first key (dry; under -100 dBFS)', pre < -100, f'{pre:.0f} dBFS')
     check('orchestra hit: no standing offset (dry; under -80 dBFS)', dc < -80, f'{dc:.0f} dBFS')
+    r = run(['-inst', 'orchestra-hit', '-note', '60', '-secs', '1'], env={'PJ_NOCAL': '1'})
+    c = re.search(r'\(([+-]?\d+) cents\) clarity ([0-9.]+) rms ([0-9.]+)', r.stdout)
+    # (its octaves under the key: read modulo the octave; a sitar's level was 0.001)
+    check('orchestra-hit: -note plays the orchestra', bool(c) and abs(((int(c.group(1)) + 600) % 1200) - 600) <= 15
+          and float(c.group(3)) > 0.01, r.stdout.strip()[:120])
 
 def plucked_nan():
     """NaN recovery of the guitars, the electric basses, the struck strings and the double bass's
@@ -14556,7 +14579,7 @@ def no_clicks():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())
