@@ -584,7 +584,8 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   note (before 2026-12-03 it pulled the note back: 2-9 c): a full wheel a sax 100 c down and 40 up,
   the clarinet 60 / 25, the double reeds 50 / 25, the duduk 150 / 50 (`PJ_REEDBEND`, 0: as before).
   Such a fall written on a phrase's last note a saxophonist plays with the fingers, down through the notes to a fifth
-  (`PJ_SAX_FALL_TO`, 7 semitones; 0: the lips' bend alone), the breath easing off, as the brass section does.
+  (`PJ_SAX_FALL_TO`, 7 semitones; 0: the lips' bend alone), the breath easing off, as the brass section does;
+  a doit, the wheel up, the same way up.
   In a jazz piece a saxophonist scoops some tongued notes: started 40-80 c under and in within
   ~0.1 s, more often on accents, phrase starts and leaps up (`PJ_SAX_SCOOP`, `PJ_SCOOPLIP`).
 - **Nonlinear tone-hole losses**: at playing levels the flow in a small open hole separates and
@@ -990,6 +991,12 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
   every player by the same interval, on their way from where the wheel leaves the note until the key's release (at most
   0.6 s; the file read ahead), and softer as they go (`PJ_BRASS_FALL_FADE`, 3 dB, and the half-open valves);
   a smaller one, or with `PJ_BRASS_FALL_TO=0`, starts slower and then goes faster (`PJ_BRASS_FALL_EASE`, 0.1 s; 0: never).
+  A doit, the wheel up on a phrase's last note, is the fall the other way, by the same settings: the lips catch on
+  the partials as they go, and may stop at the one under the fifth.
+- A short note (under 0.3 s) with a rest after it ends with the tongue, a stab; the others with the breath.
+- In a big band the lead trumpet shakes a phrase's last note where it is long, high and loud (1.2 s, F5, velocity 100
+  or more): the lips tip up into the next partial, a minor third to a fourth, and back, at the vibrato's rate
+  (`PJ_BRASS_SHAKE`, 0.35; 0: never).
 - A CC 11 ride inside a held note (an fp<, a swell) moves the players' breath as well as the
   fader: the brass darkens and brightens with it.
 - Seating (in the room): pop, the trumpets left of centre and the trombones right; big band, two

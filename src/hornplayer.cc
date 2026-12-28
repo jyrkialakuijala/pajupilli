@@ -734,6 +734,7 @@ void HornPlayer::render(float* out, int n) {
       // ... then they come into the note from a little below: above, the
       // oscillation can stay on the sharp side of a jump in the slot.
       fl *= std::exp(slurLip_ * slur - slurDip_ * (std::exp(-sinceSlur_ / slurDipT_) - slur) * (sinceSlur_ < 1e8));
+      if (shake_ > 0) fl *= std::exp(shake_ * 0.5 * (1 + sv));
       if (tubaLowW_ > 0) fl *= std::exp(-0.025 * tubaLowW_ * std::exp(-sinceOn_ / 0.14));
       e.reed = fl;
       e.lipPress = std::exp(-lp.dynH * kDynH_ * std::max(0.0, dyn - 0.5) - kSoftLips_ * std::max(0.0, 0.5 - dyn));
@@ -808,6 +809,8 @@ void HornPlayer::render(float* out, int n) {
     sinceSlur_ += bdt;
     e.tongue = tongueClock_ < tongueClosed_ ? 0 : std::min(1.0, (tongueClock_ - tongueClosed_) / tongueRelease_);
     e.tongue = tongueFloor_ + (1 - tongueFloor_) * e.tongue;
+    // (let go once the lungs are down: after 0.06 s, or 0.1, the breath left started the lips again)
+    if (tongueEnd_ && (!stopping_ || stopClock_ > 0.13)) stopping_ = tongueEnd_ = false;
     e.tongue *= tongueStop();
     flutterTongue(bdt, 1, e.tongue);  // flutter tongue (or a growl)
     static const double kJawBreath = knob("PJ_JAW_BREATH", 0.5);  // (the breath's pulse under the jaw's vibrato, its share)

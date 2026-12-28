@@ -1370,10 +1370,11 @@ void ReedPlayer::render(float* out, int n) {
       // kCueFall, src/midifile.cc fallTime): the fingers run down to a fifth (PJ_SAX_FALL_TO, 7 semitones; 0: the lips' bend
       // alone, 25 to 100 c) and are on their way until the key's release, softer as they go, the jaw with them: the brass section's fall.
       static const int kSaxTo = int(std::lround(std::clamp(knob("PJ_SAX_FALL_TO", 7), 0.0, 12.0)));
-      if (kSaxTo > 0 && note_ >= 0 && cued_ && cue_.v[kCueFall] > 0 && std::strcmp(inst_.family, "sax") == 0) {
-        constexpr double kOff = -0.02;  // (fallTime's)
-        if (roll_ < kOff && wheelWas_ >= kOff && blowing_) wheelAt_ = 0, wheelSecs_ = std::max(0.1, double(cue_.v[kCueFall]));
-        if (roll_ >= kOff && wheelAt_ >= 0) {
+      const int way = cue_.v[kCueFall] < 0 ? 1 : -1;  // (1: a doit, the wheel up: the same the other way)
+      if (kSaxTo > 0 && note_ >= 0 && cued_ && cue_.v[kCueFall] != 0 && std::strcmp(inst_.family, "sax") == 0) {
+        constexpr double kOff = 0.02;  // (fallTime's)
+        if (way * roll_ > kOff && way * wheelWas_ <= kOff && blowing_) wheelAt_ = 0, wheelSecs_ = std::max(0.1, std::fabs(double(cue_.v[kCueFall])));
+        if (way * roll_ <= kOff && wheelAt_ >= 0) {
           if (wheelStep_ > 0 && info(note_)) reed_.setHoles(holesOf(note_), 1.0);
           wheelAt_ = -1, wheelStep_ = 0;
         }
@@ -1381,14 +1382,14 @@ void ReedPlayer::render(float* out, int n) {
           wheelAt_ += bdt;
           const double t = std::pow(std::min(1.0, wheelAt_ / wheelSecs_), 1.2), u = t * t * (3 - 2 * t);
           int to = kSaxTo;
-          while (to > 0 && !info(note_ - to)) --to;
+          while (to > 0 && !info(note_ + way * to)) --to;
           lungTarget *= 1.0 - 0.35 * t * t;
           lip *= std::exp(-kRollLip_ * roll_ * u);  // (the wheel's own bend let go as the fingers take it over: the high notes fell 300 c past the fifth)
           const double at = u * to;
           const int step = std::min(to, int(at + 0.5));
-          if (step > wheelStep_) wheelStep_ = step, reed_.setHoles(info(note_ - step)->holes, 2.0);
+          if (step > wheelStep_) wheelStep_ = step, reed_.setHoles(info(note_ + way * step)->holes, 2.0);
           const int k = std::min(int(at), std::max(0, to - 1));
-          const double c0 = std::log(coverAt(note_ - k, dyn)), c1 = std::log(coverAt(note_ - std::min(to, k + 1), dyn));
+          const double c0 = std::log(coverAt(note_ + way * k, dyn)), c1 = std::log(coverAt(note_ + way * std::min(to, k + 1), dyn));
           lip *= std::exp(c0 + (at - k) * (c1 - c0)) / coverAt(note_, dyn);
         }
       }

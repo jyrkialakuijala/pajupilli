@@ -42,6 +42,11 @@ class HornPlayer : public WindPlayer {
   void inhale(double secs, double litres, bool nose);
   bool inhaling() const { return airIn_.on(); }
   double seatCents() const { return seatCents_; }
+  // (a stab, whatever its length: the brass section's. The tongue then lets go, or the tube, shut, rings on at -55 dB)
+  void endWithTongue() { stopping_ = tongueEnd_ = true, stopClock_ = 0; }
+  // A shake: the lips tipped up into the next partial and back by the vibrato's own swing (the log of their tension; 0.35 tips
+  // a trumpet's F5, G5 and Bb5 by a minor third to a fourth; 0.3 only bends the F5, 0.9 falls to the partials below).
+  void setShake(double x) { shake_ = x; }
   void setBendCents(double c) { bendCents_ = c; }  // (a section player's: a bend past the lips' roll, src/brasssect.cc)
 
  private:
@@ -119,6 +124,8 @@ class HornPlayer : public WindPlayer {
   int prevPartial_ = -1;
   std::string tabName_;   // (the practised tables' name: lipcontact.h)
   bool section_ = false;   // (vary: a section's player)
+  double shake_ = 0;       // (setShake)
+  bool tongueEnd_ = false;  // (endWithTongue)
   double bendCents_ = 0;   // (setBendCents)
   double seatCents_ = 0;   // its own offset from the note (c)
   bool quietRestart_ = false;  // (a tongued note soon after a rest: PJ_BRASS_QUIET)

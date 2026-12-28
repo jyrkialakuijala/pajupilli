@@ -11112,7 +11112,7 @@ def brass_section():
     lead = sum(ons[1][i] <= np.median([ons[s][i] for s in ons]) + 0.003 for i in range(6))
     fs, y = play(stabs)
     e = 20 * np.log10(np.sqrt(np.convolve(y ** 2, np.ones(240) / 240, 'same')) + 1e-12)
-    seg = e[int(2.1 * fs):int(2.6 * fs)]
+    seg = e[int(2.2 * fs):int(2.7 * fs)]  # (one stab, its key from 2.25 to 2.40 s: from 2.1 s it caught the end of the one before)
     above = np.where(seg > seg.max() - 40)[0]
     ring = (above[-1] - above[0]) / fs
     check('brass-section: tight stabs (the seats within 10-30 ms, sd 4-10 ms, the lead never behind; no longer than 0.35 s above -40 dB)',
@@ -11178,7 +11178,7 @@ def brass_section():
           max(depth) < -150 and max(over) < 40 and 10 <= spread <= 60, ' '.join(f'{d:+.0f}' for d in depth) + f' c; half-way {spread:.0f} ms apart; over the held note on the way by {max(over):.0f} c at most')
     # A fall on a phrase's last note starts slower (PJ_BRASS_FALL_EASE), one inside a phrase does not: one tune with its fall
     # before a bar's rest, or in the line going on after it (long enough for the director to read its phrases). Without a director (-seq): the plain one.
-    def fallfile(ends, prog=61, down=0, **env):
+    def fallfile(ends, prog=61, down=0, up=False, **env):
         notes = [(0, 0.9, 67), (1, 0.9, 70), (2, 0.45, 72), (2.5, 2.0, 74), (8, 0.9, 67), (9, 1.4, 72), (10.5, 0.45, 70), (11, 0.9, 72),
                  (12, 0.45, 74), (12.5, 1.4, 72), (14, 0.9, 70), (15, 0.9, 67), (16, 2.2, 72)]
         notes = [(*x, x[0] == (2.5 if ends else 9)) for x in notes]
@@ -11188,7 +11188,7 @@ def brass_section():
             ev += [(a, 2, bytes([0x90, p - down, 100 + p % 7])), (b, 0, bytes([0x80, p - down, 64]))]
             if f:
                 for i in range(1, 17):
-                    x = max(0, 8192 - 546 * i)
+                    x = min(16383, 8192 + 546 * i) if up else max(0, 8192 - 546 * i)
                     ev.append((b - 336 + 10 * i, 1, bytes([0xe0, x & 127, x >> 7])))
                 ev.append((b + 20, 1, bytes([0xe0, 0, 64])))
         ev.sort(key=lambda e: (e[0], e[1]))
@@ -11227,6 +11227,20 @@ def brass_section():
         ways.append(tuple(pitch(t, t + 0.04, -1000, 200, (k,))[1] - held for t in (2.02, 2.2)))
     check("brass-section, alto-sax: a fall at a phrase's end is on its way for 0.1 s and more, and ends about a fifth down, each player",
           all(-620 <= a <= -100 and abs(b + 700) <= 130 for a, b in ways), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ways) + ' c')
+    # ... and a doit, the wheel up, is the same the other way: a trumpet (it catches on the partials and stops at one, a fourth to
+    # a fifth up) and the alto.
+    ups = []
+    for s, prog, down in ((1, 61, 0), (0, 65, 5)):
+        x = fallfile(True, prog, down, True, **({'PJ_BRASS_ONLY': str(s)} if s else {})).astype(float)
+        x, fs = x.mean(1) if x.ndim > 1 else x, 48000
+        top, f, c = 587.33 * 2 ** (-down / 12), np.fft.rfftfreq(1 << 16, 1 / 48000), np.arange(-100, 1000, 5.0)
+        def high(a, b):
+            y = x[int(a * fs):int(b * fs)]
+            A = np.sqrt(np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16)))
+            return c[sum(np.interp(top * 2 ** (c / 1200) * n, f, A) for n in range(1, 7)).argmax()]
+        ups.append((high(2.02, 2.06) - high(1.6, 1.88), high(2.2, 2.24) - high(1.6, 1.88)) if len(x) >= 3 * fs else (0, 0))
+    check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, and ends a fourth to a fifth up",
+          all(80 <= a <= 500 and 480 <= b <= 800 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.

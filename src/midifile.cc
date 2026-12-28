@@ -321,16 +321,17 @@ struct BendRanges {
   double wheel(int ch, double b, double range) const { return b * range + fine[ch]; }
 };
 
-// Who falls all the way at a phrase's end where the wheel does: the brass section and the saxophones.
+// Who falls (or doits) all the way at a phrase's end where the wheel does: the brass section and the saxophones.
 bool fallsTogether(const Instrument& in) { return brassSectionInstrument(in) || std::strcmp(in.family, "sax") == 0; }
 
 // How long the fall the wheel begins inside the note begun by ev[i] may take, from where it leaves the note to the key's release
 // (s), 0.05 to 0.6; 0: none. (To the wheel's bottom only, the players were down in 0.07 s and held the lower note: heard as a
 // new note, not as a fall.) A fall: down by 1.5 semitones or more (range: the wheel's, cents) and not back before the key goes up.
+// The same way up, a doit: its time below 0.
 // (lead: how long before they sound the part's keys come, the brass section's: the wheel comes as it sounds.)
 double fallTime(const std::vector<Event>& ev, size_t i, double range, double lead) {
   const int ch = ev[i].status & 15;
-  double left = 0, low = 0, end = -1, last = 0;  // (last: the wheel as it stands)
+  double left[2] = {0, 0}, far[2] = {0, 0}, end = -1, last = 0;  // (last: the wheel as it stands)
   for (size_t j = i + 1; j < ev.size() && end < 0; ++j) {
     const Event& e = ev[j];
     if ((e.status == (0x80 | ch) || (e.status == (0x90 | ch) && e.b == 0)) && e.a == ev[i].a) end = e.t + lead;
@@ -339,11 +340,16 @@ double fallTime(const std::vector<Event>& ev, size_t i, double range, double lea
     if (e.t >= end) break;
     if (e.status != (0xe0 | ch)) continue;
     const double w = ((e.b << 7 | e.a) - 8192) / 8192.0;
-    if (last > -0.02 && w <= -0.02) left = e.t, low = 0;
-    if (w < low - 0.01) low = w;
+    for (int up = 0; up < 2; ++up) {
+      const double v = up ? w : -w, was = up ? last : -last;
+      if (was < 0.02 && v >= 0.02) left[up] = e.t, far[up] = 0;
+      far[up] = std::max(far[up], v);
+    }
     last = w;
   }
-  return left >= ev[i].t + lead && low * range <= -150 && last <= 0.5 * low ? std::clamp(end - left, 0.05, 0.6) : 0.0;
+  const int up = last > 0;
+  return left[up] >= ev[i].t + lead && far[up] * range >= 150 && std::fabs(last) >= 0.5 * far[up]
+             ? (up ? -1 : 1) * std::clamp(end - left[up], 0.05, 0.6) : 0.0;
 }
 
 struct Song {
