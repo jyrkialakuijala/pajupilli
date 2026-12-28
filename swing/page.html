@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pajupilli swing</title>
+<meta name="description" content="A dance band's reed section of about 1940, played live by physical models of the instruments. Choose the song's energy, its humour and its place (a train ride, waiting at a station, a telephone, a morning at home), whose sounds open the song and come back in it. Choose how the five reeds are voiced (unison, close, drop-2, Miller's clarinet lead), give the tune to the reeds, to a whistler or to a barbershop quartet and a mezzo-soprano, silence or single out any player on the bandstand, and hear it as a ballroom or as a shellac record. Dark red stage with music stands.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--wine:#4a0f1c;--deep:#2c0810;--stage:#7c1f2c;--rose:#f7ddd3;--soft:#e2b3a8;--brass:#f3c550;--ink:#2c0810}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--wine);color:var(--rose);font:16px/1.5 "Gill Sans","Gill Sans MT",Cabin,"Trebuchet MS",sans-serif;overflow-x:clip}
+main{max-width:1160px;margin:auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+h1{font:700 clamp(30px,5vw,46px)/1.05 Futura,"Century Gothic","Gill Sans",sans-serif;margin:0}
+h2{font-size:18px;margin:0 0 8px}
+p{margin:0;max-width:68ch}
+button{font:inherit;color:inherit;background:none;border:2px solid var(--soft);border-radius:6px;min-height:44px;padding:6px 14px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+#play{background:var(--brass);border-color:var(--brass);color:var(--ink);font-weight:700;min-width:120px}
+#note{min-height:1.5em;color:var(--soft);margin-top:6px}
+#stand{background:linear-gradient(#5f1624,#7c1f2c);margin:16px 0 0;padding:18px 12px 0;border-radius:10px 10px 0 0}
+.row{display:grid;gap:10px;grid-template-columns:repeat(6,minmax(0,1fr))}
+.back{grid-template-columns:repeat(5,minmax(0,1fr));max-width:860px;margin:0 auto 14px}
+.seat{text-align:center}#front .seat{transition:transform 60ms linear}#mouths .who{min-height:76px}#front{margin-bottom:10px}
+.seat .who{display:block;width:100%;border:0;border-radius:8px 8px 3px 3px;background:var(--rose);color:var(--ink);padding:10px 4px;min-height:92px;line-height:1.2}
+.seat .key{display:block;font:700 clamp(20px,3vw,30px)/1.2 Futura,"Century Gothic","Gill Sans",sans-serif;min-height:1.2em}
+.seat.sounds .who{background:var(--brass)}
+.seat.rests .who{background:#a9605f;color:var(--deep)}
+.seat.off .who{background:var(--deep);color:var(--soft);text-decoration:line-through}
+.seat .alone{border:0;font-size:14px;padding:4px;width:100%}
+.seat .alone[aria-pressed=true]{color:var(--brass);font-weight:700}
+#seat16 .key{font-size:clamp(14px,2.2vw,22px);line-height:1.9}
+#opening{width:100%;margin:14px 0 0;border:0;background:var(--deep);color:var(--soft)}
+#opening.now{background:var(--brass);color:var(--ink);font-weight:700}
+.song{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 28px;margin:0 0 14px}
+.ends{display:flex;justify-content:space-between;color:var(--soft);font-size:14px}
+#places{grid-template-columns:repeat(5,minmax(0,1fr))}
+#floor{height:14px;background:var(--deep);border-radius:0 0 10px 10px}
+#bars{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin:3px 0 26px}
+#bars button{min-height:44px;padding:0;border:0;border-radius:3px;background:var(--deep);font-size:14px;color:var(--soft)}
+#bars button.b{background:#641626}
+#bars button.now{background:var(--brass);color:var(--ink);font-weight:700}
+.ways{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ways button[aria-pressed=true],#scenes[aria-pressed=true]{background:var(--rose);color:var(--ink);border-color:var(--rose);font-weight:700}
+#scenes{margin:-14px 0 26px}
+.told{margin:10px 0 26px;min-height:3em}
+#knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px 28px}
+label{display:block}
+label span{float:right;color:var(--brass)}
+input[type=range]{width:100%;height:32px;accent-color:var(--brass);margin:0}
+@media(max-width:620px){.row{gap:6px}.row:not(.back){grid-template-columns:repeat(3,minmax(0,1fr))}.ways,#places{grid-template-columns:repeat(2,minmax(0,1fr))}#bars{grid-template-columns:repeat(8,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Pajupilli swing</h1><button id="play">Play</button></header>
+<p id="note" role="status">Five reeds, a rhythm section, a whistler, five singers and a drummer's table of traps, every one a physical model.</p>
+<section id="stand" aria-label="The bandstand"><div class="row back" id="back"></div><div class="row" id="front"></div><div class="row" id="mouths"></div></section>
+<div id="floor"></div>
+<button id="opening" title="Play the song from its opening">Opening</button>
+<div id="bars" aria-label="The chorus, 32 bars"></div>
+<section><h2>What the song is about</h2><div class="song" id="song"></div><div class="ways" id="places"></div><p class="told" id="placed"></p></section>
+<section><h2>What they dance to it</h2><div class="ways" id="dances"></div><p class="told" id="danced"></p></section>
+<section><h2>Who has the tune</h2><div class="ways" id="leads"></div><p class="told" id="led"></p></section>
+<section><h2>How the reeds are voiced</h2><div class="ways" id="ways"></div><p class="told" id="told"></p></section>
+<section id="knobs"></section>
+</main>
+<script>
+{
+const wasm = "@ENGINE@";
+const $ = id => document.getElementById(id), make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const NAMES = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"], keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
+// The engine's seats (engine.cc: ReedSeat, Seat), and its settings (Param): name, least, most, step, at first, what to show.
+const SEATS = ["Clarinet", "1st alto", "2nd alto", "1st tenor", "2nd tenor", "Baritone", "Bass", "Guitar", "Hi-hat", "Bass drum", "Whistler", "Mezzo", "Tenor", "Lead", "Baritone", "Bass", "Traps"];
+const TRAPS = ["tick", "tock", "bell", "ring", "alarm", "rails", "drop", "whistle", "kettle", "chuff", "steam",
+  "typing", "bell", "coin", "motor", "thump", "carriage", "crank", "klaxon", "revs", "spin", "bang", "slosh", "tsi", "thunder", "rain", "umpts", "beep", "five!",
+  "cuckoo", "tit", "blackbird", "finch", "owl", "moo", "baa", "oink", "howl", "howl", "cock", "fire", "match", "step", "heel", "crowd", "glide", "pick",
+  "bling", "blong", "“Track 9”", "starter", "V8", "bell", "bell", "bell", "wave", "wind", "gull", "foghorn", "cup", "glasses", "talk", "crickets", "frog", "needle"];
+const ms = v => Math.round(v * 1000) + " ms", percent = v => Math.round(v * 100) + " %";
+const KNOBS = [
+  [9, "Weight: like an organ, to phrased", 0, 1.5, 0.01, 1, percent], [12, "The saxophones sit still, to swing their bells", 0, 1.5, 0.01, 1, percent], [13, "Notes each alone, to joined as in speech", 0, 1, 0.01, 1, percent], [10, "Notes, long to bouncing", 0, 1.5, 0.01, 1, percent],
+  [0, "Tempo", 60, 200, 1, 92, v => v + " a minute"], [1, "Swing: the first eighth's share", 0.5, 0.75, 0.01, 0.64, percent],
+  [2, "Reeds behind the beat", -0.02, 0.06, 0.001, 0.012, ms], [3, "Section, tight to loose", 0, 1, 0.01, 0.35, percent],
+  [4, "Vibrato", 0, 2, 0.01, 1, percent], [5, "Swell with the line", 0, 1, 0.01, 0.5, percent],
+  [7, "Near the band, to far in the room", 0, 1, 0.01, 0.5, percent], [6, "The ballroom, to a record of 1940", 0, 1, 0.01, 0.8, percent]];
+const SONG = [[14, "Energy", "a ballad", "fast", 0.34], [15, "Humour", "serious", "joking", 0.5]];
+const PLACES = [["Just the band", "No place in particular: the opening is made of the tune itself."],
+  ["Train ride", "Steam up, two long whistles, and off. The saxophones take over the wheels' rhythm, and the whistle leans into its chord. The engine is heard again at the ends of phrases, and at a crossing between the choruses."],
+  ["At the station", "Waiting for someone. The clock ticks, and a whistle far off says that a train is coming; it is nearer each time the song looks up, and after the third chorus it is here."],
+  ["Telephone", "It rings, the reeds ring with it, and someone answers: hello?"],
+  ["Morning", "The alarm clock, a tap that drips, a yawn from the saxophones, and the kettle comes to the boil."],
+  ["Typing office", "Typing in words, a bell at the end of the line, and the carriage goes back. After the third chorus it is five o'clock."],
+  ["Old car", "Crank it, it coughs, crank it again. The saxophones chug, the horn says ah-OO-ga. After the second chorus it breaks down, and so does the band."],
+  ["Rainy day", "First drops on a tin roof, then it comes down, with thunder. After the third chorus only the gutter drips."],
+  ["Laundry day", "Slosh and thump, and the coin someone left in a pocket. After the third chorus it spins. Three beeps: done."],
+  ["Loud car at the lights", "Umpts, umpts, umpts. Its stereo takes the band along, straight and at its own speed, until the lights turn green."],
+  ["Birdsong", "A cuckoo on its falling third, great tits, a chaffinch; and the clarinet is a blackbird."],
+  ["By the fire", "A match, and it burns. Sparks from the high saxophones over a warm low note."],
+  ["Farm", "The cock, the cow, the lambs and the pigs, and then the saxophones as each of them."],
+  ["Wolves at night", "On tiptoe through the wood. One howls, others answer, nearer after each chorus."],
+  ["Footsteps", "Someone walks; high heels, twice as fast; then the street is full of people."],
+  ["Skating", "Long strokes on the ice, a run-up, the air, the landing. Not always on the feet."],
+  ["Dance floor", "The steps of the dance alone, then the reeds dance them. Choose the dance below."],
+  ["Announcement", "Bling, blong. A voice nobody understands. Blong, blong. And the saxophones take it from there."],
+  ["Big engine", "The starter whines; again; at the third try it runs."],
+  ["Chaos", "Everyone runs about in semitones, wider and faster, and one by one they find the tune's first chord."],
+  ["Own tempos", "Every player has a tempo and a note of their own. The tempos glide together until all strike one chord. Silence. The same stroke again, and the song begins."],
+  ["Clock", "Tick, tock, quite evenly. Then it cannot help it, and swings."],
+  ["Church bells", "Three bells, each swinging as long as its weight makes it. The saxophones ring the changes."],
+  ["By the water", "The swell comes in and runs out, gulls, a buoy, and a foghorn that is nearer after the third chorus."],
+  ["Café", "Everyone talks at once, the machine hisses, two glasses meet. The tray does not always survive."],
+  ["Summer night", "Crickets, a frog, a little wind, an owl."],
+  ["Old record", "The needle drops, and gets stuck in the tune's first turn, until someone hits the table."]];
+const DANCES = [["Swing", "The rhythm section walks and swings."], ["Tango", "Four hard beats, then three, three, two; the snare drags into the bar."], ["Samba", "One-a-two, the big drum on two, maracas in sixteenths."],
+  ["Rumba", "The claves' three and two over running drums; long notes."], ["Paso doble", "A march for the bullring, with castanets."], ["Cha-cha-cha", "A cowbell on every beat, a guiro, and two, three, cha-cha-cha."]];
+const WAYS = [["Unison", "Altos on the tune, tenors and baritone an octave under it."],
+  ["Close", "The first alto has the tune, three chord notes lie right under it, and the baritone doubles the tune an octave down. The usual saxophone section."],
+  ["Drop-2", "As close, with the second voice an octave lower: wider and softer."],
+  ["Miller", "The first alto's player takes the clarinet for the tune, a tenor has it an octave under, and two altos and a tenor fill the chord between them. The baritone rests."]];
+const LEADS = [["Reeds", "The saxophones stand up and have the tune."],
+  ["Whistler", "Someone from the hall whistles it, an octave up. The saxophones sit down and hold soft chords."],
+  ["Singers", "A barbershop quartet and a mezzo-soprano. The quartet's lead and she take four bars each, and the quartet hums behind her. In the last eight bars the two sing together."],
+  ["In turn", "A chorus for the reeds, a chorus for the whistler with the bridge for the reeds, a chorus for the singers, and round again."]];
+const set = KNOBS.reduce((s, k) => (s[k[0]] = k[5], s), []); set[8] = 3; set[11] = 3; set[14] = 0.34; set[15] = 0.5; set[16] = 1; set[17] = 1; set[18] = 0;
+const off = SEATS.map(() => false); let alone = -1;
+
+// The worker plays the band ahead of time and hands pieces to the audio thread, which says when each begins to be heard.
+// Two workers have an engine each. This one plays the reeds and leads: with every piece it asks the other (the rhythm section, on another processor
+// core) for the same piece after the same settings, adds it, and cuts the record. A piece is N samples.
+const common = `const N = 2048, any = new Proxy({}, { get: () => () => 0 });
+let e; const wake = async (bytes, seed, part) => { e = (await WebAssembly.instantiate(bytes, { env: any, wasi_snapshot_preview1: any })).instance.exports; if (e._initialize) e._initialize(); e.sw_init(seed[0], seed[1], part); };
+const put = m => { if (m.set) e.sw_set(m.set[0], m.set[1]); if (m.level) e.sw_level(m.level[0], m.level[1]); if ("from" in m) e.sw_from(m.from); if ("play" in m) e.sw_play(m.play ? 1 : 0); };
+const sound = k => new Float32Array(e.memory.buffer, e.sw_out() + 4 * 4096 * k, N);
+`;
+const rhythmCode = common + `let port; onmessage = async m => { port = m.data.port; try { await wake(m.data.bytes, m.data.seed, 2); } catch (x) { return port.postMessage({ failed: String(x) }); }
+  port.onmessage = q => { q.data.forEach(put); const t = performance.now(); e.sw_render(N); const l = sound(0).slice(), r = sound(1).slice(); port.postMessage({ l, r, spent: performance.now() - t }, [l.buffer, r.buffer]); };
+  port.postMessage({ ready: true }); };`;
+const workerCode = common + `let port, other, sent = 0, taken = 0, wait = [], busy = false, up = 0, mine = 0, spent = [0, 0], made = 0;
+const AHEAD = 48000 * 0.5;
+function turn() {
+  if (busy || up < 2 || sent - taken >= AHEAD) return;
+  busy = true; other.postMessage(wait); wait.forEach(put); wait = [];
+  const t = performance.now(); e.sw_render(N); mine = performance.now() - t;
+}
+function add(d) {
+  const t = performance.now(), i = e.sw_in(); new Float32Array(e.memory.buffer, i, N).set(d.l); new Float32Array(e.memory.buffer, i + 4 * 4096, N).set(d.r); e.sw_finish(N);
+  const l = sound(0).slice(), r = sound(1).slice(), keys = Array.from(new Int32Array(e.memory.buffer, e.sw_keys(), 17)), poses = Array.from(new Float32Array(e.memory.buffer, e.sw_poses(), 18));
+  port.postMessage({ l, r, keys, poses, bar: e.sw_bar() }, [l.buffer, r.buffer]); sent += N; made += N;
+  spent[0] += mine + performance.now() - t; spent[1] += d.spent;
+  if (made >= 96000) { postMessage({ share: spent.map(s => s / 1000 / (made / 48000)) }); spent = [0, 0]; made = 0; }
+  busy = false; turn();
+}
+const started = () => { if (++up === 2) { postMessage({ ready: true }); turn(); } };
+onmessage = m => { const d = m.data; if (!d.bytes) return void wait.push(d);
+  port = d.port; port.onmessage = q => { taken = q.data; turn(); };
+  other = d.other; other.onmessage = q => q.data.l ? add(q.data) : q.data.ready ? started() : postMessage(q.data);
+  wake(d.bytes, d.seed, 1).then(started, x => postMessage({ failed: String(x) })); };`;
+const workletCode = `registerProcessor("swing", class extends AudioWorkletProcessor {
+  constructor() { super(); this.q = []; this.at = 0; this.played = 0; this.gaps = 0; this.begun = false;
+    this.port.onmessage = m => { this.band = m.data.port; this.band.onmessage = c => this.q.push(c.data); }; }
+  process(i, out) { const [L, R] = out[0], n = L.length;
+    if (this.q.length > 6) this.begun = true;
+    if (!this.begun) return true;
+    const c = this.q[0];
+    if (!c) { this.begun = false; this.port.postMessage({ gap: ++this.gaps }); return true; }
+    if (this.at === 0) this.port.postMessage({ keys: c.keys, poses: c.poses, bar: c.bar });
+    L.set(c.l.subarray(this.at, this.at + n)); if (R) R.set(c.r.subarray(this.at, this.at + n));
+    this.at += n; this.played += n;
+    if (this.at >= c.l.length) { this.q.shift(); this.at = 0; this.band.postMessage(this.played); }
+    return true; }
+});`;
+let context, worker, playing = false;
+const waiting = [], tell = m => worker ? worker.postMessage(m) : waiting.push(m);
+const say = t => { $("note").textContent = t; };
+async function begin() {
+  say("The band is tuning up.");
+  context = new AudioContext({ sampleRate: 48000, latencyHint: "playback" });
+  const url = code => URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+  try { await context.audioWorklet.addModule(url(workletCode)); } catch { await context.audioWorklet.addModule("data:text/javascript;base64," + btoa(workletCode)); }
+  const node = new AudioWorkletNode(context, "swing", { numberOfInputs: 0, outputChannelCount: [2] }), line = new MessageChannel();
+  node.port.postMessage({ port: line.port1 }, [line.port1]); node.connect(context.destination);
+  node.port.onmessage = m => { if (m.data.gap) say("The sound broke off: this computer does not keep up with the band."); else show(m.data); };
+  const w = new Worker(url(workerCode)), rhythm = new Worker(url(rhythmCode)), between = new MessageChannel();
+  w.onmessage = m => { const d = m.data;
+    if (d.failed) say("The engine did not start: " + d.failed);
+    if (d.ready) say("Changes of voicing and time are heard from the next bar, a new place when the song comes back to it. Opening starts it over.");
+    if (d.share) $("play").title = "The reeds and voices take " + Math.round(100 * d.share[0]) + " % of a processor core, the rhythm section " + Math.round(100 * d.share[1]) + " % of another"; };
+  const raw = Uint8Array.from(atob(wasm), c => c.charCodeAt(0));
+  const seed = [...crypto.getRandomValues(new Uint32Array(2))];
+  rhythm.postMessage({ bytes: raw, port: between.port2, seed }, [between.port2]);
+  w.postMessage({ bytes: raw, port: line.port2, other: between.port1, seed }, [line.port2, between.port1]);
+  worker = w; [18, 14, 15, ...[...set.keys()].filter(i => ![14, 15, 18].includes(i))].forEach(i => tell({ set: [i, set[i]] }));  // (these three first: they set others)
+  levels(); waiting.splice(0).forEach(tell);
+}
+$("play").onclick = async () => {
+  playing = !playing; $("play").textContent = playing ? "Stop" : "Play";
+  if (!context) try { await begin(); } catch (x) { return say("No sound: " + x.message); }
+  context.resume(); tell({ play: playing });
+};
+const levels = () => SEATS.forEach((_, k) => tell({ level: [k, (alone >= 0 ? k === alone : !off[k]) ? 1 : 0] }));
+
+const seats = SEATS.map((name, k) => {
+  const key = make("span", { className: "key" }), who = make("button", { className: "who", id: "seat" + k }, key, name);
+  const only = make("button", { className: "alone", id: "alone" + k, textContent: "Alone" }), box = make("div", { className: "seat" }, who, only);
+  who.onclick = () => { off[k] = !off[k]; draw(); levels(); };
+  only.onclick = () => { alone = alone === k ? -1 : k; draw(); levels(); };
+  $(k < 6 ? "front" : k < 10 || k === 16 ? "back" : "mouths").append(box);
+  return { box, key, who, only };
+});
+let heard = SEATS.map(() => -1);
+function draw() {
+  seats.forEach((s, k) => {
+    const quiet = alone >= 0 ? k !== alone : off[k];
+    s.box.className = "seat" + (quiet ? " off" : heard[k] >= 0 ? " sounds" : (k === 0 && set[8] !== 3) || (k === 5 && set[8] === 3) ? " rests" : "");
+    s.who.setAttribute("aria-pressed", String(!quiet)); s.only.setAttribute("aria-pressed", String(k === alone));
+    s.key.textContent = k === 16 ? TRAPS[heard[k]] || "" : (k < 8 || k > 9) && heard[k] >= 0 ? keyName(heard[k]) : heard[k] >= 0 ? "●" : "";
+  });
+}
+const bars = Array.from({ length: 32 }, (_, k) => {
+  const b = make("button", { textContent: k % 8 ? k + 1 : "AABA"[k >> 3], className: (k >> 3) & 1 ? "b" : "", title: "Go to bar " + (k + 1) });
+  b.setAttribute("aria-label", "Go to bar " + (k + 1)); b.onclick = () => tell({ from: k }); $("bars").append(b); return b;
+});
+$("opening").onclick = () => tell({ from: -1 });
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+function show(d) { heard = d.keys; draw();
+  const between = playing && d.bar >= 32;
+  $("opening").classList.toggle("now", between); $("opening").textContent = between && d.bar >= 64 ? "Between the choruses" : "Opening";
+  if (!calm.matches) for (let k = 0; k < 6; ++k) { const [side, down, up] = d.poses.slice(3 * k); seats[k].box.style.transform = `translate(${(side * 26).toFixed(1)}px,${(down * 14 - up * 22).toFixed(1)}px) rotate(${(side * 9).toFixed(1)}deg)`; } bars.forEach((b, k) => b.classList.toggle("now", playing && k === d.bar)); }
+const ways = WAYS.map(([name], k) => { const b = make("button", { id: "way" + k, textContent: name }); b.onclick = () => { set[8] = k; tell({ set: [8, k] }); drawWay(); draw(); }; $("ways").append(b); return b; });
+function drawWay() { ways.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[8]))); $("told").textContent = WAYS[set[8]][1]; }
+const leads = LEADS.map(([name], k) => { const b = make("button", { id: "lead" + k, textContent: name }); b.onclick = () => { set[11] = k; tell({ set: [11, k] }); drawLead(); }; $("leads").append(b); return b; });
+function drawLead() { leads.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[11]))); $("led").textContent = LEADS[set[11]][1]; }
+for (const [i, name, min, max, step, , text] of KNOBS) {
+  const value = make("span"), input = make("input", { type: "range", id: "knob" + i, min, max, step });
+  input.value = set[i]; value.textContent = text(set[i]);
+  input.oninput = () => { set[i] = +input.value; value.textContent = text(set[i]); tell({ set: [i, set[i]] }); };
+  $("knobs").append(make("label", {}, value, name, input));
+}
+// The song. What energy and humour make of the other settings the engine itself says (song.h), in a copy of it that plays nothing.
+const places = PLACES.map(([name], k) => { const b = make("button", { id: "place" + k, textContent: name }); b.onclick = () => { set[16] = k; tell({ set: [16, k] }); drawPlace(); }; $("places").append(b); return b; });
+function drawPlace() { places.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[16]))); $("placed").textContent = PLACES[set[16]][1]; }
+let manner, engine; const any = new Proxy({}, { get: () => () => 0 });
+WebAssembly.instantiate(Uint8Array.from(atob(wasm), c => c.charCodeAt(0)), { env: any, wasi_snapshot_preview1: any }).then(m => { m.instance.exports._initialize?.(); engine = m.instance.exports; manner = (k, energy, humour) => { engine.sw_set(18, set[18]); return engine.sw_manner(k, energy, humour); }; }, () => {});
+function mannered() { if (manner) for (const [k, , , , , , text] of KNOBS) if (k < 14 && k !== 6 && k !== 7) { set[k] = manner(k, set[14], set[15]); $("knob" + k).value = set[k]; $("knob" + k).parentNode.firstChild.textContent = text(k === 0 ? Math.round(set[k]) : set[k]); } }
+const dances = DANCES.map(([name], k) => { const b = make("button", { id: "dance" + k, textContent: name }); b.onclick = () => { set[18] = k; tell({ set: [18, k] }); mannered(); drawDance(); }; $("dances").append(b); return b; });
+function drawDance() { dances.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[18]))); $("danced").textContent = DANCES[set[18]][1]; }
+for (const [i, name, low, high] of SONG) {
+  const input = make("input", { type: "range", id: "song" + i, min: 0, max: 1, step: 0.01, value: set[i] });
+  input.oninput = () => { set[i] = +input.value; tell({ set: [i, set[i]] }); mannered(); };
+  $("song").append(make("label", {}, name, input, make("div", { className: "ends" }, make("i", { textContent: low }), make("i", { textContent: high }))));
+}
+{ const b = make("button", { id: "scenes", textContent: "The place in the song" }); const draws = () => b.setAttribute("aria-pressed", String(set[17] === 1)); b.onclick = () => { set[17] = 1 - set[17]; tell({ set: [17, set[17]] }); draws(); }; b.title = "Off: the tune alone, without opening, returns and glimpses"; draws(); $("placed").after(b); }
+drawWay(); drawLead(); drawPlace(); drawDance(); draw();
+}
+</script>
+</body>
+</html>

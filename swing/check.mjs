@@ -1,0 +1,51 @@
+// The page's engine without a page: every voicing and the ends of every setting played, the sound finite and within bounds, silence after Stop,
+// and how much processor time it takes, of real time. node check.mjs [halves] [fronts] [settings] [scenes] [dances] (all of them; each can run beside the others)
+import fs from "node:fs";
+const bytes = fs.readFileSync(new URL("build/engine.wasm", import.meta.url));
+const any = new Proxy({}, { get: () => () => 0 });
+const wake = async part => { const x = (await WebAssembly.instantiate(bytes, { env: any, wasi_snapshot_preview1: any })).instance.exports; x._initialize?.(); x.sw_init(0, 1, part); return x; };
+const e = await wake(3);
+let bad = 0; const N = 2048, asked = process.argv.slice(2), wants = w => !asked.length || asked.includes(w);
+const play = secs => { let peak = 0, sum = 0, n = 0; const all = [], t = process.cpuUsage().user;
+  for (; n < secs * 48000; n += N) { e.sw_render(N); e.sw_finish(N); const l = new Float32Array(e.memory.buffer, e.sw_out(), N); all.push(l.slice()); for (const v of l) { if (!Number.isFinite(v)) peak = Infinity; peak = Math.max(peak, Math.abs(v)); sum += v * v; } }
+  return { peak, db: 10 * Math.log10(sum / n + 1e-20), share: (process.cpuUsage().user - t) / 1e6 / (n / 48000), all }; };
+const say = (what, r, ok) => { bad += !ok; console.log(`${ok ? "ok  " : "BAD "} ${what}: peak ${r.peak.toFixed(3)}, ${r.db.toFixed(1)} dB, ${(100 * r.share).toFixed(0)} % of real time`); };
+// The page's two halves, added, are the whole band; and what each takes.
+if (wants("halves")) {
+  const [a, b, c] = [await wake(3), await wake(1), await wake(2)], took = [0, 0, 0]; let off = 0, most = 0, n = 0;
+  const out = x => new Float32Array(x.memory.buffer, x.sw_out(), 8192);
+  for (const x of [a, b, c]) x.sw_play(1);
+  for (; n < 10 * 48000; n += N) {
+    if (n === 40 * N) for (const x of [a, b, c]) x.sw_set(0, 120), x.sw_set(8, 1);
+    [a, b, c].forEach((x, k) => { const t = process.cpuUsage().user; x.sw_render(N); if (n >= 5 * 48000) took[k] += process.cpuUsage().user - t; });
+    new Float32Array(b.memory.buffer, b.sw_in(), 8192).set(out(c)); a.sw_finish(N); b.sw_finish(N);
+    const p = out(a), q = out(b); for (let k = 0; k < N; ++k) off = Math.max(off, Math.abs(p[k] - q[k])), most = Math.max(most, Math.abs(p[k]));
+  }
+  const ok = off < 1e-3 * most; bad += !ok;
+  console.log(`${ok ? "ok  " : "BAD "} two halves against the whole: apart by ${off.toExponential(1)} of ${most.toFixed(3)}; of real time: whole ${took.map(t => (t / 1e4 / ((n - 5 * 48000) / 48000)).toFixed(0) + " %").join(", reeds ").replace(/, reeds (\S+ %)$/, ", rhythm $1")}`);
+}
+e.sw_play(1);
+const [from, step] = (asked.find(a => /^\d+\/\d+$/.test(a)) || "0/1").split("/").map(Number);  // (scenes 1/3: every third from the second, to share the work)
+if (wants("fronts")) {
+const first = play(8); say("as it opens", first, first.peak < 1 && first.db > -40);
+for (const v of [0, 1, 2]) { e.sw_set(8, v); play(2.8); const r = play(2); say("voicing " + v, r, r.peak < 1 && r.db > -40); }
+for (const v of [1, 2]) { e.sw_set(11, v); play(1.5); const r = play(3); say(["", "the whistler", "the singers"][v], r, r.peak < 1 && r.db > -40); e.sw_from(24); play(3); const q = play(3); say("  and the last eight", q, q.peak < 1 && q.db > -40); e.sw_from(0); }
+}
+e.sw_set(11, 0);
+if (wants("settings")) {
+const usual = Array.from({ length: 19 }, (_, p) => e.sw_get(p));
+for (let p = 0; p < 16; ++p) if (p !== 8 && p !== 11) for (const v of [-1e9, 1e9]) { e.sw_set(p, v); play(1); const r = play(2); say(`setting ${p} at ${e.sw_get(p).toFixed(3)}`, r, r.peak < 1.2 && r.db > -45); usual.forEach((v, q) => e.sw_set(q, v)); }
+}
+// Every scene's opening and its return after a chorus, slow and serious, and fast and joking.
+if (wants("scenes")) for (let k = from; k < 27; k += step) for (const [energy, humour] of [[0.1, 0.1], [0.95, 1]]) {
+  e.sw_set(14, energy); e.sw_set(15, humour); e.sw_set(16, k); e.sw_from(-1); play(0.5);
+  const r = play(5); say(`scene ${k} at ${e.sw_get(0)} a minute, opening`, r, r.peak < 1 && r.db > -48 && e.sw_bar() >= 32);
+  e.sw_from(31); play(1.2 * 240 / e.sw_get(0)); const q = play(4); say("  and its return", q, q.peak < 1 && q.db > -48 && e.sw_bar() >= 32);
+}
+// Every dance: its steps, its rhythm section and the tune.
+if (wants("dances")) for (let d = 1; d < 6; ++d) for (const humour of [0.1, 1]) {
+  e.sw_set(14, 0.5); e.sw_set(15, humour); e.sw_set(18, d); e.sw_set(16, 16); e.sw_from(-1); play(0.5); const r = play(5); say(`dance ${d} at ${e.sw_get(0)} a minute, opening`, r, r.peak < 1 && r.db > -48);
+  e.sw_from(6); play(1); const q = play(5); say("  and the tune", q, q.peak < 1 && q.db > -40);
+}
+e.sw_set(6, 0); e.sw_play(0); play(4); const s = play(1); say("after Stop", s, s.db < -65);
+process.exit(bad ? 1 : 0);
