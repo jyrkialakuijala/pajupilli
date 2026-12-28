@@ -1692,16 +1692,16 @@ def shakuhachi_aim():
     Player::aim): each opening, the embouchure, the holes, the foot, its own place in the room as
     the instrument is held, its paths moving as the player lifts it for the loud, high phrase and
     bows it at the ends (up and down only, 2026-11-28: its blowing is delicate; src/heldaim.h).
-    Against it held still (PJ_AIM=0): (1) the lift is heard in the room's paths: in some phrase
-    the balance between the microphones moves by 1 dB or more, or a band's level in a microphone
-    (under 0.7, 0.7-2, 2-5, over 5 kHz) by 1.5 dB or more,
-    while each phrase's level stays within 3 dB (projection, not a fader); (2) the moving paths
+    Against it held still (PJ_AIM=0): (1) the lift is heard in the room's paths: the loud, high
+    phrase brighter, its 2-5 kHz against its lows (under 0.7 kHz; both microphones' mean) by 0.6 dB or more,
+    and by 1.5 dB more again when the lift is doubled (PJ_AIM=2), while each phrase's level stays within 3 dB (projection, not a fader); (2) the moving paths
     add no clicks (bursts above 14 kHz, 10 ms windows 6 dB over their neighbours' median: at most
     3 more than held still). (2026-11-27: R-L moved -0.7, +3.6, -0.7 dB; levels within 1.6 dB;
     bursts 24 against 27, all at the notes' changes. Since the room's sides have no small integer
     ratios, 2026-11-30, the balance moves little, +0.1, +0.3, +0.7 dB, and the lift is a change of
     colour: in the loud, high phrase 2-5 kHz up 2.2 / 3.1 dB left / right, under 0.7 kHz down 1.7 /
-    2.3 dB; the bands were not measured before, so the check takes either.)"""
+    2.3 dB. Since the room's dense late sound, 2026-12-05, which every pose feeds alike, about half of
+    that is heard: 1.1 dB, 0.5 with half the lift, 3.6 with twice, 4.8 with three times it, 2026-12-29.)"""
     import struct, tempfile
     import numpy as np
     from scipy.signal import butter, sosfilt
@@ -1749,7 +1749,7 @@ def shakuhachi_aim():
     with tempfile.TemporaryDirectory() as td:
         mid = os.path.join(td, 'aim.mid')
         open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(trk)) + trk)
-        for k, aim in (('still', '0'), ('aimed', '1')):
+        for k, aim in (('still', '0'), ('aimed', '1'), ('twice', '2')):
             wav = os.path.join(td, k + '.wav')
             run(['-play', mid, '-o', wav], env={'PJ_AIM': aim})
             x[k] = stereo(wav)
@@ -1757,7 +1757,7 @@ def shakuhachi_aim():
     if any(len(v) < 25 * fs for v in x.values()):
         check('shakuhachi: aimed into the room (-play)', False, 'no sound')
         return
-    moved, lev, colour, said = [], [], [], []
+    moved, lev, tilt, twice, said = [], [], [], [], []
     bands = [butter(4, 700, 'lp', fs=fs, output='sos'), butter(4, [700, 2000], 'bp', fs=fs, output='sos'),
              butter(4, [2000, 5000], 'bp', fs=fs, output='sos'), butter(4, 5000, 'hp', fs=fs, output='sos')]
     for a, b in ((0.8, 7.3), (9.0, 15.5), (17.5, 25.0)):
@@ -1768,12 +1768,14 @@ def shakuhachi_aim():
                     np.array([10 * np.log10(np.mean(sosfilt(q, s, axis=0) ** 2, axis=0) + 1e-20) for q in bands]))
         moved.append(r['aimed'][0] - r['still'][0])
         lev.append(r['aimed'][1] - r['still'][1])
-        d = (r['aimed'][2] - r['still'][2]).ravel()  # (band by band, left and right)
-        colour.append(d[np.argmax(np.abs(d))])
-    said = (f"R-L moved {', '.join(f'{m:+.1f}' for m in moved)} dB, a band at most {', '.join(f'{c:+.1f}' for c in colour)} dB, "
+        d = (r['aimed'][2] - r['still'][2]).mean(1)  # (band by band)
+        tilt.append(d[2] - d[0])
+        d = (r['twice'][2] - r['still'][2]).mean(1)
+        twice.append(d[2] - d[0])
+    said = (f"R-L moved {', '.join(f'{m:+.1f}' for m in moved)} dB, brighter by {', '.join(f'{c:+.1f}' for c in tilt)} dB, twice the lift {', '.join(f'{c:+.1f}' for c in twice)} dB, "
             f"levels {', '.join(f'{l:+.1f}' for l in lev)} dB")
     check('shakuhachi: aimed into the room, the lift heard (-play)',
-          (max(abs(m) for m in moved) >= 1 or max(abs(c) for c in colour) >= 1.5) and max(abs(l) for l in lev) <= 3, said)
+          tilt[1] >= 0.6 and twice[1] >= tilt[1] + 1.5 and max(abs(l) for l in lev) <= 3, said)
     sos = butter(6, 14000, 'hp', fs=fs, output='sos')
     bursts = {}
     for k, v in x.items():
