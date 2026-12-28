@@ -1370,20 +1370,21 @@ void ReedPlayer::render(float* out, int n) {
       // kCueFall, src/midifile.cc fallTime): the fingers run down to a fifth (PJ_SAX_FALL_TO, 7 semitones; 0: the lips' bend
       // alone, 25 to 100 c) and are on their way until the key's release, softer as they go, the jaw with them: the brass section's fall.
       static const int kSaxTo = int(std::lround(std::clamp(knob("PJ_SAX_FALL_TO", 7), 0.0, 12.0)));
-      const int way = cue_.v[kCueFall] < 0 ? 1 : -1;  // (1: a doit, the wheel up: the same the other way)
-      if (kSaxTo > 0 && note_ >= 0 && cued_ && cue_.v[kCueFall] != 0 && std::strcmp(inst_.family, "sax") == 0) {
+      const int kUp = int(std::lround(cue_.v[kCueDoit])), way = kUp > 0 ? 1 : -1;  // (1: a doit, the wheel up: the same the other way)
+      if ((way < 0 ? kSaxTo : kUp) > 0 && note_ >= 0 && cued_ && cue_.v[kCueFall] > 0 && std::strcmp(inst_.family, "sax") == 0) {
         constexpr double kOff = 0.02;  // (fallTime's)
-        if (way * roll_ > kOff && way * wheelWas_ <= kOff && blowing_) wheelAt_ = 0, wheelSecs_ = std::max(0.1, std::fabs(double(cue_.v[kCueFall])));
+        if (way * roll_ > kOff && way * wheelWas_ <= kOff && blowing_) wheelAt_ = 0, wheelSecs_ = std::max(0.1, cue_.v[kCueFall] * (way > 0 ? 0.9 : 1.0));
         if (way * roll_ <= kOff && wheelAt_ >= 0) {
           if (wheelStep_ > 0 && info(note_)) reed_.setHoles(holesOf(note_), 1.0);
           wheelAt_ = -1, wheelStep_ = 0;
         }
         if (wheelAt_ >= 0) {
           wheelAt_ += bdt;
-          const double t = std::pow(std::min(1.0, wheelAt_ / wheelSecs_), 1.2), u = t * t * (3 - 2 * t);
-          int to = kSaxTo;
+          const double x = std::min(1.0, wheelAt_ / wheelSecs_), t = std::pow(x, 1.2);
+          const double u = way > 0 ? std::expm1(2.5 * x) / std::expm1(2.5) : t * t * (3 - 2 * t);
+          int to = way < 0 ? kSaxTo : kUp;
           while (to > 0 && !info(note_ + way * to)) --to;
-          lungTarget *= 1.0 - 0.35 * t * t;
+          lungTarget *= 1.0 - (way < 0 ? 0.35 : 0.5) * t * t;
           lip *= std::exp(-kRollLip_ * roll_ * u);  // (the wheel's own bend let go as the fingers take it over: the high notes fell 300 c past the fifth)
           const double at = u * to;
           const int step = std::min(to, int(at + 0.5));

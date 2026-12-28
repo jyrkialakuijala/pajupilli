@@ -11227,20 +11227,19 @@ def brass_section():
         ways.append(tuple(pitch(t, t + 0.04, -1000, 200, (k,))[1] - held for t in (2.02, 2.2)))
     check("brass-section, alto-sax: a fall at a phrase's end is on its way for 0.1 s and more, and ends about a fifth down, each player",
           all(-620 <= a <= -100 and abs(b + 700) <= 130 for a, b in ways), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ways) + ' c')
-    # ... and a doit, the wheel up, is the same the other way: a trumpet (it catches on the partials and stops at one, a fourth to
-    # a fifth up) and the alto.
+    # ... and a doit, the wheel up, is the same the other way: a trumpet (it catches on the partials and ends on one) and the alto.
     ups = []
     for s, prog, down in ((1, 61, 0), (0, 65, 5)):
-        x = fallfile(True, prog, down, True, **({'PJ_BRASS_ONLY': str(s)} if s else {})).astype(float)
+        x = fallfile(True, prog, down, True, PJ_DOIT_TO='9', **({'PJ_BRASS_ONLY': str(s)} if s else {})).astype(float)
         x, fs = x.mean(1) if x.ndim > 1 else x, 48000
-        top, f, c = 587.33 * 2 ** (-down / 12), np.fft.rfftfreq(1 << 16, 1 / 48000), np.arange(-100, 1000, 5.0)
+        top, f, c = 587.33 * 2 ** (-down / 12), np.fft.rfftfreq(1 << 16, 1 / 48000), np.arange(-100, 1100, 5.0)
         def high(a, b):
             y = x[int(a * fs):int(b * fs)]
             A = np.sqrt(np.abs(np.fft.rfft(y * np.hanning(len(y)), 1 << 16)))
             return c[sum(np.interp(top * 2 ** (c / 1200) * n, f, A) for n in range(1, 7)).argmax()]
         ups.append((high(2.02, 2.06) - high(1.6, 1.88), high(2.2, 2.24) - high(1.6, 1.88)) if len(x) >= 3 * fs else (0, 0))
-    check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, and ends a fourth to a fifth up",
-          all(80 <= a <= 500 and 480 <= b <= 800 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
+    check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, and ends a sixth up",
+          all(50 <= a <= b - 150 and 750 <= b <= 1050 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
     r = run(['-inst', inst, '-fuzz', '10', '1'])
     check('fuzz 10 s (brass-section)', r.returncode == 0, r.stdout.strip())
     # Real time: a five-key chord held 10 s, one thread; the pop section and the orchestral one.

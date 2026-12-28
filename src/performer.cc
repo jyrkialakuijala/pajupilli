@@ -153,6 +153,7 @@ void Performer::released(double ago) {
 
 double Performer::glideMix() const {
   if (!gliding()) return 1;
+  if (glideCurve_ < 0) return std::expm1(-glideCurve_ * glideT_ / glideDur_) / std::expm1(-glideCurve_);  // (exponential: fastest at its end)
   const double t = glideCurve_ == 1 ? glideT_ / glideDur_ : std::pow(glideT_ / glideDur_, glideCurve_);
   return t * t * (3 - 2 * t);
 }

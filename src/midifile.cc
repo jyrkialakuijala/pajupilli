@@ -352,6 +352,22 @@ double fallTime(const std::vector<Event>& ev, size_t i, double range, double lea
              ? (up ? -1 : 1) * std::clamp(end - left[up], 0.05, 0.6) : 0.0;
 }
 
+// How far a doit goes, the director's word to all who play it (semitones; the owner, 2026-12-28: mostly a fifth to an octave,
+// sometimes a small lift, rarely a third or a fourth; "all do it the same amount", so by its tick, not by the player). Louder
+// notes and the piece's end reach further. PJ_DOIT_TO: this one always (0: as far as the wheel).
+int doitHeight(const Cue& c, uint64_t tick, double secs) {
+  static const int kTo = int(std::lround(std::clamp(knob("PJ_DOIT_TO", -1), -1.0, 12.0)));
+  if (kTo >= 0) return kTo;
+  Rng rng(streamSeed(Stream::kDoit, uint32_t(tick)));
+  rng.alike();  // (every part at this tick the same)
+  const double effort = c.v[kCueOnly] > 0 ? 0.0 : c.v[kCueLevel] - 0.5 + (c.v[kCuePhraseEnd] > 1.5f ? 0.3 : 0.0), q = rng.unit() + 0.4 * effort;
+  static const struct { double to; int semis; } kHeights[] = {{0.05, 1}, {0.15, 2}, {0.19, 3}, {0.23, 4}, {0.28, 5}, {0.47, 7}, {0.58, 8}, {0.78, 9}, {0.88, 10}};
+  int h = 12;
+  for (const auto& k : kHeights)
+    if (q < k.to) { h = k.semis; break; }
+  return secs < 0.2 ? std::min(h, 7) : h;  // (no time for more)
+}
+
 struct Song {
   std::vector<Event> ev;
   std::string title;
@@ -12715,6 +12731,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                                    ? float(fallTime(song.ev, size_t(&e - song.ev.data()), bendRange.cents[ch] >= 0 ? bendRange.cents[ch] : 200.0,
                                                     brassSectionInstrument(*it->second.inst) && noteLeadsApplied() ? noteLead(*it->second.inst) : 0.0))
                                    : 0.0f;
+            dc.v[kCueDoit] = dc.v[kCueFall] < 0 ? float(doitHeight(dc, e.tick, -dc.v[kCueFall])) : 0.0f;
+            dc.v[kCueFall] = std::fabs(dc.v[kCueFall]);
             it->second.ens->direct(dc);
             // (the accent's own level, PJ_LINE_ACCENT dB for a whole one; a slurred note leans by half)
             static const double kAcc = knob("PJ_LINE_ACCENT", 3.0);

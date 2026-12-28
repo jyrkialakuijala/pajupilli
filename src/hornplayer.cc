@@ -625,6 +625,7 @@ void HornPlayer::render(float* out, int n) {
           const double bbW = std::clamp((note_ - 64) / 6.0, 0.0, 1.0);
           lungTarget *= 1.0 + 0.06 * bbW;
         }
+        if (shake_ > 0) lungTarget *= 1 + 1.7 * shake_;  // (a shake is blown harder: brighter)
         if (ripActive_) {
           if (gliding()) {
             const double gm = glideMix();
