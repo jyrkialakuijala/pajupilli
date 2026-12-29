@@ -343,6 +343,9 @@ class Bass {
   // when it changes.
   void setFingerEase(int s, double ease);
   void bend(int s, double cents);           // vibrato: the fingertip rocks
+  // The string's peg (or its fine tuner): the open string this many cents off its own tuning, its harmonics with it (a
+  // stopped note is where the finger puts it). 0, unless an orchestra tunes (src/tuneup.h): set again each block.
+  void setPeg(int s, double cents) { str_[s].peg = cents; if (!str_[s].stopped) bend(s, 0); }
   // The left hand lies on the string: it dies at `rate` (1/s; a firm stop ~70,
   // a light touch ~10 lets it ring out).
   void damp(int s, double rate = 40);
@@ -413,7 +416,7 @@ class Bass {
  private:
   struct Str {
     BassString def{};
-    double len = 1, lenFrom = 1, lenTo = 1, glideT = 1e9, glideDur = 0, bendCents = 0;
+    double len = 1, lenFrom = 1, lenTo = 1, glideT = 1e9, glideDur = 0, bendCents = 0, peg = 0;
     bool stopped = false, damping = false, active = false, boardOn = false;
     alignas(64) float q[2][kModes] = {}, v[2][kModes] = {};
     // [direction]: the two directions differ a little in every mode.

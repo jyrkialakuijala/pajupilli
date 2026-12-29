@@ -1955,7 +1955,7 @@ void Bass::setAction(double scale) {
 
 void Bass::bend(int si, double cents) {
   Str& s = str_[si];
-  if (!s.stopped) cents = 0;
+  if (!s.stopped) cents = s.peg;
   if (std::fabs(cents - s.bendCents) < 0.05) return;
   // The fingertip rocks: the string a little shorter or longer. Every mode's
   // frequency by the same ratio (the rest of tune() stays as it is).

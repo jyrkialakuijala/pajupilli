@@ -322,7 +322,11 @@ enum class Stream : uint16_t {
   kCastanetTurn = 308,  // midifile.cc: which side the castanets turn to and how far (drummoves.h CastanetTurn), by the part
   kHitSolo = 309,  // hitchord.cc: the orchestra hit's piccolo solos over its chords, by the solo's number
   kDoit = 310,  // midifile.cc: how far a doit goes, by its note's tick (every part's at that tick the same)
-  kLastStream = kDoit,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kTuneupError = 311,  // tuneup.cc: how far off each player's strings or instrument are before the orchestra tunes, by the evening and the player
+  kTuneupPlayer = 312,  // tuneup.cc: what each player does as the orchestra tunes, by the evening, the player and its row
+  kTuneupStir = 313,  // tuneup.cc: which winds try again under the strings, by the evening and the player
+  kTuneupAgain = 314,  // tuneup.cc: ... and what they play then, by the evening and the player
+  kLastStream = kTuneupAgain,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");

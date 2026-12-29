@@ -1307,6 +1307,7 @@ void BowPlayer::place(int& s, int midi, int& stopNote, int& harmonic) const {
   harmonic = 0;
   stopNote = midi;
   s = -1;
+  if (flagS_ >= 0) { s = flagS_, harmonic = flagN_, stopNote = open_[s]; return; }  // (setFlageolet)
   if (midi > top_) {
     // Harmonics: an open string's 2nd to 4th where there is one (the bow
     // holds those well); otherwise the note an octave (a twelfth, two

@@ -5798,6 +5798,37 @@ same as on one thread, bit for bit: *Good Bait* (a trio with the brushed kit, 6 
 124 s instead of 278 s. The heaviest part (most often the piano's pool of voices) still sets
 the pace.
 
+## An orchestra tunes
+
+`./pajupilli -tuneup -o tuning.wav`: a symphony orchestra tunes before it plays (`src/tuneup.h`, `src/tuneup.cc`), some 50
+players, each a model of its own, in a concert hall: the oboe's A alone, the woodwinds; the oboe again, the brass; the oboe a third
+time, held until every string player has the A: the concertmaster takes it and holds it for the others, the low strings and then all
+of them tune the A string to it, and from the A their other strings, two neighbouring open strings under one
+bow, one of them drawn into the pure fifth. Everybody begins a little off (the winds by about 9 cents, the A strings 8, the other
+strings 12, by chance), listens, and turns towards the pitch, at times past it. The bow is light and over the
+fingerboard's end; nobody shakes a note; the double basses tune by their natural harmonics.
+
+`-tuneup form=together,secs=12,seed=3` (words by commas, any of them):
+
+| Word | Usual | What |
+|---|---|---|
+| `form` | `ritual` | `together`: the oboe, then everybody at once, for a short scene |
+| `secs` | 45 | 8 to 300; filled, not stretched: the players keep a person's pace. The hall rings 2.5 s more |
+| `size` | 1 | the strings' number x this (8 7 5 5 4), up to 2.5 |
+| `players` | all | `strings`, `woodwinds+brass` ... (the oboe always gives its A) |
+| `detune` | 1 | the first errors x this; 0: in tune from the start |
+| `stir` | 0.35 | how many winds try a soft note again under the strings, 0 to 1 |
+| `seed` | 1 | another evening |
+| `room` | `concert` | as `-room`'s |
+
+`-pitch 442` moves the A. `-tuneup_plan FILE` writes who plays what and when as a table, for a picture to follow (alone it
+renders nothing). In the program: `planTuneup`, `renderTuneup`. The first time after a build the winds learn their notes,
+about two minutes on three cores; then 45 s take about 80 s on one core and 35 s on three.
+
+Known limit: no bass clarinet (its model's A2 is 29 cents sharp).
+`PJ_TUNEUP_THREADS` (3), `PJ_TUNEUP_TASTO` (1.3: how far towards the fingerboard; 0 the usual place), `PJ_TUNEUP_ONLY` (one player, by its number in
+the plan), `PJ_TUNEUP_LOG`.
+
 ## Offline
 
     ./pajupilli -note 69 -o a4.wav   # one note, prints its pitch

@@ -1868,7 +1868,9 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
                             "PJ_REED_DU", "PJ_REED_KU_", "PJ_REED_GU_", "PJ_BSN_KU_", "PJ_BSN_TURU=", "PJ_REED_DOUBLE", "PJ_REED_LINE_TU=",
                             "PJ_REED_TONGUE_TRACE=", "PJ_REED_KIN=",
                             // (nor how the orchestra hit is scored: its players are calibrated one by one)
-                            "PJ_HIT_"})
+                            "PJ_HIT_",
+                            // (nor how an orchestra tunes: src/tuneup.cc)
+                            "PJ_TUNEUP_"})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }

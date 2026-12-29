@@ -368,6 +368,9 @@ class BowPlayer : public BassPlayer {
   // the player's own choice), and whether it joins the strings sounding, in the same stroke (a
   // broken chord's upper notes; a second voice against a held note), rather than a slur.
   void planNext(int string, bool join) { nextString_ = string; nextJoin_ = join; }
+  // The keys from now on as the nth natural harmonic of open string s, whatever key is given (a double bass tuning by its
+  // flageolets: src/tuneup.h); s -1: as ever.
+  void setFlageolet(int s, int n) { flagS_ = s, flagN_ = n; }
   // (-play) One string for a phrase (src/fingering.h: sul G, sul D ..., the director's or the score's): the key, when
   // it comes (a section's player a moment later), on string s (0 the lowest), slid into from the note before on that
   // string over `slide` s (0: the player's own shift), the bow lighter as the finger slides (PJ_SUL_LIGHT).
@@ -424,6 +427,7 @@ class BowPlayer : public BassPlayer {
   void place(int& s, int midi, int& stopNote, int& harmonic) const;
   void start(int s, int midi, int stopNote, int harmonic, int velocity, bool newStroke);
   void lift(int s);
+  int flagS_ = -1, flagN_ = 2;  // (setFlageolet)
   bool down_[128] = {};
   int order_[128] = {};        // when each key went down
   int clock_ = 0;

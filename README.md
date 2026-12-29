@@ -69,6 +69,7 @@ To see the full list:
 | `-pianist` | Plans each piano part's sustain pedal from its notes |
 | `-hammer_pos X` | Sets where the grand's hammers strike, as a share of the string (default 0.125) |
 | `-tuning SPEC` | Sets the tuning, for example `"grand-piano;tet12,organ;meantone"` (keep the quotes) |
+| `-tuneup [SPEC]` | A symphony orchestra tunes: the oboe's A, the woodwinds, the brass, the strings in fifths (`-o FILE`) |
 | `-midi NAME` | Connects to a named MIDI controller |
 | `-dev PCM` | Uses another ALSA audio device |
 

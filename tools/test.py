@@ -96,6 +96,50 @@ def table_rows():
     check('levels_data.h: no instrument without a trim but the ones known', len(listed) > 100 and not (listed - rows - bare),
           f'{len(listed)} names' + ''.join(', none for ' + n for n in sorted(listed - rows - bare)))
 
+def tuneup():
+    """An orchestra tunes (src/tuneup.h): the oboe alone first, the families in their order, open strings and harmonics only; the
+    strings, heard, end on the A and in fifths, nobody's model running away; the same evening twice the same, another one not."""
+    import csv
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        t, w = os.path.join(d, 'p.tsv'), os.path.join(d, 'p.wav')
+        run(['-tuneup', 'secs=45', '-tuneup_plan', t])
+        rows = list(csv.DictReader(open(t), delimiter='\t'))
+        first = {}
+        for r in rows:
+            first.setdefault('oboe' if r['instrument'] == 'oboe' else r['family'], float(r['start_s']))
+        second = sorted(float(r['start_s']) for r in rows)[1]
+        check('tuneup: the oboe, the woodwinds, the brass, the strings', first['oboe'] + 2 < second and first['woodwinds'] < first['brass'] < first['strings'],
+              ', '.join(f'{k} {v:.1f} s' for k, v in first.items()))
+        strings = {'violin': (55, 62, 69, 76), 'viola': (48, 55, 62, 69), 'cello': (36, 43, 50, 57), 'contrabass': (28, 33, 38, 43)}
+        bad = [r for r in rows if r['family'] == 'strings' and int(r['key']) != strings[r['instrument']][int(r['string'])] + {0: 0, 2: 12, 3: 19, 4: 24}[int(r['harmonic'])]]
+        check('tuneup: open strings and their harmonics only', not bad, f'{len(rows)} notes')
+        oboe = [r for r in rows if r['instrument'] == 'oboe']
+        gives = max(oboe, key=lambda r: float(r['start_s']) * (r['player'] == oboe[0]['player']))
+        lasts = float(gives['start_s']) + float(gives['length_s'])
+        a = {}
+        for r in rows:
+            if r['family'] == 'strings' and r['instrument'] != 'contrabass':
+                a.setdefault(r['player'], r)
+        late = [r for r in a.values() if int(r['key']) not in (57, 69) or float(r['start_s']) + float(r['length_s']) > lasts]
+        check('tuneup: every string player takes the A first, the oboe still giving it', not late, f"the oboe {float(gives['start_s']):.1f} .. {lasts:.1f} s, {len(a)} players")
+        def play(seed):
+            r = run(['-tuneup', f'secs=14,size=0.4,players=strings,room=dry,seed={seed}', '-tuneup_plan', t, '-o', w])
+            return wavfile.read(w)[1].astype(float).mean(1), r.stderr
+        (x, said), (y, _), (z, _) = play(1), play(1), play(2)
+        rms = np.array([np.sqrt((x[i:i + 24000] ** 2).mean()) for i in range(int(4 * 48000), int(12 * 48000), 24000)])
+        check('tuneup: nobody runs away', 'ran out of numbers' not in said and np.isfinite(x).all() and rms.max() < 4 * np.median(rms), f'the loudest half second {20 * math.log10(rms.max() / np.median(rms)):.1f} dB over the middle one')
+        check('tuneup: the same evening again the same, another not', np.array_equal(x, y) and not (len(x) == len(z) and np.array_equal(x, z)))
+        s = x[int(9 * 48000):int(12 * 48000)]
+        X, f = np.abs(np.fft.rfft(s * np.hanning(len(s)), 8 * len(s))), 48000 / (8 * len(s))
+        off = {}
+        for hz in (440, 293.33, 195.56):
+            lo, hi = int(hz * 2 ** (-30 / 1200) / f), int(hz * 2 ** (30 / 1200) / f)
+            p = X[lo:hi] ** 2
+            off[hz] = 1200 * math.log2((lo + (p * np.arange(len(p))).sum() / p.sum()) * f / hz)
+        check('tuneup: the A and the fifths under it in tune at the end', all(abs(c) < 6 for c in off.values()), ', '.join(f'{h:.0f} Hz {c:+.1f} c' for h, c in off.items()))
+
 def bagpipe_drone_alone():
     """A drone's key after the chanter's was let go: the drone alone, and silence after it (until 2026-12-20 the chanter's last note came back and stayed)."""
     import numpy as np
@@ -14596,7 +14640,7 @@ def no_clicks():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+    GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, tuneup, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)

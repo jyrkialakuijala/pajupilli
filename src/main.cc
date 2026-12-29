@@ -52,6 +52,7 @@
 #include "reed.h"
 #include "room.h"
 #include "vmath.h"
+#include "tuneup.h"
 #include "voice.h"
 #include "maqam.h"
 #include "ebass.h"
@@ -526,6 +527,12 @@ const char kUsage[] =
     "                      sound, per octave band\n"
     "  -roomimp ROOM       the room at the microphones: room vs direct sound,\n"
     "                      left/right balance and correlation over time\n"
+    "  -tuneup [SPEC]      a symphony orchestra tunes: the oboe's A, the woodwinds,\n"
+    "                      the brass, the strings in fifths (-o FILE.wav; -pitch\n"
+    "                      its A). SPEC: form=ritual|together,secs=45,size=1,\n"
+    "                      stir=0.35,detune=1,seed=1,room=concert,\n"
+    "                      players=woodwinds+brass+strings\n"
+    "  -tuneup_plan FILE   ... who plays what and when, as a table\n"
     "  -play FILE.mid      play a MIDI file: each channel's GM program on its\n"
     "                      instrument (or the nearest built), drums on the\n"
     "                      percussion built; played as it is rendered (or -o)\n"
@@ -735,6 +742,8 @@ int run(int argc, char** argv) {
   double secs = 1.0, dyn = 0.5;
   const char* out = nullptr;
   std::string playFile;  // -play: a MIDI file
+  std::string tuneup;    // -tuneup: its words ("-": the usual)
+  const char* tuneupPlan = nullptr;
   const char* dump = nullptr;  // window pressure, raw float32
   std::string seq;  // -seq: "on N V", "off N", "wait S", ...
   if (argc < 2) { std::fputs(kUsage, stderr); return 1; }
@@ -944,6 +953,10 @@ int run(int argc, char** argv) {
       if (!rs) { std::fprintf(stderr, "-roomimp: dry, studio, smallhall, hall, concert or church\n"); return 1; }
       return roomImpulse(*rs);
     }
+    else if (a == "-tuneup") {  // (its words may be left out: src/tuneup.h)
+      tuneup = i + 1 < argc && argv[i + 1][0] != '-' ? argv[++i] : "-";
+    }
+    else if (a == "-tuneup_plan") tuneupPlan = next();
     else if (a == "-piano_close") setenv("PJ_PIANO_CLOSE_DB", next(), 1);
     else if (a == "-piano_mics") {
       const std::string m = next();
@@ -958,6 +971,7 @@ int run(int argc, char** argv) {
     }
     if (missing) return 1;
   }
+  if (!tuneup.empty() || tuneupPlan) return tuneupMain(tuneup.empty() ? "-" : tuneup, out, tuneupPlan);
   if (!playFile.empty()) {
     if (lopt.transpose != LiveOptions::kAutoTranspose) setPlayTranspose(lopt.transpose);
     return playMidiFile(playFile, out, room, lopt.device, lopt.verbose, roomGiven);
