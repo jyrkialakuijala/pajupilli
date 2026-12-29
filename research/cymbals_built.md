@@ -56,7 +56,7 @@ session's scratchpad). `tools/test.py cymbals()` checks the main ones.
 
 | Quantity | Built | Target |
 |---|---|---|
-| Ride T60, 500/1k/2k/4k/8k/12.5k Hz | 5.6 / 4.5 / 2.5 / 2.3 / 1.7 / 1.3 s | FluidR3's ride: 3.8 / 3.9 / 3.9 / 2.6 / 1.65 / 1.06 s |
+| Ride T60, 500/1k/2k/4k/8k/12.5k Hz | 5.3 / 5.4 / 5.2 / 3.5 / 2.2 / 1.4 s (2026-12-28) | 35 % longer (`PJ_RIDE_RING` 1.35) than FluidR3's ride: 3.8 / 3.9 / 3.9 / 2.6 / 1.65 / 1.06 s |
 | Ride at 250 Hz | almost no energy (below its ~440 Hz dome pitch only the weakly radiating (m,0) modes remain) | 2.9 s |
 | Crash 16"/18" T60, 1k/4k/12.5k | 3.1 / 1.6–1.7 / 0.9 s | ~3 s / 1.5–2.5 s / < 1 s (jd §3.3) |
 | Splash T60, 1k/12.5k | 1.7 / 0.6 s | 1–2 s |

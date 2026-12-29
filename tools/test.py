@@ -3932,8 +3932,8 @@ def bright_piano():
         h = int(0.05 * fs)
         db = 10 * np.log10(np.convolve(x * x, np.ones(h) / h, 'same') + 1e-24)
         i = int(db.argmax())
-        below = np.where(db[i:] < db[i] - 40)[0]
-        return below[0] / fs if len(below) else 12.0
+        over = np.where(db[i:len(db) - h] > db[i] - 40)[0]  # (for good: a beat between the strings may dip under it and come back)
+        return over[-1] / fs
     t = [fall('bright-piano', m) for m in (48, 60, 72)]
     tg = [fall('grand-piano', m) for m in (48, 60, 72)]
     check('bright-piano: notes sustain (to -40 dB: C3 over 5 s, C4 over 5 s, C5 over 2.5 s; each at least 0.6 of the grand\'s)',
@@ -6605,12 +6605,13 @@ def cymbals():
         m = (edc < -5) & (edc > -25)
         return -60 / np.polyfit(t[m], edc[m], 1)[0]
     fs, x = render('on 51 90 wait 7')
-    got = [t60(x, fs, fc) for fc in (1000, 4000, 8000, 12500)]
-    # a recorded ride (FluidR3), its highs (4 kHz and up) held 25 % longer: the user's (2026-11-27;
-    # 3.9, 2.6, 1.65, 1.06 s recorded)
-    want = [3.9, 2.6 * 1.25, 1.65 * 1.25, 1.06 * 1.25]
-    check('ride-cymbal: band decays near a recorded ride\'s, its highs 25 % longer (within 25 %)', all(abs(g / w - 1) < 0.25 for g, w in zip(got, want)),
-          ' '.join(f'{fc}: {g:.1f} s ({w})' for fc, g, w in zip((1000, 4000, 8000, 12500), got, want)))
+    # a recorded ride's (FluidR3: 3.8, 3.9, 3.9, 2.6, 1.65, 1.06 s), 35 % longer in every band: the user's
+    # (2026-12-28; its highs 25 % longer, his 2026-11-27, had grown to twice the recording's)
+    bands = (500, 1000, 2000, 4000, 8000, 12500)
+    got = [t60(x, fs, fc) for fc in bands]
+    want = [1.35 * r for r in (3.8, 3.9, 3.9, 2.6, 1.65, 1.06)]
+    check('ride-cymbal: band decays 35 % longer than a recorded ride\'s (within 15 %)', all(abs(g / w - 1) < 0.15 for g, w in zip(got, want)),
+          ' '.join(f'{fc}: {g:.1f} s ({w:.1f})' for fc, g, w in zip(bands, got, want)))
     b = 60 / 200
     seq, last = '', 0.0
     hits = [(bar * 4 + off) * b for bar in range(4) for off in (0, 1, 1.67, 2, 3, 3.67)]
@@ -6668,6 +6669,21 @@ def cymbals():
         L = [10 * math.log10(np.mean(x[i:i + n] ** 2) + 1e-30) for i in range(int(2 * fs), int(6 * fs), n)]
         return -60 / np.polyfit(np.arange(len(L)) * 0.05, L, 1)[0]
     lin = {'PJ_CYM_BLOOM': '0', 'PJ_CYM_NL': '0'}  # the linear plate: neither the bloom nor von Karman's
+    # (the tail over eight strokes, each a little elsewhere on the plate: with von Karman's one stroke's slope is 0.7 .. 1.3 x
+    # the linear plate's, their mean the same)
+    TAILS = 8
+    from concurrent.futures import ThreadPoolExecutor
+    def strokes(env):
+        def one(i):
+            wav = os.path.join(ROOT, 'tools', f'.cymtail{i}.wav')
+            run(['-inst', 'crash-cymbal', '-seq', 'on 49 3 wait 0.05 ' * i + 'wait 12 on 49 110 wait 7', '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+            os.remove(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            return x[-int(7 * fs):]
+        with ThreadPoolExecutor(4) as pool:
+            return list(pool.map(one, range(TAILS)))
+    linear = strokes(lin)
     def burstcheck(name, on, lo_tail, hi_tail, soft_max):
         fs, bl = render('on 49 110 wait 7', 'crash-cymbal', on)
         _, li = render('on 49 110 wait 7', 'crash-cymbal', lin)
@@ -6675,7 +6691,7 @@ def cymbals():
         _, s0 = render('on 49 50 wait 1', 'crash-cymbal', lin)
         burst = lvl(bl, fs, 0, 0.1, 3000, 8000) - lvl(li, fs, 0, 0.1, 3000, 8000)
         tail = lvl(bl, fs, 2.9, 3.1) - lvl(li, fs, 2.9, 3.1)
-        tb, tl = slope(bl, fs), slope(li, fs)
+        tb, tl = (1 / float(np.mean([1 / slope(x, fs) for x in xs])) for xs in (strokes(on), linear))  # (the falls' mean, dB/s)
         soft = abs(lvl(s1, fs, 0, 1) - lvl(s0, fs, 0, 1))
         check(f'crash-cymbal: a hard stroke bursts, its tail as long ({name})',
               burst > 2 and lo_tail < tail < hi_tail and abs(tb / tl - 1) < 0.1 and soft < soft_max,
@@ -9214,7 +9230,7 @@ def honky_tonk():
     width, pitch = {}, 0
     for inst in ('upright-piano', 'honky-tonk'):
         ws = []
-        for m in (69, 72):
+        for m in (57, 60, 64, 67, 69, 72):  # (each key's strings are its own: the mean over six)
             run(['-inst', inst, '-seq', f'on {m} 80 wait 4 off {m}', '-o', wav])
             fs, x = wavfile.read(wav)
             os.remove(wav)
@@ -9984,18 +10000,15 @@ def harp():
         seg = x[int(t0 * fs):int(t1 * fs)]
         X = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), 1 << 18)) + 1e-12
         df = fs / (1 << 18)
-        best, bc = -1e30, 0
-        for c in range(-60, 61):
-            f = hz(m) * 2 ** (c / 1200)
-            sc = sum(np.log(X[int(round(k * f / df))]) for k in ks)
-            if sc > best:
-                best, bc = sc, c
-        return bc
-    # In tune, as a harpist tunes it: the fundamental (the lowest wires by their second and third
+        # (each partial's own peak, their mean: gut's partials lie a few cents off one another, and the louder does not decide alone)
+        c = np.arange(-60, 60.5, 0.5)
+        return round(float(np.mean([c[np.argmax(X[np.round(k * hz(m) * 2 ** (c / 1200) / df).astype(int)])] for k in ks])))
+    # In tune, as a harpist tunes it: the fundamental (the lowest wires by their second and fourth
     # partials: their fundamentals are hardly radiated, below the box's resonances), once a loud
     # pluck's stretch has settled (from 0.5 s; the short top strings from 0.15 s).
     keys = [24, 29, 33, 38, 43, 47, 50, 55, 60, 64, 69, 72, 77, 81, 84, 89, 93, 96, 100, 103]
-    out = [cents(m, 0.5, 1.0, (2, 3)) if hz(m) < 80 else cents(m, 0.5, 1.0, (1, 2)) if hz(m) < 1000 else cents(m, 0.15, 0.45, (1,))
+    # (the second and the fourth: plucked a third of the way along (PJ_HARP_DYN_EDGE), a string hardly has a third)
+    out = [cents(m, 0.5, 1.0, (2, 4)) if hz(m) < 80 else cents(m, 0.5, 1.0, (1, 2)) if hz(m) < 1000 else cents(m, 0.15, 0.45, (1,))
            for m in keys]
     bad = [f'{m} {c:+d}' for m, c in zip(keys, out) if abs(c) > 4]
     check('harp: in tune, C1 .. G7 (within 4 c, as it settles)', not bad, ' '.join(f'{c:+d}' for c in out))
@@ -13677,8 +13690,18 @@ def organ_continuo():
         heavy = [x for r in regs for x in r.split(',') if re.match(r'mixtur|cymbel|trompet|posaune|principal16|principalbass|quinte|octave4', x)]
         check('organ continuo: under an orchestra it is a continuo, no reeds or mixtures', 'a continuo under' in err and not heavy,
               f"{len(regs)} registrations{'; heavy: ' + ' '.join(heavy) if heavy else ''}")
-        check('organ continuo: a festive tutti the 8\', 4\', a flute 2\' and the Subbass 16\'',
-              len(regs) >= 1 and all(x in regs[0] for x in ('rohrgedackt8', 'gedacktflote4', 'waldflote2', 'subbass16')), regs[0] if regs else 'none')
+        # (a chamber positive by default, PJ_ORGAN_CONTINUO_POS: the 8' and the 4' at most; 0: the church organ's Positiv)
+        check('organ continuo: on the positive a tutti is the Gedackt 8\' and the Flute 4\', no pedal',
+              len(regs) >= 1 and regs[0] == 'rohrgedackt8,gedacktflote4', regs[0] if regs else 'none')
+        with_env = dict(os.environ)
+        os.environ['PJ_ORGAN_CONTINUO_POS'] = '0'
+        try:
+            _, church = plan(full, ['-room', 'church'])
+        finally:
+            os.environ.clear()
+            os.environ.update(with_env)
+        check('organ continuo: on the church organ a festive tutti the 8\', 4\', a flute 2\' and the Subbass 16\'',
+              len(church) >= 1 and all(x in church[0] for x in ('rohrgedackt8', 'gedacktflote4', 'waldflote2', 'subbass16')), church[0] if church else 'none')
         check('organ continuo: a quiet aria the Gedackt 8\' alone, no pedal', len(regs) == 2 and regs[1] == 'rohrgedackt8', ' / '.join(regs))
         err, regs = plan(full, ['-room', 'hall'])
         check('organ continuo: in a room a positive organ, 8\' and 4\' at most, no pedal',

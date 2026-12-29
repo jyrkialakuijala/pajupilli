@@ -192,7 +192,12 @@ void Harp::tune(int s) {
   const double r = hasDiscs(s) ? std::exp2(-(st.pos + 1 + st.glide) / 12.0) : 1.0;
   const double L = st.full * r, B = st.B / (r * r);
   // (the piece's maqam, src/maqam.h: the string at its pedal's key)
-  const double f0 = hb::kFull[s] / std::sqrt(1 + st.B) / r * std::exp2(keyCents(int(std::lround(69 + 12 * std::log2(hb::kFull[s] / r / 440)))) / 1200);
+  // (the lowest seven wires are pulled up to 5 dB further than the rest (PJ_HARP_DYN_EDGE, src/harpinst.cc), and a wider
+  // swing is a tighter string: the harpist tunes each at the pull it gets, PJ_HARP_BASSTUNE cents flat x the swing's
+  // square over the others', less one: C1 -3.7, D1 -2.9 .. B1 -0.3; 0: as before 2026-12-28, C1 7 cents sharp)
+  static const double kBassTune = knob("PJ_HARP_DYN_EDGE", 1) > 0 ? knob("PJ_HARP_BASSTUNE", 1.7) : 0.0;
+  const double pullCents = s < 7 ? -kBassTune * (std::pow(10.0, 5.0 * (7 - s) / 7.0 / 10.0) - 1) : 0.0;
+  const double f0 = hb::kFull[s] / std::sqrt(1 + st.B) / r * std::exp2((pullCents + keyCents(int(std::lround(69 + 12 * std::log2(hb::kFull[s] / r / 440))))) / 1200);
   st.len = L;
   st.f1 = f0 * std::sqrt(1 + B);
   st.invMass = float(2 / (st.mu * L));

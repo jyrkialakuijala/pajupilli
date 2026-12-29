@@ -141,7 +141,7 @@ void StickSnare::rimShot(int hand, double speed, double theta) {
   // The tip 2-3 cm inside the rim, with more of the stick behind it (the
   // shaft is stopped by the hoop: the wrist's weight in it), and the hoop
   // and the stick struck at once by the shaft.
-  static const double kHoop = knob("PJ_SSNARE_HOOP", 10.0);
+  static const double kHoop = knob("PJ_SSNARE_HOOP", 18.0);
   stick(hand, speed, 0.86, theta, 0.03);
   // Each mode set going at its own phase (the shaft lands along the hoop, not
   // at one point: the modes do not all start together, and the crack has no
@@ -271,7 +271,12 @@ float StickSnare::sample() {
     static const double kUp = 1 - std::exp(-1 / (0.0005 * fs_)), kDown = 1 - std::exp(-1 / (0.06 * fs_));
     strokeAge_ += dt_;
     wireSpeed_ += (lastSpeed_ - wireSpeed_) * (lastSpeed_ > wireSpeed_ ? kUp : kDown);
-    const float wSp = float(std::pow(std::clamp(wireSpeed_ / 2.2, 0.05, 2.8), 1.25));
+    // (the wires' force already grows with the stroke: past 2.2 m/s, about velocity 72, the brightness rises on top of it
+    // only as v^PJ_SSNARE_WIREEXP, 0.3; 1.25 as before 2026-12-28: a snare 44 dB from velocity 16 to 127, General MIDI's
+    // being ~30, and the open rim shot lost under a stroke of its own velocity)
+    static const double kHardExp = knob("PJ_SSNARE_WIREEXP", 0.3);
+    const double wRel = std::clamp(wireSpeed_ / 2.2, 0.05, 2.8);
+    const float wSp = float(std::pow(wRel, wRel > 1 ? kHardExp : 1.25));
     wireSnap = kWireBright * wSp * float(kRho / (2 * kPi * 0.10 * 0.75)) * hpW_;
   }
   y += rn + click + wireSnap;

@@ -161,10 +161,10 @@ here; **[memory]** general knowledge, to be checked; **[design]** a choice of th
 | Quantity | Result |
 |---|---|
 | Contact, velocity 30 / 90 / 127 | 4.0 / 3.9 / 3.8 ms; peak 3 / 20 / 39 N |
-| Velocity 16 → 127 (LAFmax A) | 31.3 dB (16 → 64: 20.3 dB) |
+| Velocity 16 → 127 (LAFmax A) | 38.6 dB (16 → 64: 23.3 dB) (2026-12-28, `PJ_SSNARE_WIREEXP` 0.3; 44.2 with 1.25) |
 | The wires (2–8 kHz, 30–200 ms, wires on vs off) | +67.7 dB (ghost, v30), +64.0 dB (v110): the high band is theirs |
 | The rattle's length to −40 dB | 78 ms (ghost) against 100 ms (v110): it follows the head |
-| Open rim shot vs stroke, v100 | +6.1 dB LAFmax, peak +5.8 dB, 1–3 kHz +2.4 dB, centroid 391 → 589 Hz |
+| Open rim shot vs stroke, v100 | +3.9 dB LAFmax (2026-12-28, `PJ_SSNARE_HOOP` 18) |
 | Cross-stick vs stroke, v100 | −11.3 dB |
 | Buzz roll, v50 / v100 | 67 / 87 impacts a second; 20 ms level p10..p90 8.4 / 6.9 dB; −112 dB 0.4 s after the release |
 | Peaks, v127 | stroke 1.46, rim shot 2.70, roll 1.27; random playing 3.3 |

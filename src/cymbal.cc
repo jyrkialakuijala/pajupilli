@@ -84,14 +84,12 @@ CymbalSpec cymbalSpec(int which) {
       p.radius = 0.2794; p.thickness = 1.15e-3; p.domeRadius = sphere(p.radius, 0.030);
       p.lossA = 0.0045; p.lossB = 0.35; p.split = 0.012; p.seed = 21;
       s.ride = true; s.bowAt = 0.62; s.bellR = 0.065;
-      {  // (to FluidR3's ride: 500 Hz 5.6 -> 3.8 s, 2 kHz 2.5 -> 3.9 s, ...; its highs then held
-         // ~25 % longer than the recording's, the user's: 4 kHz 0.88, 8 kHz 1.0, 12.5 kHz 1.2 were;
-         // PJ_RIDE_RING, 1.35 (OrchestraReview Drums #6): lengthens the 22" ride to >= 4.5 s in 1-4 kHz
-         // so it sustains at least as long as the crashes as they are here, 1.7 x longer than their research: by ear,
-         // away from the recording; 1.0: prior FluidR3 decays.)
+      {  // (to FluidR3's ride, x PJ_RIDE_RING in every band: 1.35, 35 % longer than the recording, the user's
+         // (2026-12-28: no two rides are the same); 1: as recorded. Refitted with the plate as it is now, its cascade on:
+         // fitted before that, the bands had come to ring 1.7 (lows) .. 2.1 x (4 kHz and up).)
         static const double kRideRing = std::max(0.2, knob("PJ_RIDE_RING", 1.35));
         const double f[7] = {250, 500, 1000, 2000, 4000, 8000, 12500};
-        const double m[7] = {1.47, 1.47, 1.15, 0.64, 0.70, 0.80, 0.96};
+        const double m[7] = {2.05, 2.05, 1.42, 0.92, 1.12, 1.23, 1.52};
         s.nFix = 7;
         std::copy(f, f + 7, s.fixF);
         for (int i = 0; i < 7; ++i) s.fixMul[i] = m[i] / kRideRing;
@@ -905,7 +903,7 @@ double CymbalPlayer::lean(int velocity) {
   const SongClock& clk = SongClock::get();
   static const double kBeat = knob("PJ_CYM_BEAT", 1);
   if (!clk.valid || kBeat <= 0) return w;
-  static const double kLean = 0.04;  // (w 0.04 higher on 2 and 4 than on 1 and 3: ~0.4 dB)
+  static const double kLean = 0.055;  // (w 0.055 higher on 2 and 4 than between, as much lower on 1 and 3: ~0.4 dB; 0.04 until 2026-12-29: 0.16 dB as measured)
   const long n = std::lround(clk.beat), bpb = std::max(1L, std::lround(clk.beatsPerBar));
   const bool onBeat = std::fabs(clk.beat - double(n)) < 0.2 && bpb % 2 == 0;
   const double d = !onBeat ? 0.0 : (((n % bpb) + bpb) % bpb) % 2 == 1 ? kLean * kBeat : -kLean * kBeat;
