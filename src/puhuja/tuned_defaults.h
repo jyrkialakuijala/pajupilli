@@ -92,11 +92,16 @@ inline const std::map<std::string, float>& tunedDefaults() {
     {"RED_S_P_R", 0.105216203f},
     {"RED_S_P_V", 0.523298179f},  // force2 (2026-12-06)
     {"RED_S_P_W", 0.639278357f},  // force2 (2026-12-06)
+    {"LINE_GI_PINCH_W_AE@f", 5.0f},  // owner 2026-12-26: "all after were better" ("gas"; male: as before, puhuja.cc)
+    {"LINE_KV_PINCH_W_EH@m", 4.0f},  // likewise ("kept"; female: as before)
+    {"LINE_GI_X_EY@f", 0.70f},  // owner 2026-12-26: "later is better" (male: LINE_G_X, puhuja.cc)
     {"STRING_BULGE_HZ@f", 2400.0f},  // owner 2026-11-29: "for man and woman: new2" (male 1200, string.cc)
     {"LINE_HF_BW@m", 300.0f},  // owner 2026-12-22, by ear, these three: narrower F2 / F3 (1.7-2.7 kHz about 240 -> 185 Hz)
     {"LINE_HF_FC@m", 8000.0f},
     {"LINE_PIRIFORM_Q@m", 12.0f},
     {"RED_FULL@m", 0.5f},  // owner 2026-12-22, by ear: full vowels darker beside r and l
+    {"CREAK_END_JIT@f", 0.02f},  // owner 2026-12-25: a tenth of the creak that matched the readings (male 0.01, puhuja.cc)
+    {"CREAK_END_SHIM@f", 0.03f},  // likewise (male 0.02)
     {"RED_FULL@f", 0.5f},  // owner 2026-12-23, by ear
     {"STRING_SHEAR@f", 3.5f},  // owner 2026-12-22, by ear: at 5.2 with STRING_CD 0.868 alternate cycles differed (male 5.2, string.cc)
     {"DUR_CS_FUNC@f", 1.0f},  // VOWDICT agent36 #2: female only, the pre-search value

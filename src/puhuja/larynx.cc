@@ -3,6 +3,7 @@
 #include "line.h"
 
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <algorithm>
 #include <cmath>
@@ -60,7 +61,15 @@ constexpr float kMicro2Gain = 3.0f;
 constexpr float kTensionJitter = 0.4f, kRestJitter = 0.12f, kPressureShimmer = 1.6f;
 // Per-cycle gaussian deviations (off: they cost HNR). Knobs since round Z (VQ agent28, 2026-11-15): puhuja's
 // frame-to-frame f0 jitter 0.19 % (m) / 0.27 % (f) against 0.30-0.57 % in the reference readings.
+// 2026-12-28 (Jyrki's ear): 0.00636 -> 0.002 and shimmer 0.028 -> 0.008 for a steadier, more instrument-like male voice: the random level
+// of each cycle made most of its roughness above 2 kHz (harmonics to noise -6..-8 -> 0 dB). The female has her own values below.
 const float kCycleJitter = param("LARYNX_CYCLE_JITTER", 0.00636f), kCycleShimmer = param("LARYNX_CYCLE_SHIMMER", 0.028042146f);
+// (pajupilli: as before 2026-12-28; the singers take a quarter of these already, by ear: PJ_SINGER_JITTER_X, PJ_SINGER_SHIMMER_X. CHANGES.md)
+// The string folds' vibration as the line tract receives it (dB): the flow's movement above LARYNX_SRC_GAIN_HZ only, so the
+// steady flow that makes the hiss and the bursts stays. The stiffer cover with more friction (STRING_KAPPA 0.6, 2026-12-29) swings
+// 4 dB more, which left the consonants 4 dB weaker beside their vowels.
+const float kSrcGain = std::pow(10.0f, param("LARYNX_SRC_GAIN_DB", 0.0f) / 20.0f), kSrcGainHz = param("LARYNX_SRC_GAIN_HZ", 20.0f); // (pajupilli: the singers' folds stay as they were practised; upstream -4.4 since 2026-12-29: CHANGES.md)
+const float kSrcGainInv = 1.0f / kSrcGain;
 // The slow micro-variation x this (1: as before).
 const float kMicroX = param("LARYNX_MICRO_X", 1.0f);
 // Round Z (VQ agent28): a first-order high shelf on the folds' flow as the line tract receives it (dB above
@@ -79,7 +88,7 @@ const float kCycleJitterF = param("LARYNX_CYCLE_JITTER_F", 0.0f), kCycleShimmerF
 const float kSrcDipDb = param("LARYNX_SRC_DIP_DB", 0.0f), kSrcDipHz = param("LARYNX_SRC_DIP_HZ", 3600.0f);
 const float kSrcDipQ = param("LARYNX_SRC_DIP_Q", 1.0f), kSrcDipFDb = param("LARYNX_SRC_DIP_F_DB", -999.0f);
 constexpr float kMicroHz = 8;
-constexpr int kFoldOversample = 4;
+constexpr int kFoldOversample = TransmissionLine::kSubsteps;  // the folds and the tract step together
 constexpr float kFoldAntiAliasHz = 18000;
 
 // The grid's share of the micro-variation (Jyrki: less micro-fluctuation
@@ -119,6 +128,8 @@ void FoldLarynx::init(float fs, float baseF0, Rng* rng) {
   rng_ = rng;
   kVibTrack_ = static_cast<float>(-std::expm1(-1.0 / msToSamples(10, fs_)));
   foldAcHp2_.highPass(250.0f, fs_);
+  // (0: not used; the other fold models keep their level)
+  if (std::strcmp(name_, "2x16 string") == 0) kSrcGainLp_ = static_cast<float>(-std::expm1(-2.0 * 3.14159265358979323846 * kSrcGainHz / (kFoldOversample * fs_)));
   kPitchRelax_ = static_cast<float>(-std::expm1(-1.0 / msToSamples(200, fs_)));
   kBreathyCompFollow_ = static_cast<float>(-std::expm1(-1.0 / msToSamples(8.0f, fs_)));
   kMicroSmooth_ = static_cast<float>(-std::expm1(-2.0 * 3.14159265358979323846 * kMicroHz / fs_));
@@ -261,6 +272,7 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   in.ps *= 1.0f + shimEff * c.cycleShimmer * cycleS_;
   // Round AC (CREAK agent31): period doubling at a creaky phrase end, alternate cycles stronger / weaker and longer /
   // shorter (0: off, as before).
+  if (c.slack > 0) in.q *= 1.0f - c.slack;
   if (c.creakJ > 0) in.q *= 1.0f + c.creakJ * cycleJ_;
   if (c.creakS > 0) in.ps *= 1.0f + c.creakS * cycleS_;
   if (c.diplo > 0) {
@@ -336,12 +348,22 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     if (line_) {
       in.p1 = p1_;
       in.ps = line_->subglottalPressure();
+      if (kSrcGainLp_ > 0) {  // the folds feel the pressures of their unscaled flow (LARYNX_SRC_GAIN_DB)
+        p1LpG_ += kSrcGainLp_ * (in.p1 - p1LpG_);
+        psLpG_ += kSrcGainLp_ * (in.ps - psLpG_);
+        in.p1 = p1LpG_ + kSrcGainInv * (in.p1 - p1LpG_);
+        in.ps = psLpG_ + kSrcGainInv * (in.ps - psLpG_);
+      }
       in.tractZ = kSchurGlottis ? line_->glottalImpedance() : 0.0f;
       line_->setGlottalArea(core_->area());
     }
     const float raw = core_->step(1.0f / (kFoldOversample * fs_), in);
     // (pajupilli, singing: LarynxControl::tiltDb) y + (G - 1) (y - lp(y)); the low-pass keeps running at 0 dB.
     const auto tilt = [&](float y) {
+      if (kSrcGainLp_ > 0) {
+        srcLpG_ += kSrcGainLp_ * (y - srcLpG_);
+        y = srcLpG_ + kSrcGain * (y - srcLpG_);
+      }
       if (std::isfinite(c.tiltHz) && !(c.tiltHz == mTA_.in))
         mTA_.in = c.tiltHz, mTA_.out = static_cast<float>(-std::expm1(-2.0 * 3.14159265358979323846 * c.tiltHz / (kFoldOversample * fs_)));
       srcLpT_ += mTA_.out * (y - srcLpT_);
@@ -418,8 +440,12 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
   // which may never halve), under the mean by 0.4 of its own swing (physVib_): with the half alone a soft held note got
   // no marks at all and the controller held whatever correction the scoop into it had left, ~+100 c sharp for good; from
   // pajupilli's copy, 2026-12-22. Only for a voice that asked for soft notes' timing, setPitchFlowMin: speech as before)
-  if (u < (c.pitchFlowMin >= 0 ? std::max(0.5f * flowMean_, flowMean_ - 0.4f * physVib_) : 0.5f * flowMean_)) belowHalf_ = true;
-  else if (belowHalf_ && u > flowMean_ && flowMean_ > (c.pitchFlowMin >= 0 ? c.pitchFlowMin : 5.0f)) {
+  // The creak at a phrase's end needs the same: a soft voice with a chink never halves its flow, so its cycles went
+  // unmarked and their deviations were never drawn (the female's creak stayed regular whatever its strength).
+  const bool creaking = c.slack > 0 || c.creakJ > 0 || c.creakS > 0;
+  const float markMin = c.pitchFlowMin >= 0 ? c.pitchFlowMin : creaking ? 1.0f : 5.0f;
+  if (u < (c.pitchFlowMin >= 0 || creaking ? std::max(0.5f * flowMean_, flowMean_ - 0.4f * physVib_) : 0.5f * flowMean_)) belowHalf_ = true;
+  else if (belowHalf_ && u > flowMean_ && flowMean_ > markMin) {
     belowHalf_ = false;
     cycleMark = true;
   }
@@ -453,7 +479,7 @@ void FoldLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     // Decouple vibrato from the pitch-correction loop: when f0Track > 0, steer toward
     // the note center rather than chasing the 5-7 Hz vibrato modulation with cycle lag.
     const float pitchRef = c.f0Track > 0.0f ? c.f0Track : target;
-    if (physVib_ > pitchLearnVib && measured > 0.5f * pitchRef && measured < 2.0f * pitchRef)
+    if (c.slack <= 0 && physVib_ > pitchLearnVib && measured > 0.5f * pitchRef && measured < 2.0f * pitchRef)
       pitchCorrTarget_ = std::clamp(
           pitchCorrTarget_ * static_cast<float>(std::pow(static_cast<double>(pitchRef) / measured, pitchControl)),
           kPitchCorrMin, kPitchCorrMax);
@@ -712,7 +738,7 @@ void WaveLarynx::step(const LarynxControl& c, LarynxOutput& out) {
     // abducted folds. Without this drive the line was never stepped and
     // these carriers were silent with the line tract.
     static const float kWaveLineFlow = param("WAVE_LINE_FLOW", 420.0f);  // peak flow at full vibration
-    constexpr int kSub = 4;
+    constexpr int kSub = TransmissionLine::kSubsteps;
     const float vib = std::clamp(c.vibDrive, 0.0f, 1.0f);
     const float peak = kWaveLineFlow * vib;
     line_->setLungPressure(kLungPressure * vib);

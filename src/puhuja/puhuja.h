@@ -943,6 +943,7 @@ class Synth {
   float lineAcTo_ = -1;  // the constriction area the last event asked for
   double lineXHoldUntil_ = -1;  // the place stays until this sample (LINE_X_REL_HOLD_MS)
   bool lineXShutGo_ = false;
+  float lineXEaseFrom_ = 0, lineXEaseTo_ = -1.0f; double lineXEaseT_ = 0;  // the place on its way from one closure to the next (LINE_X_ARTIC_SHUT_EASE_MS)
   bool lineXShutEv_ = false;  // the last place event may move its closure while shut  // a shut closure is on its way to another articulator (LINE_X_ARTIC_SHUT_MS)  // a final affricate's hiss fades until here (samples; LINE_FRIC_PAUSE_FADE_MS)
   float jhRelFric_ = -1;  // the ʤ release's hiss gain (LINE_JH_RAMP_MS, LINE_JH_DECAY)
   int afterJh_ = -1;  // the sound after a ʤ: its jhPos_ (-1: not after a ʤ; LINE_JH_OFF_MS, LINE_JH_ADDUCT_*, LINE_JH_ONSET_DIP)
@@ -1068,6 +1069,7 @@ class Synth {
   Event pendingRelax_{0};  // a pause's mouth opening, after the breath has stopped
   bool hasPendingRelax_ = false;
   double relaxAt_ = -1;  // when the current pause's mouth relaxes (samples; -1: none due)
+  bool pauseAfterM_ = false;  // an m came before the current pause (LINE_REOPEN_MS)
   double pauseEventT_ = -1;  // the current pause's first event (samples)
   Event pendingKick_{0};  // the glottis closing back after a voiced stop's release kick
   bool hasPendingKick_ = false;
@@ -1102,6 +1104,7 @@ class Synth {
   std::vector<std::pair<double, double>> transCons_;  // (TRANS_SM_CONS_MASK) consonant intervals (samples)
   std::vector<double> transRel_;  // (TRANS_SM_REL_MS) plosive release times (samples), in order
   void addShapeDemand(double tA, double tB, const TractShape& s, Ph ph, float wScale, float placeFloor = 0.0f);
+  void openEarly(double t0, const TractShape& s, Ph ph, const Ph* next);  // (LINE_OPEN_EARLY_MS)
   void planShapes(double tEnd);
   bool shapePlanAt(double t, TractShape* s) const;
   // Sentence planner state: dense log2 F1, F2, F3 and the pitch multiplier
@@ -1173,6 +1176,8 @@ class Synth {
   bool liqShelfSet_ = false;
   // Round AC CREAK agent31: the phrase-end envelope (ramps to endTarget_ by endStep_ per sample), the post-pause
   // onset envelope (1 at the resume, decaying while voicing), their shaped values, the phrase start (samples).
+  bool endOpened_ = false;   // the last phrase ended with an opening glottis (LINE_END_OPEN)
+  float endOpenPressMs_ = 0;  // ... and its breath ran out over this long
   bool sungPhrase_ = false;  // the last vowel was a sung note: its phrase keeps its tone to the end (no creak, breath or easing)
   float endTarget_ = 0, endNow_ = 0, endStep_ = 0, onNow_ = 0, endE_ = 0, onO_ = 0;
   double phraseStart_ = 0; int phraseWord_ = 0; bool lastPhraseLong_ = false;

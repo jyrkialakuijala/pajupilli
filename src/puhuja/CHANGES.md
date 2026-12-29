@@ -1511,6 +1511,26 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   loudest): nothing to hear; it is a safeguard. In puhuja, notes without the word number 0 lost 5.5 dB at their end without it.
 - For puhuja: there already.
 
+### 2026-12-29: brought up to date with puhuja's main 4bb4bc0; the singers' folds and jitter kept
+- Motivation: the owner: "could you port the puhuja improvements to pajupilli". Upstream's speech work of 2026-12-24 to 29 under the singers and the
+  band's calls: no clicks in v, w, nasals, around stops and in long vowels (the closure pocket, the seal, the tract's length and the side
+  branch glide), a nasal passage of 10.5 cm, clearer k g ŋ d t l ɹ z and stops after a pause, one schwa that follows its neighbours, vowels that keep
+  their shape until the lips close, the mouth opened in time, phrase ends that fade out (speech), learned sound lengths, melody and
+  loudness of syllables (speech), text and numbers read as they are said. New files: finnish_numbers.h, sound_length_model.inc,
+  syllable_melody_model.inc, syllable_loudness_model.inc.
+- Change: merged three ways from e72daa0; conflicts in two comments only. All files are upstream's but for these, kept different:
+  1. as before: line.h's nose seed; english.cc/.h's phrase draws by Rng.
+  2. the folds of upstream's 4bb4bc0 (last night's): STRING_KAPPA 0.4002035 (there 0.6), STRING_ROUND 0.00012336226 (0.00006), STRING_KV_SHEAR 0.02
+     (0.05), LARYNX_SRC_GAIN_DB 0 (-4.4), LINE_ASP_VOICED 1.0365374 (0.6246), LINE_ASP_VOICED_F 0.1392711 (0.0839). Its code is here.
+  3. LARYNX_CYCLE_JITTER 0.00636 and LARYNX_CYCLE_SHIMMER 0.028042146 (there 0.002 and 0.008 since c9e3bf4): the singers take a quarter of them
+     already (PJ_SINGER_JITTER_X, PJ_SINGER_SHIMMER_X; "the stepping is gone"), and would have had the cut twice.
+- Judged by: tools/singertone.py on one line with words, p then f, eight voices. With upstream's folds: 2-4 dB more ring and 3-4 dB more at 5-10 kHz, but
+  less steady on the tables practised with the old ones (the mezzo's wander 45 -> 150 cents, the tenor's 152 -> 237, the profondo's notes under 10 dB of
+  harmonics to noise 2 -> 9). With the old folds: as before the merge or a little cleaner. A baritone's forte C4 goes off pitch at three of four
+  tempos, before and after. 24 singer, choir and lyrics groups of tools/test.py: 273 checks, none fails. The band's 28 calls: the same lengths and
+  beats, the level within 1.4 dB (measured with upstream's jitter and shimmer). Not yet heard.
+- For puhuja: nothing new. To take its folds here, practise the singers' tables again on them.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

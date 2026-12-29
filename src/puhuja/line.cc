@@ -206,6 +206,7 @@ void TransmissionLine::init(float length, float fs, int sections) {
     lTeeth_[k] = lTeethTarget_[k] = lTeethStep_[k] = 0;
   }
   for (int i = 0; i < 4; ++i) { sinus_[i] = Sinus{}; }
+  movePos_ = -1.0f;
   nSinus_ = 0;
   teethLo_ = 1;
   teethHi_ = 0;
@@ -745,7 +746,7 @@ const float kVelumScale = param("LINE_VELUM", 6.5493828f) /* cost 1814 run1-phon
 // than the oral one (Jyrki 2026-11-02: "the nasal tract may be longer,
 // perhaps 3 cm, than the mouth tract"); anatomical values 12-12.5 cm would
 // make it 4-4.6 cm longer.
-const float kNasalLength = param("LINE_NASAL_CM", 13.9247166f);
+const float kNasalLength = param("LINE_NASAL_CM", 10.5f);
 const float kReynoldsCrit = param("LINE_RE_CRIT", 1400.0f);  // 1800 until 2026-11-06: the voiced z's jet (Re 800-1600) never hissed, "is" heard as "in"; 1400 with LINE_AG_Z 0.16, LINE_Z_AC 1 (zA): word test 801 -> 853, Jyrki "sounded good"
 const float kFricA0 = param("LINE_FRIC_A0", 0.10797145f);  // the frication source at full strength below this constriction area (cm^2; the widest slit, ð, is 0.084) ...
 const float kFricA1 = param("LINE_FRIC_A1", 0.2240549f) /* cost 1814 run1-phon_err */;  // ... and silent above this (the approximants: 0.25-0.35; at 0.3 the r after a vowel, 0.25 cm^2, still hissed +17 dB)
@@ -845,15 +846,36 @@ void TransmissionLine::retuneSinusChoked(int slot, int k, float volume, float hz
 // maxillary branch (464 Hz) grew without any source whenever the velum was
 // open behind a shut mouth: a hum up to 18 dB over a final n once the breath
 // had stopped, before the next phrase (2026-11-03).
+//
+// LINE_SINUS_MOVE_MS (0: off, at once): the branch that stands at a fixed distance from the glottis (the piriform fossae,
+// moveSinus) slides to its new section over this as the tract's length changes, shared by the two sections it stands
+// between: it reads their pressures and draws its flow with the same weights, so the slide adds no energy. It went from
+// section 7 to 6 within one substep in the female "the heirs", a click.
 void TransmissionLine::sinusFlows() {
+  static const float kMoveMs = param("LINE_SINUS_MOVE_MS", 2.0f);
   for (int i = 0; i < nSinus_; ++i) {
     Sinus& s = sinus_[i];
-    if (s.k < 0 || s.k >= n_) continue;
+    if (s.k < 0 || s.k >= n_) {
+      if (i == moveSlot_) movePos_ = -1.0f;
+      continue;
+    }
+    float cP = cP_[s.k], p = p_[s.k];
+    if (i == moveSlot_) {
+      const float to = static_cast<float>(s.k);
+      if (!(kMoveMs > 0) || movePos_ < 0 || std::fabs(to - movePos_) < 1e-3f) movePos_ = to;
+      else {
+        movePos_ += (to - movePos_) * std::min(1.0f, dt_ / (0.001f * kMoveMs));
+        const int k0 = std::min(static_cast<int>(movePos_), n_ - 2);
+        const float w1 = movePos_ - static_cast<float>(k0), w0 = 1.0f - w1;
+        cP = w0 * w0 * cP_[k0] + w1 * w1 * cP_[k0 + 1];
+        p = w0 * p_[k0] + w1 * p_[k0 + 1];
+      }
+    }
     // Cap neck admittance within the coupled section+volume leapfrog CFL budget so
     // high-frequency branches (e.g. 4.8 kHz female piriform) never blow up when A_k narrows.
-    const float cTot = cP_[s.k] + dt_ * s.cInv;
+    const float cTot = cP + dt_ * s.cInv;
     const float gEff = cTot > 0.0f ? std::min(s.dtOverM, 0.9f / cTot) : s.dtOverM;
-    s.u = (s.u + gEff * (p_[s.k] - s.p)) * s.invDen;  // the loss implicit
+    s.u = (s.u + gEff * (p - s.p)) * s.invDen;  // the loss implicit
   }
 }
 
@@ -863,7 +885,14 @@ void TransmissionLine::sinusPressures() {
     if (s.k < 0 || s.k >= n_) continue;
     s.p += dt_ * s.cInv * s.u;
     if (!(std::fabs(s.p) < 1e7f && std::fabs(s.u) < 1e6f)) s.u = s.p = 0;  // never let a branch blow up into the output
-    p_[s.k] -= cP_[s.k] * s.u;  // the volume drawn from the section
+    if (i == moveSlot_ && movePos_ >= 0 && movePos_ != static_cast<float>(s.k)) {  // (on its way: LINE_SINUS_MOVE_MS)
+      const int k0 = std::min(static_cast<int>(movePos_), n_ - 2);
+      const float w1 = movePos_ - static_cast<float>(k0);
+      p_[k0] -= (1.0f - w1) * cP_[k0] * s.u;
+      p_[k0 + 1] -= w1 * cP_[k0 + 1] * s.u;
+    } else {
+      p_[s.k] -= cP_[s.k] * s.u;  // the volume drawn from the section
+    }
   }
 }
 
@@ -1072,7 +1101,12 @@ void VocalTractLine::init(float fs, float nasalScale) {
   uAcc_ = prevMean_ = 0;
   subCount_ = 0;
   // Clear transient filter, expansion, coupling, and noise-gate states so re-init() starts clean.
-  expV_ = expU_ = expOn_ = expOff_ = expPs_ = 0;
+  expV_ = expU_ = expOn_ = expOff_ = expPs_ = expTail_ = 0;
+  expWasOn_ = false;
+  softNow_ = softTarget_ = closureSoft_;
+  expPos_ = -1.0f;
+  hissFillNow_ = hissFill_;
+  fricReMulNow_ = fricReMul_;
   expandShare_ = expandPc_ = expandLast_ = 0;
   lpNoise_ = lpNoise2_ = noiseHp1_ = noiseHp2_ = aspHpState_ = 0;
   for (float& s : aspHpMore_) s = 0;
@@ -1147,11 +1181,12 @@ void VocalTractLine::setShapeAreas(std::vector<float> a, float length, float x, 
   // update, 2026-11-01.)
   // Allow shapes up to 20.0 cm (male /u/ is 19.86 cm) without silently clipping after sampling.
   const float shapeLength = std::clamp(length + closureExtra_, 12.5f, 20.0f);
-  // LINE_LEN_GLIDE (0: off; 2026-12-09): the section length glides over the 16 substeps to the next call instead of
+  // LINE_LEN_GLIDE (1 since 2026-12-24; 0: off, as before): the section length glides over the 16 substeps to the next call instead of
   // stepping every 4th sample. Every coefficient of the line, and the walls' radiating surface, stepped with it: bursts
   // of a pure 12 kHz tone, 15-65 ms long, inside voiceless stops and f while the length moves (ref/ping/tools/tonal.py
-  // on the Kennedy text: female 21 lone tones per minute at 12 kHz, 0.7 with the glide; male 3.0 -> 1.3).
-  static const bool kLenGlide = param("LINE_LEN_GLIDE", 0.0f) > 0;
+  // on the Kennedy text: female 21 lone tones per minute at 12 kHz, 0.7 with the glide; male 3.0 -> 1.3; after LINE_VELUM_GLIDE only
+  // faint ones were left, 9 dB over their surroundings: female 22 in 3 minutes, male 10-13, none with the glide).
+  static const bool kLenGlide = param("LINE_LEN_GLIDE", 1.0f) > 0;
   oral_.setLength(shapeLength, kLenGlide);
   if (piriformOn_ && piriformAtCm_ > 0.0f) {
     oral_.moveSinus(kPiriformSlot, std::max(1, std::min(oral_.sections() - 2, static_cast<int>(piriformAtCm_ / oral_.dx()))));
@@ -1395,7 +1430,20 @@ void VocalTractLine::setShapeAreas(std::vector<float> a, float length, float x, 
       {
         const int k0 = std::max(1, static_cast<int>((xc - hwEff) / oral_.dx()));
         const int k1 = std::min(oral_.sections(), static_cast<int>((xc + hwEff) / oral_.dx()) + 1);
-        oral_.setSectionLoss(k0, k1, depth > 0.5f ? closureSoft_ : 1.0f);
+        // LINE_SOFT_GLIDE_MS (0: off): the softness glides over this when it changes on a constriction that is already
+        // narrow (b d g straight after p t k or after a pause). Stepped there, the leak through the 0.002 cm^2 seal under
+        // the lungs' pressure fell 4.9 -> 3.8 cm^3/s within 0.1 ms, a tick in the closure's silence ("cannot do",
+        // "not because"). On a wide hump it steps as before.
+        static const float kSoftGlideMs = param("LINE_SOFT_GLIDE_MS", 6.0f);
+        if (closureSoft_ != softTarget_) {
+          softTarget_ = closureSoft_;
+          if (!(kSoftGlideMs > 0 && humpAc_ < 0.3f)) softNow_ = closureSoft_;
+        }
+        if (softNow_ != softTarget_) {
+          softNow_ += (softTarget_ - softNow_) * std::min(1.0f, step / std::max(kSoftGlideMs, 0.01f));
+          if (std::fabs(softNow_ - softTarget_) < 0.01f) softNow_ = softTarget_;
+        }
+        oral_.setSectionLoss(k0, k1, depth > 0.5f ? softNow_ : 1.0f);
       }
       noiseK_ = std::min(oral_.sections() - 2, static_cast<int>((xc + kNoiseDx + hwEff) / oral_.dx()));  // (-1: at the last interface, the lip load took the drive: "votes" lost its s)
       noiseKc_ = std::min(oral_.sections() - 1, static_cast<int>(xc / oral_.dx()));
@@ -1638,12 +1686,28 @@ float VocalTractLine::substep(float u0) {
     if (aspActive_) oral_.addFlowDrive(1, aspGain_ * (re * re - reC2) * invReC2 * n);
   } else aspActive_ = false;
   fricActive_ = false;
-  if (noiseK_ >= 0 && fricGain_ > 0) {
+  // LINE_HISS_FILL_GLIDE_MS, LINE_FRIC_REMUL_GLIDE_MS (0: off, at once): the hiss's boost (a v's: 100 -> 1) and the jet's
+  // Reynolds multiplier (a v's 2.33 -> 1) glide to a new setting over this, the boost on a log scale. Both were set in one
+  // substep at the phoneme boundary under a noise sample that is seldom zero: at the v|h of "of hope" the drive into the
+  // tube went 318 -> 29, a click whose size depends on the noise's value there, so on the seed.
+  static const float kHissGlideMs = param("LINE_HISS_FILL_GLIDE_MS", 2.0f), kReMulGlideMs = param("LINE_FRIC_REMUL_GLIDE_MS", 2.0f);
+  static const float kHissGlideK = kHissGlideMs > 0 ? 1.0f - std::exp(-dt_ / (0.001f * kHissGlideMs)) : 1.0f;
+  static const float kReMulGlideK = kReMulGlideMs > 0 ? 1.0f - std::exp(-dt_ / (0.001f * kReMulGlideMs)) : 1.0f;
+  const bool fricOn = noiseK_ >= 0 && fricGain_ > 0;
+  if (hissFillNow_ != hissFill_) {
+    if (fricOn && kHissGlideMs > 0 && hissFill_ > 0 && hissFillNow_ > 0) hissFillNow_ *= std::exp(kHissGlideK * std::log(hissFill_ / hissFillNow_));
+    if (!fricOn || !(kHissGlideMs > 0) || !(std::fabs(hissFillNow_ - hissFill_) > 0.003f * hissFill_)) hissFillNow_ = hissFill_;
+  }
+  if (fricReMulNow_ != fricReMul_) {
+    fricReMulNow_ += (fricReMul_ - fricReMulNow_) * kReMulGlideK;
+    if (!fricOn || !(kReMulGlideMs > 0) || !(std::fabs(fricReMulNow_ - fricReMul_) > 0.003f * fricReMul_)) fricReMulNow_ = fricReMul_;
+  }
+  if (fricOn) {
     const float u = oral_.flowAt(noiseKc_);
     const float a = oral_.areaAt(noiseKc_);
     // (x fricReMul_, LINE_Z_RE_SCALE: a z's jet as if this much faster or wider, so a slit wide enough to keep the folds
     // going still hisses; 1: off, a multiplication by exactly 1)
-    float re = fricReMul_ * kReRoundFactor * std::fabs(u) / std::sqrt(kPiL * a);
+    float re = fricReMulNow_ * kReRoundFactor * std::fabs(u) / std::sqrt(kPiL * a);
     // (= rho U d / mu with d = 2 sqrt(a / pi); LINE_NOISE_U_MAX caps U at the Bernoulli speed)
     if (kNoiseUMax > 0) re = std::min(re, kReRoundFactor * kNoiseUMax * std::sqrt(2.0f * std::max(lungPressure_, 1.0f) / TransmissionLine::kRho) * std::sqrt(a / kPiL));
     const float reRaw = re;  // (LINE_NOISE_SOFT)
@@ -1758,12 +1822,12 @@ float VocalTractLine::substep(float u0) {
       // an initial r or l got a noise onset: "Rad" -> grad, "Rap" -> crap, "Reads" -> breeds)
       static const float kSoftKnee = param("LINE_NOISE_SOFT_KNEE", 2.0f);
       float target = kSoftGain * slit * fricGain_ * areaGain_ * r2 * r2 / (1.0f + r2);
-      if (kSoftKnee != 1.0f) { const float q = std::pow(r2, kSoftKnee); target = kSoftGain * slit * fricGain_ * areaGain_ * r2 * q / (1.0f + q); }
+      if (kSoftKnee != 1.0f) { const float q = kSoftKnee == 2.0f ? r2 * r2 : std::pow(r2, kSoftKnee); target = kSoftGain * slit * fricGain_ * areaGain_ * r2 * q / (1.0f + q); }
       const float k = target > softEnv_[1] ? (opens ? softRelAttK_ : softAttK_) : softDecK_;
       softEnv_[0] += k * (target - softEnv_[0]);
       softEnv_[1] += k * (softEnv_[0] - softEnv_[1]);
       float mod = 1.0f;
-      if (kSoftMod > 0 && softRe_[1] > 1.0f) mod = std::pow(std::clamp(reRaw / softRe_[1], 0.3333f, 3.0f), kSoftMod);
+      if (kSoftMod > 0 && softRe_[1] > 1.0f) { const float rr = std::clamp(reRaw / softRe_[1], 0.3333f, 3.0f); mod = kSoftMod == 0.5f ? std::sqrt(rr) : std::pow(rr, kSoftMod); }
       softDrive = softEnv_[1] * mod;
       // LINE_NOISE_SOFT_HOLD (1; 0: off): the envelope's tail is only as strong as the jet that is left. While the envelope
       // is fed the constriction's area and the jet's mean Re are noted; while it decays the drive is scaled by
@@ -1835,9 +1899,9 @@ float VocalTractLine::substep(float u0) {
           wObs = sstep(0.25f, 0.70f, dGap) * (1.0f - sstep(2.6f, 4.2f, dGap)) * teethObsOn_;
         }
         float mainDrive = drive * dipGain * (1.0f - 0.10f * wObs);
-        if (hissFill_ > 1.0f) {
+        if (hissFillNow_ > 1.0f) {
           const float env = fricEnv * dipGain;
-          if (env > 0) mainDrive *= std::max(1.0f, hissFill_ / (1.0f + env * (hissFill_ - 1.0f) / hissFillMax_));
+          if (env > 0) mainDrive *= std::max(1.0f, hissFillNow_ / (1.0f + env * (hissFillNow_ - 1.0f) / hissFillMax_));
         }
         oral_.addDipoleDrive(noiseK_, mainDrive * (1.0f - wOld));
         if (wOld > 0.001f) oral_.addDipoleDrive(moveFromK_, mainDrive * wOld);
@@ -1933,15 +1997,36 @@ float VocalTractLine::substep(float u0) {
     const bool on = expandFlow_ > 0 && expandClosure_;
     physOn = on;
     if (on) expandShare_ = 0.0f;
-    if (on || expV_ > 0) {
+    if (on || expV_ > 0 || expU_ < 0) {  // (expU_ < 0 at V = 0: LINE_EXPAND_STOP_MS still fading)
       // at the old sink section, or behind the closure (a g closes at the servo's own section, where the area is ~0)
       int k = std::max(velumK_ - 4, 1);
       while (k > 1 && oral_.areaAt(k) < kExpAmin) --k;  // (to the nearest open section behind it)
+      // LINE_EXPAND_MOVE_MS (0: off, at once): when the nearest open section changes, the element slides there over this, its
+      // flow shared by the two sections it stands between. In the w of "whose" the area of its section crossed
+      // LINE_EXPAND_AMIN while it gave air back: 8.5 cm^3/s went from one section to the next within one substep, a click.
+      static const float kExpMoveMs = param("LINE_EXPAND_MOVE_MS", 2.0f);
+      static const float kExpMoveK = kExpMoveMs > 0 ? 1.0f - std::exp(-dt_ / (0.001f * kExpMoveMs)) : 1.0f;
+      const float kTo = static_cast<float>(k);
+      if (!(kExpMoveMs > 0) || expPos_ < 0 || (on && !expWasOn_) || std::fabs(kTo - expPos_) < 1e-3f) expPos_ = kTo;
+      else expPos_ += (kTo - expPos_) * kExpMoveK;
+      const int k0 = std::min(static_cast<int>(expPos_), oral_.sections() - 2);
+      const float w1 = expPos_ - static_cast<float>(k0), w0 = 1.0f - w1;  // (at rest w1 = 0: the one section, as before)
+      const float cPk = w1 > 0 ? w0 * w0 * oral_.cPAt(k0) + w1 * w1 * oral_.cPAt(k0 + 1) : oral_.cPAt(k0);
       const float c = kExpC * (kExpFRef > 0 && on ? expandFlow_ / kExpFRef : 1.0f);
       if (on) expC_ = c;
       // the element comes in over LINE_EXPAND_PHYS_ON_MS (its conductance eased from zero): switched on at once into a
       // cavity already at 5000 dyn/cm^2 it took 360 cm^3/s in a step, a click at the seal ("Judge.": 0.25 re the vowel's 0.15)
       static const float kExpOnMs = param("LINE_EXPAND_PHYS_ON_MS", 8.0f);
+      // LINE_EXPAND_PHYS_ON_TAIL_MS (0: off): an element still giving back the last closure's air (about -15 cm^3/s
+      // mid-tract) had its conductance set to zero when the next closure switched it on, so that flow stopped within one
+      // substep: a tick about 9 ms before the n|d boundary. The return flow now dies away over this beside the element,
+      // which eases in from zero as before. An element at rest (under LINE_EXPAND_STOP_MIN, cm^3/s) changes nothing.
+      static const float kExpTailMs = param("LINE_EXPAND_PHYS_ON_TAIL_MS", 2.0f), kExpStopMin = param("LINE_EXPAND_STOP_MIN", 1.0f);
+      static const float kExpTailK = kExpTailMs > 0 ? std::exp(-dt_ / (0.001f * kExpTailMs)) : 0.0f;
+      if (kExpTailMs > 0 && on && !expWasOn_ && expU_ < -kExpStopMin) {
+        expTail_ = expU_;
+        expU_ = 0.0f;
+      }
       if (on) expOn_ += (1.0f - expOn_) * std::min(1.0f, dt_ / (0.001f * std::max(kExpOnMs, 0.01f))); else expOn_ = 0.0f;
       const float r = on ? kExpR / std::max(expOn_, 1e-3f) : kExpR * kExpRet;
       // implicit in U, in the volume and in the section's own pressure drop (cP U)
@@ -1950,10 +2035,15 @@ float VocalTractLine::substep(float u0) {
       // after it lost 2.3-2.7 dB ("Bad. Hat.": both vowels; "Hat." alone was bit-identical). Dictionary gate with
       // that leak: 47362 vs 48285, a quarter of the loss in words without b d g j.
       static const float kExpRetLpMs = param("LINE_EXPAND_RET_LP_MS", 20.0f);
-      const float pk = oral_.pressureAt(k);
+      const float pk = w1 > 0 ? w0 * oral_.pressureAt(k0) + w1 * oral_.pressureAt(k0 + 1) : oral_.pressureAt(k0);
       expPs_ += (pk - expPs_) * std::min(1.0f, dt_ / (0.001f * std::max(kExpRetLpMs, 0.01f)));
       const float pDrive = on || kExpRetLpMs <= 0 ? pk : expPs_;
-      float u = (expU_ + dt_ / kExpM * (pDrive - expV_ / expC_)) / (1.0f + dt_ / kExpM * (r + (on ? oral_.cPAt(k) : 0.0f) + dt_ / expC_));
+      // LINE_EXPAND_RET_MS (0: off): the return flow follows over this. With the uptake's small inertance alone it took its
+      // new value within 30 us of a closure's end (the resistance x LINE_EXPAND_RET, the slow pressure for the section's
+      // own): 2-3 cm^3/s in one substep at the release of a d ("society", "good any"), a click on the burst.
+      static const float kExpRetMs = param("LINE_EXPAND_RET_MS", 2.0f);
+      const float mU = !on && kExpRetMs > 0 ? std::max(kExpM, 0.001f * kExpRetMs * r) : kExpM;
+      float u = (expU_ + dt_ / mU * (pDrive - expV_ / expC_)) / (1.0f + dt_ / mU * (r + (on ? cPk : 0.0f) + dt_ / expC_));
       // LINE_EXPAND_PHYS_OFF_MS (0: off, the uptake stops at once; 15 since 2026-11-25): at the release the element was still taking the
       // glottal flow (ʤ: ~200 cm^3/s) and its resistance went x LINE_EXPAND_RET in one substep; the cavity pressure
       // went 4200 -> 8400 dyn/cm^2 within a millisecond behind the just opening slit: a click of 0.76 ("huge") ..
@@ -1972,17 +2062,38 @@ float VocalTractLine::substep(float u0) {
           // Rationalized form (numerator & denominator multiplied by expOff_) eliminates the 1 / expOff_ pole near 0.
           const float dtOverM = dt_ / kExpM;
           const float num = expOff_ * (expU_ + dtOverM * (pk - expV_ / expC_));
-          const float den = expOff_ * (1.0f + dtOverM * (oral_.cPAt(k) + dt_ / expC_)) + dtOverM * kExpR;
+          const float den = expOff_ * (1.0f + dtOverM * (cPk + dt_ / expC_)) + dtOverM * kExpR;
           const float uf = num / den;
           if (uf > 0) u = uf; else expOff_ = 0.0f;
         }
       }
       if (!on && u > 0 && !(kExpOffMs > 0 && expOff_ > 0)) u = 0;
       expV_ += dt_ * u;
-      if (expV_ <= 0) { expV_ = 0; if (u < 0) u = 0; }
+      // LINE_EXPAND_STOP_MS (0: off, at once): the element running empty. Behind a nasal's oral closure, with the velum
+      // still open, each glottal closure pulls the cavity below zero, the element gives its few mm^3 back at 20 cm^3/s,
+      // reaches V = 0, and its flow stopped within one substep: the clicks in "end", "hands", "remember". A return flow
+      // over LINE_EXPAND_STOP_MIN now dies away over this; a gentler one stops at once as before.
+      static const float kExpStopMs = param("LINE_EXPAND_STOP_MS", 0.4f);
+      static const float kExpStopK = kExpStopMs > 0 ? std::exp(-dt_ / (0.001f * kExpStopMs)) : 0.0f;
+      if (expV_ <= 0) {
+        expV_ = 0;
+        if (u < 0) u = kExpStopMs > 0 && expU_ < -kExpStopMin ? std::max(u, expU_ * kExpStopK) : 0.0f;
+      }
       expU_ = u;
-      oral_.sink(k, u);
+      const auto draw = [&](float q) {  // a flow out of the section, or out of the two it stands between
+        oral_.sink(k0, w0 * q);
+        if (w1 > 0) oral_.sink(k0 + 1, w1 * q);
+      };
+      draw(u);
+      if (expTail_ != 0) {  // (LINE_EXPAND_PHYS_ON_TAIL_MS)
+        expTail_ = expV_ > 0 && expTail_ < -1e-3f ? expTail_ * kExpTailK : 0.0f;
+        expV_ = std::max(0.0f, expV_ + dt_ * expTail_);
+        draw(expTail_);
+      }
+    } else {
+      expPos_ = -1.0f;  // (at rest: the next element starts at its own section)
     }
+    expWasOn_ = on;
   }
   if (!physOn && expandFlow_ > 0) {
     // The expanding cavity behind a voiced closure (cheeks, larynx lowering):

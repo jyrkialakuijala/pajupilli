@@ -615,6 +615,39 @@ constexpr float kVoicedHLength = 0.65f;  // h between voiced sounds
 const float kFLength = param("kFLength", 1.4f);
 
 #include "timing_model.inc"  // namespace timing: the learned word lengths (EN_TIMING)
+#include "sound_length_model.inc"  // namespace sound_len: the learned length of each sound in its context (EN_SOUND_LEN)
+namespace {
+// The log of the factor on a sound's length: ids: the sound, the two before and the two after it (0: none), x: its place and the planned lengths.
+float soundLengthLog(const int* ids, const float* x, bool female) {
+  namespace m = sound_len;
+  float in[m::kIn], a[m::kHid], b[m::kHid];
+  for (int k = 0; k < 5; ++k)
+    for (int e = 0; e < m::kEmb; ++e) in[k * m::kEmb + e] = m::kEmbed[ids[k] * m::kEmb + e];
+  for (int k = 0; k < m::kFeatures; ++k) in[5 * m::kEmb + k] = (x[k] - m::kMean[k]) * m::kInvSd[k];
+  for (int i = 0; i < m::kHid; ++i) {
+    float q = m::kB1[i];
+    for (int k = 0; k < m::kIn; ++k) q += m::kW1[i * m::kIn + k] * in[k];
+    a[i] = std::tanh(q);
+  }
+  for (int i = 0; i < m::kHid; ++i) {
+    float q = m::kB2[i];
+    for (int k = 0; k < m::kHid; ++k) q += m::kW2[i * m::kHid + k] * a[k];
+    b[i] = std::tanh(q);
+  }
+  float q = m::kB3[female];
+  for (int k = 0; k < m::kHid; ++k) q += m::kW3[female * m::kHid + k] * b[k];
+  return q;
+}
+int soundLengthId(const char* token) {  // 0: not known to the model
+  static const std::unordered_map<std::string, int> ids = [] {
+    std::unordered_map<std::string, int> r;
+    for (int i = 0; i < sound_len::kSounds; ++i) r[sound_len::kNames[i]] = i + 3;
+    return r;
+  }();
+  const auto it = ids.find(token);
+  return it == ids.end() ? 0 : it->second;
+}
+}  // namespace
 static thread_local bool gTraceTiming = false;  // only the durations that are spoken, not the breath plan's (from pajupilli's copy: several voices read at once)
 
 std::vector<std::vector<float>> EnglishReader::durations() const {
@@ -1672,7 +1705,11 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
       // active -- I don't know what I need".
       if (!vowel && baseName(tok[i]) == "R" && i + 1 < tok.size() && isVowelToken(tok[i + 1])) {
         static const float kOnsetRMinMs = param("EN_ONSET_R_MIN_MS", 90.0f);
-        if (kOnsetRMinMs > 0) out[w][i] = std::max(out[w][i], kOnsetRMinMs);
+        // (EN_ONSET_R_MIN_MS_CS, >= 0: in a phrase of two words or more; the reference readings' median is 59-68 there. < 0: the same.
+        // 70 since 2026-12-24, by ear)
+        static const float kOnsetRMinCs = param("EN_ONSET_R_MIN_MS_CS", 70.0f);
+        const float rMin = kOnsetRMinCs >= 0 && phrase_.size() > 1 ? kOnsetRMinCs : kOnsetRMinMs;
+        if (rMin > 0) out[w][i] = std::max(out[w][i], rMin);
       }
     }
   }
@@ -1759,6 +1796,60 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
     }
     std::fprintf(timingTrace, "\n"), std::fflush(timingTrace);
   }
+  // EN_SOUND_LEN (1 since 2026-12-26, both voices; 0: off): each sound's length in its context (its neighbours, its place in the word
+  // and the phrase, the planned lengths around it) by a small learned model (sound_length_model.inc, tools/sound_length_train.py). The phrase
+  // keeps its time.
+  static const VoiceKnob kSoundLenV("EN_SOUND_LEN", 1.0f);
+  static FILE* soundTrace = std::getenv("PUHUJA_SOUND_LENGTH_TRACE") ? std::fopen(std::getenv("PUHUJA_SOUND_LENGTH_TRACE"), "w") : nullptr;
+  if (soundTrace && gTraceTiming) {
+    // A phrase per block, before the model: word, its text, accent, function word, token, planned ms, phrase in sentence, sentence in paragraph.
+    for (size_t w = 0; w < words; ++w)
+      for (size_t i = 0; i < out[w].size(); ++i)
+        std::fprintf(soundTrace, "%zu\t%s\t%d\t%d\t%s\t%.2f\t%d\t%d\n", w, phrase_[w].text.c_str(), phrase_[w].accent, isFunctionWord(phrase_[w].text),
+                     kEnglishTokens[phrase_[w].tokens[i] - 0x80], out[w][i], static_cast<int>(phraseInSentence_), static_cast<int>(sentenceInParagraph_));
+    std::fprintf(soundTrace, "\n"), std::fflush(soundTrace);
+  }
+  if (const float gain = kSoundLenV(synth_.female()); gain > 0 && words > 0) {
+    struct Sound { size_t w, i; int id; float ms; bool vowel; };
+    std::vector<Sound> t;
+    std::vector<float> sum(words, 0.0f);
+    float all = 0;
+    for (size_t w = 0; w < words; ++w)
+      for (size_t i = 0; i < out[w].size(); ++i) {
+        const uint8_t k = phrase_[w].tokens[i];
+        t.push_back({w, i, soundLengthId(kEnglishTokens[k - 0x80]), out[w][i], isVowelToken(k)});
+        sum[w] += out[w][i];
+        all += out[w][i];
+      }
+    const int n = static_cast<int>(t.size());
+    const auto cap = [](float x, float c) { return std::min(x, c) / c; };
+    const auto lg = [](float x) { return std::log(std::max(x, 10.0f) / 80); };
+    const auto id = [&](int q) { return q >= 0 && q < n ? t[q].id : 0; };
+    std::vector<float> f(n, 1.0f);
+    float now = 0;
+    for (int q = 0; q < n; ++q) {
+      const size_t w = t[q].w, len = out[w].size();
+      const Word& d = phrase_[w];
+      float vowels = 0, earlier = 0;  // the word's, those before this sound
+      for (size_t i = 0; i < len; ++i) {
+        const bool v = isVowelToken(d.tokens[i]);
+        vowels += v;
+        if (i < t[q].i) earlier += v;
+      }
+      const int ids[5] = {id(q), id(q - 1), id(q - 2), id(q + 1), id(q + 2)};
+      const float i = t[q].i, count = words;
+      const float x[sound_len::kFeatures] = {
+          i == 0 ? 1.0f : 0.0f, i == len - 1 ? 1.0f : 0.0f, cap(i, 5), cap(len - 1 - i, 5), cap(len, 10), cap(vowels, 4), cap(earlier, 3),
+          cap(vowels - earlier - t[q].vowel, 3), d.accent ? 1.0f : 0.0f, isFunctionWord(d.text) ? 1.0f : 0.0f, w == 0 ? 1.0f : 0.0f,
+          w + 1 == words ? 1.0f : 0.0f, w + 2 == words ? 1.0f : 0.0f, cap(w, 7), cap(count - 1 - w, 7), cap(count, 16),
+          cap(phraseInSentence_, 3), cap(sentenceInParagraph_, 4), lg(t[q].ms), std::log(std::max(sum[w], 1.0f) / 250),
+          std::log(std::max(all / n, 1.0f) / 80), q > 0 ? lg(t[q - 1].ms) : 0.0f, q + 1 < n ? lg(t[q + 1].ms) : 0.0f};
+      f[q] = std::exp(std::clamp(gain * soundLengthLog(ids, x, synth_.female()), -0.8f, 0.8f));
+      now += t[q].ms * f[q];
+    }
+    if (now > 0)
+      for (int q = 0; q < n; ++q) out[t[q].w][t[q].i] *= f[q] * all / now;
+  }
   return out;
 }
 
@@ -1793,16 +1884,49 @@ const Homograph kHomographs[] = {
     {"read", "R IY1 D"}, {"lead", "L IY1 D"}, {"use", "Y UW1 Z"}, {"wind", "W AY1 N D"},
     {"tear", "T EH1 R"}, {"excuse", "IH0 K S K Y UW1 Z"}, {"house", "HH AW1 Z"},
     {"abuse", "AH0 B Y UW1 Z"}, {"refuse", "R IH0 F Y UW1 Z"},
-    {"object", "AH0 B JH EH1 K T"}, {"record", "R IH0 K AO1 R D", "R EH1 K ER0 D"}, {"present", "P R IY0 Z EH1 N T"}};
+    {"object", "AH0 B JH EH1 K T"}, {"record", "R IH0 K AO1 R D", "R EH1 K ER0 D"}, {"present", "P R IY0 Z EH1 N T"},
+    {"subject", "S AH0 B JH EH1 K T", "S AH1 B JH IH0 K T"}, {"perfect", "P ER0 F EH1 K T", "P ER1 F IH0 K T"},
+    {"survey", "S ER0 V EY1", "S ER1 V EY2"}, {"separate", "S EH1 P ER0 EY2 T", "S EH1 P ER0 IH0 T"},
+    {"estimate", "EH1 S T AH0 M EY2 T", "EH1 S T AH0 M AH0 T"}};
 const char* const kVerbCues[] = {
     "i", "you", "we", "they", "who", "to", "will", "would", "can", "could", "may", "might",
-    "must", "shall", "should", "do", "don't", "did", "didn't", "not", "people", "men", "let's"};
+    "must", "shall", "should", "do", "don't", "did", "didn't", "people", "men", "let's", "does", "doesn't",
+    "can't", "cannot", "won't", "wouldn't", "couldn't", "shouldn't", "mustn't"};
+// ... and "not" after these ("do not use"; not "is not close", "have not read").
+const char* const kNotVerbAfter[] = {"do", "does", "did", "will", "would", "can", "could", "may", "might", "must", "shall", "should", "to"};
+template <size_t N>
+bool oneOf(const std::string& w, const char* const (&list)[N]) {
+  for (const char* c : list)
+    if (w == c) return true;
+  return false;
+}
 // "read" after these is the past tense /rɛd/ (the dictionary's first reading).
 const char* const kPastCues[] = {"have", "has", "had", "was", "were", "been", "be", "is", "are"};
 
 std::vector<uint8_t> arpaTokens(const char* arpa);
 
 #include "melody_model.inc"  // namespace melody: the learned word melody (EN_MELODY)
+#include "syllable_loudness_model.inc"  // namespace syllable_loudness: the learned loudness of the syllables (EN_SYLLABLE_LOUDNESS)
+#include "syllable_melody_model.inc"  // namespace syllable_melody: the learned melody of the syllables (EN_SYLLABLE_MELODY)
+
+// A small network with two hidden layers of H: N inputs, one output (the two syllable models).
+template <int N, int H>
+float smallNetwork(const float* in, const float* w1, const float* b1, const float* w2, const float* b2, const float* w3, float b3) {
+  float a[H], b[H];
+  for (int i = 0; i < H; ++i) {
+    float v = b1[i];
+    for (int e = 0; e < N; ++e) v += w1[i * N + e] * in[e];
+    a[i] = std::tanh(v);
+  }
+  for (int i = 0; i < H; ++i) {
+    float v = b2[i];
+    for (int e = 0; e < H; ++e) v += w2[i * H + e] * a[e];
+    b[i] = std::tanh(v);
+  }
+  float v = b3;
+  for (int e = 0; e < H; ++e) v += w3[e] * b[e];
+  return v;
+}
 
 // Names of the letters, for spelling.
 const char* const kLetterNames[26] = {
@@ -1937,9 +2061,13 @@ void EnglishReader::addWord(const std::string& raw) {
     if (w != h.word) continue;
     bool verb = false;
     for (const char* c : kVerbCues) verb = verb || prev == c;
+    if (prev == "not") verb = phrase_.size() >= 2 && oneOf(phrase_[phrase_.size() - 2].text, kNotVerbAfter);
+    if (prev.size() > 3 && prev.compare(prev.size() - 3, 3, "'ll") == 0) verb = true;  // "I'll use it"
+    // "we never use it", "I always live here" (not the adjectives, "never close", nor "read", which may be the past)
+    if ((prev == "never" || prev == "always") && (w == "live" || w == "use" || w == "lead" || w == "refuse")) verb = true;
     if (w == "read")
       for (const char* c : kPastCues) verb = verb && prev != c;
-    if (w == "present" && (prev == "not" || prev == "people" || prev == "men" || prev == "do")) verb = false;  // "not present"
+    if (w == "present" && (prev == "people" || prev == "men" || prev == "do")) verb = false;  // "not present"
     if (verb) t = arpaTokens(h.verb);
     else if (h.noun) t = arpaTokens(h.noun);
     // "wind": CMUdict's first reading is the verb; without a verb cue it is
@@ -1974,7 +2102,7 @@ void EnglishReader::addWord(const std::string& raw) {
     int run = 0;
     bool lastV = false, anyV = false;
     for (size_t k = 0; k < w.size(); ++k) {
-      const bool v = strchr("aeiou", w[k]) != nullptr;
+      const bool v = strchr("aeiou", w[k]) != nullptr || (k > 0 && k + 1 == w.size() && w[k] == 'y' && anyV);  // "HENRY"
       run = k > 0 && v == lastV ? run + 1 : 1;
       lastV = v;
       anyV = anyV || v;
@@ -2002,6 +2130,8 @@ void EnglishReader::addWord(const std::string& raw) {
       if (s == p) return true;
     return false;
   };
+  std::vector<uint8_t> inflected;  // "HANDS", "GIRLS": an ending on a known word
+  if (capsWord_ && w.size() >= 4 && suffixCandidate(w, 0, inflected) && !inflected.empty()) pronounceable = true;
   const bool acronym = capsWord_ && w.size() >= 2 && w.size() <= 5 && !pronounceable &&
                        !isCommonShortWord(w) && exceptions().find(w) == exceptions().end();
   if ((!vowel && w.size() <= 6) || acronym) {
@@ -2021,12 +2151,43 @@ void EnglishReader::addWord(const std::string& raw) {
 // Longest run of digits read one by one.
 constexpr size_t kMaxDigits = 20;
 
+// Units after a number: as written, singular, plural.
+const char* const kUnits[][3] = {
+    {"km", "kilometer", "kilometers"}, {"cm", "centimeter", "centimeters"},
+    {"mm", "millimeter", "millimeters"}, {"kg", "kilogram", "kilograms"}, {"mg", "milligram", "milligrams"},
+    {"g", "gram", "grams"}, {"ml", "milliliter", "milliliters"}, {"ft", "foot", "feet"},
+    {"lb", "pound", "pounds"}, {"lbs", "pound", "pounds"}, {"oz", "ounce", "ounces"},
+    {"mph", "mile per hour", "miles per hour"}, {"kph", "kilometer per hour", "kilometers per hour"},
+    {"h", "hour", "hours"}, {"hr", "hour", "hours"}, {"hrs", "hour", "hours"},
+    {"min", "minute", "minutes"}, {"sec", "second", "seconds"}, {"ms", "millisecond", "milliseconds"},
+    {"kb", "kilobyte", "kilobytes"}, {"mb", "megabyte", "megabytes"}, {"gb", "gigabyte", "gigabytes"},
+    {"tb", "terabyte", "terabytes"}, {"hz", "hertz", "hertz"}, {"khz", "kilohertz", "kilohertz"},
+    {"mhz", "megahertz", "megahertz"}, {"ghz", "gigahertz", "gigahertz"}, {"kw", "kilowatt", "kilowatts"},
+    {"kwh", "kilowatt hour", "kilowatt hours"}};
+
 // A word and its replacement (abbreviations, ordinals).
 struct Abbreviation {
   const char* abbr;
   const char* full;
   bool bare = false;  // read in full even without a period ("mr smith")
 };
+
+const char* const kCurrency[][2] = {{"dollar", "dollars"}, {"pound", "pounds"}, {"euro", "euros"}};
+
+// Does "million" or the like follow the number being read ("$5 million", "$5M")?
+bool EnglishReader::scaleFollows() const {
+  size_t i = lookPos_;
+  const bool spaced = i < lookahead_.size() && lookahead_[i] == ' ';
+  while (i < lookahead_.size() && lookahead_[i] == ' ') ++i;
+  std::string w;
+  while (i < lookahead_.size() && isalpha(static_cast<unsigned char>(lookahead_[i]))) w += lookahead_[i++];
+  for (const char* s : {"hundred", "thousand", "million", "billion", "trillion"})
+    if (w == s) return true;
+  if (spaced) return false;
+  for (const char* s : {"M", "m", "mn", "mln", "B", "bn", "bln", "K", "k"})
+    if (w == s) return true;
+  return false;
+}
 
 void EnglishReader::addNumber(const std::string& digits) {
   std::vector<std::string> words;
@@ -2111,8 +2272,8 @@ void EnglishReader::addNumber(const std::string& digits) {
   }
   for (const auto& w : words) addWord(w);
   if (dollarNext_) {  // $ £ €
-    static const char* const kCurrency[][2] = {{"dollar", "dollars"}, {"pound", "pounds"}, {"euro", "euros"}};
-    addWord(kCurrency[dollarNext_ - 1][digits == "1" && !point ? 0 : 1]);
+    if (scaleFollows()) heldCurrency_ = dollarNext_;  // said after "million"
+    else addWord(kCurrency[dollarNext_ - 1][digits == "1" && !point ? 0 : 1]);
     dollarNext_ = 0;
   }
   // For a unit or "am" / "pm" after the number ("5 km", "7 pm").
@@ -2400,6 +2561,7 @@ struct BreathItem {
 }  // namespace
 
 const char* foldLatin1(unsigned char b);
+const char* foldLatinA(unsigned char lead, unsigned char b);
 
 std::string EnglishReader::restOfSentence() const {
   if (sentenceEnded_ || lookPos_ + 1 >= lookahead_.size()) return std::string();
@@ -2779,6 +2941,22 @@ void EnglishReader::sayPhrase(char end) {
     if (pw.text == "can" && cannotSentences_ > 0) pw.accent = true;
     if (pw.text == "cannot" || pw.text == "can't") cannotSentences_ = 2;
   }
+  // Readings the next word tells: "use the door", "excuse me", "are you close to it", "I used to live there".
+  for (size_t w = 0; w + 1 < phrase_.size(); ++w) {
+    if (phrase_[w].userGiven) continue;
+    const std::string& t = phrase_[w].text;
+    const std::string& n = phrase_[w + 1].text;
+    const std::string p = w > 0 ? phrase_[w - 1].text : std::string();
+    static const char* const kObjects[] = {"the", "a", "an", "it", "them", "this", "these", "those", "your", "my", "his", "her", "our", "their"};
+    static const char* const kNounBefore[] = {"the", "a", "an", "of", "no", "any", "in", "its", "for", "this", "that", "much", "some", "more",
+                                              "your", "my", "his", "her", "our", "their", "with", "from", "first", "what", "little"};
+    static const char* const kPeople[] = {"i", "you", "we", "they", "people", "men", "who"};
+    static const char* const kBe[] = {"is", "are", "was", "were", "be", "been", "being", "it's", "that's", "isn't", "aren't"};
+    if (t == "use" && oneOf(n, kObjects) && !oneOf(p, kNounBefore)) phrase_[w].tokens = arpaTokens("Y UW1 Z");
+    if (t == "excuse" && (n == "me" || n == "us" || n == "my")) phrase_[w].tokens = arpaTokens("IH0 K S K Y UW1 Z");
+    if (t == "close" && n == "to" && oneOf(p, kPeople)) phrase_[w].tokens = arpaTokens("K L OW1 S");
+    if (t == "used" && n == "to" && !oneOf(p, kBe)) phrase_[w].tokens = arpaTokens("Y UW1 S T");
+  }
   // Demonstrative "that" (after a preposition, before a content word: "to
   // that day") is accented; the conjunction and relative "that" are not.
   // Must run before weak-form reduction so "that" keeps DH AE1 T.
@@ -3032,6 +3210,7 @@ void EnglishReader::sayPhrase(char end) {
     bool accent;
     float pitch;
     float end = Synth::kNoPitch;  // a second pitch inside the vowel (final fall)
+    float db = 0;                 // louder than the rules have it (EN_SYLLABLE_LOUDNESS)
   };
   std::vector<Syl> syl;
   for (size_t w = 0; w < phrase_.size(); ++w)
@@ -3058,8 +3237,10 @@ void EnglishReader::sayPhrase(char end) {
   // Quoted speech (dialogue) sits a little higher than the narration.
   // A speech tag after a quotation ("Hello," said Mum) is an aside: lower,
   // with small accents.
+  // So is a parenthesis: EN_PAREN_DROP_ST (st, 0: none) and accents x EN_PAREN_ACCENT (-2 and 0.5 since 2026-12-24, by ear; 0 and 1: as before).
+  static const float kParenDrop = param("EN_PAREN_DROP_ST", -2.0f), kParenAccent = param("EN_PAREN_ACCENT", 0.5f);
   const float startShift = topic + (phraseInSentence_ > 0 && !butAfterNot ? kAfterCommaStart : 0.0f) +
-                           (inQuote_ ? kQuoteLift : 0.0f) + (speechTag_ ? kSpeechTagDrop : 0.0f);
+                           (inQuote_ ? kQuoteLift : 0.0f) + (speechTag_ ? kSpeechTagDrop : 0.0f) + (inParen_ ? kParenDrop : 0.0f);
   // A phrase parallel to the one before it (two or more of the same content
   // words: "ask not what your country ... ask what you can do for your
   // country") keeps its repeated words: they carry the contrast.
@@ -3077,7 +3258,8 @@ void EnglishReader::sayPhrase(char end) {
   recentPhrases_.push_back(key);
   if (recentPhrases_.size() > kRecentPhrases) recentPhrases_.pop_front();
   const float build = std::min(kRepeatLift * repeats, kRepeatLiftMax) + (end == '!' ? kExclaimLift : 0.0f);
-  float accentHeight = (kFirstAccent + topic + vary + build) * (speechTag_ ? kSpeechTagAccent : 1.0f);
+  float accentHeight = (kFirstAccent + topic + vary + build) * (speechTag_ ? kSpeechTagAccent : 1.0f) * (inParen_ ? kParenAccent : 1.0f);
+  if (parenEnds_) inParen_ = parenEnds_ = false;
   const bool tag = speechTag_;
   speechTag_ = false;
   // Declination spread over the whole phrase (no floor, so long phrases do
@@ -3595,6 +3777,142 @@ void EnglishReader::sayPhrase(char end) {
       }
     }
   }
+  static FILE* syllableTrace = std::getenv("PUHUJA_SYLLABLE_TRACE") ? std::fopen(std::getenv("PUHUJA_SYLLABLE_TRACE"), "w") : nullptr;
+  if (syllableTrace && !syl.empty()) {
+    // A phrase per block, before the syllable melody (tools/syllable_melody_train.py): word, its text, token, stress, accent, function word,
+    // repeat, contrast, pitch (st), its end (99: none), the phrase's end mark, phrase in sentence, sentence in paragraph, words,
+    // and the two sounds before and the two after (across words, -: none).
+    std::vector<uint8_t> sounds;
+    std::vector<size_t> first;  // of each word
+    for (const Word& d : phrase_) {
+      first.push_back(sounds.size());
+      sounds.insert(sounds.end(), d.tokens.begin(), d.tokens.end());
+    }
+    for (const Syl& y : syl) {
+      const auto sound = [&](int by) {
+        const int at = static_cast<int>(first[y.word] + y.token) + by;
+        return at >= 0 && at < static_cast<int>(sounds.size()) && sounds[at] >= 0x80 ? kEnglishTokens[sounds[at] - 0x80] : "-";
+      };
+      const Word& d = phrase_[y.word];
+      std::fprintf(syllableTrace, "%zu\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%.3f\t%.3f\t%d\t%d\t%d\t%zu\t%s\t%s\t%s\t%s\n", y.word, d.text.c_str(), kEnglishTokens[d.tokens[y.token] - 0x80],
+                   y.stress, y.accent, isFunctionWord(d.text), static_cast<int>(d.repeat), static_cast<int>(d.contrast), y.pitch,
+                   y.end == Synth::kNoPitch ? 99.0f : y.end, static_cast<int>(end), static_cast<int>(phraseInSentence_),
+                   static_cast<int>(sentenceInParagraph_), phrase_.size(), sound(-2), sound(-1), sound(1), sound(2));
+    }
+    std::fprintf(syllableTrace, "\n"), std::fflush(syllableTrace);
+  }
+  // EN_SYLLABLE_MELODY (1 by ear, both voices, 2026-12-28; 0: off; per voice): each syllable's pitch is moved to where a small learned model puts it
+  // (syllable_melody_model.inc, tools/syllable_melody_train.py): the phrase in the paragraph, the word in the phrase, the vowel in the word and the ending. It sees the
+  // rules' melody (with EN_MELODY), the words and their places, and the phrase before, nothing that comes later. EN_SYLLABLE_MELODY_RANGE: the
+  // melody's range about the voice's middle pitch (a model of the mean is flatter than any one reading). Not in story mode.
+  static const VoiceKnob kSylMelodyV("EN_SYLLABLE_MELODY", 1.0f), kSylRangeV("EN_SYLLABLE_MELODY_RANGE", 1.2f);
+  // A sentence of one word keeps the rules' melody: the model learned from running text, and words said alone were understood less often with it.
+  const bool alone = phrase_.size() == 1 && phraseInSentence_ == 0 && end != ',' && end != ' ';
+  // EN_SYLLABLE_LOUDNESS (1 by ear, both voices, 2026-12-28; 0: off; per voice): the same for each vowel's level (syllable_loudness_model.inc),
+  // which also sees the two sounds before and after it.
+  static const VoiceKnob kSylLoudV("EN_SYLLABLE_LOUDNESS", 1.0f);
+  const float mix = kSylMelodyV(synth_.female()), loud = kSylLoudV(synth_.female());
+  if ((mix > 0 || loud > 0) && !syl.empty() && !synth_.storyMode() && !alone) {
+    namespace sm = syllable_melody;
+    static const std::unordered_map<std::string, int> ids = [] {
+      std::unordered_map<std::string, int> r;
+      for (int i = 2; i < sm::kWords; ++i) r[sm::kWord[i]] = i;
+      return r;
+    }();
+    if (sentenceInParagraph_ == 0 && phraseInSentence_ == 0) beforeMean_ = beforeWords_ = 0;
+    const int n = static_cast<int>(syl.size()), words = static_cast<int>(phrase_.size());
+    const auto cap = [](int v, int m) { return static_cast<float>(std::min(v, m)) / static_cast<float>(m); };
+    float mean = 0;
+    for (const Syl& y : syl) mean += y.pitch / static_cast<float>(n);
+    constexpr int kCore = 8;
+    std::vector<std::array<float, kCore>> core(n);
+    std::vector<int> word(words, 0);  // each word's id (0: it has no vowel)
+    for (int a = 0, b = 0; a < n; a = b) {
+      while (b < n && syl[b].word == syl[a].word) ++b;
+      const Word& d = phrase_[syl[a].word];
+      const auto it = ids.find(d.text);
+      word[syl[a].word] = it == ids.end() ? 1 : it->second;
+      for (int q = a; q < b; ++q)
+        core[q] = {syl[q].stress == 1 ? 1.0f : 0.0f, syl[q].stress == 2 ? 1.0f : 0.0f, syl[q].accent ? 1.0f : 0.0f, isFunctionWord(d.text) ? 1.0f : 0.0f,
+                   cap(q - a, 3), cap(b - 1 - q, 3), cap(b - a, 4), (syl[q].pitch - mean) / 4};
+    }
+    const bool female = synth_.female();
+    const float centre = sm::kCentre[female], range = kSylRangeV(female);
+    std::vector<float> to(n);
+    std::vector<int> sounds;    // the loudness model's id of every sound of the phrase
+    std::vector<size_t> first;  // each word's first sound
+    if (loud > 0) {
+      static const std::unordered_map<std::string, int> soundIds = [] {
+        std::unordered_map<std::string, int> r;
+        for (int i = 1; i < syllable_loudness::kSounds; ++i) r[syllable_loudness::kSound[i]] = i;
+        return r;
+      }();
+      for (const Word& d : phrase_) {
+        first.push_back(sounds.size());
+        for (uint8_t t : d.tokens) {
+          const auto it = t >= 0x80 ? soundIds.find(baseName(t)) : soundIds.end();
+          sounds.push_back(it == soundIds.end() ? 0 : it->second);
+        }
+      }
+    }
+    for (int q = 0; q < n; ++q) {
+      const Syl& y = syl[q];
+      const Word& d = phrase_[y.word];
+      const int w = static_cast<int>(y.word);
+      float in[sm::kIn];
+      int k = 0;
+      for (int id : {word[w], w > 0 ? word[w - 1] : 0, w + 1 < words ? word[w + 1] : 0})
+        for (int e = 0; e < sm::kEmb; ++e) in[k++] = sm::kEmbed[id * sm::kEmb + e];
+      const int x0 = k;
+      for (int z : {q, q - 1, q - 2, q + 1, q + 2}) {
+        const bool there = z >= 0 && z < n;
+        for (int e = 0; e < kCore; ++e) in[k++] = there ? core[z][e] : 0.0f;
+        in[k++] = there ? 1.0f : 0.0f;
+      }
+      for (float v : {d.repeat == 1 ? 1.0f : 0.0f, d.repeat == 2 ? 1.0f : 0.0f, d.contrast ? 1.0f : 0.0f, cap(w, 7), cap(words - 1 - w, 7), cap(words, 16),
+                      static_cast<float>(q) / static_cast<float>(std::max(n - 1, 1)), cap(q, 4), cap(n - 1 - q, 4), end == ',' ? 1.0f : 0.0f,
+                      end == '.' || end == '!' ? 1.0f : 0.0f, end == '?' ? 1.0f : 0.0f, end == ';' || end == ':' ? 1.0f : 0.0f,
+                      cap(static_cast<int>(phraseInSentence_), 3), cap(static_cast<int>(sentenceInParagraph_), 4), mean / 4, y.pitch / 4,
+                      y.end != Synth::kNoPitch ? (y.end - y.pitch) / 4 : 0.0f, beforeMean_ / 4, cap(static_cast<int>(beforeWords_), 16), female ? 1.0f : 0.0f})
+        in[k++] = v;
+      if (loud > 0) {
+        namespace sl = syllable_loudness;
+        static_assert(sl::kFeatures == sm::kFeatures && sl::kWords == sm::kWords);  // the same inputs, and the same words in the same order
+        float x[sl::kIn];
+        int j = 0;
+        for (int id : {word[w], w > 0 ? word[w - 1] : 0, w + 1 < words ? word[w + 1] : 0})
+          for (int e = 0; e < sl::kEmb; ++e) x[j++] = sl::kEmbed[id * sl::kEmb + e];
+        for (int by : {-2, -1, 0, 1, 2}) {
+          const int at = static_cast<int>(first[w] + y.token) + by, id = at >= 0 && at < static_cast<int>(sounds.size()) ? sounds[at] : 0;
+          for (int e = 0; e < sl::kSoundEmb; ++e) x[j++] = sl::kSoundEmbed[id * sl::kSoundEmb + e];
+        }
+        for (int e = 0; e < sl::kFeatures; ++e) x[j++] = (in[x0 + e] - sl::kMean[e]) * sl::kInvSd[e];
+        syl[q].db = loud * std::clamp(smallNetwork<sl::kIn, sl::kHid>(x, sl::kW1, sl::kB1, sl::kW2, sl::kB2, sl::kW3, sl::kB3[0]), -9.0f, 9.0f);
+      }
+      for (int e = 0; e < sm::kFeatures; ++e) in[x0 + e] = (in[x0 + e] - sm::kMean[e]) * sm::kInvSd[e];
+      const float v = smallNetwork<sm::kIn, sm::kHid>(in, sm::kW1, sm::kB1, sm::kW2, sm::kB2, sm::kW3, sm::kB3[0]);
+      to[q] = y.pitch + std::clamp(v, -9.0f, 9.0f);
+    }
+    // The rules keep what the model hardly saw or would undo: the rise of a question from its last accent on (the two syllables before it lead
+    // over), and a phrase with a contrast or a repeated word.
+    int ruled = n + 2;  // the first syllable that stays the rules'
+    if (end == '?' && (syl[n - 1].end != Synth::kNoPitch ? syl[n - 1].end : syl[n - 1].pitch) > mean + 1.0f) {
+      ruled = n - 1;
+      while (ruled > 0 && !syl[ruled].accent) --ruled;
+      if (!syl[ruled].accent) ruled = n - 1;
+    }
+    for (const Word& d : phrase_)
+      if (d.contrast || d.repeat) ruled = -2;
+    if (ruled < 0)
+      for (Syl& y : syl) y.db = 0;
+    for (int q = 0; q < n && mix > 0; ++q) {
+      const float d = mix * std::clamp(static_cast<float>(ruled - q) / 3.0f, 0.0f, 1.0f) * (centre + range * (to[q] - centre) - syl[q].pitch);
+      syl[q].pitch += d;
+      if (syl[q].end != Synth::kNoPitch) syl[q].end += d;
+    }
+    beforeMean_ = mean;
+    beforeWords_ = static_cast<float>(words);
+  }
   // EN_ND_ELIDE (2 by ear, 2026-12-23; 0: off) 1: the d of "and" before a word that begins with a consonant is not made ("and the" as "an' the");
   // 2: that of any word-final nd ("find them", "around the"). The reference readings: no dip at all there (median 1-2 dB).
   static const int kNdElide = static_cast<int>(param("EN_ND_ELIDE", 2.0f));
@@ -3643,6 +3961,10 @@ void EnglishReader::sayPhrase(char end) {
         const std::string& wt = phrase_[w].text;
         const bool ever = csFlap && wt.size() > 6 && wt.compare(wt.size() - 5, 5, "tever") == 0 && i + 1 < t.size() && isVowelToken(t[i + 1]);
         if (i + 1 >= t.size() || !(unstressedVowel(t[i + 1]) || syllabic || ever)) continue;
+        // EN_FLAP_TEN 0: no tap in "written", "button", "certain" (a t before a word-final ən is held, not tapped). 1: tapped, as before 2026-12-25.
+        static const bool kFlapTen = param("EN_FLAP_TEN", 0.0f) > 0;
+        static const uint8_t kAH0 = tokenOf("AH0"), kIH0 = tokenOf("IH0"), kNn = tokenOf("N");
+        if (!kFlapTen && t[i] == kT && i + 3 == t.size() && (t[i + 1] == kAH0 || t[i + 1] == kIH0) && t[i + 2] == kNn) continue;
         t[i] = kD;
         phrase_[w].flaps |= 1u << i;
       }
@@ -4440,6 +4762,7 @@ void EnglishReader::sayPhrase(char end) {
           // eɪ's halves x these (EN_EY_E_DB, EN_EY_I_DB, dB; EY agent 2026-11-10 lab knobs, 0: as before).
           static const float kEyEDb = param("EN_EY_E_DB", 0.0f), kEyIDb = param("EN_EY_I_DB", 0.0f);
           if (s.n == 2 && s.ph[0] == Ph::E && s.ph[1] == Ph::IH) db += k == 0 ? kEyEDb : kEyIDb;
+          db += syl[si - 1].db;
           shape.level *= std::pow(10.0f, db / 20.0f);
           shape.prosody = std::pow(10.0f, db / 20.0f);
         }
@@ -4599,19 +4922,6 @@ void EnglishReader::pause(int stops) {
   for (int i = 0; i < stops; ++i) synth_.push(Ph::Stop);
 }
 
-// Units after a number: as written, singular, plural.
-const char* const kUnits[][3] = {
-    {"km", "kilometer", "kilometers"}, {"cm", "centimeter", "centimeters"},
-    {"mm", "millimeter", "millimeters"}, {"kg", "kilogram", "kilograms"}, {"mg", "milligram", "milligrams"},
-    {"g", "gram", "grams"}, {"ml", "milliliter", "milliliters"}, {"ft", "foot", "feet"},
-    {"lb", "pound", "pounds"}, {"lbs", "pound", "pounds"}, {"oz", "ounce", "ounces"},
-    {"mph", "mile per hour", "miles per hour"}, {"kph", "kilometer per hour", "kilometers per hour"},
-    {"h", "hour", "hours"}, {"hr", "hour", "hours"}, {"hrs", "hour", "hours"},
-    {"min", "minute", "minutes"}, {"sec", "second", "seconds"}, {"ms", "millisecond", "milliseconds"},
-    {"kb", "kilobyte", "kilobytes"}, {"mb", "megabyte", "megabytes"}, {"gb", "gigabyte", "gigabytes"},
-    {"tb", "terabyte", "terabytes"}, {"hz", "hertz", "hertz"}, {"khz", "kilohertz", "kilohertz"},
-    {"mhz", "megahertz", "megahertz"}, {"ghz", "gigahertz", "gigahertz"}, {"kw", "kilowatt", "kilowatts"},
-    {"kwh", "kilowatt hour", "kilowatt hours"}};
 
 bool EnglishReader::endWord() {
   bool expandedUnit = false;
@@ -4622,7 +4932,18 @@ bool EnglishReader::endWord() {
     // After a number: "am" / "pm" spelled (9:00 am: "nine a m"), units
     // read out ("5 km": "five kilometers").
     const char* unit = nullptr;
-    if (numberJustSaid_)
+    if (perNext_) {  // "km/h": per hour
+      unit = word_ == "h" ? "hour" : word_ == "s" ? "second" : nullptr;
+      for (const auto& u : kUnits)
+        if (!unit && word_ == u[0]) unit = u[1];
+      perNext_ = false;
+    }
+    const int currency = heldCurrency_;
+    heldCurrency_ = 0;
+    if (currency && (word_ == "m" || word_ == "mn" || word_ == "mln")) word_ = "million";
+    if (currency && (word_ == "b" || word_ == "bn" || word_ == "bln")) word_ = "billion";
+    if (currency && word_ == "k") word_ = "thousand";
+    if (numberJustSaid_ && !(word_ == "g" && capsWord_))  // ("5G" is no weight)
       for (const auto& u : kUnits)
         if (word_ == u[0]) unit = numberWasOne_ ? u[1] : u[2];
     if (numberJustSaid_ && (word_ == "am" || word_ == "pm")) {
@@ -4643,6 +4964,7 @@ bool EnglishReader::endWord() {
     } else {
       addWord(word_);
     }
+    if (currency) addWord(kCurrency[currency - 1][1]);  // "$5 million": five million dollars
     numberJustSaid_ = false;
     dollarNext_ = 0;
   }
@@ -4678,6 +5000,8 @@ const Abbreviation kAbbreviations[] = {
     {"mr", "mister", true}, {"mrs", "missus", true}, {"ms", "miz"}, {"dr", "doctor"}, {"prof", "professor"},
     {"st", "saint"}, {"jr", "junior", true}, {"sr", "senior", true}, {"vs", "versus", true}, {"gen", "general"},
     {"gov", "governor"}, {"sen", "senator"}, {"rep", "representative"}, {"mt", "mount"},
+    {"capt", "captain"}, {"lt", "lieutenant"}, {"col", "colonel"}, {"sgt", "sergeant"}, {"inc", "incorporated"},
+    {"ltd", "limited"}, {"corp", "corporation"},
     {"etc", "et cetera", true}, {"approx", "approximately", true}, {"dept", "department", true}};
 
 namespace {
@@ -4710,12 +5034,33 @@ size_t dottedLetters(std::string_view s, size_t i) {
   return j - i;
 }
 
+// Abbreviations that also stand last in a sentence: the period ends it before a capital or at a line's end.
+bool periodMayEnd(const std::string& w) { return w == "etc" || w == "inc" || w == "ltd" || w == "corp"; }
+bool isUnit(const std::string& w) {
+  for (const auto& u : kUnits)
+    if (w == u[0]) return true;
+  return false;
+}
+
 // A period at k whose meaning depends on the next word ("5 p.m. He" / "5 p.m. today", "Elm St. in" / "St. Peter"): a
 // read of the text is not cut there, so that input in pieces is read as the whole.
 bool periodNeedsNext(std::string_view s, size_t k) {
   if (s[k] != '.' || k < 2) return false;
   if (k >= 3 && isalpha(static_cast<unsigned char>(s[k - 1])) && s[k - 2] == '.' && isalpha(static_cast<unsigned char>(s[k - 3]))) return true;
-  return s[k - 2] == 'S' && s[k - 1] == 't' && (k == 2 || !isAlnum(s[k - 3]));
+  if (s[k - 2] == 'S' && s[k - 1] == 't' && (k == 2 || !isAlnum(s[k - 3]))) return true;
+  size_t a = k;  // "No. 5", "etc. Then", "5 oz. of"
+  while (a > 0 && isalpha(static_cast<unsigned char>(s[a - 1]))) --a;
+  std::string w;
+  for (size_t j = a; j < k; ++j) w += static_cast<char>(s[j] | 0x20);
+  if (w == "no" || periodMayEnd(w)) return true;
+  while (a > 0 && s[a - 1] == ' ') --a;
+  return a > 0 && isdigit(static_cast<unsigned char>(s[a - 1])) && isUnit(w);
+}
+
+// The first character after position i that is no space; 0 at the end of the text or of the line.
+char nextVisible(std::string_view s, size_t i) {
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
+  return i >= s.size() || s[i] == '\n' || s[i] == '\r' ? 0 : s[i];
 }
 
 // The word written before position i (over spaces), as written.
@@ -4771,6 +5116,21 @@ const char* foldLatin1(unsigned char b) {
   return kFold[(b - 0x80) & 0x1f];
 }
 
+// Latin Extended-A (C4 xx, C5 xx: "Dvořák", "Łódź", "Erdoğan") likewise.
+const char* foldLatinA(unsigned char lead, unsigned char b) {
+  static const char* const kFold[128] = {
+      "a", "a", "a", "a", "a", "a", "c", "c", "c", "c", "c", "c", "ch", "ch", "d", "d",
+      "d", "d", "e", "e", "e", "e", "e", "e", "e", "e", "e", "e", "g", "g", "g", "g",
+      "g", "g", "g", "g", "h", "h", "h", "h", "i", "i", "i", "i", "i", "i", "i", "i",
+      "i", "i", "ij", "ij", "j", "j", "k", "k", "k", "l", "l", "l", "l", "l", "l", "l",
+      "l", "w", "w", "n", "n", "n", "n", "n", "n", "n", "n", "n", "o", "o", "o", "o",
+      "o", "o", "oe", "oe", "r", "r", "r", "r", "r", "r", "s", "s", "s", "s", "s", "s",
+      "sh", "sh", "t", "t", "t", "t", "t", "t", "u", "u", "u", "u", "u", "u", "u", "u",
+      "u", "u", "u", "u", "w", "w", "y", "y", "y", "z", "z", "z", "z", "zh", "zh", "s"};
+  if (b < 0x80 || b > 0xbf) return "";
+  return kFold[(lead - 0xc4) * 64 + (b - 0x80)];
+}
+
 int EnglishReader::phraseSyllables() const {
   int n = 0;
   for (const Word& w : phrase_)
@@ -4799,7 +5159,10 @@ void EnglishReader::closeQuote() {
   inQuote_ = false;
   if (phrase_.empty() && word_.empty() && digits_.empty()) {
     pause(kQuotePauseStops);
-    speechTag_ = true;
+    // EN_TAG_AFTER_PERIOD 0: a quotation that ended with a full stop has no tag after it, a new sentence follows ("Hello." The
+    // dog ran away.); a tag comes after a comma, ? or !. 1: a tag after any. (0 since 2026-12-24, by ear)
+    static const bool kTagAfterPeriod = param("EN_TAG_AFTER_PERIOD", 0.0f) > 0;
+    speechTag_ = kTagAfterPeriod || !(sentenceEnded_ && lastMark_ == '.');
   }
 }
 
@@ -4972,6 +5335,56 @@ void EnglishReader::pushRead(std::string_view input) {
       }
       continue;
     }
+    // Symbols between words and numbers: & "and", + "plus", = "equals", × "times", a typographic minus, ½ ¼ ¾, # before a number.
+    {
+      const unsigned char b1 = i + 1 < text.size() ? static_cast<unsigned char>(text[i + 1]) : 0;
+      const unsigned char b2 = i + 2 < text.size() ? static_cast<unsigned char>(text[i + 2]) : 0;
+      const bool afterNumber = !digits_.empty() || (word_.empty() && i > 0 && text[i - 1] == ' ' && numberJustSaid_);
+      const bool times = c == 0xc3 && b1 == 0x97, minus = c == 0xe2 && b1 == 0x88 && b2 == 0x92;
+      const char next = nextVisible(text, i + (times ? 2 : minus ? 3 : 1));
+      const bool nextWord = isAlnum(next) || static_cast<unsigned char>(next) >= 0x80;
+      const bool nextDigit = isdigit(static_cast<unsigned char>(next)) != 0;
+      const char* say = c == '&' && nextWord ? "and"
+                        : c == '+' && afterNumber && (nextDigit || next == '$') ? "plus"
+                        : c == '=' && nextWord && (afterNumber || (i > 0 && text[i - 1] == ' ' && b1 == ' ')) ? "equals"
+                        : c == '#' && isdigit(b1) ? "number"
+                        : times && afterNumber && nextDigit ? "times"
+                        : minus && nextDigit ? "minus" : nullptr;
+      if (say) {
+        endWord();
+        numberJustSaid_ = false;
+        addWord(say);
+        i += times ? 1 : minus ? 2 : 0;
+        newlines_ = 0;
+        sentenceEnded_ = false;
+        continue;
+      }
+      if (c == 0xc2 && b1 >= 0xbc && b1 <= 0xbe) {
+        const bool whole = !digits_.empty();
+        endWord();
+        if (whole) addWord("and");
+        addWord(b1 == 0xbe ? "three" : whole ? "a" : "one");
+        addWord(b1 == 0xbd ? "half" : b1 == 0xbc ? "quarter" : "quarters");
+        numberJustSaid_ = true;  // "½ km"
+        numberWasOne_ = !whole;
+        ++i;
+        newlines_ = 0;
+        sentenceEnded_ = false;
+        continue;
+      }
+    }
+    // "Ph.D.": the last period ends the sentence before a capital or at a line's end.
+    if (word_.empty() && text.compare(i, 5, "Ph.D.") == 0 && (i == 0 || !isAlnum(text[i - 1]))) {
+      if (!digits_.empty()) endWord();
+      ++sourceWord_;
+      addWord("[[P IY2 EY2 CH D IY1]]");
+      numberJustSaid_ = false;
+      newlines_ = 0;
+      sentenceEnded_ = false;
+      const char next = nextVisible(text, i + 5);
+      i += !next || isUpper(next) ? 3 : 4;
+      continue;
+    }
     // "a.m.", "U.S.A.", "e.g.": the letters' names as one word, the last one stressed. The last period ends the sentence
     // too at a line's or the text's end, and after a.m. / p.m. before a capital that is not a day, month or time zone.
     if (const size_t n = word_.empty() ? dottedLetters(text, i) : 0; n > 0) {
@@ -5093,8 +5506,9 @@ void EnglishReader::pushRead(std::string_view input) {
       addWord("at");
       continue;
     }
-    if (c == 0xc3 && i + 1 < text.size()) {
-      const char* f = foldLatin1(static_cast<unsigned char>(text[i + 1]));
+    if (c >= 0xc3 && c <= 0xc5 && i + 1 < text.size()) {
+      const unsigned char b = static_cast<unsigned char>(text[i + 1]);
+      const char* f = c == 0xc3 ? foldLatin1(b) : foldLatinA(c, b);
       if (*f) {
         if (!digits_.empty()) endWord();
         word_ += f;
@@ -5104,6 +5518,7 @@ void EnglishReader::pushRead(std::string_view input) {
         continue;
       }
     }
+    bool dash = false;  // an en dash
     // Typographic punctuation (E2 80 xx): ’ is ', dashes are a pause for
     // thought, “ opens a quotation, … is a full stop.
     if (c == 0xe2 && i + 2 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0x80) {
@@ -5111,6 +5526,7 @@ void EnglishReader::pushRead(std::string_view input) {
       if (d == 0x99 || d == 0x98 || d == 0x93 || d == 0x94 || d == 0x9c || d == 0x9d || d == 0xa6) {
         c = d == 0x99 ? '\'' : d == 0x93 || d == 0x94 ? '~' : d == 0x9c ? '"' : d == 0xa6 ? '.' : ' ';
         if (d == 0x98) c = ' ';
+        dash = d == 0x93;
         if (d == 0x9d) closeQuote();  // ” closes a quotation
         i += 2;
       }
@@ -5119,11 +5535,44 @@ void EnglishReader::pushRead(std::string_view input) {
       if (!opening) closeQuote();  // a closing quote
       c = opening ? '"' : ' ';
     }
+    // 'cause, 'em: the short words (not "'cause of", an opening quote).
+    if (c == '\'' && word_.empty() && digits_.empty() && (i == 0 || !isAlnum(text[i - 1]))) {
+      const char* arpa = nullptr;
+      size_t n = 0;
+      for (const auto& s : {std::pair<const char*, const char*>{"cause", "[[K AH0 Z]]"}, {"em", "[[AH0 M]]"}}) {
+        const size_t len = strlen(s.first);
+        if (text.compare(i + 1, len, s.first) == 0 && (i + 1 + len >= text.size() || !(isAlnum(text[i + 1 + len]) || text[i + 1 + len] == '\'')) &&
+            text.compare(i + 1 + len, 4, " of ") != 0)
+          arpa = s.second, n = len;
+      }
+      if (arpa) {
+        ++sourceWord_;
+        addWord(arpa);
+        i += n;
+        newlines_ = 0;
+        sentenceEnded_ = false;
+        continue;
+      }
+    }
     if (c == '-' && i + 1 < text.size() && text[i + 1] == '-') {  // "--" is a dash
       c = '~';
       ++i;
     }
-    if (c == '(' || c == ')') c = '|';
+    char paren = 0;
+    if (c == '(' || c == ')') {
+      // EN_PAREN_END 1: a ")" right before . ! ? , ; : leaves its phrase to that mark. With 0 the ")" says the phrase as a comma
+      // phrase and the mark after it finds nothing to end: "He lives here (in Oslo). Then ..." had no sentence end. (1 since
+      // 2026-12-24, by ear)
+      static const bool kParenEnd = param("EN_PAREN_END", 1.0f) > 0;
+      paren = static_cast<char>(c);
+      const char next = i + 1 < text.size() ? text[i + 1] : 0;
+      if (kParenEnd && c == ')' && next && std::strchr(".!?,;:", next)) {
+        parenEnds_ = inParen_;
+        c = ' ';
+      } else {
+        c = '|';
+      }
+    }
     if (c != '\n' && c != '\r' && c != ' ') newlines_ = 0;
     if (c > ' ' && c != '.' && c != '!' && c != '?' && c != '"' && c != '\'') sentenceEnded_ = false;
     // 1990's, 80's (also curly ’): a decade, "nineteen nineties"
@@ -5179,12 +5628,44 @@ void EnglishReader::pushRead(std::string_view input) {
       centsNext_ = true;
       continue;
     }
-    // 1/2, 3/4: "one half", "three quarters"
+    // 1/2, 3/4: "one half", "three quarters"; 24/7, 9/11 and 12/24/2026 are only the numbers.
     if (c == '/' && !digits_.empty() && i + 1 < text.size() && isdigit(static_cast<unsigned char>(text[i + 1]))) {
       numerator_ = std::stoul(digits_.substr(0, 9));
+      size_t j = i + 1;
+      while (j < text.size() && isdigit(static_cast<unsigned char>(text[j]))) ++j;
+      const std::string below(text.substr(i + 1, std::min<size_t>(j - i - 1, 9)));
+      const bool date = (j + 1 < text.size() && text[j] == '/' && isdigit(static_cast<unsigned char>(text[j + 1]))) ||
+                        (i > digits_.size() && text[i - digits_.size() - 1] == '/');
       endWord();
-      fractionNext_ = true;
+      fractionNext_ = !date && numerator_ < std::stoul(below) && !(numerator_ == 9 && below == "11");
       continue;
+    }
+    // .5: "point five"; $.50: "fifty cents".
+    if (c == '.' && digits_.empty() && word_.empty() && i + 1 < text.size() && isdigit(static_cast<unsigned char>(text[i + 1])) &&
+        (i == 0 || strchr(" \n\t($", text[i - 1]))) {
+      if (dollarNext_ && i + 2 < text.size() && isdigit(static_cast<unsigned char>(text[i + 2])) &&
+          (i + 3 >= text.size() || !isdigit(static_cast<unsigned char>(text[i + 3])))) {
+        centsPence_ = dollarNext_ == 2;
+        dollarNext_ = 0;
+        centsNext_ = true;
+      } else {
+        addWord("point");
+        pointDigits_ = true;
+      }
+      continue;
+    }
+    // 1914-1918, also with an en dash: "to" (not 2026-12-24 nor other numbers of three parts).
+    if ((c == '-' || dash) && !digits_.empty() && !centsNext_ && !pointDigits_ && i + 1 < text.size() && isdigit(static_cast<unsigned char>(text[i + 1]))) {
+      size_t j = i + 1;
+      while (j < text.size() && isdigit(static_cast<unsigned char>(text[j]))) ++j;
+      const size_t start = i - (dash ? 2 : 0);
+      const bool parts = (j < text.size() && text[j] == '-') || (start > digits_.size() && text[start - digits_.size() - 1] == '-');
+      if (!parts) {
+        endWord();
+        numberJustSaid_ = false;
+        addWord("to");
+        continue;
+      }
     }
     // -5, -$5, $-5: "minus five [dollars]" (a minus right before a number or currency)
     if (c == '-' && digits_.empty() && word_.empty() && i + 1 < text.size()) {
@@ -5243,8 +5724,21 @@ void EnglishReader::pushRead(std::string_view input) {
       if (i + 2 < text.size() && text[i + 1] == '-' && isUpper(text[i + 2])) addWord("to");  // "Mon.-Fri."
       continue;
     }
+    const char after = c == '.' || c == '/' ? nextVisible(text, i + 1) : 0;
+    if (c == '.' && canExpand && rawWord == "no" && isdigit(static_cast<unsigned char>(after))) {  // "No. 5"
+      phrase_.resize(lastWordStart_);
+      addWord("number");
+      continue;
+    }
+    if (c == '.' && expandedUnit && ((after >= 'a' && after <= 'z') || isdigit(static_cast<unsigned char>(after)))) continue;  // "5 oz. of"
+    if (c == '/' && expandedUnit && i + 1 < text.size() && isalpha(static_cast<unsigned char>(text[i + 1]))) {  // "50 km/h"
+      addWord("per");
+      perNext_ = true;
+      continue;
+    }
     if (c == '.' && canExpand && phrase_.back().text != "street" &&
-        expandAbbreviation(false, singleInitial, rawWord, lastWordStart_)) continue;
+        expandAbbreviation(false, singleInitial, rawWord, lastWordStart_) &&
+        !(periodMayEnd(rawWord) && (!after || isUpper(after)))) continue;
     if (c != '.' && canExpand)
       expandAbbreviation(true, false, rawWord, lastWordStart_);
     if (c == '%') addWord("percent");
@@ -5280,9 +5774,11 @@ void EnglishReader::pushRead(std::string_view input) {
         break;
       }
       case '|':  // parenthesis: a lighter break, no breath
-        if (!words) break;
-        sayPhrase(',');
-        pause(kDashPauseStops);
+        if (words) {
+          sayPhrase(',');
+          pause(kDashPauseStops);
+        }
+        inParen_ = paren == '(';
         break;
       case '~':  // en or em dash ("--"): a pause for thought
         if (!words) break;
@@ -5325,6 +5821,8 @@ void EnglishReader::pushRead(std::string_view input) {
         // none after the last sentence.
         breathBeforeNext_ = true;
         sentenceEnded_ = true;
+        lastMark_ = static_cast<char>(c);
+        inParen_ = false;
         break;
       }
       case '\n':

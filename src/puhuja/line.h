@@ -215,7 +215,7 @@ class TransmissionLine {
   void disableSinus(int slot);
   void retuneSinus(int i, float volume, float neckArea, float neckLength, float q);  // (NASAL2 agent33) keeps its state
   void retuneSinusChoked(int slot, int k, float volume, float hz, float q, float openness);
-  void moveSinus(int i, int k) { if (i >= 0 && i < nSinus_) sinus_[i].k = k; }
+  void moveSinus(int i, int k) { if (i >= 0 && i < nSinus_) { sinus_[i].k = k; moveSlot_ = i; } }  // (slides there: LINE_SINUS_MOVE_MS)
   void clearSinuses() { for (int i = 0; i < 4; ++i) { sinus_[i].k = -1; sinus_[i].u = sinus_[i].p = 0; } nSinus_ = 0; }  // (init runs more than once: without this the slots filled up and later sets were dropped)
   void sinusFlows();      // before substep: the neck flows from the old pressures
   void sinusPressures();  // after substep: the volumes and the sections move with them
@@ -254,6 +254,7 @@ class TransmissionLine {
   bool hasTeeth_ = false;
   bool oralWallProfile_ = false;
   float wallSurfScale_ = 1.0f;
+  int moveSlot_ = -1; float movePos_ = -1.0f;  // the side branch that moves with the tract's length, and where it stands in sections (LINE_SINUS_MOVE_MS)
 };
 
 }  // namespace puhuja
@@ -425,6 +426,10 @@ class VocalTractLine {
   float expandFlow_ = 0, expandLast_ = 0;
   float expV_ = 0, expU_ = 0, expC_ = 1.0e-3f, expOn_ = 0, expPs_ = 0;  // LINE_EXPAND_PHYS: the yielding element's volume (cm^3), flow (cm^3/s) and compliance
   float expOff_ = 0;  // the yielding element's conductance share after its closure (LINE_EXPAND_PHYS_OFF_MS)
+  float expTail_ = 0;  // the last closure's return flow dying away beside the next one's uptake (LINE_EXPAND_PHYS_ON_TAIL_MS)
+  float expPos_ = -1.0f;  // where the element stands, in sections (LINE_EXPAND_MOVE_MS; < 0: nowhere yet)
+  float hissFillNow_ = 1.0f, fricReMulNow_ = 1.0f;  // the settings as they glide (LINE_HISS_FILL_GLIDE_MS, LINE_FRIC_REMUL_GLIDE_MS)
+  bool expWasOn_ = false;  // ... and whether the element was taking air a substep ago
   bool expandOffAllowed_ = true;  // expandLast_: the flow the sink had (LINE_EXPAND_OFF_MS)
   bool expandOffHandover_ = false;
   float expandPc_ = 0;  // the cavity pressure the expansion sees, low-passed (LINE_EXPAND_LP)
@@ -432,6 +437,7 @@ class VocalTractLine {
   bool expandClosure_ = true;
   float humpAc_ = 2.0f;  // the constriction's own area: closes at once, releases slowly
   float closureSoft_ = 1.0f, closureExtra_ = 0.0f;
+  float softNow_ = 1.0f, softTarget_ = 1.0f;  // the softness as it glides (LINE_SOFT_GLIDE_MS)
   int velumK_ = 0, noiseK_ = -1, noiseKc_ = 0;  // noiseK_: where the turbulence drives; noiseKc_: the constriction's centre
   float an_ = 0, uNasal_ = 0;
   float nasKf_ = -1.0f, nasKfT_ = -1.0f, nasKStep_ = 0.0f, nasKw_ = 0.0f;  // NASAL2 agent33: the coupling point (sections; < 0: off)

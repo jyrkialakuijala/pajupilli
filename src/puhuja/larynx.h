@@ -90,6 +90,7 @@ struct LarynxControl {
   bool female = false;  // (round Z VQ: per-voice source shelves)
   float womanBlend = -1.0f;  // continuous male..female blend [0, 1] (< 0: use female ? 1 : 0)
   float shelfScale = 1;  // round AA VQ2: the source shelves' dB x this (LARYNX_SRC_SHELF_OPEN: vowels only)
+  float slack = 0;  // the folds let go: tension x (1 - slack), under the pitch the plan asks for (creak)
   float creakJ = 0, creakS = 0;  // round AC CREAK agent31: extra per-cycle tension / pressure deviation (creak; 0: none)
   float diplo = 0;  // round AC CREAK agent31: alternate cycles' pressure +-diplo (and tension +-CREAK_DIPLO_Q x diplo): creak's period doubling
   // (pajupilli, singing: CHANGES.md 2026-11-25) the pitch controller's share per cycle and the flow fluctuation it
@@ -261,6 +262,7 @@ class FoldLarynx : public Larynx {
   float kPitchRelax_ = 0, kVibTrack_ = 0;
   BandPass tractMode_[3];  // formant modes of the tract input impedance
   float p1_ = 0;           // acoustic pressure above the folds (feedback)
+  float srcLpG_ = 0, p1LpG_ = 0, psLpG_ = 0, kSrcGainLp_ = 0;  // LARYNX_SRC_GAIN_DB: the low-passed parts of the flow and of the pressures on the folds
   float srcLpT_ = 0;  // (LarynxControl::tiltDb: the flow's low-passed part)
   float srcLp_ = 0, srcLp2_ = 0;  // LARYNX_SRC_SHELF*_*: the flow's low-passed parts
   float dipZ1_ = 0, dipZ2_ = 0;  // LARYNX_SRC_DIP_*: the peaking filter's state (round AA VQ2)
