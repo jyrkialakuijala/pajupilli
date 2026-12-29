@@ -11,6 +11,7 @@
 #include <iterator>
 
 #include "band.h"
+#include "cellobowpush_data.h"
 #include "director.h"
 #include "knob.h"
 #include "popmode.h"
@@ -2771,6 +2772,20 @@ static double reCatchT(const Bass& b) {
 // The next note on the string starts half the last correction there (the hand knows the instrument). Not on an open
 // string or a harmonic, nor on a finger tuned to an open string under the same bow (tunePure's; stopIntoned:
 // PJ_DS_INTONE), nor on the contrabass (the ensemble's ear is not its either, PJ_STRING_EAR_BASS).
+//
+// A cellist knows how far a loud bow pushes a low string sharp (the C string's D up to 40 c, src/cellobowpush_data.h) and
+// puts the finger that much under before the stroke (PJ_DS_PRACTISED, 1; 0: as before). So far in double stops on the C and
+// the G string: the ear alone began D2 with Bb2 at v110 .. 126 28 .. 36 c sharp and then went after its misreadings, one in
+// five by 8 .. 29 c, wandering 7 c where the string under a finger held still goes 4 (2026-12-29). Once placed, the ear
+// moves the finger PJ_DS_PRACTISED_GAIN (0.18) of what it hears, at most 10 c a time.
+static double practisedPush(int string, int semis, double velocity) {
+  const auto& row = kCelloBowPush[string][std::clamp(semis, 1, kCelloBowPushSemis) - 1];
+  int i = 0;
+  while (i < kCelloBowPushVels - 2 && velocity > kCelloBowPushVel[i + 1]) ++i;
+  const double u = std::clamp((velocity - kCelloBowPushVel[i]) / (kCelloBowPushVel[i + 1] - kCelloBowPushVel[i]), 0.0, 1.0);
+  return row[i] + u * (row[i + 1] - row[i]);
+}
+
 void BowPlayer::intone(double bdt) {
   static const double kEar = knob("PJ_BOW_PITCH_EAR", -1), kFrom = knob("PJ_BOW_PITCH_EAR_FROM", 0.3),
                       kWin = knob("PJ_BOW_PITCH_EAR_WIN", 0.25), kGain = knob("PJ_BOW_PITCH_EAR_GAIN", 0.8);
@@ -2787,6 +2802,8 @@ void BowPlayer::intone(double bdt) {
   static const double kLoud = std::clamp(knob("PJ_BOW_PITCH_EAR_LOUD", 1), 0.0, 1.0), kLoudExp = knob("PJ_BOW_PITCH_EAR_LOUD_EXP", 0.3);
   static const bool kLoudAll = knob("PJ_BOW_PITCH_EAR_LOUD_ALL", 0) > 0;
   const bool loudOn = kLoud > 0 && (kLoudAll || &b.spec() == &kViolinSpec || &b.spec() == &kViolaSpec);
+  static const bool kPractised = knob("PJ_DS_PRACTISED", 1) > 0;
+  static const double kPractisedGain = std::clamp(knob("PJ_DS_PRACTISED_GAIN", 0.18), 0.0, 1.0);
   int nds = 0;
   for (int s = 0; s < 4; ++s) nds += ds_[s] && on_[s];
   for (int s = 0; s < 4; ++s) {
@@ -2798,6 +2815,7 @@ void BowPlayer::intone(double bdt) {
     if (key_[s] != toneKey_[s]) {  // (a new note: the finger placed with the hand's habit)
       if (toneKey_[s] >= 0) toneMem_[s] = toneTo_[s];
       toneKey_[s] = key_[s];
+      tonePractised_[s] = false;
       tone_[s] = toneTo_[s] = 0.5 * toneMem_[s];
       toneT_[s] = -kFrom;
       toneAim_[s] = toneAimN_[s] = 0;
@@ -2807,9 +2825,14 @@ void BowPlayer::intone(double bdt) {
       toneRel_[s] = b.releases(s);
       toneLast_[s] = -1, toneOff_[s] = 0;
     }
+    const bool inStop = ds_[s] && nds >= 2;
+    if (kPractised && inStop && s < 2 && !tonePractised_[s] && toneT_[s] < 0 && stopIntoned(s) && &b.spec() == &kCelloSpec) {
+      tonePractised_[s] = true;
+      toneTo_[s] = -practisedPush(s, key_[s] - open_[s], vel_[s]);
+      if (keyAge(s) < 0.03) tone_[s] = toneTo_[s];  // (before the string speaks; later the finger rolls there)
+    }
     tone_[s] += (1 - std::exp(-bdt / 0.06)) * (toneTo_[s] - tone_[s]);
     const unsigned r = b.releases(s);
-    const bool inStop = ds_[s] && nds >= 2;
     if ((inStop && !stopIntoned(s)) || sinceTurn_ < 0.15) {  // (not listening: start again)
       toneT_[s] = std::min(toneT_[s], 0.0);
       toneAim_[s] = toneAimN_[s] = 0;
@@ -2887,8 +2910,8 @@ void BowPlayer::intone(double bdt) {
       if (lw > 1e-12 && wsum > 1e-9) lead = std::clamp(kLoud * ((T * q[0] - q[1]) / lw - (T * q[4] - q[5]) / wsum), -10.0, 10.0);
     }
     if (std::fabs(dev + tone_[s]) < reach) {
-      const double err = dev + lead + toneTo_[s], step = reach > 30 ? std::clamp(err, -30.0, 30.0) : err;
-      toneTo_[s] = std::clamp(toneTo_[s] - kGain * step, 5.0 - reach, reach - 5.0);
+      const double err = dev + lead + toneTo_[s], most = tonePractised_[s] ? 10.0 : 30.0, step = reach > 30 ? std::clamp(err, -most, most) : err;
+      toneTo_[s] = std::clamp(toneTo_[s] - (tonePractised_[s] ? kPractisedGain : kGain) * step, 5.0 - reach, reach - 5.0);
     }
     static const bool kLog = knob("PJ_BOW_PITCH_EAR_LOG", 0) > 0;
     if (kLog) {

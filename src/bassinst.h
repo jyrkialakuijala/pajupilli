@@ -590,6 +590,7 @@ class BowPlayer : public BassPlayer {
   // (n, sum t, sum k, sum t^2, sum t k) and the string's count when last looked; the hand's last correction a string)
   double tone_[4] = {}, toneTo_[4] = {}, toneT_[4] = {}, toneAim_[4] = {}, toneAimN_[4] = {}, toneReg_[4][5] = {}, toneMem_[4] = {};
   double toneLast_[4] = {-1, -1, -1, -1}, toneIdx_[4] = {}, toneOff_[4] = {};  // (a double stop's: the last period counted, its number, the worst release off it)
+  bool tonePractised_[4] = {};  // (a double stop's finger placed by practice: practisedPush)
   // (justPair: the orchestra, this part's channel; the ensemble's ear last seen; a string tuned in a pair, the open strings'
   // ring in its finger's place; the pair's upper note against its lower beyond the tempered, its aims, its own place)
   const SoundingSet* band_ = nullptr;

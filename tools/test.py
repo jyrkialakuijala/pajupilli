@@ -3304,9 +3304,9 @@ def solo_strings():
             hz.append((fl, fh))
         check(f'{inst}: double stop {a}+{b} at v{v} within 5 c of the ratio {p}:{q} (with {was}=0 over 7 c off)', abs(off[1]) < 5 and abs(off[0]) > 7,
               f'{hz[1][0]:.2f} : {hz[1][1]:.2f} Hz, {off[0]:+.1f} -> {off[1]:+.1f} c off')
-    # The loud low ones over eight velocities, the rms of their misses (one velocity alone is a draw: Eb2 with Bb2 2.5 c rms,
-    # 6 at v112; the owner's, 2026-12-29). D2 with Bb2 is over 5 c: a fault of the model, the low string wanders +-10 c
-    # about its place under a loud bow.
+    # The loud low ones over eight velocities, the rms of their misses (the owner's, 2026-12-29; one velocity alone is a draw:
+    # Eb2 with Bb2 2.5 c rms, 6 at v112. D2 with Bb2 was 8.2 c until the finger was placed by practice,
+    # PJ_DS_PRACTISED: 4.3.)
     for a, b, p, q in ((38, 46, 8, 5), (39, 46, 3, 2)):
         miss = []
         for e in (dict(env, PJ_DS_INTONE='0'), env):
