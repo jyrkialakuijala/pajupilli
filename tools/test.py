@@ -140,6 +140,36 @@ def tuneup():
             off[hz] = 1200 * math.log2((lo + (p * np.arange(len(p))).sum() / p.sum()) * f / hz)
         check('tuneup: the A and the fifths under it in tune at the end', all(abs(c) < 6 for c in off.values()), ', '.join(f'{h:.0f} Hz {c:+.1f} c' for h, c in off.items()))
 
+def double_stops_held():
+    """Two strings under one bow, held, stay as loud as they were (until 2026-12-28 rounding in Bass::bend crept until the modes of
+    a stopped string gained energy: the viola's G3 with E4 blew up after 6 s)."""
+    from concurrent.futures import ThreadPoolExecutor
+    import numpy as np
+    from scipy.io import wavfile
+    cases = [('viola', 64, 71), ('viola', 55, 64), ('viola', 57, 64), ('viola', 48, 57), ('viola', 62, 71), ('violin', 62, 72), ('cello', 43, 52)]
+    with tempfile.TemporaryDirectory() as d:
+        def held(c):
+            w = os.path.join(d, '%s-%d-%d.wav' % c)
+            r = run(['-inst', c[0], '-room', 'dry', '-seq', f'on {c[1]} 44 on {c[2]} 44 wait 12 off {c[1]} off {c[2]} wait .2', '-o', w])
+            fs, x = wavfile.read(w)
+            x = x.astype(float).reshape(len(x), -1).mean(1)
+            db = [10 * math.log10((x[int(t * fs):int((t + 1) * fs)] ** 2).mean() + 1e-30) for t in range(1, 11)]
+            return db, np.isfinite(x).all() and 'ran out of numbers' not in r.stderr
+        with ThreadPoolExecutor(2) as ex:
+            for c, (db, whole) in zip(cases, ex.map(held, cases)):
+                check('%s %d+%d: held 12 s, no louder' % c, whole and max(db) - db[0] < 6, f'at most {max(db) - db[0]:+.1f} dB over its 2nd second')
+        # (open strings in pure fifths, their common partials: PJ_DS_SLIPK's push up and down fed them; a viola and a cello as the orchestra tunes)
+        def tunes(p):
+            w = os.path.join(d, f't{p}.wav')
+            r = run(['-tuneup', 'secs=45,room=dry', '-o', w], env={'PJ_TUNEUP_ONLY': str(p), 'PJ_TUNEUP_THREADS': '1'})
+            x = wavfile.read(w)[1].astype(float).mean(1)
+            e = np.array([(x[i:i + 12000] ** 2).mean() for i in range(0, len(x) - 12000, 12000)])
+            e = e[e > e.max() * 1e-30]
+            return 10 * math.log10(e.max() / np.median(e)), 'ran out of numbers' not in r.stderr
+        with ThreadPoolExecutor(2) as ex:
+            for p, (db, whole) in zip((18, 21), ex.map(tunes, (18, 21))):
+                check(f'player {p} tunes its open strings in fifths, none running away', whole and db < 14, f'its loudest quarter second {db:.1f} dB over the middle one')
+
 def bagpipe_drone_alone():
     """A drone's key after the chanter's was let go: the drone alone, and silence after it (until 2026-12-20 the chanter's last note came back and stayed)."""
     import numpy as np
@@ -14640,7 +14670,7 @@ def no_clicks():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, tuneup, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+    GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, tuneup, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)

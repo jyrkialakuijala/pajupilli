@@ -1965,7 +1965,10 @@ void Bass::bend(int si, double cents) {
     for (int i = 0; i < kModes; ++i) {
       s.w[d][i] *= r;
       s.wdt[d][i] *= r;
-      s.dw[d][i] /= r;  // (decay / w with the string's new w)
+      // (decay / w with the string's new w: divided anew, never dw /= r. That rounded at every bend, w and dw each its own way,
+      // and dw w crept off the decay: a double stop's player bends all the time, and after ~4 s the creep, 1e-4 a step, was
+      // more than the string's loss: its modes gained energy and the note blew up, the viola's G3 with E4 after 6 s, 2026-12-28)
+      s.dw[d][i] = s.decay[d][i] / s.w[d][i];
       s.cs[d][i] = std::cos(s.wdt[d][i]);
       s.sn[d][i] = std::sin(s.wdt[d][i]);
     }
@@ -3075,6 +3078,8 @@ void Bass::dsNormalForces(float dt) {
   }
 }
 
+static const double kSlipYHz = knob("PJ_DS_SLIPK_Y_HZ", 500);  // (dsFeet)
+
 // One step of the strings, the bow, the tailpiece and the bridge (BassSpec::oversample of them a
 // sample), against the body as the last sample left it.
 template <bool kHairs, bool kElastic, bool kDsHair>
@@ -3861,6 +3866,12 @@ void Bass::stepStrings() {
 // little.)
 // (The pull is worked out here again from the slopes and tension stepStrings kept: written there,
 // its own sums were compiled otherwise and a single note was no longer bit for bit as before.)
+// (PJ_DS_SLIPK's push is on the strings alone, the bridge does not feel it back, so past K 1 it gives energy to two partials
+// at one pitch swinging against each other: the bridge's loss for them goes as 1 - K. Sideways the bow has hold of the
+// string; up and down nothing has, and in a pure fifth, held, the viola's D and A, their 15th and 10th partials both at
+// 4.4 kHz where the bridge moves easily, blew up within a second (2026-12-28; E4 with B4 too). So up and down only under
+// PJ_DS_SLIPK_Y_HZ, one pole (stable up to 2 kHz at least; 0: all of it, as before): the low partials keep the push. The
+// tuning is as it was: the cello's D2 with Bb2, v108 .. 126, 8.5 c rms off its ratio, before 10.0; Eb2 with Bb2 3.1, before 5.5.)
 __attribute__((noinline)) void Bass::dsFeet(const float* slopeY, const float* slopeZ, const float* tension, const float* pullB, float dt, float lever) {
   float pullY[kStrings], pullZ[kStrings];
   for (int si = 0; si < kStrings; ++si) {
@@ -3907,7 +3918,8 @@ __attribute__((noinline)) void Bass::dsFeet(const float* slopeY, const float* sl
     int nb = 0;
     for (int si = 0; si < kStrings; ++si) sy += shAY_[si], sz += shAZ_[si], nb += str_[si].bowOn;
     const float per = 1.0f / float(std::max(1, nb - 1));
-    for (int si = 0; si < kStrings; ++si) crossY_[si] = (sy - shAY_[si]) * per, crossZ_[si] = (sz - shAZ_[si]) * per;
+    const float ky = kSlipYHz > 0 ? float(1 - std::exp(-2 * M_PI * kSlipYHz * dt_)) : 1.0f;
+    for (int si = 0; si < kStrings; ++si) crossY_[si] += ky * ((sy - shAY_[si]) * per - crossY_[si]), crossZ_[si] = (sz - shAZ_[si]) * per;
     slipX_ = true;
   }
   if (dsImd_ <= 0) return;
