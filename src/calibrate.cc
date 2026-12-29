@@ -1878,7 +1878,11 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
                             // (nor how the orchestra hit is scored: its players are calibrated one by one)
                             "PJ_HIT_",
                             // (nor how an orchestra tunes: src/tuneup.cc)
-                            "PJ_TUNEUP_"})
+                            "PJ_TUNEUP_",
+                            // (nor how a file ends, nor what the brass section's seats are given to play: src/brasssect.cc; each
+                            // such setting learned the trumpet and the trombone anew, the same to the byte, 14 min a time on one core)
+                            "PJ_PLAY_TAIL=", "PJ_PLAY_RINGOUT=", "PJ_BRASS_ONLY=", "PJ_BRASS_SHOW=", "PJ_BRASS_OCTAVE=", "PJ_BRASS_MODE=",
+                            "PJ_BRASS_FALL"})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }
