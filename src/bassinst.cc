@@ -1995,7 +1995,7 @@ void BowPlayer::beginRelease(int s, double rise) {
       r.stiff = den > 0 ? num / den : 0.0;
       r.e0 = den;
     }
-    r.ringTone = tone_[s];
+    r.ringTone = tone_[s] + feel_[s];
     r.ringRise = rise;
     static const bool kLog = knob("PJ_RELEASE_LOG", 0) > 0;  // (tests)
     if (kLog) std::fprintf(stderr, "release: key %d string %d heard %+.2f c%s\n", r.key, s, r.bow, r.have ? "" : " (not heard)");
@@ -2895,7 +2895,7 @@ void BowPlayer::intone(double bdt) {
     const double T = toneT_[s], wsum = T * aw[2] - aw[3];
     const double aimC = kMatch && wsum > 1e-9 ? (T * aw[0] - aw[1]) / wsum : toneAim_[s] / std::max(1.0, toneAimN_[s]);
     const double aim = sp.strings[s].f0 * std::exp2(et / 12 + (aimC + dsRing_[s]) / 1200);
-    const double dev = f > 0 ? 1200 * std::log2(f / aim) - tone_[s] : 1e9;  // (what the finger's own placing gives)
+    const double dev = f > 0 ? 1200 * std::log2(f / aim) - tone_[s] - feel_[s] : 1e9;  // (what the finger's own placing gives)
     // (past the old trust, 30 c, a step at most as large as it allowed: a loud note's first window can read its
     // attack, the cello's D2 at v110 +41.5 c where it then sat +24 c over the finger; with a full step it was rolled
     // 10 c past)
@@ -2927,6 +2927,137 @@ void BowPlayer::intone(double bdt) {
     for (double& v : toneAimW_[s]) v = 0;
     for (double& v : toneLoudW_[s]) v = 0;
     for (double& v : toneReg_[s]) v = 0;
+  }
+}
+
+// A double stop tuned as a player feels it: by its beating (PJ_DS_FEEL, 1; 0: as before). Where the two notes meet in a
+// whole-number ratio m : n their overtones beat when a little off, in the bridge, under the fingers and in the sound, and the
+// player rolls the fingers till the beating stops (the owner, 2026-12-29: "a cellist would do it based on how the double stop
+// feels, based on its resulting 'beating'"; "there could be less beating on the cello double stops even if it means that it is
+// further away from 12-tet"). The beat's rate is how fast the lower's m-th overtone turns against the upper's n-th. A bowed
+// string's overtones turn together (its motion repeats), so each string's turning is heard from all its first PJ_DS_FEEL_PARTIALS
+// (10), weighed by their strength and number, not from the meeting one alone: that can be next to silent (the 8th of a minor sixth,
+// 8 : 5, by the bow's own place on the string: D2 + Bb2 stayed 5 .. 8 c narrow, its beating not felt). Each overtone alone
+// through two poles, its turning over PJ_DS_FEEL_TAU (0.12 s, a leaky sum); what the upper is off, in cents, moves the fingers
+// against it at a rate of 1 / PJ_DS_FEEL_ROLL (0.2 s), half each (all of it the one that is stopped if the other is open), within
+// PJ_DS_FEEL_MOST (30 c). Continuous: no steps. Each string's own ear (intone) leaves this part of the finger's place alone.
+void BowPlayer::feelBeats(double bdt) {
+  static const bool kOn = knob("PJ_DS_FEEL", 1) > 0;
+  static const double kTau = std::max(0.02, knob("PJ_DS_FEEL_TAU", 0.12)), kRoll = std::max(0.05, knob("PJ_DS_FEEL_ROLL", 0.2)),
+                      kMost = knob("PJ_DS_FEEL_MOST", 30), kFrom = knob("PJ_DS_FEEL_FROM", 0.12), kPole = 0.012;
+  static const int kPartials = std::clamp(int(knob("PJ_DS_FEEL_PARTIALS", 10)), 1, kFeelN);
+  static const bool kLog = knob("PJ_DS_FEEL_LOG", 0) > 0;
+  const Bass& b = m_.bass();
+  int str[2] = {-1, -1}, n = 0;
+  if (kOn && dsMode_ > 0 && tunesJust() && !tunedToMaqam() && &b.spec() == &kCelloSpec && dsM_ > 0)
+    for (int s = 0; s < 4; ++s)
+      if (ds_[s] && on_[s] && key_[s] >= 0 && !harm_[s]) {
+        if (n < 2) str[n] = s;
+        ++n;
+      }
+  for (int s = 0; s < 4; ++s)  // (let go: the next note's finger is placed anew)
+    if (!on_[s]) feel_[s] = 0;
+  if (n != 2) {
+    feelLo_ = feelHi_ = -1, feelOff_ = -1;
+    return;
+  }
+  const int lo = key_[str[0]] <= key_[str[1]] ? str[0] : str[1], hi = lo == str[0] ? str[1] : str[0];
+  if (key_[lo] != dsPairLo_ || key_[hi] != dsPairHi_) return;
+  const bool fresh = feelLo_ != key_[lo] || feelHi_ != key_[hi];
+  if (fresh) {
+    feelLo_ = key_[lo], feelHi_ = key_[hi], feelT_ = 0, feelOff_ = -1;
+    for (auto& u : feelEar_)
+      for (auto& e : u) e = FeltPartial{};
+    feelAt_[0] = feelAt_[1] = 0;
+  }
+  feelT_ += bdt;
+  const double keep = std::exp(-bdt / kTau), k = 1 - std::exp(-bdt / kPole), perHz = 1200 / std::log(2.0);
+  double cents[2];  // (each string against its key's tempered pitch: only the zero they are counted from)
+  for (int u = 0; u < 2; ++u) {
+    float re[2 * kFeelN], im[2 * kFeelN], w[2 * kFeelN];
+    b.modes(u ? hi : lo, kFeelN, re, im, w);
+    const double f0 = 440 * std::exp2((key_[u ? hi : lo] - 69) / 12.0);
+    feelAt_[u] += f0 * bdt;
+    feelAt_[u] -= std::floor(feelAt_[u]);
+    double num = 0, den = 0;
+    for (int h = 1; h <= kPartials; ++h) {
+      FeltPartial& e = feelEar_[u][h - 1];
+      const double cr = std::cos(2 * M_PI * h * feelAt_[u]), ci = std::sin(2 * M_PI * h * feelAt_[u]);
+      for (int d = 0; d < 2; ++d) {  // (both ways the string swings; its phasor turned back by the key's own rate, two poles, 13 Hz)
+        const double x = re[d * kFeelN + h - 1], y = im[d * kFeelN + h - 1], wasR = e.z[d][2], wasI = e.z[d][3];
+        e.z[d][0] += k * (x * cr - y * ci - e.z[d][0]), e.z[d][1] += k * (x * ci + y * cr - e.z[d][1]);
+        e.z[d][2] += k * (e.z[d][0] - e.z[d][2]), e.z[d][3] += k * (e.z[d][1] - e.z[d][3]);
+        e.re += e.z[d][2] * wasR + e.z[d][3] * wasI, e.im += e.z[d][3] * wasR - e.z[d][2] * wasI;
+      }
+      e.re *= keep, e.im *= keep;
+      const double wt = std::hypot(e.re, e.im) * h * h;  // (an overtone's turning tells the pitch h times as finely)
+      if (wt > 0) num -= wt * std::atan2(e.im, e.re) / (2 * M_PI * bdt * h * f0), den += wt;  // (the phasors turn backwards)
+    }
+    if (den <= 0) return;
+    cents[u] = perHz * num / den;
+  }
+  if (feelT_ < kFrom) return;
+  const double off = std::clamp(cents[1] - cents[0] + 100.0 * (key_[hi] - key_[lo]) - 1200 * std::log2(double(dsM_) / dsN_), -30.0, 30.0);  // (the upper sharp of the ratio)
+  feelOff_ = std::fabs(off);
+  const bool stopLo = key_[lo] > open_[lo], stopHi = key_[hi] > open_[hi];
+  const double step = off * bdt / kRoll, share = stopLo && stopHi ? 0.5 : 1.0;
+  if (stopLo) feel_[lo] = std::clamp(feel_[lo] + share * step, -kMost, kMost);
+  if (stopHi) feel_[hi] = std::clamp(feel_[hi] - share * step, -kMost, kMost);
+  if (kLog && int(feelT_ * 10) != int((feelT_ - bdt) * 10))
+    std::fprintf(stderr, "feel: %.1f s keys %d %d ratio %d:%d upper %+.1f c off, fingers %+.1f %+.1f c\n", feelT_, key_[lo], key_[hi], dsM_, dsN_, off, feel_[lo], feel_[hi]);
+}
+
+// A double stop's vibrato (PJ_DS_VIB, 1; 0: as on single notes): less than a single note's, by the interval, and only once the
+// chord has locked (the owner's text, 2026-12-29: "tune the double stop completely senza vibrato first until the two notes lock
+// together ... then add just enough narrow, relaxed vibrato ... stopping the moment the ring disappears"). Of a single note's width:
+//   - fourths, fifths, octaves, unisons PJ_DS_VIB_PERFECT (0.12): next to none, their beating is the easiest heard;
+//   - thirds and sixths PJ_DS_VIB_THIRD (0.45): they carry the song;
+//   - seconds, sevenths, tritones PJ_DS_VIB_DISSONANT (0.25), and slower (x 0.85);
+//   - past an octave (tenths) x 0.7: the hand is stretched;
+//   - beside an open string x 0.5: it stands still, so the finger's rocking is heard against it;
+//   - the lower note held on under a moving upper one, x 0.5: the anchor steadier than the song.
+// The two fingers rock with one hand and as wide in cents, so the ratio between them stays pure while they move (each string's
+// own width by its length, vibLenK, had them rock past each other). The chord's calm, from what feelBeats hears (PJ_DS_VIB_CALM,
+// 8 c off: half), lets the vibrato in and takes it out again; a dissonance, with no beating to go by, by its time alone. All
+// through a leaky integrator (0.15 s): no steps. The mod wheel's own vibrato is left as it is asked for. The cello.
+void BowPlayer::dsVibrato(double bdt) {
+  static const bool kOn = knob("PJ_DS_VIB", 1) > 0;
+  static const double kPerfect = knob("PJ_DS_VIB_PERFECT", 0.12), kThird = knob("PJ_DS_VIB_THIRD", 0.45), kDiss = knob("PJ_DS_VIB_DISSONANT", 0.25),
+                      kCalm = std::max(0.5, knob("PJ_DS_VIB_CALM", 8)), kFrom = knob("PJ_DS_VIB_FROM", 0.3);
+  const Bass& b = m_.bass();
+  if (!kOn || &b.spec() != &kCelloSpec) return;
+  int str[2] = {-1, -1}, n = 0;
+  if (dsMode_ > 0)
+    for (int s = 0; s < 4; ++s)
+      if (ds_[s] && on_[s] && key_[s] >= 0) {
+        if (n < 2) str[n] = s;
+        ++n;
+      }
+  const double k = 1 - std::exp(-bdt / 0.15);
+  double want[4] = {1, 1, 1, 1}, rate = 1;
+  if (n == 2) {
+    const int lo = key_[str[0]] <= key_[str[1]] ? str[0] : str[1], hi = lo == str[0] ? str[1] : str[0];
+    if (dsVibLo_ != key_[lo] || dsVibHi_ != key_[hi]) dsVibLo_ = key_[lo], dsVibHi_ = key_[hi], dsVibT_ = 0, dsCalm_ = 0;
+    dsVibT_ += bdt;
+    const int iv = key_[hi] - key_[lo], c = iv % 12;
+    const bool perfect = c == 0 || c == 5 || c == 7, third = c == 3 || c == 4 || c == 8 || c == 9;
+    double w = perfect ? kPerfect : third ? kThird : kDiss;
+    rate = perfect || third ? 1.0 : 0.85;
+    if (iv > 12) w *= 0.7;
+    if (key_[lo] == open_[lo] || key_[hi] == open_[hi]) w *= 0.5;
+    const double q = std::max(0.0, feelOff_) / kCalm;
+    const double calm = dsVibT_ < kFrom ? 0.0 : 1 / (1 + q * q * q * q);
+    dsCalm_ += (1 - std::exp(-bdt / 0.25)) * (calm - dsCalm_);
+    const double kl = vibLenK(b, lo), kh = vibLenK(b, hi), mean = std::sqrt(kl * kh);
+    want[lo] = w * dsCalm_ * mean / kl * (keyAge(lo) - keyAge(hi) > 0.1 ? 0.5 : 1.0);
+    want[hi] = w * dsCalm_ * mean / kh;
+  } else {
+    dsVibLo_ = dsVibHi_ = -1;
+  }
+  dsVibRate_ += k * (rate - dsVibRate_);
+  for (int s = 0; s < 4; ++s) {
+    if (!on_[s] && offT_[s] < 1) continue;  // (ringing on after the bow: as it was)
+    dsVib_[s] += k * (want[s] - dsVib_[s]);
   }
 }
 
@@ -3668,10 +3799,12 @@ void BowPlayer::render(float* out, int n) {
       feelingNow_ += k * ((cued_ ? feeling_ : 0.0) - feelingNow_);
       if (exposedNow_ < 1e-6) exposedNow_ = 0;
     }
-    const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * vibRateFelt() * rateNear * steer, sinceOn, support, wander_ * (1 - tog));
+    const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * vibRateFelt() * dsVibRate_ * rateNear * steer, sinceOn, support, wander_ * (1 - tog));
     const double vib = vibOut() * turn * vib_.env() * vib_.depthMul, wheel = vibOut() * turn * vib_.depthMul;  // (wheel: without its bloom)
     tunePure(bdt);  // (a double stop's notes by ear: dsPure_, 0 on a single note)
     intone(bdt);    // (a single stopped note by ear: tone_)
+    feelBeats(bdt);  // (a double stop's beating: feel_)
+    dsVibrato(bdt);  // (its vibrato: dsVib_)
     const double cents = 230 * (vibOrWheel() + 0.04 * std::max(0.0, breathCtl_)) * vib;
     for (int s = 0; s < 4; ++s) {
       since_[s] += bdt;
@@ -3709,7 +3842,7 @@ void BowPlayer::render(float* out, int n) {
         } else if (kAfter > 0 && handVib_[s] > 0 && key_[s] > open_[s] && !harm_[s] && offT_[s] < 5 * kAfter) {
           const double own = kVibOwn * vibNatural() * vibLenK(b, s) * vib *
                              handVib_[s] * std::exp(-offT_[s] / kAfter);
-          b.bend(s, aimBase_[s] + own + tone_[s]);
+          b.bend(s, aimBase_[s] + own + tone_[s] + feel_[s]);
         }
         continue;
       }
@@ -4143,7 +4276,7 @@ void BowPlayer::render(float* out, int n) {
           grown = curve(u) / curve(1);
         }
       }
-      handVib_[s] = std::max(vibScale_ * grown, shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0));
+      handVib_[s] = std::max(vibScale_ * grown, shortVib_ * std::clamp(since_[s] / 0.04, 0.0, 1.0)) * dsVib_[s];
       const double own = kVibOwn * vibNatural() * lenK * (kGrow ? wheel : vib) * handVib_[s];
       // (the tuning by ear, Performer::setTuning: the ensemble's just intervals and the band's pull,
       // src/ensemble.cc retune, src/windear.cc; the violin, the viola and the cello, on a stopped
@@ -4187,8 +4320,8 @@ void BowPlayer::render(float* out, int n) {
             ((key_[s] - open_[s - 1]) % 12 == 0 || (key_[s] - open_[s - 1]) % 12 == 7))
           b.damp(s - 1, 0.0);
       }
-      b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] + fidSlide : 0.0);
-      rel_[s].ringBend = key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] : 0.0;
+      b.bend(s, key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] + feel_[s] + fidSlide : 0.0);
+      rel_[s].ringBend = key_[s] > open_[s] && !harm_[s] ? aimCents_[s] + tone_[s] + feel_[s] : 0.0;
     }
     // A double stop's bow: one stick, drawn at one speed (the mean of what each note's dynamics,
     // swell and the arm's drift ask), at one distance from the bridge (between theirs, their geometric
@@ -4200,13 +4333,19 @@ void BowPlayer::render(float* out, int n) {
     // answers weakly or boomingly) stays its own: it stands for how a player balances the two notes
     // with the bow's angle, weight and tilt. (With one speed for both the model's own unevenness came
     // through: A4 and C5 11 dB apart where alone they are 6.)
+    // The cello's: one speed for both, evened by the mean of what the two notes ask (PJ_DS_EVEN, 0: the share of each note's own
+    // evening beyond that mean): two speeds under one bow drove one string harder than it takes and knocked the pitches about,
+    // up to 7 c between D2 and Bb2 (3.6 with one), a beating no finger is quick enough to follow (the owner, 2026-12-29: "less beating").
     if (anyDs) {
       static const double kLead = knob("PJ_ARCO_LEAD", 0.25), kWander = knob("PJ_DS_WANDER", 0.06);
-      double sp = 0, lg = 0, tl = 0;
+      static const double kEvenOwn = knob("PJ_DS_EVEN", 0);
+      const bool cello = &b.spec() == &kCelloSpec;
+      double sp = 0, lg = 0, tl = 0, lgEven = 0;
       int n = 0, keys[4], str[4];
       for (int s = 0; s < 4; ++s)
         if (defer[s] && ds_[s]) {
           sp += dSpd[s] / dEven[s];
+          lgEven += std::log(dEven[s]);
           lg += std::log(dDist[s]);
           tl += dTilt[s];
           keys[n] = key_[s];
@@ -4222,7 +4361,8 @@ void BowPlayer::render(float* out, int n) {
         if (!defer[s]) continue;
         const double w = dsBlend_[s];
         const double shSp = n ? sp / n : dSpd[s], shDist = n ? std::exp(lg / n) : dDist[s], shTilt = n ? tl / n : dTilt[s];
-        const double spd = dSpd[s] + w * (shSp * dEven[s] - dSpd[s]);
+        const double evened = cello && n ? std::exp(lgEven / n + kEvenOwn * (std::log(dEven[s]) - lgEven / n)) : dEven[s];
+        const double spd = dSpd[s] + w * (shSp * evened - dSpd[s]);
         const double dist = dDist[s] * std::pow(shDist / dDist[s], w);
         const double bal = 1 + w * (dsBal_[s] * (1 + kWander * dsTilt_ * side[s]) - 1);
         b.setBowTilt(s, dTilt[s] + w * (shTilt - dTilt[s]));

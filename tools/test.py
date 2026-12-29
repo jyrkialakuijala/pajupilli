@@ -3291,13 +3291,14 @@ def solo_strings():
     # to integer ratio of frequency that sounds good together with the orchestra, not tet-12 in tune, particularly so with
     # double stops"), within 5 c of it (2026-12-05: "we can have 5 c tuning mistake on double stops"). Nothing here is
     # judged against the equal-tempered scale; tempered (PJ_DS_PURE=0) the same pairs are off their ratios. The loud low
-    # ones: the bow presses the string sharp, and no ear brought it back in a double stop before (PJ_DS_INTONE=0: 10 .. 33 c).
+    # ones: the bow presses the string sharp, and no ear brought it back in a double stop before (PJ_DS_INTONE=0: 10 .. 33 c;
+    # with it off the player's feeling of the beating, PJ_DS_FEEL, off too: either one alone brings some pairs home).
     # BowPlayer::justPair (two stopped strings), tunePure (one of them open: the finger follows it).
     for inst, a, b, p, q, v, was in (('violin', 62, 66, 5, 4, 80, 'PJ_DS_PURE'), ('violin', 65, 74, 5, 3, 80, 'PJ_DS_PURE'), ('violin', 69, 72, 6, 5, 80, 'PJ_DS_PURE'),
                                      ('violin', 64, 72, 8, 5, 80, 'PJ_DS_PURE'), ('viola', 60, 64, 5, 4, 80, 'PJ_DS_PURE'), ('cello', 48, 52, 5, 4, 80, 'PJ_DS_PURE'),
                                      ('cello', 43, 52, 5, 3, 80, 'PJ_DS_PURE'), ('cello', 45, 53, 8, 5, 80, 'PJ_DS_PURE')):
         off, hz = [], []
-        for e in (dict(env, **{was: '0'}), env):
+        for e in (dict(env, **{was: '0', 'PJ_DS_FEEL': '0'}), env):
             fs, x = render(inst, f'on {a} {v} on {b} {v} wait 2.5 off {a} off {b} wait 0.2', e)
             fl, fh = pitch(x, fs, a, b, 0.8, 2.4), pitch(x, fs, b, a, 0.8, 2.4)
             off.append(1200 * np.log2(q * fh / (p * fl)))
@@ -3309,14 +3310,29 @@ def solo_strings():
     # PJ_DS_PRACTISED: 4.3.)
     for a, b, p, q in ((38, 46, 8, 5), (39, 46, 3, 2)):
         miss = []
-        for e in (dict(env, PJ_DS_INTONE='0'), env):
+        for e in (dict(env, PJ_DS_INTONE='0', PJ_DS_EVEN='1'), env):  # (PJ_DS_EVEN=1: each string its own bow speed, as then)
             miss.append([])
             for v in (90, 100, 106, 110, 114, 118, 122, 126):
                 fs, x = render('cello', f'on {a} {v} on {b} {v} wait 2.5 off {a} off {b} wait 0.2', e)
                 miss[-1].append(1200 * np.log2(q * pitch(x, fs, b, a, 0.8, 2.4) / (p * pitch(x, fs, a, b, 0.8, 2.4))))
         was, now = (float(np.sqrt(np.mean(np.square(m)))) for m in miss)
-        check(f'cello: double stop {a}+{b}, v90 .. 126, within 5 c rms of the ratio {p}:{q} (with PJ_DS_INTONE=0 over 7 c)', now < 5 and was > 7,
+        check(f'cello: double stop {a}+{b}, v90 .. 126, within 5 c rms of the ratio {p}:{q} (with PJ_DS_INTONE=0 PJ_DS_EVEN=1 over 7 c)', now < 5 and was > 7,
               f'{was:.1f} -> {now:.1f} c rms: ' + ' '.join(f'{c:+.1f}' for c in miss[1]))
+    # The cello's vibrato on a double stop (BowPlayer::dsVibrato): narrower than a single note's (PJ_DS_VIB=0), a fifth's the
+    # most, a sixth's and a seventh's too; the upper string's own swing at 3.3-7.5 Hz, on a partial the lower one has not.
+    from scipy.signal import butter, sosfiltfilt
+    def swing(x, fs, k, o):
+        h = max((h for h in range(1, 9) if min(abs(h * f0(k) - j * f0(o)) for j in range(1, 20)) >= 32), key=lambda h: h * h * tone(x, fs, h * f0(k)))
+        z = x * np.exp(-2j * np.pi * h * f0(k) * np.arange(len(x)) / fs)
+        low, band = butter(3, 16, fs=fs, output='sos'), butter(2, [3.3, 7.5], 'bandpass', fs=200, output='sos')
+        z = sosfiltfilt(low, z.real) + 1j * sosfiltfilt(low, z.imag)
+        c = 1200 / np.log(2) * np.gradient(np.unwrap(np.angle(z))[::fs // 200], 1 / 200) / (2 * np.pi * h * f0(k))
+        return float(sosfiltfilt(band, np.clip(c, -150, 150))[300:800].std() * 2 ** 0.5)
+    f0 = lambda k: 440 * 2 ** ((k - 69) / 12)
+    tone = lambda x, fs, c: abs(np.mean(x * np.exp(-2j * np.pi * c * np.arange(len(x)) / fs)))
+    for a, b in ((41, 48), (41, 50), (52, 62)):
+        w = [swing(render('cello', f'on {a} 92 on {b} 92 wait 4.2 off {a} off {b} wait .1', e)[1], 48000, b, a) for e in ({'PJ_DS_VIB': '0'}, {})]
+        check(f"cello: double stop {a}+{b}: the vibrato narrower than a single note's (at most 0.65 x)", w[1] <= 0.65 * w[0], f'{w[0]:.1f} -> {w[1]:.1f} c each way')
     # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
     # either way: one string)
     fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)

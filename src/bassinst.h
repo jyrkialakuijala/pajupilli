@@ -590,6 +590,21 @@ class BowPlayer : public BassPlayer {
   // (n, sum t, sum k, sum t^2, sum t k) and the string's count when last looked; the hand's last correction a string)
   double tone_[4] = {}, toneTo_[4] = {}, toneT_[4] = {}, toneAim_[4] = {}, toneAimN_[4] = {}, toneReg_[4][5] = {}, toneMem_[4] = {};
   double toneLast_[4] = {-1, -1, -1, -1}, toneIdx_[4] = {}, toneOff_[4] = {};  // (a double stop's: the last period counted, its number, the worst release off it)
+  // (a double stop's beating, felt: feelBeats. The fingers' part of it, cents; the pair; each string's reference phase, turns; each
+  // of its overtones: both ways it swings through two poles, re and im, and its turning, a leaky sum)
+  static constexpr int kFeelN = 16;
+  struct FeltPartial {
+    double z[2][4] = {}, re = 0, im = 0;
+  };
+  FeltPartial feelEar_[2][kFeelN];
+  double feel_[4] = {}, feelAt_[2] = {}, feelT_ = 0;
+  int feelLo_ = -1, feelHi_ = -1;
+  void feelBeats(double bdt);
+  // (the left hand's vibrato on a double stop: dsVibrato. Each string's share of its single note's width; how far off the beating
+  // says the pair is, cents, < 0 not heard yet; its calm, 0 .. 1; the pair's age, s; the rate's share)
+  double dsVib_[4] = {1, 1, 1, 1}, feelOff_ = -1, dsCalm_ = 0, dsVibT_ = 0, dsVibRate_ = 1;
+  int dsVibLo_ = -1, dsVibHi_ = -1;
+  void dsVibrato(double bdt);
   bool tonePractised_[4] = {};  // (a double stop's finger placed by practice: practisedPush)
   // (justPair: the orchestra, this part's channel; the ensemble's ear last seen; a string tuned in a pair, the open strings'
   // ring in its finger's place; the pair's upper note against its lower beyond the tempered, its aims, its own place)
