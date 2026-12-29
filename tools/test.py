@@ -14446,7 +14446,9 @@ def pluck_brightness():
     hi = []
     for v in (40, 127):
         fs, x, _ = _render(['-inst', 'kalimba', '-room', 'dry', '-seq', f'on 84 {v} wait 0.6 off 84'])
-        i0 = int(np.argmax(np.abs(x) > 0.05 * np.abs(x).max()))
+        # (from 10 ms before the tine is let go, 22 ms after the key: a Hann window begun at the release itself hides its first
+        # milliseconds, where the short overtones are: 1.08 there, though over 3 kHz 127 has 16 dB more than 40; 2026-12-29)
+        i0 = max(0, int(np.argmax(np.abs(x) > 0.05 * np.abs(x).max())) - int(0.01 * fs))
         s = x[i0:i0 + int(0.03 * fs)]
         S = np.abs(np.fft.rfft(s * np.hanning(len(s)), 8192)) ** 2
         hi.append((S * np.fft.rfftfreq(8192, 1 / fs)).sum() / max(S.sum(), 1e-30))
