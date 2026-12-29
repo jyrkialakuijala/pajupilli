@@ -26,7 +26,7 @@ namespace swing {
 
 // Who plays a line: the reeds in octaves; a call: the reeds voiced as the page has it, or the quartet; the clarinet alone; one tenor alone, late;
 // the section split in two, a tenor with the baritone an octave under it, and the altos with the other tenor in a chord.
-enum Who { kRiff, kCall, kFloat, kLatecomer, kLows, kHighs, kSolo };  // (kSolo: the one reed `seat`)
+enum Who { kRiff, kCall, kFloat, kLatecomer, kLows, kHighs, kSolo, kHorn };  // (kSolo: the one reed `seat`; kHorn: the trumpet)
 struct Line { Who who; std::vector<Note> notes; double weight; int seat = 0; };  // (weight: dB over the usual)
 
 enum Rhythm { kNoOne = 0, kBassPlays = 1, kGuitarPlays = 2, kHatPlays = 4, kKickPlays = 8, kAllPlay = 15 };
@@ -36,6 +36,8 @@ struct Passage {
   int bars = 0;
   int even = 0;                 // (so many bars from the first go straight, without swing)
   bool opens = false;           // (the song's opening, not a return)
+  bool closes = false;          // (the song's ending: endings.h)
+  int down = 0;                 // (how much less the rhythm section plays at its end, in steps of the velocity)
   std::vector<Chord> chords;    // two to a bar
   std::vector<double> stretch;  // each bar's length over the tempo's
   std::vector<Groove> groove;

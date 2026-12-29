@@ -29,9 +29,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-
 .seat.off .who{background:var(--deep);color:var(--soft);text-decoration:line-through}
 .seat .alone{border:0;font-size:14px;padding:4px;width:100%}
 .seat .alone[aria-pressed=true]{color:var(--brass);font-weight:700}
-#seat16 .key{font-size:clamp(14px,2.2vw,22px);line-height:1.9}
-#opening{width:100%;margin:14px 0 0;border:0;background:var(--deep);color:var(--soft)}
-#opening.now{background:var(--brass);color:var(--ink);font-weight:700}
+#seat17 .key{font-size:clamp(14px,2.2vw,22px);line-height:1.9}
+#opening,#ending{width:100%;margin:14px 0 0;border:0;background:var(--deep);color:var(--soft)}
+#ending{margin:8px 0 0}
+#opening.now,#ending.now{background:var(--brass);color:var(--ink);font-weight:700}
 .song{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 28px;margin:0 0 14px}
 .ends{display:flex;justify-content:space-between;color:var(--soft);font-size:14px}
 #places{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -54,13 +55,15 @@ input[type=range]{width:100%;height:32px;accent-color:var(--brass);margin:0}
 <body>
 <main>
 <header><h1>Pajupilli swing</h1><button id="play">Play</button></header>
-<p id="note" role="status">Five reeds, a rhythm section, a whistler, five singers and a drummer's table of traps, every one a physical model.</p>
+<p id="note" role="status">Five reeds, a rhythm section, a whistler, five singers, a trumpet for the last word and a drummer's table of traps, every one a physical model.</p>
 <section id="stand" aria-label="The bandstand"><div class="row back" id="back"></div><div class="row" id="front"></div><div class="row" id="mouths"></div></section>
 <div id="floor"></div>
 <button id="opening" title="Play the song from its opening">Opening</button>
 <div id="bars" aria-label="The chorus, 32 bars"></div>
+<button id="ending" aria-pressed="false" title="The band ends after the next A part, and rests">End the song</button>
 <section><h2>What the song is about</h2><div class="song" id="song"></div><div class="ways" id="places"></div><p class="told" id="placed"></p></section>
 <section><h2>What they dance to it</h2><div class="ways" id="dances"></div><p class="told" id="danced"></p></section>
+<section><h2>How it ends</h2><div class="ways" id="ends"></div><p class="told" id="ended"></p></section>
 <section><h2>Who has the tune</h2><div class="ways" id="leads"></div><p class="told" id="led"></p></section>
 <section><h2>How the reeds are voiced</h2><div class="ways" id="ways"></div><p class="told" id="told"></p></section>
 <section id="knobs"></section>
@@ -71,7 +74,7 @@ const wasm = "@ENGINE@";
 const $ = id => document.getElementById(id), make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const NAMES = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"], keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
 // The engine's seats (engine.cc: ReedSeat, Seat), and its settings (Param): name, least, most, step, at first, what to show.
-const SEATS = ["Clarinet", "1st alto", "2nd alto", "1st tenor", "2nd tenor", "Baritone", "Bass", "Guitar", "Hi-hat", "Bass drum", "Whistler", "Mezzo", "Tenor", "Lead", "Baritone", "Bass", "Traps"];
+const SEATS = ["Clarinet", "1st alto", "2nd alto", "1st tenor", "2nd tenor", "Baritone", "Bass", "Guitar", "Hi-hat", "Bass drum", "Whistler", "Mezzo", "Tenor", "Lead", "Baritone", "Bass", "Trumpet", "Traps"];
 const TRAPS = ["tick", "tock", "bell", "ring", "alarm", "rails", "drop", "whistle", "kettle", "chuff", "steam",
   "typing", "bell", "coin", "motor", "thump", "carriage", "crank", "klaxon", "revs", "spin", "bang", "slosh", "tsi", "thunder", "rain", "umpts", "beep", "five!",
   "cuckoo", "tit", "blackbird", "finch", "owl", "moo", "baa", "oink", "howl", "howl", "cock", "fire", "match", "step", "heel", "crowd", "glide", "pick",
@@ -113,6 +116,17 @@ const PLACES = [["Just the band", "No place in particular: the opening is made o
   ["Old record", "The needle drops, and gets stuck in the tune's first turn, until someone hits the table."]];
 const DANCES = [["Swing", "The rhythm section walks and swings."], ["Tango", "Four hard beats, then three, three, two; the snare drags into the bar."], ["Samba", "One-a-two, the big drum on two, maracas in sixteenths."],
   ["Rumba", "The claves' three and two over running drums; long notes."], ["Paso doble", "A march for the bullring, with castanets."], ["Cha-cha-cha", "A cowbell on every beat, a guiro, and two, three, cha-cha-cha."]];
+const ENDS = [["By the song", "The band chooses what suits the song: another ending for every place and speed."],
+  ["Once more, softer", "The tune's last turn again, and home."], ["Three times", "The last turn three times, each from further away."],
+  ["Slower and slower", "Over the hill and down, and every bar takes longer."], ["The bass goes home", "The bass walks down the chord by itself, and everybody is there."],
+  ["One by one", "One chord. One after another puts the instrument down, from the top."], ["Amen", "Two long chords, as at the end of a hymn."],
+  ["Evening amen", "The same with a shadow over it: one voice sinks by half steps."], ["Clarinet's good night", "The low voices build a chord, the clarinet comes down to it, and a trumpet has the last word: another one every time."],
+  ["Three small chords", "The guitar alone, three times, and one note of the bass."], ["Two quiet chords", "Nearly home; home."],
+  ["Down the road", "A small riff that walks away."], ["Down the stairs", "All in one line, a step at a time, to the bottom."],
+  ["Evening bells", "The chord from the bottom up, a voice every beat, all of them ringing on."], ["Lullaby", "Two chords rocking, less and less."],
+  ["A question, answered", "The clarinet asks, very quietly. Yes, say the others."], ["Leaning in", "The whole chord leans in from half a step above."],
+  ["How it began", "The tune's first turn once more. It need not go on."], ["Full stop", "One soft chord, and that was it."],
+  ["High and low", "The high saxophones say good night to the low ones, and they to them."], ["The long way home", "Round by the fifths, every voice moving as little as it can."]];
 const WAYS = [["Unison", "Altos on the tune, tenors and baritone an octave under it."],
   ["Close", "The first alto has the tune, three chord notes lie right under it, and the baritone doubles the tune an octave down. The usual saxophone section."],
   ["Drop-2", "As close, with the second voice an octave lower: wider and softer."],
@@ -121,7 +135,7 @@ const LEADS = [["Reeds", "The saxophones stand up and have the tune."],
   ["Whistler", "Someone from the hall whistles it, an octave up. The saxophones sit down and hold soft chords."],
   ["Singers", "A barbershop quartet and a mezzo-soprano. The quartet's lead and she take four bars each, and the quartet hums behind her. In the last eight bars the two sing together."],
   ["In turn", "A chorus for the reeds, a chorus for the whistler with the bridge for the reeds, a chorus for the singers, and round again."]];
-const set = KNOBS.reduce((s, k) => (s[k[0]] = k[5], s), []); set[8] = 3; set[11] = 3; set[14] = 0.34; set[15] = 0.5; set[16] = 1; set[17] = 1; set[18] = 0;
+const set = KNOBS.reduce((s, k) => (s[k[0]] = k[5], s), []); set[8] = 3; set[11] = 3; set[14] = 0.34; set[15] = 0.5; set[16] = 1; set[17] = 1; set[18] = 0; set[19] = 0;
 const off = SEATS.map(() => false); let alone = -1;
 
 // The worker plays the band ahead of time and hands pieces to the audio thread, which says when each begins to be heard.
@@ -129,7 +143,7 @@ const off = SEATS.map(() => false); let alone = -1;
 // core) for the same piece after the same settings, adds it, and cuts the record. A piece is N samples.
 const common = `const N = 2048, any = new Proxy({}, { get: () => () => 0 });
 let e; const wake = async (bytes, seed, part) => { e = (await WebAssembly.instantiate(bytes, { env: any, wasi_snapshot_preview1: any })).instance.exports; if (e._initialize) e._initialize(); e.sw_init(seed[0], seed[1], part); };
-const put = m => { if (m.set) e.sw_set(m.set[0], m.set[1]); if (m.level) e.sw_level(m.level[0], m.level[1]); if ("from" in m) e.sw_from(m.from); if ("play" in m) e.sw_play(m.play ? 1 : 0); };
+const put = m => { if (m.set) e.sw_set(m.set[0], m.set[1]); if (m.level) e.sw_level(m.level[0], m.level[1]); if ("from" in m) e.sw_from(m.from); if ("end" in m) e.sw_end(m.end ? 1 : 0); if ("play" in m) e.sw_play(m.play ? 1 : 0); };
 const sound = k => new Float32Array(e.memory.buffer, e.sw_out() + 4 * 4096 * k, N);
 `;
 const rhythmCode = common + `let port; onmessage = async m => { port = m.data.port; try { await wake(m.data.bytes, m.data.seed, 2); } catch (x) { return port.postMessage({ failed: String(x) }); }
@@ -144,7 +158,7 @@ function turn() {
 }
 function add(d) {
   const t = performance.now(), i = e.sw_in(); new Float32Array(e.memory.buffer, i, N).set(d.l); new Float32Array(e.memory.buffer, i + 4 * 4096, N).set(d.r); e.sw_finish(N);
-  const l = sound(0).slice(), r = sound(1).slice(), keys = Array.from(new Int32Array(e.memory.buffer, e.sw_keys(), 17)), poses = Array.from(new Float32Array(e.memory.buffer, e.sw_poses(), 18));
+  const l = sound(0).slice(), r = sound(1).slice(), keys = Array.from(new Int32Array(e.memory.buffer, e.sw_keys(), 18)), poses = Array.from(new Float32Array(e.memory.buffer, e.sw_poses(), 18));
   port.postMessage({ l, r, keys, poses, bar: e.sw_bar() }, [l.buffer, r.buffer]); sent += N; made += N;
   spent[0] += mine + performance.now() - t; spent[1] += d.spent;
   if (made >= 96000) { postMessage({ share: spent.map(s => s / 1000 / (made / 48000)) }); spent = [0, 0]; made = 0; }
@@ -193,7 +207,7 @@ async function begin() {
   levels(); waiting.splice(0).forEach(tell);
 }
 $("play").onclick = async () => {
-  playing = !playing; $("play").textContent = playing ? "Stop" : "Play";
+  playing = !playing; $("play").textContent = playing ? "Stop" : "Play"; asked(false);
   if (!context) try { await begin(); } catch (x) { return say("No sound: " + x.message); }
   context.resume(); tell({ play: playing });
 };
@@ -204,7 +218,7 @@ const seats = SEATS.map((name, k) => {
   const only = make("button", { className: "alone", id: "alone" + k, textContent: "Alone" }), box = make("div", { className: "seat" }, who, only);
   who.onclick = () => { off[k] = !off[k]; draw(); levels(); };
   only.onclick = () => { alone = alone === k ? -1 : k; draw(); levels(); };
-  $(k < 6 ? "front" : k < 10 || k === 16 ? "back" : "mouths").append(box);
+  $(k < 6 ? "front" : k < 10 || k >= 16 ? "back" : "mouths").append(box);
   return { box, key, who, only };
 });
 let heard = SEATS.map(() => -1);
@@ -213,17 +227,23 @@ function draw() {
     const quiet = alone >= 0 ? k !== alone : off[k];
     s.box.className = "seat" + (quiet ? " off" : heard[k] >= 0 ? " sounds" : (k === 0 && set[8] !== 3) || (k === 5 && set[8] === 3) ? " rests" : "");
     s.who.setAttribute("aria-pressed", String(!quiet)); s.only.setAttribute("aria-pressed", String(k === alone));
-    s.key.textContent = k === 16 ? TRAPS[heard[k]] || "" : (k < 8 || k > 9) && heard[k] >= 0 ? keyName(heard[k]) : heard[k] >= 0 ? "●" : "";
+    s.key.textContent = k === 17 ? TRAPS[heard[k]] || "" : (k < 8 || k > 9) && heard[k] >= 0 ? keyName(heard[k]) : heard[k] >= 0 ? "●" : "";
   });
 }
 const bars = Array.from({ length: 32 }, (_, k) => {
   const b = make("button", { textContent: k % 8 ? k + 1 : "AABA"[k >> 3], className: (k >> 3) & 1 ? "b" : "", title: "Go to bar " + (k + 1) });
-  b.setAttribute("aria-label", "Go to bar " + (k + 1)); b.onclick = () => tell({ from: k }); $("bars").append(b); return b;
+  b.setAttribute("aria-label", "Go to bar " + (k + 1)); b.onclick = () => { asked(false); tell({ from: k }); }; $("bars").append(b); return b;
 });
-$("opening").onclick = () => tell({ from: -1 });
+$("opening").onclick = () => { asked(false); tell({ from: -1 }); };
+// Asked for, the ending comes after the next A part; then the band rests until Play.
+let ending = false, barWas = 0;
+function asked(on) { ending = on; $("ending").setAttribute("aria-pressed", String(on)); $("ending").textContent = on ? "The band ends after this part" : "End the song"; }
+$("ending").onclick = () => { if (playing && barWas < 96) asked(!ending), tell({ end: ending }); };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 function show(d) { heard = d.keys; draw();
-  const between = playing && d.bar >= 32;
+  const closes = playing && d.bar >= 96 && d.bar < 128, between = playing && d.bar >= 32 && d.bar < 96;
+  if (playing && d.bar === 128 && barWas >= 96 && barWas < 128) { playing = false; $("play").textContent = "Play"; asked(false); tell({ play: false }); say("The song is over. Play begins the next one, as it is set now."); }
+  barWas = d.bar; $("ending").classList.toggle("now", closes); if (closes) $("ending").textContent = "The ending";
   $("opening").classList.toggle("now", between); $("opening").textContent = between && d.bar >= 64 ? "Between the choruses" : "Opening";
   if (!calm.matches) for (let k = 0; k < 6; ++k) { const [side, down, up] = d.poses.slice(3 * k); seats[k].box.style.transform = `translate(${(side * 26).toFixed(1)}px,${(down * 14 - up * 22).toFixed(1)}px) rotate(${(side * 9).toFixed(1)}deg)`; } bars.forEach((b, k) => b.classList.toggle("now", playing && k === d.bar)); }
 const ways = WAYS.map(([name], k) => { const b = make("button", { id: "way" + k, textContent: name }); b.onclick = () => { set[8] = k; tell({ set: [8, k] }); drawWay(); draw(); }; $("ways").append(b); return b; });
@@ -244,13 +264,15 @@ WebAssembly.instantiate(Uint8Array.from(atob(wasm), c => c.charCodeAt(0)), { env
 function mannered() { if (manner) for (const [k, , , , , , text] of KNOBS) if (k < 14 && k !== 6 && k !== 7) { set[k] = manner(k, set[14], set[15]); $("knob" + k).value = set[k]; $("knob" + k).parentNode.firstChild.textContent = text(k === 0 ? Math.round(set[k]) : set[k]); } }
 const dances = DANCES.map(([name], k) => { const b = make("button", { id: "dance" + k, textContent: name }); b.onclick = () => { set[18] = k; tell({ set: [18, k] }); mannered(); drawDance(); }; $("dances").append(b); return b; });
 function drawDance() { dances.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[18]))); $("danced").textContent = DANCES[set[18]][1]; }
+const ends = ENDS.map(([name], k) => { const b = make("button", { id: "end" + k, textContent: name }); b.onclick = () => { set[19] = k; tell({ set: [19, k] }); drawEnd(); }; $("ends").append(b); return b; });
+function drawEnd() { ends.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[19]))); $("ended").textContent = ENDS[set[19]][1]; }
 for (const [i, name, low, high] of SONG) {
   const input = make("input", { type: "range", id: "song" + i, min: 0, max: 1, step: 0.01, value: set[i] });
   input.oninput = () => { set[i] = +input.value; tell({ set: [i, set[i]] }); mannered(); };
   $("song").append(make("label", {}, name, input, make("div", { className: "ends" }, make("i", { textContent: low }), make("i", { textContent: high }))));
 }
 { const b = make("button", { id: "scenes", textContent: "The place in the song" }); const draws = () => b.setAttribute("aria-pressed", String(set[17] === 1)); b.onclick = () => { set[17] = 1 - set[17]; tell({ set: [17, set[17]] }); draws(); }; b.title = "Off: the tune alone, without opening, returns and glimpses"; draws(); $("placed").after(b); }
-drawWay(); drawLead(); drawPlace(); drawDance(); draw();
+drawWay(); drawLead(); drawPlace(); drawDance(); drawEnd(); draw();
 }
 </script>
 </body>

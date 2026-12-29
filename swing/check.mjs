@@ -1,5 +1,5 @@
 // The page's engine without a page: every voicing and the ends of every setting played, the sound finite and within bounds, silence after Stop,
-// and how much processor time it takes, of real time. node check.mjs [halves] [fronts] [settings] [scenes] [dances] (all of them; each can run beside the others)
+// and how much processor time it takes, of real time. node check.mjs [halves] [fronts] [settings] [scenes] [dances] [endings] (all of them; each can run beside the others)
 import fs from "node:fs";
 const bytes = fs.readFileSync(new URL("build/engine.wasm", import.meta.url));
 const any = new Proxy({}, { get: () => () => 0 });
@@ -42,6 +42,14 @@ if (wants("scenes")) for (let k = from; k < 27; k += step) for (const [energy, h
   const r = play(5); say(`scene ${k} at ${e.sw_get(0)} a minute, opening`, r, r.peak < 1 && r.db > -48 && e.sw_bar() >= 32);
   e.sw_from(31); play(1.2 * 240 / e.sw_get(0)); const q = play(4); say("  and its return", q, q.peak < 1 && q.db > -48 && e.sw_bar() >= 32);
 }
+// Every ending: from the last A part's sixth bar; the band is told to end, does, and rests in silence until it is told to play.
+if (wants("endings")) for (let k = 1 + from; k <= 20; k += step) {
+  e.sw_set(14, k % 3 / 2.5); e.sw_set(15, 0.5); e.sw_set(18, 0); e.sw_set(11, k % 3); e.sw_set(19, k); e.sw_set(6, 0); e.sw_play(1); e.sw_from(30); e.sw_end(1); play(0.3 + 240 / e.sw_get(0));
+  let n = 0, most = 0; const seen = new Set(); while (e.sw_bar() !== 128 && ++n < 80) { const r = play(0.5); most = Math.max(most, r.peak); seen.add(e.sw_bar()); }
+  play(1.5); const r = play(1); say(`ending ${k} at ${e.sw_get(0)} a minute, ${n / 2} s, then silence`, r, e.sw_bar() === 128 && most < 1 && most > 0.01 && [...seen].some(b => b >= 96) && r.db < -50);
+  e.sw_play(0); e.sw_play(1); play(0.5); const q = play(3); say("  and the next song begins", q, e.sw_bar() >= 32 && e.sw_bar() < 64 && q.db > -48);
+}
+e.sw_set(11, 0); e.sw_set(19, 0);
 // Every dance: its steps, its rhythm section and the tune.
 if (wants("dances")) for (let d = 1; d < 6; ++d) for (const humour of [0.1, 1]) {
   e.sw_set(14, 0.5); e.sw_set(15, humour); e.sw_set(18, d); e.sw_set(16, 16); e.sw_from(-1); play(0.5); const r = play(5); say(`dance ${d} at ${e.sw_get(0)} a minute, opening`, r, r.peak < 1 && r.db > -48);

@@ -5,7 +5,8 @@
 // 10 birds, 11 fire, 12 farm, 13 wolves, 14 footsteps, 15 skating, 16 dance floor, 17 announcement, 18 big engine, 19 chaos, 20 own tempos, 21 clock, 22 church bells,
 // 23 harbour, 24 cafe, 25 summer night, 26 old record), dance (0 swing, 1 tango, 2 samba, 3 rumba, 4 paso doble, 5 cha-cha-cha), intro (1 with the scene's music, 0 the tune alone), bar (the first bar; without its opening), seed,
 // solo (a seat's number alone: 0 clarinet, 1 2 altos, 3 4 tenors, 5 baritone, 6 bass, 7 guitar, 8 hi-hat, 9 kick, 10 whistler, 11 mezzo, 12 tenor, 13 lead, 14 baritone,
-// 15 bass, 16 the drummer's traps), mute (one seat). After at=T: from T seconds on.
+// 15 bass, 16 trumpet, 17 the drummer's traps), mute (one seat). After at=T: from T seconds on.
+// ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
 // start=T: the band begins T seconds in; the record turns before it.
 // keys=FILE: "time seat key" there whenever a key changes. It says the peak, the level, and the share of real time it took.
 #include <chrono>
@@ -16,11 +17,11 @@
 #include <string>
 #include <vector>
 
-extern "C" { void sw_init(uint32_t, uint32_t, int); void sw_set(int, float); void sw_level(int, float); void sw_play(int); void sw_from(int); float* sw_out(); void sw_render(int); void sw_finish(int); int* sw_keys(); }
+extern "C" { void sw_init(uint32_t, uint32_t, int); void sw_set(int, float); void sw_level(int, float); void sw_play(int); void sw_from(int); void sw_end(int); float* sw_out(); void sw_render(int); void sw_finish(int); int* sw_keys(); }
 
 int main(int argc, char** argv) {
   if (argc < 3) return std::fprintf(stderr, "render OUT.wav SECONDS [name=value ...] [at=T name=value ...]\n"), 1;
-  static const char* const kNames[] = {"tempo", "swing", "late", "loose", "vibrato", "swell", "record", "room", "voicing", "phrasing", "bounce", "front", "move", "connect", "energy", "humour", "scene", "intro", "dance"};
+  static const char* const kNames[] = {"tempo", "swing", "late", "loose", "vibrato", "swell", "record", "room", "voicing", "phrasing", "bounce", "front", "move", "connect", "energy", "humour", "scene", "intro", "dance", "ending"};
   struct Set { double at; std::string name; double v; };
   std::vector<Set> sets;
   double at = 0, seed = 1, start = 0;
@@ -42,9 +43,10 @@ int main(int argc, char** argv) {
   sw_init(0, uint32_t(seed), 3);
   const auto apply = [&](const Set& s) {
     if (s.name == "bar") return sw_from(int(s.v)), true;
+    if (s.name == "end") return sw_end(int(s.v)), true;
     if (s.name == "mute") return sw_level(int(s.v), 0), true;
     if (s.name == "solo") { for (int k = 0; k < 17; ++k) sw_level(k, k == int(s.v)); return true; }
-    for (int k = 0; k < 19; ++k) if (s.name == kNames[k]) return sw_set(k, float(s.v)), true;
+    for (int k = 0; k < 20; ++k) if (s.name == kNames[k]) return sw_set(k, float(s.v)), true;
     return false;
   };
   size_t next = 0;

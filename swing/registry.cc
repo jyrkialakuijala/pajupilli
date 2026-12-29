@@ -15,6 +15,8 @@
 namespace pajupilli {
 extern const Instrument kDesigned[];  // (src/designs.cc)
 extern const int kNumDesigned;
+extern const Instrument kBrass[];  // (src/brass.cc)
+extern const int kNumBrass;
 extern const Instrument kPlucked[];  // (src/bassinst.cc)
 extern const int kNumPlucked;
 
@@ -23,6 +25,8 @@ const Instrument* bandInstrument(const char* name) {
     if (std::strcmp(kDesigned[k].name, name) == 0) return &kDesigned[k];
   for (int k = 0; k < kNumPlucked; ++k)
     if (std::strcmp(kPlucked[k].name, name) == 0) return &kPlucked[k];
+  for (int k = 0; k < kNumBrass; ++k)
+    if (std::strcmp(kBrass[k].name, name) == 0) return &kBrass[k];
   return nullptr;
 }
 
@@ -35,6 +39,11 @@ Calibration reedCalibration(const Instrument& in) {
     c.press[k] = r.cal[5], c.damp[k] = r.cal[6], c.ok[k] = r.ok;
     for (int i = 0; i < Calibration::kOffs; ++i) c.off[k][i] = r.off[i], c.earSlope[k][i] = r.slope[i];
   }
+  if (std::strcmp(in.name, "trumpet") == 0)
+    for (const swing::LipRow& r : swing::kLipRows) {
+      c.fingering[r.key] = r.fingering, c.contact[r.key] = r.contact, c.lip2[r.key] = r.lip2;
+      for (int i = 0; i < Calibration::kCurve; ++i) c.curve[r.key][i] = r.curve[i];
+    }
   return c;
 }
 
@@ -47,7 +56,13 @@ const NoteInfo* noteInfo(const Instrument& inst, int midi) {
   }
   return &inst.design->notes[w - inst.lo];
 }
-const NoteInfo* noteInfo(const Instrument& inst, int midi, int k) { return k == 0 ? noteInfo(inst, midi) : nullptr; }
+const NoteInfo* noteInfo(const Instrument& inst, int midi, int k) {
+  const NoteInfo* n = noteInfo(inst, midi);
+  if (!n || k == 0) return n;
+  if (k != 1 || !inst.design->alt) return nullptr;
+  const NoteInfo* a = &inst.design->alt[midi - inst.transpose - inst.lo];
+  return a->holes ? a : nullptr;
+}
 double noteFrequency(int midi, double a4) { return a4 * std::exp2((midi - 69) / 12.0); }
 double levelTrim(const Instrument& inst) {
   for (const LevelTrim& t : kLevelTrims)

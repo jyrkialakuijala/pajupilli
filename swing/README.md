@@ -23,15 +23,17 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 - `song.h`: energy and humour, and what they make of the band's manner (tempo, swing, bounce, vibrato ..). `scenes.h`: the places (27: train, station,
   office, cars, weather, animals, dance floor, chaos .. ; `render.cc` lists their numbers), as an opening, returns between choruses and glimpses in the tune's holes; the engine knows only `Passage`s. A new
   place is one case in each of four functions there. `scenes_test.cc` holds every one of them against the rules.
+- `endings.h`: how a song ends, 20 ways, calmer than the openings: short, softer and softer, home to the tune's first chord, one sound of the place far away, and
+  silence. In one of them a trumpet has the last word, made up anew every time. "End the song" on the page (`sw_end`) puts one in place of the bar after an A part's last long note; which one suits, the song's energy and place decide.
 - `traps.h`: the drummer's table: more than seventy small physical models, struck, blown, turned, rushing, of birds, beasts, talk and rain, and the
   dances' hand percussion.
 - `Intros.md`: how the bands of the time began their pieces, and the plan the openings came from.
 - `engine.cc`: the band, the room, the record. Two copies run in the page, one for the reeds and voices and one for the rhythm section, each on its own core.
-- `reednotes.cc`: writes `reednotes_data.h`, the reeds' calibrations from pajupilli's stored ones (it takes a minute an instrument to find them). To
-  be written anew when a saxophone or the clarinet is calibrated anew.
+- `reednotes.cc`: writes `reednotes_data.h`, the reeds' and the trumpet's calibrations from pajupilli's stored ones (it takes a minute an instrument to find them). To
+  be written anew when a saxophone, the clarinet or the trumpet is calibrated anew.
 - `page.html`, `pack.py`: the page. `./build.sh` (Emscripten; `JOBS=n`) makes `build/engine.wasm` and packs both into `index.html`, one file that runs from a disk.
 - `./build.sh native`: `build/render OUT.wav SECONDS [name=value ...] [at=T name=value ...]`, for listening files (`render.cc`).
-- `node check.mjs [halves] [fronts] [settings] [scenes] [dances] [0/3]`: every voicing and setting, the two halves against the whole, the processor time. `node browser.mjs FOLDER`: the page in Chrome.
+- `node check.mjs [halves] [fronts] [settings] [scenes] [dances] [endings] [0/3]`: every voicing and setting, the two halves against the whole, the processor time. `node browser.mjs FOLDER`: the page in Chrome.
 - `g++ -O1 -std=c++17 scenes_test.cc -o build/scenes_test && build/scenes_test`. `python3 traps_heard.py build/render FOLDER [SCENE [ENERGY HUMOUR]]`: is each
   of the traps heard over the band?
 - `python3 notes.py build/render FOLDER`: every reed's notes and tuning against what was written (needs `build/reeds_test`). `voicenotes.py` the same for
@@ -47,4 +49,4 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 - A dance changes the rhythm section, the speed and the notes' lengths, not the chords: a real tango or paso doble would be in minor.
 - Each trap has one voice: a second howl of the same wolf ends the first (so there are two wolves).
 - Nothing in the sounds is a copy of a product's or a station's own signal; the chimes and beeps are the tune's notes.
-- The song goes round for ever: there is no ending yet. A new energy, humour or place is heard at once in the manner, in the music at the next return.
+- The song goes round until it is told to end. A new energy, humour or place is heard at once in the manner, in the music at the next return.

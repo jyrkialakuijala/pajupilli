@@ -1,9 +1,13 @@
 // Every opening, return and glimpse of every scene, at 11 energies and 11 humours, against the rules in scenes.h: it ends on the dominant, leaves the hole
 // and the pickup's two beats free, every player's note is in their range, no line's notes overlap, and the band's manner is what it was at the page's
-// opening settings. scenes_test [show]
+// opening settings. And every ending of every song: it closes on the tune's first chord, no line is louder than the one before it or than the tune.
+// scenes_test [show]
+#include <numeric>
+#include <set>
 #include <cstdio>
 #include <cstring>
 #include "barbershop.h"
+#include "endings.h"
 #include "phrasing.h"
 #include "scenes.h"
 using namespace swing;
@@ -17,7 +21,9 @@ int main(int argc, char** argv) {
   const auto check = [&](const Passage& p, const Character& c, int stage, double tempo, double stop) {
     ++seen;
     if (int(p.chords.size()) != 2 * p.bars) fail("chords", c, stage, 0);
-    if (p.at(4 * p.bars - 0.1).root != (10 + kKey + 12) % 12 || p.at(4 * p.bars - 0.1).quality != kSeven) fail("does not end on the dominant", c, stage, 0);
+    const Chord last = p.at(4 * p.bars - 0.1);
+    if (!p.closes && (last.root != (10 + kKey + 12) % 12 || last.quality != kSeven)) fail("does not end on the dominant", c, stage, 0);
+    if (p.closes && (last.root != 3 + kKey || (last.quality != kSix && !(last.quality == kSuspended && stage == kClarinetsNight)))) fail("does not close at home", c, stage, 0);
     for (const Line& l : p.lines) {
       double end = -1;
       for (size_t i = 0; i < l.notes.size(); ++i) {
@@ -30,6 +36,7 @@ int main(int argc, char** argv) {
         if (l.who == kLows) { if (n.key < kLow[kTenor2] || n.key > kHigh[kTenor2] || n.key - 12 < kLow[kBaritone]) fail("the low reeds' range", c, stage, n.at); continue; }
         if (l.who == kHighs) { const auto v = closeUnder(n.key, p.at(n.at)); if (v[0] > kHigh[kAlto1] || v[1] < kLow[kAlto2] || v[2] < kLow[kTenor1] || v[2] > kHigh[kTenor1]) fail("the high reeds' range", c, stage, n.at); continue; }
         if (l.who == kFloat) { if (n.key < 50 || n.key > 91) fail("clarinet's range", c, stage, n.at); continue; }
+        if (l.who == kHorn) { if (n.key < 60 || n.key > 82) fail("the trumpet's range", c, stage, n.at); continue; }
         if (l.who == kLatecomer) continue;
         for (int v = 0; v < kVoicings; ++v) {
           const Section s = voiced(n.key, p.at(n.at), l.who == kRiff ? kUnison : Voicing(v));
@@ -43,7 +50,7 @@ int main(int argc, char** argv) {
     }
     // Nobody has two notes at once, whatever lines they are in (the clarinet is in the calls too, the page's voicing decides).
     static constexpr unsigned kWho[] = {62, 63, 1, 16, 48, 14, 0};
-    const auto who = [&](const Line& l) { return l.who == kSolo ? 1u << l.seat : kWho[l.who]; };
+    const auto who = [&](const Line& l) { return l.who == kSolo ? 1u << l.seat : l.who == kHorn ? 1u << kReeds : kWho[l.who]; };
     for (size_t a = 0; a < p.lines.size(); ++a)
       for (size_t b = 0; b < a; ++b)
         if (who(p.lines[a]) & who(p.lines[b]))
@@ -83,11 +90,42 @@ int main(int argc, char** argv) {
           if (stage < 3) check(glimpse(c, tempo, stage), c, stage, tempo, 1.8);
           if (show && d == 0 && (e == 1 || e == 3 || e == 9) && h == 5 && stage != 2) {
             std::printf("scene %d energy %.1f stage %d: %d bars at %.0f\n", s, c.energy, stage, p.bars, tempo);
-            for (const Line& l : p.lines) { std::printf("  %-9s", (const char* const[]){"riff", "call", "float", "latecomer", "lows", "highs", "solo"}[l.who]); for (const Note& n : l.notes) std::printf(" %.2f:%d", n.at, n.key); std::printf("\n"); }
+            for (const Line& l : p.lines) { std::printf("  %-9s", (const char* const[]){"riff", "call", "float", "latecomer", "lows", "highs", "solo", "horn"}[l.who]); for (const Note& n : l.notes) std::printf(" %.2f:%d", n.at, n.key); std::printf("\n"); }
             std::printf("  sounds   "); for (const Sound& x : p.sounds) std::printf(" %.2f:%d", x.at, x.what); std::printf("\n");
           }
         }
       }
+  double shortest = 1e9, longest = 0;
+  bool chosen[kEndings] = {}, lands[12] = {};
+  std::set<double> words;
+  for (int d = 0; d < kDances; ++d)
+    for (int s = 0; s < kScenes; ++s)
+      for (int e = 0; e <= 10; ++e)
+        for (int w = 0; w < kEndings; ++w)
+          for (int chorus = 0; chorus < (w == kBySong ? 3 : w == kClarinetsNight ? 60 : 1); ++chorus) {
+            const Character c{e / 10.0, (s % 11) / 10.0, Scene(s), Dance(d)};
+            const double tempo = mannerOf(c).tempo;
+            const Passage p = ending(c, tempo, chorus, Ending(w), uint64_t(chorus));  // (the clarinet's: 60 of its trumpet's last words)
+            if (w == kBySong) chosen[endingOf(c, chorus)] = true;
+            if (p.groove.size() != size_t(p.bars) || p.stretch.size() != size_t(p.bars)) fail("bars", c, w, 0);
+            check(p, c, w, tempo, 4 * p.bars);
+            double before = 0, beats = 0;
+            for (const Line& l : p.lines) { if (l.weight > before + 1e-9 || l.weight > -2 + 1e-9) fail("an ending's line is loud", c, w, l.notes[0].at); before = l.weight; }
+            if (w == kClarinetsNight) {
+              const Note& n = p.lines.back().notes.back();
+              lands[((n.key - kKey) % 12 + 9) % 12] = true, words.insert(std::accumulate(p.lines.back().notes.begin(), p.lines.back().notes.end(), 0.0, [](double a, const Note& b) { return std::fmod(a * 31 + b.key + b.len, 1e9); }));
+              if (n.len < 2) fail("the trumpet's last note is short", c, w, n.at);
+            }
+            for (double x : p.stretch) beats += 4 * x;
+            const double secs = beats * 60 / tempo, held = 4 * p.stretch.back() * 60 / tempo;
+            shortest = std::min(shortest, secs), longest = std::max(longest, secs);
+            if (held < 3 - 1e-6 || held > 5 + 1e-6) fail("the last chord's time", c, w, held);
+          }
+  for (int w = kOnceMore; w < kEndings; ++w) if (!chosen[w]) ++bad, std::printf("BAD no song chooses ending %d\n", w);
+  for (int d : {4, 5, 9, 11, 2}) if (!lands[d]) ++bad, std::printf("BAD the trumpet never lands %d over the root\n", d);
+  if (words.size() < 40) ++bad;
+  std::printf("the trumpet has %d last words in 60\n", int(words.size()));
+  std::printf("endings last %.1f to %.1f s\n", shortest, longest);
   const Manner m = mannerOf(0.34, 0.5);
   if (m.tempo != 92 || std::abs(m.swing - 0.64) > 1e-9 || std::abs(m.late - 0.012) > 1e-9 || m.bounce != 1 || m.connect != 1 || m.phrasing != 1 || m.move != 1 || m.vibrato != 1 || std::abs(m.loose - 0.35) > 1e-9 || std::abs(m.swell - 0.5) > 1e-9) ++bad, std::printf("BAD the manner at the opening settings\n");
   std::printf("%d passages, %d notes, %d wrong; openings last %.1f to %.1f s\n", seen, notes, bad, least, most);

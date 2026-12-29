@@ -4,7 +4,7 @@
 # Dependencies go only from here to pajupilli (../src), never the other way: see README.md.
 set -e
 cd "$(dirname "$0")"
-SRC="reedplayer reed tube bore designs slurs performer vibwheel popmode maqam heard band stops bass bassinst bassbody bowing bodymodes guitar guitarinst jazzguitar jazzplan gtrtune guitaramp compass saxwall bassspeaker hihat hihatinst plate brush kick membrane kicklength knobride room singer"
+SRC="hornplayer horn brass reedplayer reed tube bore designs slurs performer vibwheel popmode maqam heard band stops bass bassinst bassbody bowing bodymodes guitar guitarinst jazzguitar jazzplan gtrtune guitaramp compass saxwall bassspeaker hihat hihatinst plate brush kick membrane kicklength knobride room singer"
 COMMON="-O3 -ffast-math -fno-finite-math-only -std=c++17 -Wall -Wextra"
 if [ "$1" = native ]; then
   export OUT=build/native CXX="g++" FLAGS="$COMMON -march=native"; MAIN="render"

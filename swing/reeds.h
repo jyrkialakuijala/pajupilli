@@ -17,7 +17,7 @@
 
 namespace swing {
 
-enum Quality { kSix, kMinorSeven, kSeven, kDim, kMinorSix, kMajorSeven };
+enum Quality { kSix, kMinorSeven, kSeven, kDim, kMinorSix, kMajorSeven, kSuspended };  // (suspended: the fourth in the third's place, and the sixth)
 struct Chord { int root; Quality quality; };  // (root: a pitch class)
 
 enum ReedSeat { kClarinet, kAlto1, kAlto2, kTenor1, kTenor2, kBaritone, kReeds };
@@ -32,6 +32,7 @@ inline std::array<int, 4> tonesOf(Quality q) {
     case kDim: return {0, 3, 6, 9};
     case kMinorSix: return {0, 3, 7, 9};
     case kMajorSeven: return {0, 4, 7, 11};
+    case kSuspended: return {0, 5, 7, 9};
   }
   return {0, 4, 7, 9};
 }
