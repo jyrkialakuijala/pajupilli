@@ -1531,6 +1531,19 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   beats, the level within 1.4 dB (measured with upstream's jitter and shimmer). Not yet heard.
 - For puhuja: nothing new. To take its folds here, practise the singers' tables again on them.
 
+### 2026-12-29: brought up to date with puhuja's main 54d4cd2
+- Motivation: the owner: "integrate improvements of puhuja into pajupilli". Upstream's ten commits after 4bb4bc0: clearer vowels (ɛ in both
+  voices: LINE_EH_MIX_IH 0.15, LINE_EH_DXC 0.05; hers ɜ LINE_ER_F_APH 0.65, ɔ LINE_AO_APH 0.5, ɑ LINE_AA_MIX_A 0.45; his æ LINE_AE_APH 1.3,
+  LINE_AE_DXC 0.05) and consonants (the t and ɹ of "train", ɹ inside words, her k and tapped d, the k of "crane", the long l of "trouble").
+- Change: english.cc, line.cc, puhuja.cc, puhuja.h, tuned_defaults.h, merged three ways from 4bb4bc0 without a conflict; every value is
+  upstream's. Kept different as in the entry before: the folds, LARYNX_CYCLE_JITTER and _SHIMMER, line.h's nose seed, the phrase draws by Rng.
+  LINE_PIRIFORM_AT 2.4 (1.5) is speech's: a singer with a trained throat has them at its tube's top (setSingTract, 2026-12-13).
+- Judged by: 37 singer, choir and lyrics groups of tools/test.py: 370 checks, none fails. tools/singertone.py on one line with words, p then f,
+  eight voices: pitch, wander and harmonics to noise as before, but for the baritone's C4, unstable before and after (the entry before).
+  Two lines full of the changed vowels, soprano and baritone: each note's pitch within 3 c of before, no new clicks; her "girl" and "bird" 1-2 dB
+  more at 0.5-2 kHz. The singers' practised tables were learned before it. Not yet heard.
+- For puhuja: there already.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

@@ -541,6 +541,7 @@ class Synth {
     float wordMs = 0;  // the planned total of the word's tokens (same units; the reference profile's word rhythm, 0 unknown)
     float press = 1;   // vowels: glottal opening multiplier (< 1 pressed, > 1 lax)
     bool flap = false;  // a d said as a tap (English t/d between vowels)
+    bool longL = false;  // the long l of "trouble" (a syllable without a vowel): LINE_L_SYL_REL_AC, LINE_L_SYL_LLIP
     unsigned char dctx = 0;  // a d's context for the line's d knobs (english.cc, D agent9 round J; 0: none)
     bool tMed = false;  // a t between a vowel and an unstressed vowel of its word (english.cc; TD-MED agent27: LINE_TM_*)
     unsigned char eyctx = 0;  // eɪ's context bits for the line's eɪ knobs (english.cc, EY agent10 round K): 1 closed
@@ -893,6 +894,7 @@ class Synth {
   bool vlInitPrev_ = false;  // the last plosive was a word-initial k / g before l ɹ (LINE_VL_*, VELAR-L agent15 round N)
   Ph lastPlosivePh_ = Ph::Stop;  // the last plosive emitted (LINE_RB_*: an ɹ after b d g, R-L agent19 round Q)
   bool twInitPrev_ = false;  // ... a word-initial t / k before w (LINE_TW_W_*)
+  bool tdkgMedialPrev_ = false;  // the last plosive was a t d k g inside a word, not after an s (LINE_R_STOP_MED_LIPA)
   bool trInitPrev_ = false;  // the last plosive was a word-initial t / d before ɹ (LINE_TR_*, CL-INIT agent20 round R)
   bool plInitPrev_ = false;  // the last plosive was a word-initial p before l ɹ (LINE_PL_*, PL-INITIAL agent17 round O)
   bool jIni_ = false;  // the last token was an initial j (Y-INIT agent25: LINE_JI_*)
