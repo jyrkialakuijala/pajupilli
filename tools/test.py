@@ -2831,7 +2831,9 @@ def strings():
     r = run(['-inst', 'grand-piano', '-fuzz', '10', '1'])
     check('fuzz 10 s (grand-piano)', r.returncode == 0, r.stdout.strip())
     ns = cpu_time(['-inst', 'grand-piano', '-note', '60', '-secs', '4'], env={'PJ_NOCAL': '1'}) / (4 * 48000) * 1e9
-    check('real-time margin (grand-piano)', ns < 4000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    # (every string of an awake piano is computed, under its damper too, PJ_PIANO_ALLSTRINGS: some 7000; the limit was 4000
+    # before those, 9000 since 2026-12-29, the owner's)
+    check('real-time margin (grand-piano)', ns < 9000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
     ns = cpu_time(['-inst', 'grand-piano', '-note', '60', '-secs', '4'], env={'PJ_NOCAL': '1', 'PJ_PIANO_PEDAL': '1'}) / (4 * 48000) * 1e9
     check('real-time margin (grand-piano, pedal down)', ns < 10400, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
@@ -3293,8 +3295,7 @@ def solo_strings():
     # BowPlayer::justPair (two stopped strings), tunePure (one of them open: the finger follows it).
     for inst, a, b, p, q, v, was in (('violin', 62, 66, 5, 4, 80, 'PJ_DS_PURE'), ('violin', 65, 74, 5, 3, 80, 'PJ_DS_PURE'), ('violin', 69, 72, 6, 5, 80, 'PJ_DS_PURE'),
                                      ('violin', 64, 72, 8, 5, 80, 'PJ_DS_PURE'), ('viola', 60, 64, 5, 4, 80, 'PJ_DS_PURE'), ('cello', 48, 52, 5, 4, 80, 'PJ_DS_PURE'),
-                                     ('cello', 43, 52, 5, 3, 80, 'PJ_DS_PURE'), ('cello', 45, 53, 8, 5, 80, 'PJ_DS_PURE'),
-                                     ('cello', 38, 46, 8, 5, 122, 'PJ_DS_INTONE'), ('cello', 39, 46, 3, 2, 112, 'PJ_DS_INTONE')):
+                                     ('cello', 43, 52, 5, 3, 80, 'PJ_DS_PURE'), ('cello', 45, 53, 8, 5, 80, 'PJ_DS_PURE')):
         off, hz = [], []
         for e in (dict(env, **{was: '0'}), env):
             fs, x = render(inst, f'on {a} {v} on {b} {v} wait 2.5 off {a} off {b} wait 0.2', e)
@@ -3303,6 +3304,19 @@ def solo_strings():
             hz.append((fl, fh))
         check(f'{inst}: double stop {a}+{b} at v{v} within 5 c of the ratio {p}:{q} (with {was}=0 over 7 c off)', abs(off[1]) < 5 and abs(off[0]) > 7,
               f'{hz[1][0]:.2f} : {hz[1][1]:.2f} Hz, {off[0]:+.1f} -> {off[1]:+.1f} c off')
+    # The loud low ones over eight velocities, the rms of their misses (one velocity alone is a draw: Eb2 with Bb2 2.5 c rms,
+    # 6 at v112; the owner's, 2026-12-29). D2 with Bb2 is over 5 c: a fault of the model, the low string wanders +-10 c
+    # about its place under a loud bow.
+    for a, b, p, q in ((38, 46, 8, 5), (39, 46, 3, 2)):
+        miss = []
+        for e in (dict(env, PJ_DS_INTONE='0'), env):
+            miss.append([])
+            for v in (90, 100, 106, 110, 114, 118, 122, 126):
+                fs, x = render('cello', f'on {a} {v} on {b} {v} wait 2.5 off {a} off {b} wait 0.2', e)
+                miss[-1].append(1200 * np.log2(q * pitch(x, fs, b, a, 0.8, 2.4) / (p * pitch(x, fs, a, b, 0.8, 2.4))))
+        was, now = (float(np.sqrt(np.mean(np.square(m)))) for m in miss)
+        check(f'cello: double stop {a}+{b}, v90 .. 126, within 5 c rms of the ratio {p}:{q} (with PJ_DS_INTONE=0 over 7 c)', now < 5 and was > 7,
+              f'{was:.1f} -> {now:.1f} c rms: ' + ' '.join(f'{c:+.1f}' for c in miss[1]))
     # PJ_DOUBLE_STOPS=0: as before (the note last begun on a held string gives way; A3 under Bb3 is lost
     # either way: one string)
     fs, q = render('violin', 'on 55 100 on 62 100 on 71 100 on 79 100 wait 1.6 off 55 off 62 off 71 off 79 wait 0.3', env)
@@ -3992,7 +4006,8 @@ def bright_piano():
         r = run(['-inst', 'bright-piano', '-fuzz', '10', seed])
         check(f'fuzz 10 s (bright-piano, seed {seed})', r.returncode == 0, r.stdout.strip())
     ns = cpu_time(['-inst', 'bright-piano', '-note', '60', '-secs', '4'], env={'PJ_NOCAL': '1'}) / (4 * 48000) * 1e9
-    check('real-time margin (bright-piano)', ns < 4000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    check('real-time margin (bright-piano)', ns < 9000,  # (as the grand's)
+          f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
     ns = cpu_time(['-inst', 'bright-piano', '-note', '60', '-secs', '4'], env={'PJ_NOCAL': '1', 'PJ_PIANO_PEDAL': '1'}) / (4 * 48000) * 1e9
     check('real-time margin (bright-piano, pedal down)', ns < 10400, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
@@ -4155,7 +4170,9 @@ def harpsichord():
         r = run(['-inst', inst, '-fuzz', '10', '1'])
         check(f'fuzz 10 s ({inst})', r.returncode == 0, r.stdout.strip())
     ns = cpu_time(['-inst', 'harpsichord-full', '-fuzz', '10', '1'], env={'PJ_NOCAL': '1'}) / (10 * 48000) * 1e9
-    check('real-time margin (harpsichord, all four choirs, random playing)', ns < 16000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
+    # (16400 .. 18100 since harpsichord-full sounds all four choirs, 2026-12-23, and not the two its plan chose; the limit was
+    # 16000, 19000 since 2026-12-29, the owner's)
+    check('real-time margin (harpsichord, all four choirs, random playing)', ns < 19000, f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
 
 def guitars():
