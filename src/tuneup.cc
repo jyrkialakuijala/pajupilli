@@ -77,7 +77,8 @@ class Planner {
   TuneupPlan plan() {
     seat();
     const double end = spec_.secs;
-    if (spec_.together) {
+    if (spec_.way) spread(0.4, end);
+    else if (spec_.together) {
       wave("woodwinds", 2.4, end - 1.0, 1.4);
       wave("brass", 3.4, end - 1.0, 1.6);
       bows(2.8, end);
@@ -108,11 +109,11 @@ class Planner {
   void seat() {
     for (const Seat& s : kSeats) {
       const bool bow = s.row == 0, wood = s.row == 1;
-      if (bow ? !spec_.strings : wood ? !spec_.woodwinds && std::strcmp(s.inst, "oboe") : !spec_.brass) continue;
+      if (spec_.way ? !bow && std::strcmp(s.inst, "flute") : bow ? !spec_.strings : wood ? !spec_.woodwinds && std::strcmp(s.inst, "oboe") : !spec_.brass) continue;
       int n = bow ? std::max(1, int(std::lround(s.count * spec_.size))) : s.count;
-      if (wood && !spec_.woodwinds) n = 1;
+      if (wood && (spec_.way || !spec_.woodwinds)) n = 1;
       for (int k = 0; k < n; ++k) {
-        if (!std::strcmp(s.inst, "oboe") && oboe_ < 0) oboe_ = int(p_.players.size());
+        if (!std::strcmp(s.inst, spec_.way ? "flute" : "oboe") && oboe_ < 0) oboe_ = int(p_.players.size());
         p_.players.push_back({s.inst, s.family, n > 1 ? s.x0 + (s.x1 - s.x0) * k / (n - 1) : 0.5 * (s.x0 + s.x1), s.row});
       }
     }
@@ -168,6 +169,65 @@ class Planner {
         }
         if (content && d.unit() < 0.6) break;
         t += d.in(0.35, 1.1);  // (a breath, the ear on the others)
+      }
+    }
+  }
+
+  // Widening: the A alone (a flute, the purest that holds it), then the strings round it, further and further out on both sides, in
+  // the fifths and octaves of their open strings and natural harmonics, to E1 and E7. Narrowing is that process the other way
+  // round (planned so, not played backwards): the outermost leave first, until the A is alone. A player takes at each bow what
+  // lies within the reach of that moment, near its edge rather than inside; fewer play when it is narrow.
+  void spread(double t0, double t1) {
+    static constexpr double kReach = 41, kStill = 0.14, kFull = 0.16;  // semitones; shares of the time: the A alone, all of them
+    auto open = [&](double t) {
+      const double u = (t - t0) / (t1 - t0);
+      return std::clamp(((spec_.way > 0 ? u : 1 - u) - kStill) / (1 - kStill - kFull), 0.0, 1.0);
+    };
+    Draw f(streamSeed(Stream::kTuneupPlayer, spec_.seed & 0xffff, unsigned(oboe_), 3));
+    for (double t = t0; t < t1 - 0.5;) {  // (breath after breath)
+      TuneupNote n{oboe_, t, std::min(f.in(3.2, 4.6), t1 - t), 69, 50};
+      if (t1 - t - n.len < 1.5) n.len = t1 - t;
+      p_.notes.push_back(n);
+      t += n.len + 0.25;
+    }
+    const double pace = std::clamp((t1 - t0) / 14, 0.6, 1.0);
+    for (size_t i = 0; i < p_.players.size(); ++i) {
+      const Strings4* o = openStrings(p_.players[i].inst);
+      if (!o) continue;
+      Draw d(streamSeed(Stream::kTuneupPlayer, spec_.seed & 0xffff, i, 3));
+      const double shy = 0.9 * d.unit();  // (from which width on it plays)
+      for (double t = t0 + 1.5 * pace * d.unit(); t < t1 - 0.9;) {
+        const double len = std::min(pace * d.in(1.5, 2.8), t1 - t), w = spec_.way > 0 ? open(t) : open(t + len);
+        struct Choice { int s, harmonic; double weight; };
+        std::vector<Choice> may;
+        double all = 0;
+        for (int s = 0; w > 0 && w >= shy && s < 4; ++s)
+          for (int h : {0, 2, 3, 4}) {
+            const double out = std::fabs(o->open[s] + (h == 2 ? 12 : h == 3 ? 19 : h == 4 ? 24 : 0) - 69.0);
+            if (out > kReach * w + 0.5) continue;
+            const double k = std::exp(-(kReach * w - out) / 9) * (h ? 0.6 : 1);
+            may.push_back({s, h, k}), all += k;
+          }
+        if (may.empty()) { t += 0.3 * pace; continue; }
+        double u = d.unit() * all;
+        size_t k = 0;
+        while (k + 1 < may.size() && (u -= may[k].weight) > 0) ++k;
+        const Choice c = may[k];
+        double* e = err_[i].c;
+        TuneupNote n = bowed(int(i), *o, d, c.s, t, len);
+        n.harmonic = c.harmonic;
+        n.key += c.harmonic == 2 ? 12 : c.harmonic == 3 ? 19 : c.harmonic == 4 ? 24 : 0;
+        if (c.harmonic > 2) n.vel += o->open[0] == 28 ? 26 : 12;
+        turn(d, n, e[c.s]);
+        p_.notes.push_back(n);
+        // (an open string: now and then its neighbour comes under the bow, the one nearer to the A)
+        const int s2 = o->open[c.s] < 69 ? c.s + 1 : c.s - 1;
+        if (!c.harmonic && o->open[0] != 28 && s2 >= 0 && s2 < 4 && std::abs(o->open[s2] - 69) <= std::abs(o->open[c.s] - 69) && len > 1.2 && d.unit() < 0.5) {
+          TuneupNote b = bowed(int(i), *o, d, s2, t + 0.25, len - 0.25);
+          b.vel = n.vel, b.join = true, b.cents = b.to = e[s2];
+          p_.notes.push_back(b);
+        }
+        t += len + pace * d.in(0.05, 0.5);
       }
     }
   }
@@ -395,6 +455,7 @@ std::vector<float> renderTuneup(const TuneupPlan& plan, const TuneupSpec& spec) 
       cal.reset(new Calibration(calibrate(*in, 440, nullptr, lo, hi)));
     }
     ready(p, *in, *cal, cue, spec.room, i);
+    if (spec.way && !std::strcmp(in->name, "flute")) p.mix = p.vg = p.vgTo = p.mix * fastPow(10.0, 9 / 20.0);  // (it is heard alone, beside all the others)
     p.listen = float(p.v->outputGain());
     p.outK = float(p.v->model().outScale());
     p.parts = p.v->dipoleAxes() ? std::min(int(Room::kDirParts), p.v->dipoleParts()) : 0;
@@ -509,7 +570,7 @@ int tuneupMain(const std::string& words, const char* out, const char* planFile) 
     char* rest = nullptr;
     const double x = std::strtod(val.c_str(), &rest);
     const bool number = !val.empty() && !*rest && std::isfinite(x);
-    if (key == "form" && (val == "ritual" || val == "together")) s.together = val == "together";
+    if (key == "form" && (val == "ritual" || val == "together" || val == "widen" || val == "narrow")) s.together = val == "together", s.way = val == "widen" ? 1 : val == "narrow" ? -1 : 0;
     else if (key == "secs" && number && x >= 8 && x <= 300) s.secs = x;
     else if (key == "size" && number && x > 0 && x <= 2.5) s.size = x;
     else if (key == "stir" && number && x >= 0 && x <= 1) s.stir = x;
@@ -520,7 +581,7 @@ int tuneupMain(const std::string& words, const char* out, const char* planFile) 
       s.woodwinds = val.find("woodwinds") != std::string::npos, s.brass = val.find("brass") != std::string::npos, s.strings = val.find("strings") != std::string::npos;
       if (!s.woodwinds && !s.brass && !s.strings) { std::fprintf(stderr, "-tuneup: players=woodwinds+brass+strings, some of them\n"); return 1; }
     } else {
-      std::fprintf(stderr, "-tuneup: not '%s'; form=ritual|together, secs=8..300, size=..2.5, stir=0..1, detune=0..3, seed=N, players=woodwinds+brass+strings, room=NAME\n", w.c_str());
+      std::fprintf(stderr, "-tuneup: not '%s'; form=ritual|together|widen|narrow, secs=8..300, size=..2.5, stir=0..1, detune=0..3, seed=N, players=woodwinds+brass+strings, room=NAME\n", w.c_str());
       return 1;
     }
   }

@@ -5814,7 +5814,7 @@ fingerboard's end; nobody shakes a note; the double basses tune by their natural
 
 | Word | Usual | What |
 |---|---|---|
-| `form` | `ritual` | `together`: the oboe, then everybody at once, for a short scene |
+| `form` | `ritual` | `together`: the oboe, then everybody at once, for a short scene. `widen`: for what widens: a flute's A alone, then the strings further and further out on both sides, in their fifths, octaves and harmonics; `narrow`: that process the other way round, until the A is alone (14 s, three seeds: of the spectrum 1.9 octaves are filled with the A alone, 3 to 4.4 at the wide end) |
 | `secs` | 45 | 8 to 300; filled, not stretched: the players keep a person's pace. The hall rings 2.5 s more |
 | `size` | 1 | the strings' number x this (8 7 5 5 4), up to 2.5 |
 | `players` | all | `strings`, `woodwinds+brass` ... (the oboe always gives its A) |

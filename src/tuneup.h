@@ -30,6 +30,7 @@ namespace pajupilli {
 
 struct TuneupSpec {
   bool together = false;    // (form: ritual or together)
+  int way = 0;              // (form: widen 1, narrow -1: the tuning as a figure for what widens or narrows, Planner::spread)
   double secs = 45;         // to the last note's end or a little less; the hall rings on after it
   double size = 1;          // the strings' number x this (1: 8 7 5 5 4)
   double stir = 0.35;       // how many of the winds try a soft note or two again under the strings (0 .. 1)
