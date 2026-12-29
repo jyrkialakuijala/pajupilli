@@ -818,6 +818,8 @@ the horn's F#2, whose ear already holds it 18 c down.)
   on a one brass maker BE994 (Mattéoli et al. 2022), transposed to C. Four non-compensating valves; the
   combinations and some single valves are 40–120 cents sharp on this bore, so the chart pulls
   the last pressed valve's slide for those notes ("+613" mm of tube for E1 on 2-3-4).
+  Under D2 the player blows harder, up to x2.2 at E1 (`LipParams::lowHz`, `lowP`): the lowest notes
+  speak at a soft key too, E1 to D♯2 within 20 cents.
 - **Brassiness**: at ff the outgoing wave steepens towards a shock in the
   narrow bore. The wave leaving the cylinder is time-warped (each sample travels at c + βu,
   overtaken samples merge) and the difference from the linear wave radiates from the bell,

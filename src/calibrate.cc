@@ -520,6 +520,13 @@ static double tryLipSlur(const Instrument& inst, int from, int midi, int fing, d
   return cs[cs.size() / 2];
 }
 
+// A note in the register of a deep brass whose lips take more breath (LipParams::lowHz; the tuba's E1..D#2): there the pitch
+// follows the lips by 26..30 cents a step of the coarse scan, no crack, and the ear brings a note 40 cents off home. Judged as the
+// notes above, E1..F#1 were refused, and G#1..Bb1 kept at mezzo-forte's strength.
+static bool deepLip(const Instrument& inst, int m) {
+  return inst.design->lip->lowHz > 0 && tunedHz(m) < 1.07 * inst.design->lip->lowHz;
+}
+
 // Brass: the lips' setting for one breath and dynamics, the way a player
 // finds the middle of the note's slot. Scan the lips' resonance over [lo, hi]
 // (log, k steps). Inside a slot the pitch rises smoothly with the lips but
@@ -532,7 +539,8 @@ static double tryLipSlur(const Instrument& inst, int from, int midi, int fing, d
 // if there is no such setting.
 static bool centreLips(const Instrument& inst, int m, int fing, double press, double a4, double dyn, double lo,
                        double hi, int k, double* cover, LipTrial* out) {
-  constexpr double kJump = 25, kMargin = 0.02;
+  constexpr double kMargin = 0.02;
+  const double kJump = deepLip(inst, m) ? 34 : 25;
   std::vector<double> xs(k);
   std::vector<LipTrial> tr(k);
   for (int i = 0; i < k; ++i) {
@@ -661,7 +669,7 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       std::fprintf(stderr, "  %d fingering %d press %.2f lips %.3f: %+.0f c, slurs miss %.0f\n", m, c.fing, c.press,
                    c.cover, c.t.cents, miss);
     if (c.score + miss < bestScore) { bestScore = c.score + miss; pick = &c; }
-    if (tBreathOut && std::fabs(c.t.cents) <= 15) tBreathOut->push_back({c.press, c.fing, c.score + miss});
+    if (tBreathOut && std::fabs(c.t.cents) <= (deepLip(inst, m) ? 40 : 15)) tBreathOut->push_back({c.press, c.fing, c.score + miss});
     if (miss == 0 && !tBreathOut) break;  // (the breath line weighs every candidate: all their slurs tried)
   }
   const double bestCover = pick->cover, bestPress = pick->press;
@@ -708,7 +716,7 @@ static void calibrateLipNote(const Instrument& inst, int m, double a4, Calibrati
       if (kSteps > 9 && (!found || std::fabs(t.cents) > 15)) found = centreLips(inst, m, bestFing, bestPress, a4, d, lo, hi, kSteps, &c2, &t);
       if (std::getenv("PJ_CALDEBUG"))
         std::fprintf(stderr, "  %d walk to %.2f: %s %+.0f c (lips %.3f)\n", m, d, found ? "centred" : "no slot", found ? t.cents : 0.0, found ? c2 : cv);
-      if (!found || std::fabs(t.cents) > 15) break;
+      if (!found || std::fabs(t.cents) > (deepLip(inst, m) ? 40 : 15)) break;
       cv = c2;
       *edge = d;
       *cvEdge = cv;
@@ -1752,7 +1760,7 @@ static void breathLine(const Instrument& inst, double a4, int lo, int hi, Calibr
   };
   relearn(redo, "breath line", [](const Calibration&, const Calibration&, int) { return true; });
   // (The soft reach, after the line: a note whose softest dynamics is still 0.3 or more, where it has a setting in
-  // tune at a stronger breath, is learned again on the strongest such and kept if it reaches 0.15 softer: a player
+  // tune at a stronger breath, is learned again on the best such (the strongest took C2's alternate valves) and kept if it reaches 0.15 softer: a player
   // blows a low note harder for it to speak soft. The tuba's E1 on 2-3-4: at x1.2 silent under 0.35, at x1.45 to
   // 0, +1 c with its 4th slide pulled 120 mm. PJ_CAL_SOFTREACH=0: not.)
   std::vector<std::pair<int, BreathCand>> soft;
@@ -1761,7 +1769,7 @@ static void breathLine(const Instrument& inst, double a4, int lo, int hi, Calibr
       if (!cal->ok[m] || cal->dynLo[m] < 0.3) continue;
       const BreathCand* best = nullptr;
       for (const BreathCand& c : (*breath)[m])
-        if (c.press > cal->press[m] * 1.05 && (!best || c.press > best->press)) best = &c;
+        if (c.press > cal->press[m] * 1.05 && (!best || c.cost < best->cost)) best = &c;
       if (best) soft.push_back({m, *best});
     }
   relearn(soft, "soft reach", [](const Calibration& was, const Calibration& now, int m) { return now.dynLo[m] <= was.dynLo[m] - 0.15; });

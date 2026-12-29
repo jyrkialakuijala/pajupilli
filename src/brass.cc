@@ -479,9 +479,10 @@ constexpr ValveDef kTubaValves[] = {
 // the trumpet's and trombone's mass, Q, second mode. Mezzo-forte ~6 Pa/Hz x
 // 2 (the low notes a few hundred Pa) up to 8 kPa. Brassiness small (B ~0.36:
 // a cone), read after the first three valves (the 4th is at 1380.5 mm).
+// Under D2 (75 Hz) the breath x (75 / f)^1.3: E1 x2.2, C2 x1.2. Without, E1..Bb1 stayed under the lips' threshold at a soft key.
 const LipParams kTubaLips = {9.0e-6, 3.6, 7.5, 0.016, 0.074, 3.2e-5, 12.0, 300, 8000, 0.88,
                              1.3, 3.0, 1.05, kTubaValves, 4, nullptr, 0, 0, 0.5, 1300,
-                             0, 0, 1.2, 2.2};
+                             0, 0, 1.2, 2.2, 75, 0, 0, 1.3};
 
 // E1..F4 (Everett's CC chart, the 4-valve choices: 4 for 1-3, 2-4 for 1-2-3). On the 2026-12-06 bore every chart
 // note's resonance lies within +-26 c of its pitch unpulled (TMM) but F#1 on 2-4 (+46 c): its 4th slide pulled
