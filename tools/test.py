@@ -77,8 +77,8 @@ def table_rows():
     for f in ('gmkeys_data.h', 'velgain_data.h', 'gmlevels_data.h', 'levels_data.h', 'linemap_data.h'):
         rows = re.findall(r'^\s+\{"([^"]+)"', open(os.path.join(ROOT, 'src', f)).read(), re.M)
         twice = sorted({n for n in rows if rows.count(n) > 1})
-        # (NAME-rowMMDD: an old row under its knob, and then NAME has one too; NAME+ff: a brass player's ff form)
-        odd = [n for n in rows if re.sub(r'(-row\d{4}[a-z]?|\+ff)$', '', n) not in known]
+        # (NAME-rowMMDD: an old row under its knob, and then NAME has one too; NAME+ff: a brass player's ff form, NAME+seat: in the section)
+        odd = [n for n in rows if re.sub(r'(-row\d{4}[a-z]?|\+ff|\+seat)$', '', n) not in known]
         lone = [n for n in rows if re.search(r'-row\d', n) and re.sub(r'-row\d{4}[a-z]?$', '', n) not in rows]
         src = open(os.path.join(ROOT, 'src', 'instruments.cc')).read()
         unread = sorted({m for m in re.findall(r'-row\w+', ' '.join(rows)) if m + '"' not in src})

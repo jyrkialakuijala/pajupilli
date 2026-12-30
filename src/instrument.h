@@ -279,6 +279,9 @@ double gmLevelDb(const char* inst);       // -play: its GM program's level again
 // are held at +6 dB; the GM synth basses 1 and 2, lead-square and lead-saw get 0.35 of the velocity's (the rest is
 // their filter's); a bagpipe's is its velocity 100's, whatever the key's (PJ_BAGPIPE_FLAT_VEL).
 double velocityGainDb(const Instrument& inst, int velocity, int key = -1);
+// The same for a player of the brass section: the velocity's row is the seat's own instrument's as the section blows it
+// ("NAME+seat"), the key's the section's.
+double seatVelocityGainDb(const Instrument& seat, const Instrument& section, int velocity, int key = -1);
 int velocityByDb(int velocity, double db);  // (the velocity db louder on General MIDI's curve, 1..127)
 // (-play) What the player asks of a key against the instrument's others (dB, src/gmkeys_data.h, whose header tells the
 // kinds of rows: the SoundFonts' shape, a correction of the model toward it, a piano's evening). Edited by hand: do

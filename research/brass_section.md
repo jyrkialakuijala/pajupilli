@@ -640,7 +640,7 @@ The only saving worth making is calibration: calibrate each instrument kind once
 | Section moment (all of one kind) | ± 4 ms | E |
 | Seat habit | ± 3 ms | E |
 | Release scatter | stabs ± 5 ms, long notes ± 25 ms | E |
-| Velocity jitter | ± 4, lead +1.5 dB | E, L |
+| Velocity jitter | ± 4 % (± 4 until 2026-12-29), lead +1.5 dB | E, L |
 | Vibrato | none under 0.6 s; lead ×0.5 after 0.3–0.5 s, others ×0.2, low brass 0; rate ±8 % (seed) | L, E |
 | Lip resonance ratio | ±3 % | E |
 | Lip Q | ±10 % | E |
@@ -792,7 +792,7 @@ README "Brass section" has the rules and worked examples.
 - 11.3: per-seat cents (±4 c, stratified: sd 2.4 c), the lips aiming there (feedforward, slope
   600 c a unit of log, as the ear's own) and the ear's target moved with them; attack push ±15 %,
   its decay ±20 %; cup volume ±5 %, lip Q ±10 %, brassiness ±12 % (`Horn::vary`). Onset and
-  release scatter, velocity jitter ±4, lead +1.5 dB, vibrato rules as tabled.
+  release scatter, velocity jitter ±4 % (±4 until 2026-12-29), lead +1.5 dB, vibrato rules as tabled.
 - 11.4: one ensemble of the seats (`kids_[0]`), dealt by the section; the director's cues to every
   player, its vibrato depth scaled per seat; pitch bend read per player (falls, doits); the
   intonation at half strength (`PJ_BRASS_JI` 0.5); the gain set on a unison key.
@@ -861,3 +861,24 @@ dry).
 **Not done.** Shakes (not inferable, 7.3); "Brass + Reed" and the muted section; RPN bend ranges;
 seats thinned in dense passages (not needed: 10 players cost 6 % of a core); the orchestral
 section's softer ±6 c spread (11.3) — one spread for all.
+
+## 15. The level of the seats (2026-12-29)
+
+Since the seats have the soloists' ff lip form (2026-12-17) the section's level rose 31 dB from velocity 40 to 127, for its
+velocity row was the plain lips' of 2026-12-11, and a lift of 3.5 dB above velocity 96 came on top. A key stood 5.9 dB over a
+trumpet, four keys 10.6 dB over one. What was changed, heard and approved:
+
+- **A velocity row for each kind of seat** (`trumpet+seat`, `trombone+seat`, `horn+seat`, `tuba+seat` in `src/velgain_data.h`,
+  `PJ_BRASS_SEATVEL`), measured on one seat alone as the section blows it: `tools/velcurve.py -emit-seats`. Their own rise from
+  velocity 40 to 127 differs too much for one row (A-weighted: trombone 27 dB, tuba 17, trumpet 16, horn 14). The soloists' `+ff`
+  rows do not do: with them a soft F4 of the orchestral seating, four horns in it, lay 3 dB under a loud one.
+- **The added notes softer by a share**, 8 % of the key's velocity, not by 8, and the players' own spread 4 %, not 4: the
+  level follows the velocity's logarithm, and the fixed 8 took 0.9 dB off at a key of 127 but 3 dB at 40.
+- **The key row** solved for all keys at once from each seat's level at each key. A seat takes the row at the key it plays, so the
+  trombones an octave under G4 and up share G3's values with the section on G3: 3-4 dB over the trend there, as much under at G4.
+
+| `-play`, pop seating | before | after | wanted |
+|---|---|---|---|
+| velocity 40 → 127, G4 | 31.2 dB | 13.8 dB | 10–17 |
+| a key over a trumpet | +5.9 dB | +2.0 dB | 1–3 |
+| four keys over one | +10.6 dB | +6.8 dB | 4–9 |

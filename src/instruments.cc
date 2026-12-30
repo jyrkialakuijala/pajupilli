@@ -611,6 +611,16 @@ double velocityGainDb(const Instrument& inst, int velocity, int key) {
   return std::min(6.0, vdb + gmKeyDb(inst, key));
 }
 
+double seatVelocityGainDb(const Instrument& seat, const Instrument& section, int velocity, int key) {
+  const FFForm* const ff = brassFF(seat);
+  if (!ff || !velGainOf(section)) return velocityGainDb(section, velocity, key);
+  char name[64];
+  std::snprintf(name, sizeof name, "%s+seat", ff->inst);
+  for (const VelGain& t : kVelGains)
+    if (std::strcmp(t.name, name) == 0) return std::min(6.0, tableDb(t, velocity, true) + gmKeyDb(section, key));
+  return velocityGainDb(section, velocity, key);
+}
+
 static double leadOf(const Instrument& inst);
 double noteLead(const Instrument& inst) { return std::max(0.0, leadOf(inst)); }  // (a lead: never after its note, whatever a knob says)
 static double leadOf(const Instrument& inst) {

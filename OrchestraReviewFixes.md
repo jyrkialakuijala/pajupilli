@@ -1448,6 +1448,7 @@ All 16 items below are verified quantitatively in Python (Hertz-contact ODEs, bi
 
 41. **Brass Section Loud-Side Headroom (`PJ_BRASS_SECT_LOUD=1`) — `src/brasssect.cc`:**
     - Smoothly extends brass-section `ff` gain (`+3.5 dB` above `v96` to `v127`, bit-identical `<= 96`; `0` restores prior).
+    - Removed 2026-12-29: the seats' own velocity rows (`NAME+seat`, `PJ_BRASS_SEATVEL=1`) give the loud side its level; on top of the seats' ff form this lift had left the section 31 dB from velocity 40 to 127 (10–17 wanted) and four keys 10.6 dB over one.
 42. **Banjo Mylar-Head Bridge-Loading Open-String Compensation (`PJ_BANJO_OPENTUNE=1`) — `src/modalinst.cc`:**
     - Pre-compensates all 5 open banjo strings for Mylar-head bridge-loading susceptance (`g4 +2.45 c`, `D3 +2.63 c`, `G3 +2.39 c`, `B3 +2.77 c`, `D4 +1.40 c`; `0` restores prior).
 43. **Sitar Sympathetic *Taraf* Ring & Bridge Coupling (`PJ_SITAR_TARAF_RING=1`) — `src/modalinst.cc`:**

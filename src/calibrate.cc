@@ -1882,7 +1882,9 @@ static std::string cachePath(const Instrument& inst, double a4, int lo, int hi) 
                             // (nor how a file ends, nor what the brass section's seats are given to play: src/brasssect.cc; each
                             // such setting learned the trumpet and the trombone anew, the same to the byte, 14 min a time on one core)
                             "PJ_PLAY_TAIL=", "PJ_PLAY_RINGOUT=", "PJ_BRASS_ONLY=", "PJ_BRASS_SHOW=", "PJ_BRASS_OCTAVE=", "PJ_BRASS_MODE=",
-                            "PJ_BRASS_FALL"})
+                            "PJ_BRASS_FALL",
+                            // (nor how the seats are levelled and how hard they blow a key, nor the file player's volume lines)
+                            "PJ_BRASS_GAIN=", "PJ_BRASS_KEYROWS=", "PJ_BRASS_SEATVEL=", "PJ_BRASS_VELDYN=", "PJ_LINES="})
         skip |= std::strncmp(*e, k, std::strlen(k)) == 0;
       if (!skip) env.emplace_back(*e);
     }

@@ -20,6 +20,8 @@ what compare. Keys this program does not build come out silent here ("-").
     (-csv FILE: also write every number; -kit N: the drum kit's program, 1-based)
     tools/velcurve.py -emit-winds [57-62,65-68]  the winds (1-based programs) as whole parts at one
                                             velocity each (their -play reading): their rows only
+    tools/velcurve.py -emit-seats           the brass section's players, each alone as the section blows
+                                            it (-seq, no gain): their NAME+seat rows only
     tools/velcurve.py -emit                 measure every program and drum key without the
                                             velocity gain (PJ_NOVELGAIN) and write
                                             src/velgain_data.h
@@ -312,8 +314,46 @@ def emit_winds(programs):
     print('wrote src/velgain_data.h (%d rows)' % len(per))
 
 
+# The brass section's players: the seat heard, the seating, eight keys of its range.
+SEATS = {'trumpet': (1, 'pop', (60, 63, 66, 68, 70, 73, 76, 79)), 'trombone': (4, 'pop', (45, 48, 51, 54, 57, 60, 63, 66)),
+         'horn': (3, 'orchestral', (53, 56, 60, 63, 65, 67, 69, 72)), 'tuba': (10, 'orchestral', (31, 34, 36, 38, 41, 43, 46, 48))}
+
+
+def seat_levels(tmp, inst, key):
+    """One seat's A-weighted level (dB) of a held note at each of VELS, without the velocity gain."""
+    seat, mode, _ = SEATS[inst]
+    wav = os.path.join(tmp, f'{inst}{key}.wav')
+    env = dict(os.environ, PJ_THREADS='1', PJ_BRASS_MODE=mode, PJ_BRASS_ONLY=str(seat), PJ_BRASS_OCTAVE='0')
+    seq = ' '.join(f'on {key} {v} wait 1.2 off {key} wait .5' for v in VELS)
+    subprocess.run([PAJUPILLI, '-inst', 'brass-section', '-room', 'dry', '-seq', seq, '-o', wav], env=env, check=True, capture_output=True)
+    fs, x = wavfile.read(wav)
+    x = a_weight(x.astype(float) if x.ndim == 1 else x.astype(float).mean(1), fs)
+    return [10 * math.log10(np.mean(x[int((1.7 * i + 0.5) * fs):int((1.7 * i + 1.15) * fs)] ** 2) + 1e-20) for i in range(len(VELS))]
+
+
+def emit_seats():
+    """Measure the brass section's players and write their NAME+seat rows' numbers in src/velgain_data.h."""
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(8) as ex:
+        futs = {(i, k): ex.submit(seat_levels, tmp, i, k) for i in SEATS for k in SEATS[i][2]}
+        per = {}
+        for i in SEATS:
+            own = np.array([futs[(i, k)].result() for k in SEATS[i][2]])
+            own -= np.array([np.interp(90, VELS, r) for r in own])[:, None]
+            per[i + '+seat'] = wind_gain_curve(list(own.mean(0)))
+            print(f'{i:10s} gain ' + ' '.join('%5.1f' % x for x in per[i + '+seat']), ' keys apart by (sd)', '%.1f' % own.std(0).max())
+    path = os.path.join(ROOT, 'src', 'velgain_data.h')
+    text = open(path).read()
+    for name, g in per.items():
+        text, n = re.subn(r'(\{"%s", )\{[^}]*\}' % re.escape(name), lambda m: m[1] + '{' + ', '.join('%.1f' % x for x in g) + '}', text)
+        assert n == 1, name
+    open(path, 'w').write(text)
+    print('wrote src/velgain_data.h (%d rows)' % len(per))
+
+
 def main():
     args = sys.argv[1:]
+    if '-emit-seats' in args:
+        return emit_seats()
     if '-emit' in args:
         return emit()
     if '-emit-winds' in args:

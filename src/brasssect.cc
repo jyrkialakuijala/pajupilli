@@ -1409,8 +1409,10 @@ void Ensemble::brassAssign() {
     const BrassKind kind = B.voicer->seat(i).kind;
     const double mom = moment[kind];
     const int keyVel = src >= 0 ? sheld_[src] : topVel;
-    // Its velocity: the key's, its own a little (+-4); the voicing's added notes softer, under the lead.
-    const int vel = std::clamp(keyVel + int(std::lround(4 * (2 * B.rnd() - 1))) - (isAdded ? 8 : 0), 1, 127);
+    // Its velocity: the key's, its own a little (+-4 %); the voicing's added notes 8 % softer, under the lead. (Shares of the
+    // key's, the level's curve being the velocity's logarithm: the fixed 4 and 8 of before took 0.9 dB off an added note at a
+    // key of 127 but 3 dB at 40, and the low brass's octave sank under a soft G4.)
+    const int vel = std::clamp(int(std::lround(keyVel * (1 + 0.04 * (2 * B.rnd() - 1) - (isAdded ? 0.08 : 0)))), 1, 127);
     const int acc = src >= 0 ? sacc_[src] : topAcc;  // (a voiced note: the top key's accent)
     const int body = acc != 0 ? std::clamp(vel - acc, 1, 127) : 0;
     const bool fresh = wasRest || s.want < 0 || restarting;
@@ -1527,9 +1529,13 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           Slot& f = kid.f_[s.slot];
           double g = ev.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
           static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
-          static const bool kSectLoud = knob("PJ_BRASS_SECT_LOUD", 1) > 0;
+          // (The velocity's row is the seat's own instrument's: a trombone's level rises 8 dB more than a trumpet's over the
+          // keys' velocities and a horn's 6 dB less, and one row for all, the plain lips' of 2026-12-11, left the section 31 dB
+          // from velocity 40 to 127. The key's stays the section's. PJ_BRASS_SEATVEL=0: one row for all.)
+          static const bool kSeatVel = knob("PJ_BRASS_SEATVEL", 1) > 0;
           auto velDb = [&](int vel) {
-            return (velGain_ ? velocityGainDb(*B.inst, vel, kRows ? ev.note : -1) : 0.0) + (kSectLoud && vel > 96 ? 3.5 * (vel - 96) / 31.0 : 0.0);
+            const int key = kRows ? ev.note : -1;
+            return !velGain_ ? 0.0 : kSeatVel ? seatVelocityGainDb(f.v->instrument(), *B.inst, vel, key) : velocityGainDb(*B.inst, vel, key);
           };
           g *= fastPow(10.0, velDb(ev.vel) / 20);
           const int trimOf = ev.src >= 0 ? ev.src : topKey;  // (a note of the voicing's own: the top key's trim)
