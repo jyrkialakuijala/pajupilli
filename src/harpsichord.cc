@@ -170,13 +170,12 @@ PianoDesign harpsichordDesign(const char* name) {
       // interval from the tonic a ratio of small numbers, every octave
       // alike, the tonic itself where equal temperament has it), or equal.
       const int step = ((midi - tonic) % 12 + 12) % 12;
-      // Track ensemble concertPitch() on historical temperaments too (PJ_HPSI_CONCERT_PITCH=1,
-      // OrchestraReview Keyboards #2 / Together #7; at A=440 this factor is 1.0 bit-for-bit; 0 restores prior).
-      static const bool kHpsiPitch = knob("PJ_HPSI_CONCERT_PITCH", 1) > 0;
-      const double pitchScale = kHpsiPitch ? concertPitch() / 440.0 : 1.0;
+      // (the pitch it sounds at, the concert pitch or the maqam in it once: tunedHz and temperamentCentsOf have
+      // them. Until 2026-12-30 the concert pitch came three times, here, in temperamentCentsOf and in piano.cc's
+      // keyCents: at -pitch 415 A4 sounded at 369 Hz.)
       const double tuned = tunedToMaqam() ? a4 / 440 * tunedHz(midi)
                            : just       ? a4 * (concertPitch() / 440) * std::exp2((midi - step - 69) / 12.0) * kJust[step]
-                                        : a4 * pitchScale * std::exp2((midi - 69 + temperamentCentsOf(temper, midi) / 100) / 12.0);
+                                        : a4 * std::exp2((midi - 69 + temperamentCentsOf(temper, midi) / 100) / 12.0);
       double unison = 1;
       if (c == 1 && kUnison > 0) {
         Rng r(streamSeed(Stream::kHpsiUnison, uint32_t(midi)));
@@ -191,7 +190,7 @@ PianoDesign harpsichordDesign(const char* name) {
       else { L = along(k16, l16, 5, midi); d = along(k16, d16, 5, midi); brass = midi < 72; }
       const double rho = brass ? 8500 : 7850, E = brass ? 100e9 : 190e9;
       s.strings = 1;
-      s.f1 = pitch;
+      s.f1 = pitch / std::exp2(keyCents(c * kKeys + n + 21) / 1200);  // (piano.cc adds its key's keyCents to every string)
       s.len = L;
       s.mu = rho * kPi * d * d / 4;
       s.tension = s.mu * (2 * L * pitch) * (2 * L * pitch);

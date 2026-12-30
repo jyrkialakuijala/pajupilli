@@ -176,7 +176,7 @@ void tuneTheGrand(PianoDesign* d) {
   } else if (gPianoTuning != "partials") {
     OrganTemperament t;
     if (!tunedToMaqam() && organTuningByName(gPianoTuning, t))
-      for (int key = 1; key <= 88; ++key) d->key[key - 1].f1 *= std::exp2(temperamentCentsOf(t, key + 20) / 1200);
+      for (int key = 1; key <= 88; ++key) d->key[key - 1].f1 *= std::exp2((temperamentCentsOf(t, key + 20) - concertPitchCents()) / 1200);  // (the concert pitch is piano.cc's to add)
   }
 }
 }  // namespace

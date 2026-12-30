@@ -1414,7 +1414,7 @@ void Player::render(float* out, int n) {
         double bfC = 0.0;
         if (std::strcmp(inst_.name, "baroque-flute") == 0) {
           if (bfTemp)
-            bfC += temperamentCentsOf(kKirnberger3, note_);
+            bfC += temperamentCentsOf(kKirnberger3, note_) - concertPitchCents();  // (the temperament alone: the tube brings the concert pitch, Voice; until 2026-12-30 both did, and at A = 415 the flute was 40 c flat)
           static const double kBfA4 = [] {
             const double a = knob("PJ_BAROQUE_FLUTE_A4", 0.0);
             return a > 350.0 && a < 500.0 ? a : 0.0;  // (the bore's builder says so: src/flute.cc)
