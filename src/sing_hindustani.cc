@@ -730,7 +730,7 @@ std::vector<SitarStroke> sitarStrokes(const std::vector<SungNote>& line, int low
     G& x = g[size_t(i)];
     if (jhala[size_t(i)]) plain(i);
     if (x.in == G::kGamak) x.in = G::kPlain;
-    const bool goesOn = i > 0 && x.joined && x.in == G::kMeend && x.on - x.mBefore - struck <= kCarry &&
+    const bool goesOn = i > 0 && x.joined && x.in == G::kMeend && x.on - x.mBefore - struck <= kCarry && x.off - struck <= kCarry + 1.4 &&
                         line[size_t(i)].vel <= line[size_t(i) - 1].vel + 12 && std::max(hi, x.base) - std::min(lo, x.base) <= reach;
     if (goesOn) {
       lo = std::min(lo, x.base), hi = std::max(hi, x.base);

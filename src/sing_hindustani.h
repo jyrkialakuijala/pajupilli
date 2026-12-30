@@ -97,7 +97,8 @@ std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, con
 
 // The same gestures under a sitarist's left hand (gayaki ang): the string stopped at a fret and pulled aside, so only
 // ever up from it. A meend begun while the stroke before still sounds (PJ_SITAR_CARRY, 0.8 s) goes on with that
-// stroke: several notes from one; later, or into an accented note, the string is struck anew on the old pitch and
+// stroke, if its note also ends within 1.4 s more, before the string has died away: several notes from one; later, or
+// into an accented or a longer note, the string is struck anew on the old pitch and
 // pulled into the note. A swing or a touch under the note is played from a lower fret, the string pulled up to the
 // note (Darbari's ga from Re). The singer's gamak of a taan is left out, and in
 // a jhala (jhala.h) every note is struck: each a plain stroke.

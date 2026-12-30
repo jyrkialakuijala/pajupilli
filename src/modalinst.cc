@@ -151,7 +151,7 @@ void struckDef(ModalSet::Def& d, const ModeList& m, double f0, double mass, uint
 
 extern const Instrument kModals[] = {
     // GM 105-112: the ethnic family.
-    {"sitar", 0, 48, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "sitar"},
+    {"sitar", 0, 37, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "sitar"},
     {"banjo", 0, 50, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "banjo"},
     {"shamisen", 0, 48, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "shamisen"},
     {"koto", 0, 48, 84, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kModal, &kModalDesign, "koto"},
@@ -328,6 +328,15 @@ static void tensionMod(ModalSet::Def& d, const ModalModel::Str& st, double L) {
   d.tmSinB = float(st.sinB);
 }
 
+// A sitar string's ring stopped at r x its open frequency, x the open string's: the fingertip takes a share of the
+// wave at each return, 4 Z / R of it, f0 times a second: a rate as the tension (f0 Z = T / 2L), `tension` x the main
+// string's. PJ_SITAR_FINGER: how much (0.3: a note about 40 dB down after 3 s, research/sitar_shamisen.md 1.5; 1: the
+// main string's ring halved at the nut, close to before 2026-12-30: 25 dB down after 1 s).
+static double fingerRing(double tension, double r) {
+  static const double kFinger = knob("PJ_SITAR_FINGER", 0.3);
+  return 1 / (1 + kFinger * tension * (2 * std::sqrt(r) - 1));
+}
+
 void ModalModel::stopString(int si, double f) {
   Str& st = strings[si];
   // Preserve banjo open-string bridge-loading pre-compensation when stopping at the nominal open pitch.
@@ -337,7 +346,7 @@ void ModalModel::stopString(int si, double f) {
   // (Stopped, a sitar's string ends on a fingertip pressing it to a curved
   // fret: more loss, the more so the higher up; a shamisen's on the bare
   // finger (no frets); a banjo's on a metal fret: none.)
-  const double soft = type_ == kSitar ? 0.5 / std::sqrt(r) : type_ == kShamisen ? 0.7 : 1.0;
+  const double soft = type_ == kSitar ? fingerRing(st.T / strings[0].T, r) : type_ == kShamisen ? 0.7 : 1.0;
   const double t0 = r > 1.0001 ? st.t0 * soft : st.t0;
   // Plucking at a fixed physical distance from the bridge is a larger share (st.pluckAt * r) of the shorter string.
   const double pluckShare = std::clamp(st.pluckAt * r, 0.02, 0.48);
@@ -360,7 +369,7 @@ void ModalModel::moveString(int si, double f) {
   // (Stopped, a sitar's string ends on a fingertip pressing it to a curved
   // fret: more loss, the more so the higher up; a shamisen's on the bare
   // finger (no frets); a banjo's on a metal fret: none.)
-  const double soft = type_ == kSitar ? 0.5 / std::sqrt(r) : type_ == kShamisen ? 0.7 : 1.0;
+  const double soft = type_ == kSitar ? fingerRing(st.T / strings[0].T, r) : type_ == kShamisen ? 0.7 : 1.0;
   const double t0 = r > 1.0001 ? st.t0 * soft : st.t0;
   const double pluckShare = std::clamp(st.pluckAt * r, 0.02, 0.48);
   stringDef(d, f, L, st.T, st.B * r * r, st.n, t0, st.fc, pluckShare, st.split);
@@ -670,8 +679,9 @@ const float kTaikoAmp[] = {1, 0.6f, 0.35f, 0.4f, 0.25f, 0.2f, 0.15f, 0.12f, 0.1f
 // velocity 127 peaks near full scale.) The
 // sound effects measured over a 3 s held key (a helicopter spins up, a wave
 // takes seconds); applause and the gunshot (all peak) held down likewise. (The koto: +2.0 dB,
-// 2026-11-26, its body now fed at the ji and less below 100 Hz.)
-static const double kModalLevel[21] = {20.4, 9.5, 3.3, 35.8, 24.4, -15.8, 37.2, 30.8, 23.7, 28.8, 1.7, 35.7,
+// 2026-11-26, its body now fed at the ji and less below 100 Hz. The sitar: -2.0 dB, 2026-12-30, its stopped
+// strings ringing longer.)
+static const double kModalLevel[21] = {18.4, 9.5, 3.3, 35.8, 24.4, -15.8, 37.2, 30.8, 23.7, 28.8, 1.7, 35.7,
                                        -11.9, 49.4, 34.9, -16.0, 1.4, 8.5, 28.8, 21.8, 22.7};
 
 static ModalSet::Def S_def(ModalSet& S, int i) { return S.def(i); }
@@ -2083,10 +2093,16 @@ void ModalPlayer::setHold(bool h) {
 // sitar's chikari and tarafs) are not fingered.
 int ModalPlayer::pickString(int midi) const {
   const double f = hz(midi);
-  int playable = int(m_.strings.size());
-  if (m_.type() == ModalModel::kSitar) playable = 2;
-  if (m_.type() == ModalModel::kBanjo) playable = 5;
   auto openHz = [](const ModalModel::Str& st) { return st.fNom > 0 ? st.fNom : st.f0; };
+  int playable = int(m_.strings.size());
+  if (m_.type() == ModalModel::kSitar) {
+    // The main string and the jod; under the jod's open note the bass strings, the pancham and the kharaj (the low
+    // Sa), as in the mandra of an alap (PJ_SITAR_LOW, 1; 0: not fingered).
+    static const bool kLow = knob("PJ_SITAR_LOW", 1) > 0;
+    if (kLow && f < openHz(m_.strings[1]) * 0.9999) return f < openHz(m_.strings[3]) * 0.9999 ? 2 : 3;
+    playable = 2;
+  }
+  if (m_.type() == ModalModel::kBanjo) playable = 5;
   int best = -1;
   for (int i = 0; i < playable; ++i) {
     const ModalModel::Str& st = m_.strings[i];

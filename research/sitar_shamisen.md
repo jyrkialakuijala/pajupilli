@@ -150,7 +150,8 @@ sound seems to *grow* over the first ~0.5 s even though the bridge force decays 
 
 - Range of the main string: ~36 semitones (3 octaves) with stringing and meend [RJ]. With Sa = C#: baaj open F#3
   (MIDI 54) up ~2 octaves on the frets to ~F#5–C#6 (MIDI 78–85), plus meend [G]. Below F#3: the jod (C#3, MIDI 49),
-  then the bass strings for the low Sa/Pa drones (C#2, G#2). Playable range for the model: **MIDI 49–84**.
+  then the bass strings for the low Sa/Pa drones (C#2, G#2). Playable range for the model: **MIDI 49–84**
+  (since 2026-12-30 37–84: the bass strings are fingered too, as in an alap's mandra and kharaj).
 - Mapping [G]: each key picks the main string (or jod below F#3) and a fret position; legato (a key pressed while
   another is held, within a fifth upwards) becomes a **meend** from the held note instead of a new stroke, at a rate
   from velocity or a fixed ~150–400 ms; the pitch wheel = meend (0 to +7 semitones, upward only; downward bends

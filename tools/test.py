@@ -3633,6 +3633,21 @@ def modals():
           f"the first sweep at {first:.3f} s, {re.findall(r'[0-9]+ notes on [0-9]+ strokes', jr.stderr)}, the taan the same: {np.array_equal(t1, t0)}")
     on, off = between(fs, x, 1.0, 1.7, -75, 175), between(fq, y, 1.0, 1.7, -75, 175)
     check('sitar: the meend passes through the pitches between Ni and Re (PJ_SITAR_RAGA=0: a step)', on >= 4 and off <= 2, f'{on} and {off} steps of 25 ms between them')
+    # The low register (2026-12-30, src/modalinst.cc pickString): C#2 on the kharaj and G#2 on the pancham sound where
+    # written, not an octave up: their odd harmonics are there, and no weaker than 12 dB under C#3's stroke.
+    with tempfile.TemporaryDirectory() as d:
+        r, fs, x = alap(d, 'low', title=b'Raga Yaman', keys=(49, 44, 39, 37, 48, 49), lens=(20,) * 6)
+    odd, rms = [], []
+    for i, k in ((0, 49), (1, 44), (3, 37)):
+        s = x[int((0.6 + 2 * i) * fs):int((1.6 + 2 * i) * fs)]
+        X, f = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 18)), np.fft.rfftfreq(1 << 18, 1 / fs)
+        f0 = 440 * 2 ** ((k - 69) / 12)
+        at = lambda h: X[(f > h * f0 * 0.99) & (f < h * f0 * 1.01)].max()
+        odd.append(20 * np.log10(max(at(h) for h in (3, 5, 7)) / max(at(h) for h in (2, 4, 6))))
+        rms.append(20 * np.log10(s.std()))
+    check('sitar: the low register on its bass strings (G#2, C#2), not folded up an octave',
+          'under its compass' not in r.stderr and min(odd) > -20 and min(rms) > rms[0] - 12,
+          'odd over even harmonics ' + ' '.join(f'{o:+.0f}' for o in odd) + ' dB, levels ' + ' '.join(f'{v:.0f}' for v in rms) + ' dB')
     # The vibraphone's soft strokes reach the top bars (2026-12-05, PJ_VIB_YARNK: the yarn's first touch; with the
     # bare power law a velocity-16 stroke gave F6 -88 dB against F3's -43): F6 and B5 at velocity 16 within 15 dB
     # of F3 and D5, and louder at 32 than at 16; vibraphone-25r the same.

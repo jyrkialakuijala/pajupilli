@@ -6519,7 +6519,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       for (size_t k = 0; k + 1 < ln.size(); ++k)
         if (ln[k].off > ln[k + 1].on - 0.15) ln[k].off = ln[k + 1].on;
       const double full = br.cents[ch] > 0 ? br.cents[ch] : 500.0;
-      const std::vector<SitarStroke> strokes = sitarStrokes(ln, 49 + sitarTuning().shift, std::min(full, 500.0), uint32_t(ch));
+      const std::vector<SitarStroke> strokes = sitarStrokes(ln, 37 + sitarTuning().shift, std::min(full, 500.0), uint32_t(ch));
       int pulled = 0;
       for (const SitarStroke& s : strokes) {
         const auto [on, off] = at[ch][size_t(s.first)];
