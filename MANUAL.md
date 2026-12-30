@@ -485,7 +485,9 @@ played file. `PJ_TAILS` (1; 0: off), `PJ_TAILS_LOG` prints each move.
 
 **A phrase leans on its crest and gives the time back** (`Phrasing.md` 2.3). Where the director acts, each phrase
 presses a little into its highest melody note (up to two quarters, -0.8 to -2.5 % by style), lingers on it (+2 to
-+6 %) and pays the time back over the rest of the phrase, so it ends on its written time. Not under a drummer, a
++6 %) and pays the time back over the rest of the phrase, so it ends on its written time. Not under a drummer (a
+piece whose drums strike every other beat or more in a quarter of its bars or more; in an orchestra's piece only the phrases
+they do it in, a march; kettledrums, crashes, rolls and single strokes make no drummer), a
 file's own tempo map, a fermata or the final ritardando. `PJ_RUBATO` (1; 0: off; other values scale it).
 
 **A run leans over the bar line** (`Phrasing.md` 2.4). Where the director acts, a run of three or more equal short

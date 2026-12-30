@@ -49,6 +49,72 @@ double lenAt(const std::vector<DirTempo>& tm, double beat) {
   return len;
 }
 
+// Where the drum channel keeps the time: the bars with a stroke for every other beat or more, whatever the drum (a kit, a
+// conga, a tambourine). Not the strokes that colour a moment: a kettledrum's, a crash, a gong, those within a roll. (Until
+// 2026-12-30 any stroke at all made a drummer: one note of a triangle took a string quartet's rubato from it.)
+struct TimeKeeping {
+  std::vector<long> strokes;  // (ticks, in order)
+  std::vector<char> bars;     // (which bars are kept)
+  long bar = 1;
+  bool kit = false;           // a quarter of the bars or more: a piece with a drummer
+  // Whether the drums keep the time in [from, to) (ticks): in a quarter of its bars or more.
+  bool in(long from, long to) const {
+    long all = 0, kept = 0;
+    for (long b = std::max(0L, from / bar); b * bar < to; ++b) ++all, kept += b < long(bars.size()) && bars[size_t(b)];
+    return kept > 0 && 4 * kept >= all;
+  }
+};
+// The notes as they are heard: a roll written out in strokes (four or more on one key, each within 0.14 s of the last: a
+// kettledrum's under a chord) one note, from its first stroke to its end. (By its strokes the last chord began at the roll's
+// last one, and slowed and held only that.) `rolled`: which are such.
+std::vector<DirNote> heardNotes(const DirInput& in, std::vector<char>* rolled) {
+  std::map<int, std::vector<size_t>> by;
+  for (size_t i = 0; i < in.notes.size(); ++i) by[in.notes[i].ch * 128 + in.notes[i].key].push_back(i);
+  std::vector<char> gone(in.notes.size(), 0), roll(in.notes.size(), 0);
+  std::vector<DirNote> all = in.notes, out;
+  for (const auto& [id, v] : by)
+    for (size_t a = 0, b; a < v.size(); a = b) {
+      const double near = 0.14 / lenAt(in.tempo, double(all[v[a]].tick) / std::max(1, in.div)) * in.div;
+      for (b = a + 1; b < v.size() && all[v[b]].tick - all[v[b - 1]].tick < near;) ++b;
+      if (b - a < 4) continue;
+      for (size_t k = a + 1; k < b; ++k) gone[v[k]] = 1, all[v[a]].tickOff = std::max(all[v[a]].tickOff, all[v[k]].tickOff);
+      roll[v[a]] = 1;
+    }
+  rolled->clear();
+  for (size_t i = 0; i < all.size(); ++i)
+    if (!gone[i]) out.push_back(all[i]), rolled->push_back(roll[i]);
+  return out;
+}
+
+TimeKeeping timeKeeping(const DirInput& in) {
+  TimeKeeping k;
+  const long div = std::max(1, in.div);
+  k.bar = std::max(1L, in.barTicks > 0 ? in.barTicks : 4 * div);
+  std::map<int, std::vector<long>> by;
+  long end = 0;
+  for (const DirNote& x : in.notes) end = std::max(end, x.tickOff);
+  for (const auto& [t, key] : in.drums)
+    if (key != 0 && key != 49 && key != 52 && key != 55 && key != 57) by[key].push_back(t);
+  for (auto& [key, v] : by) {
+    std::sort(v.begin(), v.end());
+    for (size_t i = 0; i < v.size(); ++i) {
+      const double near = 0.1 / lenAt(in.tempo, double(v[i]) / div) * div;  // (0.1 s)
+      if (i > 0 && i + 1 < v.size() && v[i] - v[i - 1] < near && v[i + 1] - v[i] < near) continue;  // (within a roll)
+      k.strokes.push_back(v[i]);
+    }
+  }
+  std::sort(k.strokes.begin(), k.strokes.end());
+  k.strokes.erase(std::unique(k.strokes.begin(), k.strokes.end()), k.strokes.end());
+  k.bars.assign(size_t(end / k.bar + 1), 0);
+  std::vector<int> here(k.bars.size(), 0);
+  for (long t : k.strokes)
+    if (t >= 0 && size_t(t / k.bar) < here.size()) ++here[size_t(t / k.bar)];
+  long kept = 0;
+  for (size_t b = 0; b < here.size(); ++b) kept += k.bars[b] = 2 * here[b] * div >= k.bar;
+  k.kit = kept > 0 && 4 * kept >= long(k.bars.size());
+  return k;
+}
+
 // Seconds at a beat.
 double secsAt(const std::vector<DirTempo>& tm, double beat) {
   if (tm.empty()) return 0.5 * beat;
@@ -299,7 +365,7 @@ static bool readIdiom(const DirInput& in, Direction& d) {
   auto folkProg = [](int p) { return (p >= 104 && p <= 111) || (p >= 75 && p <= 79 && p != 76) || (p >= 21 && p <= 23); };
   bool allSynth = true, steps = false, hammond = false, electric = false, strum = false;
   static const bool kSoulGuard = knob("PJ_DIRECTOR_SOUL_GUARD", 1) > 0;
-  const bool cantataLike = in.drums.empty() && (in.program[40] + in.program[41] + in.program[42] + in.program[52] + in.program[53] > 0);
+  const bool cantataLike = !timeKeeping(in).kit && (in.program[40] + in.program[41] + in.program[42] + in.program[52] + in.program[53] > 0);
   for (int c = 0; c < 16; ++c) {
     if (chN[c] < 8) continue;
     allSynth &= synth(prog[c]);
@@ -423,6 +489,7 @@ static Direction directOwn(const DirInput& in) {
     if (d.maqam.eastern && knob("PJ_DIRECTOR_IQA", 1.0) > 0) { d.iqa = mi.iqa; d.iqaWhy = iqaWhy; }
   }
   const bool strummed = readIdiom(in, d);
+  const TimeKeeping keeps = timeKeeping(in);
   const std::vector<DirNote>& nt = in.notes;
   const int n = int(nt.size());
   d.cues.assign(n, Cue{{0.5f, 0.5f, 0, 0.5f, 0, 1, 0, 1, 1, 0, 0, 0}});
@@ -436,7 +503,9 @@ static Direction directOwn(const DirInput& in) {
   }
   const long div = std::max(1, in.div), bar = in.barTicks > 0 ? in.barTicks : 4 * div;
   long lastOff = 0, lastOn = 0;
-  for (const DirNote& x : nt) { lastOff = std::max(lastOff, x.tickOff); lastOn = std::max(lastOn, x.tick); }
+  std::vector<char> inRoll;
+  const std::vector<DirNote> heard = heardNotes(in, &inRoll);
+  for (const DirNote& x : heard) { lastOff = std::max(lastOff, x.tickOff); lastOn = std::max(lastOn, x.tick); }
   const double bars = double(lastOff) / double(bar);
 
   // --- Does it act: a file with no performance of its own.
@@ -551,7 +620,7 @@ static Direction directOwn(const DirInput& in) {
   // Baroque's too; the Classical quartets' motor is 0.38-0.59 (Haydn op. 74/1, Mozart K. 80 and 458, Beethoven op.
   // 18/1), Contrapunctus I's 0.95 with 20 % long notes, which read it Romantic until 2026-12-09)
   static const double kCounter = knob("PJ_STYLE_COUNTER", 0.85);
-  const bool counter = kCounter > 0 && motor >= kCounter && modeIoi <= div / 2 && channels >= 2 && in.drums.empty();  // (no kit: a hi-hat's eighths over a pad are no fugue)
+  const bool counter = kCounter > 0 && motor >= kCounter && modeIoi <= div / 2 && channels >= 2 && !keeps.kit;  // (no kit: a hi-hat's eighths over a pad are no fugue)
   d.style = (motor >= 0.55 && longShare < 0.08 && modeIoi <= div / 2) || counter ? Direction::kBaroque
           : melLongShare >= 0.3 ? Direction::kRomantic : Direction::kClassical;
   if (std::getenv("PJ_STYLE_LOG"))
@@ -1498,7 +1567,7 @@ static Direction directOwn(const DirInput& in) {
   // never under a drummer, not in a trill or its end. PJ_AGOGIC_LOG prints each.
   int agogics = 0;
   double agogicMs = 0;
-  if (static const double kAgogic = knob("PJ_HPSI_AGOGIC", 1.0); kAgogic > 0 && d.acts && in.drums.empty()) {
+  if (static const double kAgogic = knob("PJ_HPSI_AGOGIC", 1.0); kAgogic > 0 && d.acts && !keeps.kit) {
     static const bool kLog = std::getenv("PJ_AGOGIC_LOG") != nullptr;
     std::vector<char> isClimax(n, 0);
     for (int p = 0; p < np; ++p)
@@ -1980,7 +2049,7 @@ static Direction directOwn(const DirInput& in) {
       touching += o >= -0.03;
     }
     if (pairs < 4 || (!d.gridded && overlapped > 0.1 * pairs && overlapped < 0.9 * pairs && touching < 0.97 * pairs)) continue;
-    const JoinStyle js = d.jazz ? JoinStyle::kJazz : d.amped || (!in.drums.empty() && !baroque) ? JoinStyle::kPlain
+    const JoinStyle js = d.jazz ? JoinStyle::kJazz : d.amped || (keeps.kit && !baroque) ? JoinStyle::kPlain
                          : baroque ? (bowSolo(ch) ? JoinStyle::kBaroqueBow : JoinStyle::kBaroque) : romantic ? JoinStyle::kRomantic : JoinStyle::kClassical;
     const long beatLen = compound ? 3 * div / 2 : div;
     std::vector<JoinNote> line(ln.size());
@@ -2495,7 +2564,7 @@ static Direction directOwn(const DirInput& in) {
     std::vector<double> q4;
     for (const DirTempo& x : in.tempo) q4.push_back(x.len);
     if (!q4.empty()) { std::nth_element(q4.begin(), q4.begin() + q4.size() / 2, q4.end()); ls.quarter = q4[q4.size() / 2]; }
-    ls.style = d.jazz ? 3 : d.amped || (!in.drums.empty() && !baroque && d.conducted <= 0) ? 4 : soloBow ? 5 : baroque ? 0 : romantic ? 2 : 1;
+    ls.style = d.jazz ? 3 : d.amped || (keeps.kit && !baroque && d.conducted <= 0) ? 4 : soloBow ? 5 : baroque ? 0 : romantic ? 2 : 1;
     ls.phrases = d.phrases;
     // (the terraces; an orchestra's, the conductor's hairpins, each part's own shaping the less)
     if (baroque || d.conducted > 0)
@@ -2506,7 +2575,7 @@ static Direction directOwn(const DirInput& in) {
       for (int c = 0; c < 16; ++c)
         if (chNotes[c] >= 8) (in.joins[c] && !in.wind[c] && in.cont[c] ? bowedN : otherN) += 1;
       static const double kUnderStrings = knob("PJ_LINE_UNDER_STRINGS", 2.5);
-      if (bowedN >= 2 && otherN == 0 && in.drums.empty()) ls.under = kUnderStrings;
+      if (bowedN >= 2 && otherN == 0 && !keeps.kit) ls.under = kUnderStrings;
     }
     for (int p = 0; p < np; ++p) ls.goals.push_back(climax[p] >= 0 ? nt[climax[p]].tick : -1);
     for (long t = 0; t < lastOff + bar; t += bar) ls.busy.push_back({t, std::log2(std::max(1e-3, activity(t)) / medAct)});
@@ -2631,29 +2700,34 @@ static Direction directOwn(const DirInput& in) {
   // breath before the piece's climax, the final ritardando and the last chord held.
   struct Stretch { double from, to, factor; };  // in quarters
   std::vector<Stretch> st;
+  int breaks = 0;
   const double endBeat = double(lastOff) / div, lastBeat = double(lastOn) / div;
   // (a file whose beats were found from its notes (in.ownTime): its time is its performance's, none of this)
   if (!in.ownTime) {
     size_t i = 0;
-    while (i < nt.size()) {
+    while (i < heard.size()) {
       size_t j = i;
       std::set<int> chs;
       long minOff = 1L << 60, maxOffC = 0;
-      while (j < nt.size() && nt[j].tick == nt[i].tick) {
-        chs.insert(nt[j].ch);
-        minOff = std::min(minOff, nt[j].tickOff);
-        maxOffC = std::max(maxOffC, nt[j].tickOff);
+      while (j < heard.size() && heard[j].tick == heard[i].tick) {
+        chs.insert(heard[j].ch);
+        minOff = std::min(minOff, heard[j].tickOff);
+        maxOffC = std::max(maxOffC, heard[j].tickOff);
         ++j;
       }
-      const long T = nt[i].tick;
+      const long T = heard[i].tick;
       const bool together = int(chs.size()) >= std::max(1, (channels + 1) / 2) && (channels > 1 || j - i >= 2);
-      if (together && T != lastOn && minOff - T >= 2 * div && minOff - T >= 2 * modeIoi && j < nt.size() &&
-          nt[j].tick >= maxOffC + div / 2) {
+      if (together && T != lastOn && minOff - T >= 2 * div && minOff - T >= 2 * modeIoi && j < heard.size() &&
+          heard[j].tick >= maxOffC + div / 2) {
         // (nothing else may sound through it)
         bool alone = true;
-        for (size_t q = 0; q < i && alone; ++q) alone = nt[q].tickOff <= T + div / 8;
-        if (alone) {
-          const double b0 = double(T) / div, b1 = double(maxOffC) / div, b2 = double(nt[j].tick) / div;
+        for (size_t q = 0; q < i && alone; ++q) alone = inRoll[q] || heard[q].tickOff <= T + div / 8;  // (a roll into the chord goes on)
+        // (a drummer who plays on alone, two strokes or more: a break, in time, not a fermata)
+        const auto a = std::upper_bound(keeps.strokes.begin(), keeps.strokes.end(), T + div / 8);
+        const auto b = std::lower_bound(keeps.strokes.begin(), keeps.strokes.end(), heard[j].tick - div / 8);
+        if (alone && b - a >= 2) ++breaks;
+        else if (alone) {
+          const double b0 = double(T) / div, b1 = double(maxOffC) / div, b2 = double(heard[j].tick) / div;
           const double hold = 1 + (kHold * (baroque ? 0.94 : romantic ? 1.2 : 1.0) - 1) * kRit;
           st.push_back({b0 - 2, b0, 1 + 0.08 * kRit});
           st.push_back({b0, b1, hold});
@@ -2668,11 +2742,16 @@ static Direction directOwn(const DirInput& in) {
   const std::vector<Stretch> fermataSt = st;
   if (top >= 0 && climax[top] >= 0 && !in.ownTime) {
     const double cb = double(nt[climax[top]].tick) / div;
-    if (cb > 1 && cb < lastBeat - 1) st.push_back({cb - 0.5, cb, 1 + (gFreeTime && in.drums.empty() ? 0.12 : 0.08) * kRit});
+    if (cb > 1 && cb < lastBeat - 1) st.push_back({cb - 0.5, cb, 1 + (gFreeTime && !keeps.kit ? 0.12 : 0.08) * kRit});
   }
   const double barBeats = double(bar) / div;
   const double ritLen = std::max(2.0, std::min(lastBeat, bars >= 16 ? 2 * barBeats : barBeats));
-  const double ritDepth = in.ownTime || d.folk || d.machine ? 0.0 : (baroque ? 0.14 : 0.22) * kRit;  // (a dance tune ends in time)
+  // (a dance tune ends in time; a jazz drummer's piece the more so the faster it goes: whole to 100 a minute, none from 170)
+  const double jazzRit = d.jazz && keeps.kit ? std::clamp((170 - 60 / std::max(0.05, lenAt(in.tempo, lastBeat))) / 70, 0.0, 1.0) : 1.0;
+  const double ritDepth = in.ownTime || d.folk || d.machine ? 0.0 : (baroque ? 0.14 : 0.22) * kRit * jazzRit;
+  // (whether the groove is the time in phrase p: everywhere in a band's piece with a drummer; in an orchestra's where the
+  // drums keep it, a march, and not in the song after it)
+  auto drummed = [&](int p) { return (keeps.kit && d.conducted <= 0) || keeps.in(d.phrases[p].first, d.phrases[p].second); };
   // A phrase's own time, given back (Phrasing.md 2.3; PJ_RUBATO, 1): a little forward into its crest (the
   // melody's highest note: -1.5 % Classical, -2.5 % Romantic, -0.8 % Baroque over up to two quarters before
   // it), a linger on the crest (+4, +6, +2 % over its note, half a quarter to a quarter: an agogic weight),
@@ -2681,14 +2760,14 @@ static Direction directOwn(const DirInput& in) {
   // drummer (the groove is the time: Microtiming.md), not where the file has a tempo map of its own, not a
   // phrase with a fermata or the final ritardando in it. The piece's climax breath stays on top, not paid.
   int rubatos = 0;
-  if (static const double kRubato = knob("PJ_RUBATO", 1.0); kRubato > 0 && in.drums.empty() && in.tempo.size() <= 1) {
+  if (static const double kRubato = knob("PJ_RUBATO", 1.0); kRubato > 0 && in.tempo.size() <= 1) {
     // (a Baroque soloist on a bow: the Classical player's, a solo's own time)
     // (-rubato: the linger twice as much, the time not paid back: below)
     const double kFree = gFreeTime ? 2.0 : 1.0, payMax = 0.04 * kFree;
     const double push = kFree * kRubato * (baroque && !soloBow ? 0.008 : romantic ? 0.025 : 0.015);
     const double lean = kFree * kRubato * (baroque && !soloBow ? 0.02 : romantic ? 0.06 : 0.04);
     for (int p = 0; p < np; ++p) {
-      if (climax[p] < 0) continue;
+      if (climax[p] < 0 || drummed(p)) continue;
       const double s = double(d.phrases[p].first) / div, e = double(d.phrases[p].second) / div;
       const double cb = double(nt[climax[p]].tick) / div;
       // (a bowed solo's running notes: the crest a sixteenth among many; its beat leaned on, a beat pressed into it,
@@ -2699,7 +2778,7 @@ static Direction directOwn(const DirInput& in) {
       bool clear = true;
       for (const Stretch& f : fermataSt) clear &= f.to <= s || f.from >= e;
       if (!clear) continue;
-      if (gFreeTime && in.drums.empty()) {  // (-rubato: the crest lingered on, nothing pressed, nothing paid back)
+      if (gFreeTime) {  // (-rubato: the crest lingered on, nothing pressed, nothing paid back)
         st.push_back({cb, cb + lc, 1 + lean});
         ++rubatos;
         continue;
@@ -2718,11 +2797,11 @@ static Direction directOwn(const DirInput& in) {
   // PJ_PHRASE_FINAL_SLOW, 1): lengthen the last 1.5 beats of each phrase by 4-8 % scaled by cadence
   // weight, keeping mean tempo within 1-2 %, with no catch-up needed at a breath. 0: off.
   if (static const double kFinalSlow = knob("PJ_PHRASE_FINAL_SLOW", 1.0);
-      kFinalSlow > 0 && channels >= 2 && !gFreeTime && !baroque && !in.ownTime && !d.folk && !d.machine && in.drums.empty() && in.tempo.size() <= 1 && np > 0) {
+      kFinalSlow > 0 && channels >= 2 && !gFreeTime && !baroque && !in.ownTime && !d.folk && !d.machine && in.tempo.size() <= 1 && np > 0) {
     const double baseSlow = kFinalSlow * kRit * (romantic ? 0.08 : 0.055);
     for (int p = 0; p < np; ++p) {
       const double s = double(d.phrases[p].first) / div, e = double(d.phrases[p].second) / div;
-      if (e - s < 4.0 || e > lastBeat - ritLen) continue;
+      if (e - s < 4.0 || e > lastBeat - ritLen || drummed(p)) continue;
       bool clear = true;
       for (const Stretch& f : fermataSt) clear &= f.to <= s || f.from >= e;
       if (!clear) continue;
@@ -2750,7 +2829,7 @@ static Direction directOwn(const DirInput& in) {
   // under a drummer (the groove keeps the time), not a file with its own time.
   int freeArches = 0, freeBreaths = 0, freeLeans = 0;
   double freeTime = 0;
-  if (gFreeTime && in.drums.empty() && !in.ownTime && in.tempo.size() <= 1 && np > 0) {
+  if (gFreeTime && !keeps.kit && !in.ownTime && in.tempo.size() <= 1 && np > 0) {
     const double A = baroque ? 0.10 : romantic ? 0.18 : 0.12;
     const double until = lastBeat - ritLen;  // (the final ritardando's own from there)
     // (an arch over [a, b): its slowness by place u, none at c (the written time), all of amp at the end, 0.4 of it
@@ -2789,7 +2868,7 @@ static Direction directOwn(const DirInput& in) {
       ++freeLeans;
     }
   }
-  const double ritFree = gFreeTime && in.drums.empty() && !in.ownTime ? 1.5 : 1.0;
+  const double ritFree = gFreeTime && !keeps.kit && !in.ownTime ? 1.5 : 1.0;
   std::vector<double> edge = {0.0, endBeat + 8};
   for (const DirTempo& x : in.tempo) edge.push_back(x.beat);
   for (const Stretch& s : st) { edge.push_back(std::max(0.0, s.from)); edge.push_back(s.to); }
@@ -2865,13 +2944,14 @@ static Direction directOwn(const DirInput& in) {
     sum += strf("Baroque solos: %d long notes followed by another, %d trumpet and %d double-reed notes given air (x%.2f on average), "
                 "kept %d slurred, %d syncopes over the bar, %d suspensions; ", soloLong, soloReleased[0], soloReleased[1],
                 soloReleased[0] + soloReleased[1] ? soloShare / (soloReleased[0] + soloReleased[1]) : 1.0, soloKept[0], soloKept[1], soloKept[2]);
+  if (breaks) sum += strf("%d breaks: the drummer keeps the time; ", breaks);
   if (runs) sum += strf("%d runs leaning onward over the bar line into the notes they reach; ", runs);
   if (rubatos) sum += strf("%d phrases pressing into their crests and leaning on them, the time given back; ", rubatos);
   if (freeArches)
     sum += strf("the soloist's own time (-rubato): %d arches (phrases, their halves, the piece), %d breaths between phrases "
                 "(%.1f s), %d leans before dissonances, the final rit. x1.5; ", freeArches, freeBreaths, freeTime, freeLeans);
   else if (gFreeTime)
-    sum += strf("-rubato: not taken (%s); ", !in.drums.empty() ? "a drummer keeps the time" : in.ownTime ? "the file's own time" : "the file's tempo map");
+    sum += strf("-rubato: not taken (%s); ", keeps.kit ? "a drummer keeps the time" : in.ownTime ? "the file's own time" : "the file's tempo map");
   if (in.ownTime) sum += "the time the file's own (its beats found from its notes)\n";
   else if (ritDepth <= 0) sum += "no final rit. (a dance tune's or a sequencer's time), the last chord held\n";
   else sum += strf("final rit. over %g quarters (-%.0f %%), the last chord held\n", ritLen, 100 * ritDepth / (1 + ritDepth));
@@ -3276,7 +3356,7 @@ static void hearRecording(const DirInput& in, Direction& d) {
 static long pickupShift(const DirInput& in) {
   static const bool kPickup = knob("PJ_DIRECTOR_PICKUP", 1) > 0;
   const long div = std::max(1, in.div), bar = in.barTicks > 0 ? in.barTicks : 4 * div;
-  if (!kPickup || in.ownTime || !in.drums.empty() || in.notes.size() < 32 || div % 4 != 0) return 0;
+  if (!kPickup || in.ownTime || timeKeeping(in).kit || in.notes.size() < 32 || div % 4 != 0) return 0;
   std::map<long, std::vector<const DirNote*>> on;
   for (const DirNote& x : in.notes) on[x.tick].push_back(&x);
   std::vector<int> keys;

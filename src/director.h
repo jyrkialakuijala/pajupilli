@@ -134,6 +134,7 @@ struct DirInput {
   bool keyLegato[16] = {};  // ... a piano's, an electric piano's, a celesta's: a key let up by a finger (its legato overlaps)
   // For the jazz reading: the drum channel's strokes (tick, key), the programs that play notes,
   // and src/midifile.cc's jazz-trio rule (a piano and an upright bass).
+  // (The Orchestra kit's strokes by what they are, not by its keys: src/midifile.cc; 0: a kettledrum.)
   std::vector<std::pair<long, int>> drums;
   bool program[128] = {};
   bool jazzBand = false;

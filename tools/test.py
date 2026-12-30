@@ -6858,6 +6858,68 @@ def cymbals():
               f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
 
 
+def drums_and_director():
+    """What the drum channel tells the director: a drummer keeps the time, a stroke of colour does not (src/director.cc timeKeeping)."""
+    import struct, tempfile
+    def said(progs, notes, bpm):
+        ev = []
+        for c, k, t, d in notes:
+            ev += [(round(t * 480), 1, bytes([0x90 | c, k, 80])), (round((t + d) * 480), 0, bytes([0x80 | c, k, 64]))]
+        ev.sort(key=lambda e: e[:2])
+        data, t = b'\0\xff\x51\x03' + int(6e7 / bpm).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs), 0
+        for x, _, m in ev:
+            n, d = x - t, [(x - t) & 127]
+            while n > 127:
+                n >>= 7
+                d.insert(0, n & 127 | 128)
+            data, t = data + bytes(d) + m, x
+        data += b'\0\xff\x2f\0'
+        with tempfile.TemporaryDirectory() as d:
+            mid, tempo = os.path.join(d, 'd.mid'), os.path.join(d, 'tempo')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+            r = run(['-play', mid, '-v', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.1', 'PJ_TEMPO_DUMP': tempo})
+            return r.stderr, open(tempo).read() if os.path.exists(tempo) else ''
+    tune, song = [67, 69, 71, 72, 74, 76, 79, 77, 76, 74, 72, 71, 69, 71, 67, 67], []
+    for p in range(4):
+        for i, k in enumerate(tune):
+            song += [(c, k + 12 * (c == 2), p * 16 + i, 1.0 if i < 15 else 0.8) for c in (0, 2)]
+        for b, r in enumerate(((48, 55, 64), (53, 60, 69), (43, 59, 65), (48, 55, 64))):
+            song += [(c, k, p * 16 + 4 * b, 3.9) for c, k in ((3, r[0]), (1, r[1]), (4, r[2]), (5, r[0] - 12))]
+    orch = [(0, 40), (1, 48), (2, 73), (3, 42), (4, 60), (5, 43)]
+    none, tempo = said(orch, song, 80)
+    timp = lambda a, b: [(9, (a, b)[i & 1], 4 * (i >> 1) + 2 * (i & 1), 1) for i in range(32)]
+    for name, kit, strokes in (('one stroke of a triangle', 0, [(9, 81, 40, 0.5)]), ('kettledrums on 46 and 51', 48, timp(46, 51)), ('... on 45 and 50', 48, timp(45, 50))):
+        text, t = said(orch + [(9, kit)], song + strokes, 80)
+        check(f'director: an orchestra with {name} keeps its conductor and its rubato', 'pressing into their crests' in none and 'conductor' in none and
+              'conductor' in text and 'a drum kit' not in text and t == tempo, f'{len(tempo.split())} and {len(t.split())} tempo figures')
+    hats = [(9, 42, i / 2, 0.2) for i in range(128)] + [(9, (36, 38)[i & 1], i, 0.2) for i in range(64)]
+    text, _ = said(orch + [(9, 0)], song + hats, 80)
+    check('director: under a drummer no rubato', 'pressing into their crests' not in text and 'a drum kit' in text)
+    text, _ = said(orch + [(9, 48)], song + [(9, 38, i / 2, 0.2) for i in range(64)], 80)
+    halves = [int(m.group(1)) if (m := re.search(r'(\d+) phrases pressing', x)) else 0 for x in (none, text)]
+    check('director: a march in time, the song after it free', 0 < halves[1] < halves[0], f'{halves[0]} phrases with rubato, {halves[1]} with the march')
+    for fill in (True, False):  # (everyone holds a chord two beats and a half: the drummer fills, or nobody does)
+        n = [(9, 49, 28, 1)] + [(c, k, 28, 2.5) for c, k in ((0, 72), (1, 55), (2, 40))] + [(9, (38, 45, 43, 41)[q & 3], 29 + q / 2, 0.2) for q in range(6) if fill]
+        for b in range(16):
+            if b != 7:
+                n += [(0, (72, 74, 76, 79, 77, 76, 74, 71)[(b * 3 + q) & 7], 4 * b + q, 0.9) for q in range(4)] + [(1, (60, 59)[b & 1], 4 * b, 3.8), (2, (36, 43)[b & 1], 4 * b, 3.8)]
+                n += [(9, 42, 4 * b + q / 2, 0.2) for q in range(8)] + [(9, (36, 38)[q & 1], 4 * b + q, 0.2) for q in range(4)]
+        text, _ = said([(0, 56), (1, 4), (2, 33), (9, 0)], n, 120)
+        check('director: a break the drummer fills is in time' if fill else 'director: ... and one nobody fills a fermata', ('fermata bar 8' in text) != fill)
+    trio = [(9, 51, i, 0.2) for i in range(64)] + [(9, 51, i + 2 / 3, 0.2) for i in range(1, 64, 2)] + [(1, (36, 40, 43, 45, 41, 45, 48, 50)[i & 7], i, 0.9) for i in range(64)]
+    trio += [(0, tune[i & 15], i, 0.6) for i in range(64)] + [(0, tune[i & 15] + 2, i + 2 / 3, 0.3) for i in range(1, 64, 2)] + [(0, k, 64, 4) for k in (52, 55, 60, 72)] + [(1, 36, 64, 4)]
+    slow, fast = (said([(0, 0), (1, 32), (9, 0)], trio, bpm)[0] for bpm in (90, 180))
+    check("director: a jazz trio's ending: led, slowing at 90 a minute, in time at 180", 'a triplet on the snare' in slow and 'it stays out' not in slow + fast and
+          'no final rit' not in slow and 'no final rit' in fast)
+    # A roll written out under the last chord: the chord slowed into and held as without it (a kettledrum's strokes hid it).
+    ends = [said(orch + [(6, 47)], [x for x in song if x[2] < 60] + [(c, k, 60, 4) for c, k in ((0, 72), (1, 64), (2, 84), (3, 48), (4, 55), (5, 36))] + d, 100)[1]
+            for d in ([(6, 48, 60, 4)], [(6, 48, 60 + i / 8, 0.12) for i in range(32)])]
+    check('director: a kettledrum rolling under the last chord does not hide it', ends[0] and ends[0] == ends[1])
+    kept = [int(m.group(1)) if (m := re.search(r'(\d+) kept: with the held chord', said([(0, 0), (1, 32), (9, 0)], trio + d, 140)[0])) else 0
+            for d in ([(9, 57, 64.5 + i / 8, 0.1) for i in range(24)] + [(9, 36, 68, 0.3)], [(9, 51, 64 + i, 0.2) for i in range(1, 9)])]
+    check("the jazz drummer's ending: a roll under the held chord and its last hit stay, a ride running on does not", kept == [25, 0], f'{kept[0]} and {kept[1]} strokes kept')
+
+
 def drum_kits():
     """The drum channel's kits and maps (src/drumkit.cc, src/midifile.cc; weaknesses.md 13.2): a file's
     hardest stroke reaches the top of the model's range at the SoundFonts' level (one gain a kit, set by the
@@ -14888,7 +14950,7 @@ def no_clicks():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

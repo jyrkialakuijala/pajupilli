@@ -2689,6 +2689,22 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     // long is not played at all), and with brushes the drummer marks the final note with the snare,
     // the bass drum and a crash, unless the file's own drums already strike there. PJ_SWIRL_END=0: as before.
     SongClock::get().brushEnd = 1e18;
+    // A stroke the drummer adds, on the tick its time is on, and at that tick's time: the director moves the piece by its
+    // ticks, and stays out of one whose times are not theirs (until 2026-12-30 it left every piece with an added ending).
+    bool added = false;
+    auto stroke = [&](double t, int status, int key, int vel) {
+      uint64_t tick = 0;
+      if (!song.tempo.empty()) {
+        size_t k = 0;
+        while (k + 1 < song.tempo.size() && song.tempo[k + 1].t <= t) ++k;
+        const Song::Tempo& x = song.tempo[k];
+        tick = uint64_t(std::max(0L, std::lround((x.beat + (t - x.t) / x.len) * song.div)));
+        t = x.t + (double(tick) / song.div - x.beat) * x.len;
+      }
+      song.ev.push_back({t, 0, uint8_t(status), uint8_t(key), uint8_t(vel)});
+      song.ev.back().tick = tick;
+      added = true;
+    };
     if (knob("PJ_SWIRL_END", 1) > 0) {
       // (the final note: the last chord, three or more pitched notes begun together (each within 60 ms of
       // the one before) in the song's last three seconds, a pickup into it or a late grace note after it
@@ -2799,43 +2815,60 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         // into it, so that the final hit is no surprise.
         if (jazzBand || brushKitWanted()) {
           const double beat = bar / 4;
-          int after = 0, open = 0;
+          int after = 0, open = 0, kept = 0;
+          // (what the drummer plays with the held chord stays: a roll, six strokes or more on one drum each within 0.13 s of
+          // the last (not a brushed snare's: sweeps), and the hit that ends the chord with the band)
+          std::set<const Event*> keep;
+          {
+            std::map<int, std::vector<const Event*>> by;
+            std::set<int> sounding;
+            double end = -1;
+            for (const Event& e : song.ev) {
+              const int ch = e.status & 15, kind = e.status & 0xf0, id = ch * 128 + e.a;
+              if (kind != 0x90 && kind != 0x80) continue;
+              if (ch == 9) {
+                if (kind == 0x90 && e.b > 0 && e.t > final + 0.03 && !(brushKitWanted() && (e.a == 38 || e.a == 40))) by[e.a].push_back(&e);
+              } else if (kind == 0x90 && e.b > 0) {
+                if (std::fabs(e.t - final) <= 0.06) sounding.insert(id);
+              } else if (e.t > final && sounding.erase(id)) {
+                end = std::max(end, e.t);
+              }
+            }
+            for (const auto& [key, v] : by) {
+              const bool timeKey = key == 42 || key == 44 || key == 46 || key == 51 || key == 53 || key == 59;
+              for (size_t a = 0, b; a < v.size(); a = b) {
+                for (b = a + 1; b < v.size() && v[b]->t - v[b - 1]->t < 0.13;) ++b;
+                for (size_t k = a; k < b; ++k)
+                  if ((b - a >= 6 && v[k]->t < end + 0.05) || (!timeKey && end > final + 1 && std::fabs(v[k]->t - end) < 0.05)) keep.insert(v[k]);
+              }
+            }
+          }
           for (Event& e : song.ev) {
             if ((e.status & 15) != 9 || (e.status & 0xf0) != 0x90 || e.b == 0) continue;
+            if (keep.count(&e)) { ++kept; continue; }
             if (e.t > final + 0.03) { e.skip = true; ++after; }
             else if (e.t > final - 0.95 * beat && e.t < final - 0.03) { e.skip = true; ++open; }
           }
-          uint64_t tick = 0;
-          for (const Event& e : song.ev)
-            if (e.t <= final - 2 * beat) tick = e.tick;
           for (int q = 0; q < 3; ++q) {
             const double t = final - 2 * beat + q * beat / 3;
-            song.ev.push_back({t, 0, uint8_t(0x99), uint8_t(38), uint8_t(std::clamp(int(bandVel(final - 1, final)) - 14 + 9 * q, 24, 100))});
-            song.ev.back().tick = tick;
-            song.ev.push_back({t + 0.08, 0, uint8_t(0x89), uint8_t(38), uint8_t(0)});
-            song.ev.back().tick = tick;
+            stroke(t, 0x99, 38, std::clamp(int(bandVel(final - 1, final)) - 14 + 9 * q, 24, 100));
+            stroke(t + 0.08, 0x89, 38, 0);
           }
-          std::fprintf(stderr, "  (the ending: a triplet on the snare into the last beat, the beat before the final note left open (%d strokes), nothing after it (%d strokes))\n",
-                       open, after);
+          std::fprintf(stderr, "  (the ending: a triplet on the snare into the last beat, the beat before the final note left open (%d strokes), its time not run on after it (%d strokes)%s)\n",
+                       open, after, kept ? strf("; %d kept: with the held chord", kept).c_str() : "");
         }
         bool struck = false;
         for (const DrumPlanNote& nn : notes)
           if (nn.drum && std::fabs(nn.t - final) < 0.05 && (nn.key == 35 || nn.key == 36 || nn.key == 38 || nn.key == 40 || nn.key == 49 || nn.key == 57)) struck = true;
         if (!struck && (jazzBand || brushKitWanted())) {
-          uint64_t tick = 0;
-          for (const Event& e : song.ev)
-            if (e.t <= final) tick = e.tick;
           // (as loud as the band's last notes ask: a little over them, the crash under them)
           const int lv = int(bandVel(final - 1, final));
           const int hit[3][2] = {{36, std::clamp(lv + 14, 40, 110)}, {38, std::clamp(lv + 8, 36, 104)}, {49, std::clamp(lv - 6, 28, 92)}};
           for (const auto& h : hit) {
-            song.ev.push_back({final, 0, uint8_t(0x99), uint8_t(h[0]), uint8_t(h[1])});
-            song.ev.back().tick = tick;
-            song.ev.push_back({final + 0.25, 0, uint8_t(0x89), uint8_t(h[0]), uint8_t(0)});
-            song.ev.back().tick = tick;
+            stroke(final, 0x99, h[0], h[1]);
+            stroke(final + 0.25, 0x89, h[0], 0);
           }
           std::fprintf(stderr, "  (the ending: the snare, the bass drum and a crash on the final note, %.1f s)\n", final);
-          std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
         }
       }
     }
@@ -2843,17 +2876,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (const CymbalSwirl& s : sw) {
       std::fprintf(stderr, "  (the brushes: a swirl on the %s, bars %d-%d, %.1f-%.1f s, velocity %d; to it %s, back %s)\n",
                    s.key == kKeySwirlRide ? "ride" : s.key == kKeySwirlCrash2 ? "crash (18\")" : "crash (16\")", s.bar0 + 1, s.bar0 + s.bars, s.on, s.off, s.velocity, whyOf(s.in), whyOf(s.back));
-      uint64_t tick = 0;
-      for (const Event& e : song.ev)
-        if (e.t <= s.on) tick = e.tick;
-      for (int k : {s.key, kKeyRightHandAway}) {
-        song.ev.push_back({s.on, 0, uint8_t(0x99), uint8_t(k), uint8_t(s.velocity)});
-        song.ev.back().tick = tick;
-        song.ev.push_back({s.off, 0, uint8_t(0x89), uint8_t(k), uint8_t(0)});
-        song.ev.back().tick = tick;
-      }
+      for (int k : {s.key, kKeyRightHandAway}) stroke(s.on, 0x99, k, s.velocity), stroke(s.off, 0x89, k, 0);
     }
-    if (!sw.empty())
+    if (added)
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
   }
   // The cowbell player (cowbellplan.h): each key 56 a stroke it chooses, on the mouth or toward
@@ -3284,7 +3309,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         rideVal[ch * 128 + wh] = val;
       }
       if (kind == 0x90 && e.b > 0) {
-        if (ch == 9) di.drums.push_back({long(e.tick), e.a});
+        if (ch == 9) {
+          // (the Orchestra kit's own keys, drumFor: its hi-hat and ride 27 .. 30, kettledrums 41 .. 53, the hand cymbals)
+          const int k = e.a;
+          di.drums.push_back({long(e.tick), !orchestraKit(kitProg(pr[9])) ? k : k == 30 ? 51 : k >= 27 && k <= 29 ? 42 + 2 * (k - 27)
+                                            : k >= 41 && k <= 53 ? 0 : k == 59 ? 57 : k});
+        }
         else di.program[pr[ch] & 127] = true;
       }
       if (ch == 9 || (kind != 0x90 && kind != 0x80)) continue;
