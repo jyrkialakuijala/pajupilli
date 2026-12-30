@@ -1,0 +1,8 @@
+// A movement as MIDI files, plain and played: node learn/render.cjs PIECE MOVEMENT OUT_PREFIX [FROM_QUARTER TO_QUARTER] ['{"cadenza":1}']
+// Writes OUT_PREFIX-a.mid (as written), OUT_PREFIX-b.mid (with players.js), both with the continuo player, and prints the -reinstrument rules.
+// Render both at the Baroque pitch, as the page does: PJ_PITCH=415 ../pajupilli -play ... (without it the native player tunes to 440); B with PJ_ORNAMENTS=0 too.
+const fs = require("fs"), path = require("path"), M = require("../music.js"), P = require("../players.js"), [, , piece, move, out, from, to, wish] = process.argv, p = JSON.parse(fs.readFileSync(path.join(__dirname, "../scores/pieces.json")))[piece], song = M.unpack(p, move);
+const cut = (s, a, b) => ({ ...s, meters: s.meters.map(([q, n, u]) => [Math.max(0, q - a), n, u]), tempo: s.tempo.map(([q, v]) => [Math.max(0, q - a), v]).filter((t, i, all) => i + 1 === all.length || all[i + 1][0] > 0), parts: s.parts.map(x => ({ ...x, notes: x.notes.filter(n => n.on >= a * 480 && n.on < b * 480).map(n => ({ ...n, on: n.on - a * 480 })) })) });
+const played = P.perform(song, { seed: 5, ...JSON.parse(wish || "{}") }), cad = played.added.find(x => x.kind === "cadenza"), end = Number(to || 1e6), start = Number(from || 0), late = q => cad && q * 480 > cad.on ? q + cad.ticks / 480 : q;
+fs.writeFileSync(out + "-a.mid", M.writeMidi(M.withContinuo(cut(song, start, end), p.bass, p.keyboard))); fs.writeFileSync(out + "-b.mid", M.writeMidi(M.withContinuo(cut(played, start, late(end)), p.bass, p.keyboard)));
+console.log(M.rules()); console.error(song.title, "added", played.added.filter(x => x.on >= start * 480 && x.on < late(end) * 480).map(x => `${x.kind}@${(x.on / 480 - start).toFixed(2)}`).join(" "));

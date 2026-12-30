@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pajupilli baroque</title>
+<meta name="claude:search" content="A Baroque chamber orchestra in a web page: harpsichord, box organ, violins, viola, cello, oboes, flute, recorders, clarinet, bassoon and horn, each a physical model of the instrument. Choose a sonata or concerto by Bach, Handel, Telemann or Corelli, or open a MIDI file, press Play, change who plays each part, balance and mute them, and follow the notes on a scrolling score.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IM+Fell+Double+Pica&family=Alegreya+Sans:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark;--case:#0f4a52;--deep:#08333a;--night:#052227;--white:#fff;--soft:#b7d6d6;--lid:#c93a20;--lidtext:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--case);color:var(--white);font:17px/1.45 "Alegreya Sans","Gill Sans",Calibri,sans-serif;overflow-x:clip}
+.band{padding:20px max(4vw,16px)}.in{max-width:1240px;margin:auto}
+h1{font:400 clamp(34px,5vw,50px)/1.05 "IM Fell Double Pica","Hoefler Text",Garamond,Georgia,serif;margin:0}
+h2{font:400 26px/1.15 "IM Fell Double Pica","Hoefler Text",Garamond,Georgia,serif;margin:0 0 12px}
+p{margin:0;max-width:68ch}
+button,select,.file{font:inherit;color:inherit;background:var(--deep);border:1px solid #3f7c82;border-radius:4px;min-height:44px;padding:6px 14px;cursor:pointer}
+select{padding:6px 8px;width:100%}
+button:disabled{opacity:.5;cursor:default}
+:is(button,select,input,summary,a,canvas):focus-visible,.file:focus-within{outline:3px solid #fff;outline-offset:2px}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--lid)}
+#top{background:var(--lid);color:var(--lidtext)}
+#top .in{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;align-items:end}
+#choice{max-width:640px;margin-top:8px}#pick{background:#9c2612;border-color:#ffb9a8;font-size:18px}#pick option,#pick optgroup{background:var(--deep)}
+#play{background:#fff;color:#8f1d0b;border-color:#fff;font-weight:700;font-size:20px;min-width:132px;min-height:56px;grid-row:1/3;grid-column:2}
+#desk{background:var(--night)}
+#score{display:block;width:100%;height:clamp(250px,42vh,430px)}
+#whole{display:block;width:100%;height:56px;cursor:pointer;background:var(--deep);border-radius:4px;touch-action:none}
+.line{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between;align-items:center;margin-top:8px;color:var(--soft)}
+#note{min-height:1.45em}
+#players{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px}
+.player{background:var(--deep);border-radius:4px;padding:10px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 8px;align-items:center;border-left:0;position:relative;overflow:hidden}
+.player b{display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}.player i{flex:none;width:16px;height:16px;border-radius:50%;background:var(--c);transform:scale(calc(.45 + .55*var(--loud,0)))}
+.player select{grid-column:1/4}.player input{grid-column:1/4}
+.player button{padding:4px 10px;background:none}.player button[aria-pressed=true]{background:#fff;color:var(--night);font-weight:700}
+.player.off b{color:var(--soft);text-decoration:line-through}
+.warn{grid-column:1/4;font-size:15px;color:#ffd0c4}
+.sets{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px 24px}
+label{display:block}label span{float:right;color:var(--soft)}
+.check{display:flex;gap:10px;align-items:center;min-height:44px}.check input{width:22px;height:22px;accent-color:var(--lid)}
+#shelf{background:var(--deep)}
+#pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px 28px}
+.piece h3{font-size:18px;line-height:1.25;margin:0}.piece p{color:var(--soft);font-size:16px;margin-bottom:6px}
+.moves{display:flex;flex-wrap:wrap;gap:6px}.moves button{background:none;padding:4px 12px}.moves button[aria-current=true]{background:var(--lid);border-color:var(--lid);font-weight:700}
+.file{display:inline-flex;align-items:center;position:relative}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+body.over #shelf{outline:4px dashed #fff;outline-offset:-10px}
+details{margin-top:18px;color:var(--soft)}summary{cursor:pointer;min-height:44px;padding-top:10px}details li{margin-bottom:4px}a{color:#fff}
+@media(max-width:560px){#top .in{grid-template-columns:minmax(0,1fr)}#play{grid-row:auto;grid-column:auto;margin-top:10px}#score{height:240px}}
+</style>
+</head>
+<body>
+<div class="band" id="top"><div class="in"><h1>Pajupilli baroque</h1><div id="choice"><select id="pick" aria-label="Piece"></select></div><button id="play" disabled>Play</button></div></div>
+<div class="band" id="desk"><div class="in">
+<canvas id="score" role="img" aria-label="The notes of all parts as they pass"></canvas>
+<canvas id="whole" tabindex="0" role="slider" aria-label="Place in the piece" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"></canvas>
+<div class="line"><span id="note" role="status">Unpacking the instruments</span><span id="time"></span></div>
+</div></div>
+<div class="band"><div class="in"><h2>Players</h2><div id="players"></div></div></div>
+<div class="band" style="padding-top:0"><div class="in"><h2>Performance</h2><div class="sets">
+<label for="keyboard">Continuo keyboard<select id="keyboard"><option value="harpsichord">Harpsichord, one 8′ stop</option><option value="coupled">Harpsichord, coupled</option><option value="organ">Box organ</option><option value="none">None</option></select></label>
+<label for="bass">It reads the bass of<select id="bass"></select></label>
+<label for="room">Room<select id="room"><option value="studio">Close, a small studio</option><option value="smallhall">Chamber hall</option><option value="hall">Concert hall</option><option value="church">Church</option></select></label>
+<label for="pitch">Pitch<select id="pitch"><option value="392">A = 392 Hz, French</option><option value="415">A = 415 Hz, Baroque</option><option value="440">A = 440 Hz, modern</option></select></label>
+<label for="style">Manner<select id="style"><option value="baroque">Italian and German</option><option value="french">French, unequal quavers</option></select></label>
+<label for="speed">Tempo <span id="speedsays"></span><input type="range" id="speed" min="0.6" max="1.5" step="0.01" value="1"></label>
+<label for="volume">Volume <span id="volumesays"></span><input type="range" id="volume" min="0" max="1.5" step="0.01" value="0.8"></label>
+<label class="check" for="chords"><input type="checkbox" id="chords" checked>Continuo plays chords over the bass</label>
+<label class="check" for="learned"><input type="checkbox" id="learned" checked><b style="font-weight:400">Learned ornaments, slurs and cadenza<br><small id="learnedsays"></small></b></label>
+</div><div class="line"><span id="load"></span><button id="save" disabled>Save as WAV</button></div></div></div>
+<div class="band" id="shelf"><div class="in"><h2>Music</h2><div id="pieces"></div>
+<div class="line"><span>Or your own: a MIDI file, chosen here or dropped anywhere on the page.</span><label class="file" for="file">Open a MIDI file<input type="file" id="file" accept=".mid,.midi,.kar,audio/midi"></label></div>
+<details><summary>Where the notes come from</summary><ul id="credits"></ul><p>The notes are from the <a href="https://www.mutopiaproject.org">Mutopia Project</a>; tempos, instruments and the continuo’s chords are this page’s. The chords are worked out from the other parts, as nobody has written them down.</p></details>
+</div></div>
+<script type="text/plain" id="engine">@ENGINE@</script>
+<script type="text/plain" id="glue">@GLUE@</script>
+<script type="text/plain" id="winds">@WINDS@</script>
+<script type="application/json" id="library">@PIECES@</script>
+<script type="text/plain" id="mixer">@MIXER@</script>
+<script>
+@PLAYERS@
+</script>
+<script>
+@MUSIC@
+</script>
+<script>
+{
+const $ = id => document.getElementById(id), make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const KEYBOARDS = ["harpsichord", "coupled", "organ"], RATE = 48000, PIECE = 24000, LIBRARY = JSON.parse($("library").textContent), NAMES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+const mmss = s => Math.floor(Math.max(0, s) / 60) + ":" + String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0"), note = t => { $("note").textContent = t; };
+const unpackData = async id => { const b = atob($(id).textContent), u = new Uint8Array(b.length); for (let i = 0; i < b.length; ++i) u[i] = b.charCodeAt(i); $(id).textContent = ""; return new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()); };
+
+// What is chosen. written: the song as it is in the library or the file; song: the same with its continuo player.
+let written, song, place = { piece: 0, move: 0 }, mix = [], alone = -1;
+let engine, glueUrl, calibrations, context, node;
+// What is being played: shown: the notes in seconds (as written, until the players have told how they play them); ends: seconds;
+// run: the workers' round, its sound kept piece by piece for each channel.
+let shown = [], bars = [], length = 1, run = null, at = 0, wants = false, moving = false, stuck = false, loud = new Map(), held = false;
+
+// --- The song and its players.
+function choose(next, style, keyboard, bass) {
+  written = next; alone = -1; at = 0; $("style").value = style || "baroque"; $("speed").value = 1; $("bass").replaceChildren(...written.parts.map(p => make("option", { value: p.name, textContent: p.name })));
+  const lowest = written.parts.slice().sort((a, b) => middle(a) - middle(b))[0]; $("bass").value = bass || lowest.name; $("keyboard").value = keyboard; mix = [];
+  arrange(); restart();
+}
+const middle = p => p.notes.reduce((s, n) => s + n.key, 0) / p.notes.length;
+function decorated() {  // (players.js: before the continuo player, who hears the added notes)
+  const say = $("learnedsays"); say.textContent = ""; if (!$("learned").checked) return written;
+  try { const s = Players.perform(written, { seed: 1 }), cadenza = s.added.some(a => a.kind === "cadenza"); say.textContent = `${s.added.length - cadenza} ornaments, ${s.slurs} slurs${cadenza ? ", a cadenza" : ""}`; return s; }
+  catch (e) { $("learned").checked = false; say.textContent = "They cannot play this piece: " + e.message; return written; }
+}
+function arrange() {  // (the written parts and the continuo player, each with the fader it had)
+  const had = new Map(mix.map(m => [m.name, m])); song = withContinuo(decorated(), $("bass").value, $("keyboard").value, $("chords").checked); song.parts = song.parts.slice(0, 15);
+  mix = song.parts.map(p => { const m = had.get(p.name), plays = p.instrument; if (m && !(p.continuo && m.plays !== plays)) return Object.assign(m, { plays });
+    return { name: p.name, plays, level: p.continuo && plays !== "organ" ? 0.6 : 1, off: m ? m.off : false }; });  // (a harpsichord's chords 9 dB down: as made they are 6 dB over the cello they join, and the loudest player of a concerto) if (alone >= mix.length) alone = -1;
+  const s = clock(song.tempo, +$("speed").value), last = Math.max(...song.parts.flatMap(p => p.notes.map(n => n.on + n.length)).reduce((a, b) => (a[0] = Math.max(a[0], b), a), [0]));
+  shown = song.parts.flatMap((p, part) => p.notes.map(n => ({ part, key: n.key, on: s(n.on), off: s(n.on + n.length) }))).sort((a, b) => a.on - b.on); length = s(last) + 2;
+  const beats = beatsOf(song, last); bars = beats.filter(b => b.strong).map(b => ({ tick: b.at, t: s(b.at) }));
+  players();
+}
+function players() {
+  $("players").replaceChildren(...song.parts.map((p, k) => {
+    const i = instrument(p.instrument), out = p.notes.filter(n => n.key < i.low || n.key > i.high).length;
+    const pick = make("select", { id: "plays" + k }); pick.setAttribute("aria-label", "Instrument of " + p.name); pick.append(...INSTRUMENTS.filter(x => !p.continuo || KEYBOARDS.includes(x.key)).map(x => make("option", { value: x.key, textContent: x.name, selected: x.key === p.instrument })));
+    pick.onchange = () => { if (p.continuo) $("keyboard").value = pick.value; else written.parts[k].instrument = pick.value; arrange(); restart(); };
+    const mute = make("button", { textContent: "Mute", id: "mute" + k }), solo = make("button", { textContent: "Solo", id: "solo" + k }), fader = make("input", { type: "range", min: 0, max: 2, step: 0.01, value: mix[k].level, id: "level" + k }); fader.setAttribute("aria-label", "Level of " + p.name);
+    mute.onclick = () => { mix[k].off = !mix[k].off; faders(); }; solo.onclick = () => { alone = alone === k ? -1 : k; faders(); }; fader.oninput = () => { mix[k].level = +fader.value; faders(); }; fader.ondblclick = () => { fader.value = mix[k].level = p.continuo && p.instrument !== "organ" ? 0.6 : 1; faders(); };
+    const box = make("div", { className: "player", id: "player" + k }, make("b", {}, make("i"), p.name), mute, solo, pick, fader); box.style.setProperty("--c", colour(k));
+    if (out) box.append(make("span", { className: "warn", textContent: `${out} of its ${p.notes.length} notes lie outside this instrument’s compass.` })); return box;
+  })); faders();
+}
+const colour = k => instrument(song.parts[k].instrument).colour, gainOf = k => (alone >= 0 ? alone === k : !mix[k].off) ? mix[k].level ** 2 : 0, gains = () => mix.map((_, k) => [channelOf(k), gainOf(k)]);
+function faders() {
+  mix.forEach((m, k) => { $("mute" + k).setAttribute("aria-pressed", m.off); $("solo" + k).setAttribute("aria-pressed", alone === k); $("player" + k).classList.toggle("off", gainOf(k) === 0); });
+  $("speedsays").textContent = Math.round($("speed").value * 100) + " %"; $("volumesays").textContent = Math.round($("volume").value * 100) + " %"; node?.port.postMessage({ gains: gains(), level: $("volume").value ** 2 });
+}
+
+// --- The workers. The parts are shared out so that each worker has about as much to do; a worker plays from `start` to the end.
+function stop() { if (run) for (const w of run.workers) w.terminate(); run = null; $("save").disabled = true; }
+function restart(from = at) {
+  stop(); if (!engine) return; at = Math.max(0, Math.min(from, length - 1)); const start = at < 0.5 ? 0 : at, cores = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+  const work = song.parts.map((p, k) => [k, instrument(p.instrument).work]).sort((a, b) => b[1] - a[1]), shares = Array.from({ length: Math.min(cores, work.length) }, () => ({ sum: 0, channels: [], plays: [] }));
+  for (const [k, w] of work) { const i = instrument(song.parts[k].instrument), free = shares.filter(s => s.plays.every(q => q.takes !== i.takes || q.plays === i.plays)), s = (free.length ? free : shares).reduce((a, b) => b.sum < a.sum ? b : a); s.sum += w; s.channels.push(channelOf(k)); s.plays.push(i); }  // (two kinds of harpsichord cannot be one engine's)
+  const now = run = { start, workers: [], began: performance.now(), sound: new Map(song.parts.map((_, k) => [channelOf(k), []])), shares: shares.map(s => ({ ...s, frames: 0, ready: 0, done: false, end: 0 })), end: Infinity, told: false, sent: new Map(), ready: false };
+  at = start; node?.port.postMessage({ reset: gains(), at: 0, play: false }); const midi = writeMidi(song, +$("speed").value);
+  now.shares.forEach((share, s) => {
+    const w = new Worker(glueUrl); now.workers.push(w); w.onerror = e => failed(e.message || "a worker did not start");
+    w.onmessage = ({ data: m }) => {
+      if (run !== now) return;
+      if (m.error) return failed(m.error);
+      if (m.notes) { share.ready = performance.now(); share.end = m.ready; heard(m.notes, start); }
+      if (m.small && share.channels.includes(m.channel)) { now.sound.get(m.channel)[m.number] = { blob: new Blob([m.small]), most: m.most, frames: m.frames }; share.frames = Math.max(share.frames, m.number * PIECE); }  // (a piece counts when the next one begins: all its parts are here then)
+      if (m.done) { share.done = true; w.terminate(); if (now.shares.every(x => x.done)) finished(now); }
+      feed();
+    };
+    w.postMessage({ module: engine, calibrations, song: midi, channels: share.channels, rules: rules(share.plays.map(i => i.key)), room: $("room").value, style: $("style").value, start, pitch: +$("pitch").value, knobs: $("learned").checked ? { PJ_ORNAMENTS: "0" } : {} });  // (one set of ornaments: theirs or the director's)
+  });
+  progress();
+}
+function failed(why) { stop(); wants = false; button(); note("The players stopped: " + why); }
+function heard(list, start) {  // (the notes as they are played: t, channel, key, velocity, beat; velocity 0 their ends)
+  const mine = new Set(), out = [], down = new Map(), index = new Map(song.parts.map((_, k) => [channelOf(k), k])), beats = [];
+  for (let i = 0; i < list.length; i += 5) { const part = index.get(list[i + 1]), id = list[i + 1] * 128 + list[i + 2], t = start + list[i]; if (part === undefined) continue; mine.add(part);
+    const open = down.get(id); if (open) { open.off = Math.max(open.on + 0.02, t); down.delete(id); } if (list[i + 3]) { const n = { part, key: list[i + 2], on: t, off: t + 0.2 }; out.push(n); down.set(id, n); beats.push([list[i + 4] * TICKS, t]); } }
+  shown = shown.filter(n => !mine.has(n.part) || n.on < start - 0.01).concat(out).sort((a, b) => a.on - b.on); length = Math.max(...[shown.at(-1)?.off || 1, length * 0.5]) + 2;
+  // The bar lines where the players have them: each from the first note told at or after it.
+  beats.sort((a, b) => a[0] - b[0]); if (!run.told) { run.told = true; let i = 0; for (const b of bars) { while (i < beats.length && beats[i][0] < b.tick) ++i; if (i < beats.length && beats[i][0] - b.tick < TICKS / 4) b.t = beats[i][1]; } bars = bars.filter((b, k) => !k || b.t > bars[k - 1].t); }
+  drawWhole();
+}
+function finished(now) { now.end = Math.max(...[...now.sound.values()].map(p => p.length ? (p.length - 1) * PIECE + p.at(-1).frames : 0), 1); node?.port.postMessage({ end: now.end }); $("save").disabled = now.start > 0; $("save").title = now.start > 0 ? "Play from the beginning first" : ""; progress(); }
+// A share that is done has silence after its last piece.
+const madeOf = share => share.done ? Infinity : share.frames, made = () => run ? Math.min(...run.shares.map(madeOf)) : 0;
+async function feed() {  // (3 s of every part ahead of where the audio thread is)
+  if (!run || !node) return; const now = run, first = Math.floor((at - now.start) * RATE / PIECE), last = first + 6;
+  for (const [channel, pieces] of now.sound) { const share = now.shares.find(s => s.channels.includes(channel)); for (let k = Math.max(0, first); k <= last; ++k) { const id = channel * 1e6 + k, p = pieces[k]; if (now.sent.has(id) || !p && !(share.done || share.frames > k * PIECE)) continue; now.sent.set(id, 1);
+    const small = p ? new Int16Array(2 * PIECE) : new Int16Array(2 * PIECE); if (p) small.set(new Int16Array(await p.blob.arrayBuffer())); if (run !== now || !now.sent.has(id)) return; node.port.postMessage({ channel, number: k, piece: { small, most: p ? p.most : 0 } }, [small.buffer]); } }
+  consider();
+}
+// Playing begins when what is made, and what will be made while it plays, lasts to the end; at the latest with half a minute ready.
+function lead() {
+  if (!run) return Infinity; const have = made(); if (have === Infinity) return 0; if (!have) return Infinity; const here = (at - run.start) * RATE; let wait = 0;
+  for (const s of run.shares) { if (s.done) continue; const rate = s.frames / Math.max(0.2, (performance.now() - s.ready) / 1000), total = s.end * RATE; wait = Math.max(wait, Math.min((total - s.frames) / rate - (total - here) / RATE + 1, (here + 30 * RATE - s.frames) / rate), (here + 2 * RATE - s.frames) / rate); }
+  return Math.max(0, wait);
+}
+function consider() { if (wants && run && !run.ready && lead() <= 0) { run.ready = true; node.port.postMessage({ play: true }); } }
+function progress() {
+  if (!run) return; const have = made(), all = run.shares.every(s => s.done), wait = lead(), rate = Math.min(...run.shares.map(s => s.done ? Infinity : s.ready ? s.frames / RATE / Math.max(0.2, (performance.now() - s.ready) / 1000) : 0));
+  $("load").textContent = all ? "Every part is played to its end: changes of level, mute and solo cost nothing now." : have ? `${run.shares.length} processor cores at work, the slowest at ${rate.toFixed(1)} times the music’s speed` : "";
+  if (wants && !moving) note(wait === Infinity ? "The players tune" : wait > 0.5 ? `The players are ready in about ${Math.ceil(wait)} s` : "And"); else if (!wants) note(have ? "Ready" : "The players tune, press Play whenever you like"); else note(stuck ? "Waiting for a player" : "");
+}
+async function awake() {
+  if (context) { await context.resume(); return; }
+  context = new AudioContext({ sampleRate: RATE, latencyHint: "playback" }); const code = $("mixer").textContent;
+  // (a page opened from the disk may not load it from a blob)
+  try { try { await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" }))); } catch { await context.audioWorklet.addModule("data:text/javascript," + encodeURIComponent(code)); } } catch (e) { context.close(); context = null; throw e; }
+  node = new AudioWorkletNode(context, "baroque-mixer", { numberOfInputs: 0, outputChannelCount: [2] }); node.connect(context.destination); await context.resume();
+  node.port.onmessage = ({ data: m }) => { if (!run || held) return; if (run.ready || !wants) at = run.start + m.at / RATE; moving = m.moving; stuck = m.stuck; if (stuck && run.ready && wants) { run.ready = false; node.port.postMessage({ play: false }); } loud = new Map(m.loud); if (m.over && wants) { wants = false; run.ready = false; button(); seek(0); } };
+  node.port.postMessage({ reset: gains(), at: Math.round((at - (run?.start || 0)) * RATE), level: $("volume").value ** 2, play: false }); if (run) { run.sent.clear(); if (run.end < Infinity) node.port.postMessage({ end: run.end }); }
+}
+function button() { $("play").textContent = wants ? "Pause" : "Play"; }
+$("play").onclick = async () => { wants = !wants; button(); if (wants) { try { await awake(); } catch (e) { wants = false; button(); return note("The browser gives no sound: " + e.message); } if (!run) restart(); run.ready = false; feed(); } else { run && (run.ready = false); node?.port.postMessage({ play: false }); } progress(); };
+function seek(t) {
+  t = Math.max(0, Math.min(t, length - 1)); if (!run) { at = t; return; } const frame = Math.round((t - run.start) * RATE);
+  if (frame < 0 || frame > made() + 4 * RATE) return restart(t);  // (not made: the players begin there)
+  at = t; run.sent.clear(); run.ready = false; node?.port.postMessage({ at: frame, play: false }); feed(); progress();
+}
+const again = () => { const share = at / length; arrange(); restart(share * length); };
+for (const id of ["keyboard", "bass", "chords", "learned", "speed"]) $(id).onchange = again; for (const id of ["room", "pitch", "style"]) $(id).onchange = () => restart();
+$("speed").oninput = $("volume").oninput = faders;
+$("save").onclick = async () => {  // (all parts through their faders, as loud as a file may be)
+  if (!run || run.end === Infinity) return; $("save").disabled = true; note("Mixing"); const now = run, n = now.end, out = new Float32Array(2 * n);
+  for (const [k, m] of mix.entries()) { const g = gainOf(k); let o = 0; if (g) for (const p of now.sound.get(channelOf(k))) { if (!p) { o += 2 * PIECE; continue; } const s = new Int16Array(await p.blob.arrayBuffer()), a = p.most / 32767 * g; for (let i = 0; i < s.length && o + i < out.length; ++i) out[o + i] += s[i] * a; o += 2 * PIECE; } }
+  let most = 1e-9; for (const v of out) most = Math.max(most, Math.abs(v)); const v = new DataView(new ArrayBuffer(44 + 4 * n)), put = (i, t) => [...t].forEach((c, k) => v.setUint8(i + k, c.charCodeAt(0)));
+  put(0, "RIFF"); v.setUint32(4, 36 + 4 * n, true); put(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, RATE, true); v.setUint32(28, 4 * RATE, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); put(36, "data"); v.setUint32(40, 4 * n, true);
+  for (let i = 0; i < out.length; ++i) v.setInt16(44 + 2 * i, Math.round(out[i] / most * 29000), true);
+  const a = make("a", { href: URL.createObjectURL(new Blob([v], { type: "audio/wav" })), download: ("pajupilli-baroque " + song.title).replace(/[^\p{L}\p{N} .-]/gu, "") + ".wav" }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); $("save").disabled = false; note("Saved: " + a.download);
+};
+
+// --- The two pictures: the notes round now, and the whole piece with what is made of it.
+const sizes = new ResizeObserver(() => { for (const c of [$("score"), $("whole")]) { const d = devicePixelRatio || 1; c.width = Math.round(c.clientWidth * d); c.height = Math.round(c.clientHeight * d); } drawWhole(); }); sizes.observe($("score")); sizes.observe($("whole"));
+let whole = null;
+function range() { let lo = 127, hi = 0; for (const n of shown) lo = Math.min(lo, n.key), hi = Math.max(hi, n.key); return [lo - 2, hi + 2]; }
+function drawWhole() {
+  const c = $("whole"); if (!c.width || !shown.length) return; whole = document.createElement("canvas"); whole.width = c.width; whole.height = c.height; const g = whole.getContext("2d"), [lo, hi] = range();
+  for (const n of shown) { g.globalAlpha = gainOf(n.part) ? 0.85 : 0.2; g.fillStyle = colour(n.part); g.fillRect(n.on / length * c.width, (hi - n.key) / (hi - lo) * c.height, Math.max(1, (n.off - n.on) / length * c.width), Math.max(1.5, c.height / (hi - lo))); }
+}
+function draw() {
+  const c = $("score"), g = c.getContext("2d"), w = c.width, h = c.height, d = devicePixelRatio || 1; requestAnimationFrame(draw); if (!w || !shown.length) return;
+  const [lo, hi] = range(), across = Math.max(5, Math.min(12, c.clientWidth / 90)), from = at - across * 0.3, x = t => (t - from) / across * w, row = h / (hi - lo); g.clearRect(0, 0, w, h);
+  g.fillStyle = "rgba(255,255,255,.05)"; for (let k = lo; k < hi; ++k) if ([1, 3, 6, 8, 10].includes(k % 12)) g.fillRect(0, (hi - k - 1) * row, w, row);
+  g.font = `${14 * d}px "Alegreya Sans",sans-serif`; bars.forEach((b, k) => { const p = x(b.t); if (p < -60 || p > w) return; g.fillStyle = "rgba(255,255,255,.22)"; g.fillRect(p, 0, d, h); g.fillStyle = "#b7d6d6"; g.fillText(k + 1, p + 5 * d, h - 6 * d); });
+  const sounding = new Map(); let a = 0, b = shown.length; while (a < b) { const m = a + b >> 1; if (shown[m].on < from - 20) a = m + 1; else b = m; }
+  for (let i = a; i < shown.length && shown[i].on < from + across; ++i) { const n = shown[i]; if (n.off < from) continue; const now = n.on <= at && n.off > at, on = gainOf(n.part) > 0, p = x(n.on), len = Math.max(3 * d, x(n.off) - p - d); if (now && on) sounding.set(n.part, [...(sounding.get(n.part) || []), n.key]);
+    g.globalAlpha = on ? now ? 1 : n.off < at ? 0.45 : 0.8 : 0.15; g.fillStyle = now && on ? "#fff" : colour(n.part); g.beginPath(); g.roundRect(p, (hi - n.key - 1) * row, len, Math.max(4 * d, row * 1.25), 2 * d); g.fill(); if (now && on) { g.lineWidth = 2 * d; g.strokeStyle = colour(n.part); g.stroke(); } }
+  g.globalAlpha = 1; g.fillStyle = "#e8452c"; g.fillRect(x(at) - d, 0, 2 * d, h);
+  const o = $("whole"), q = o.getContext("2d"); q.clearRect(0, 0, o.width, o.height); if (run) { const m = made(), from = run.start / length * o.width; q.fillStyle = "#17616b"; q.fillRect(from, 0, Math.min(1, (run.start + (m === Infinity ? length : m / RATE)) / length) * o.width - from, o.height); } if (whole) q.drawImage(whole, 0, 0); q.fillStyle = "#e8452c"; q.fillRect(at / length * o.width - d, 0, 3 * d, o.height);
+  o.setAttribute("aria-valuenow", (at / length).toFixed(3)); o.setAttribute("aria-valuetext", mmss(at)); $("time").textContent = `${mmss(at)} of ${mmss(length - 2)}`;
+  mix.forEach((_, k) => { const l = moving && gainOf(k) ? Math.max(0, Math.min(1, 1 + Math.log10(Math.max(1e-6, loud.get(channelOf(k)) || 0) / 0.1) / 2)) : 0; $("player" + k)?.style.setProperty("--loud", l.toFixed(2)); });
+}
+const pointed = e => (e.clientX - $("whole").getBoundingClientRect().left) / $("whole").clientWidth * length;
+$("whole").onpointerdown = e => { held = true; $("whole").setPointerCapture(e.pointerId); at = Math.max(0, pointed(e)); }; $("whole").onpointermove = e => { if (held) at = Math.max(0, Math.min(length - 1, pointed(e))); }; $("whole").onpointerup = e => { if (held) { held = false; seek(pointed(e)); } }; $("whole").onpointercancel = () => { held = false; };
+$("whole").onkeydown = e => { const by = { ArrowLeft: -5, ArrowRight: 5, Home: -1e9, End: 1e9 }[e.key]; if (by) e.preventDefault(), seek(at + by); };
+addEventListener("keydown", e => { if (e.key === " " && !e.target.closest("button,select,input,summary,a")) e.preventDefault(), $("play").click(); });
+setInterval(() => { feed(); progress(); }, 250);
+
+// --- The shelf, and files of one's own.
+function open(piece, move) { place = { piece, move }; const p = LIBRARY[piece]; shelf(); choose(unpack(p, move), p.style, p.keyboard, p.bass); try { localStorage.setItem("pajupilli-baroque", piece + "," + move); } catch {} }
+function shelf(own) {
+  $("own")?.remove(); if (own) $("pick").prepend(make("option", { id: "own", value: "own", textContent: own })); $("pick").value = own ? "own" : place.piece + "," + place.move;
+  document.querySelectorAll(".moves button").forEach(b => b.setAttribute("aria-current", b.id === `m${place.piece}-${place.move}`)); }
+$("pick").append(...LIBRARY.map((p, i) => { const g = make("optgroup", { label: `${p.by.split(" ").at(-1)}: ${p.title}` }); g.append(...p.movements.map((m, k) => make("option", { value: i + "," + k, textContent: p.movements.length > 1 ? `${p.title}, ${m.name}` : p.title }))); return g; }));
+$("pick").onchange = () => { const [i, k] = $("pick").value.split(",").map(Number); if (k >= 0) open(i, k); };
+$("pieces").append(...LIBRARY.map((p, i) => make("div", { className: "piece" }, make("h3", { textContent: p.title }), make("p", { textContent: `${p.by}, ${p.number}. ${p.for}` }), make("div", { className: "moves" }, ...p.movements.map((m, k) => make("button", { id: `m${i}-${k}`, textContent: m.name, onclick: () => { open(i, k); scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); if (!wants) $("play").click(); } }))))));
+$("credits").append(...LIBRARY.map(p => make("li", { textContent: `${p.by}, ${p.title}, ${p.number}: typeset by ${p.typeset}, ${p.licence}` })));
+async function file(f) { try { const s = readMidi(await f.arrayBuffer(), f.name.replace(/\.[^.]*$/, "")); place = { piece: -1, move: -1 }; shelf(s.title); choose(s, "baroque", s.parts.some(p => KEYBOARDS.includes(p.instrument)) ? "none" : "harpsichord"); scrollTo(0, 0); if (s.left || s.drums) note(`Left out: ${[s.left && s.left + " parts of the most there can be, 15", s.drums && "the drums"].filter(Boolean).join(" and ")}`); } catch (e) { note(`${f.name} cannot be played: ${e.message}`); scrollTo(0, 0); } }
+$("file").onchange = () => { const f = $("file").files[0]; if (f) file(f); $("file").value = ""; };
+addEventListener("dragover", e => { e.preventDefault(); document.body.classList.add("over"); }); addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("over"); }); addEventListener("drop", e => { e.preventDefault(); document.body.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) file(f); });
+
+$("room").value = "smallhall"; $("pitch").value = "415"; let first = [0, 0]; try { const s = (localStorage.getItem("pajupilli-baroque") || "").split(",").map(Number); if (LIBRARY[s[0]]?.movements[s[1]]) first = s; } catch {}
+open(...first); button(); requestAnimationFrame(draw);
+(async () => {
+  try {
+    const [bytes, code, winds] = await Promise.all(["engine", "glue", "winds"].map(unpackData)); engine = await WebAssembly.compile(bytes); glueUrl = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+    calibrations = Object.fromEntries(Object.entries(JSON.parse(new TextDecoder().decode(winds))).map(([k, v]) => [k, Uint8Array.from(atob(v), c => c.charCodeAt(0))])); $("play").disabled = false; restart();
+  } catch (e) { note("The engine could not be unpacked: " + e.message); }
+})();
+}
+</script>
+</body>
+</html>

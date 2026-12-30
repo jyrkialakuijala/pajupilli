@@ -1,0 +1,63 @@
+# Pajupilli baroque: a chamber orchestra in a web page
+
+`index.html` is the whole of it: one file, 8 MB, that opens from the disk (`google-chrome /home/jyrki/pajupilli/baroque/index.html`) or from any
+server. Choose a piece, press Play. Each player's instrument, level, mute and solo can be changed while it plays; a MIDI file of one's own can be
+opened or dropped on the page.
+
+## What plays
+
+Pajupilli's own file player (`../src/midifile.cc`) with its Baroque director, ornaments, rooms and physical models, compiled to WebAssembly. The page
+has no instruments of its own. The players: baroque flute, recorder (the size chosen from the part's compass), baroque oboe, oboe da caccia, classical
+clarinet, bassoon, trumpet, horn, violin, viola, cello, violone, harpsichord (one 8' stop, or coupled: twice the work) and a box organ (a gedackt 8').
+
+Every player is one part of the MIDI file made by itself. The page has up to one worker less than the processor has cores, each with an engine of its
+own; each engine reads the whole piece, so the director's plan is the same in all, and plays only its own parts. The page mixes them, so levels, mute
+and solo are heard at once, while a new instrument, room, pitch or tempo is played anew from where the music is.
+
+The music is made faster than it is heard and begins when what is ready will last (`lead()` in `page.html`); if it runs out, it waits until it will.
+
+## The continuo
+
+The scores hold only the bass line. `realise()` in `music.js` guesses a chord at each beat from the bass, the other parts and the key around it, and
+sets it in three voices for the right hand, with small motions and no parallel fifths or octaves with the bass. It does not know the composers' figures.
+
+## Learned ornaments
+
+`players.js` (with `players_data.js`; made in `learn/`) adds ornaments, slurs, weights and a cadenza to the notes before the continuo player reads
+them. The page has a switch for it, on by default (the owner, 2026-12-30: "B is better in each case", the learned playing against the plain, in three pairs); while it is on, the director's own ornaments are off (`PJ_ORNAMENTS=0`).
+
+## Files
+
+- `page.html`: the page. `music.js`: songs, MIDI in and out, the continuo. `mixer.js`: the audio thread. `worker.js`: one worker.
+- `engine.cc`, `engine.h`, `stream.py`: the player as a function of the page's. `stream.py` changes five places of a copy of `../src/midifile.cc`,
+  and stops the build when one of them is no longer there exactly once.
+- `calibrations.cc`, `calibrations.py`, `cal/`: the winds' calibrations, made by the native program (minutes of work) and packed into the page.
+  When a wind's model changes in `../src`, run `python3 calibrations.py NAME` again.
+- `scores/pieces.json`, made by `pieces.py` from the Mutopia Project's MIDI files. Tempos are set there: most of the files have their
+  typesetting program's default.
+- `build.sh` (needs `~/emsdk`; `JOBS=n`; `LINK=-O1` for a quick link), `pack.py`.
+
+Dependencies go only from here to `../src`; nothing there needs this directory.
+
+## Tests
+
+    node music_test.cjs                    # the pieces, MIDI out and in, the continuo's chords; a second
+    node players_test.cjs [-all]           # the learned ornaments
+    node check.mjs [instrument ...]        # each instrument sounds, is finite, and is faster than it is heard
+    node browser.mjs FOLDER [playing|own|large]    # the page in Chrome, with pictures in FOLDER
+
+`check.mjs` measures processor time, which doubles when the machine is loaded: look at `uptime` before believing a FAIL for speed.
+
+## Simplifications
+
+- Each worker hears only its own parts: the winds do not adjust their intonation to players in another worker, and the parts' sums are not
+  passed through the program's own master limiter but the page's.
+- One player to a part, also in the concertos.
+- There is no lute, theorbo or viola da gamba, and the bowed strings are pajupilli's usual ones, not gut-strung.
+- A singer's part is not sung.
+- Notes outside an instrument's compass are shown on its card.
+
+## Music
+
+The notes are from the Mutopia Project (mutopiaproject.org), typeset by the people named with their licences on the page: public domain, CC BY 3.0
+(BWV 16, BWV 1046) and CC BY-SA 3.0 (Handel, Marcello, Boismortier). `pieces.py` takes the notes only and gives instruments and tempos.

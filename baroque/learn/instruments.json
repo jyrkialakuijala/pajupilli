@@ -1,0 +1,5929 @@
+{
+"groups": {
+"concerto, Vivaldi": {
+"works": 549,
+"instruments": {
+"violin": {
+"share": 1.0,
+"low": 0.997,
+"high": 1.0,
+"works": 549,
+"parts": {
+"2": 0.38,
+"3": 0.54,
+"4": 0.07,
+"5": 0.01,
+"6": 0.01
+}
+},
+"viola": {
+"share": 0.999,
+"low": 0.996,
+"high": 1.0,
+"works": 549,
+"parts": {
+"1": 1.0
+}
+},
+"oboe": {
+"share": 0.099,
+"low": 0.079,
+"high": 0.12,
+"works": 53,
+"parts": {
+"1": 0.62,
+"2": 0.36,
+"3": 0.02
+}
+},
+"bassoon": {
+"share": 0.115,
+"low": 0.094,
+"high": 0.138,
+"works": 63,
+"parts": {
+"1": 0.97,
+"2": 0.03
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.006,
+"works": 0,
+"parts": {}
+},
+"traverso": {
+"share": 0.067,
+"low": 0.051,
+"high": 0.086,
+"works": 37,
+"parts": {
+"1": 0.92,
+"2": 0.08
+}
+},
+"trumpet": {
+"share": 0.008,
+"low": 0.003,
+"high": 0.015,
+"works": 4,
+"parts": {
+"2": 1.0
+}
+},
+"oboe d'amore": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.003,
+"works": 0,
+"parts": {}
+},
+"solo cello": {
+"share": 0.087,
+"low": 0.068,
+"high": 0.107,
+"works": 48,
+"parts": {
+"1": 0.9,
+"2": 0.1
+}
+},
+"horn": {
+"share": 0.019,
+"low": 0.01,
+"high": 0.029,
+"works": 10,
+"parts": {
+"2": 1.0
+}
+},
+"cello part": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.004,
+"works": 0,
+"parts": {}
+},
+"timpani": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.006,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"recorder": {
+"share": 0.022,
+"low": 0.013,
+"high": 0.033,
+"works": 12,
+"parts": {
+"1": 0.5,
+"2": 0.5
+}
+},
+"violone": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.003,
+"works": 0,
+"parts": {}
+},
+"oboe da caccia": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.003,
+"works": 0,
+"parts": {}
+},
+"taille": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.003,
+"works": 0,
+"parts": {}
+},
+"obbligato organ": {
+"share": 0.015,
+"low": 0.007,
+"high": 0.024,
+"works": 8,
+"parts": {
+"1": 1.0
+}
+},
+"trombone": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.003,
+"works": 0,
+"parts": {}
+},
+"viola d'amore": {
+"share": 0.016,
+"low": 0.009,
+"high": 0.026,
+"works": 9,
+"parts": {
+"1": 1.0
+}
+},
+"cornett": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.002,
+"works": 0,
+"parts": {}
+},
+"violoncello piccolo": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.002,
+"works": 0,
+"parts": {}
+},
+"viola da gamba": {
+"share": 0.004,
+"low": 0.001,
+"high": 0.009,
+"works": 2,
+"parts": {
+"2": 0.5,
+"3": 0.5
+}
+},
+"clarinet": {
+"share": 0.006,
+"low": 0.002,
+"high": 0.012,
+"works": 3,
+"parts": {
+"2": 1.0
+}
+},
+"chalumeau": {
+"share": 0.005,
+"low": 0.002,
+"high": 0.011,
+"works": 3,
+"parts": {
+"1": 0.67,
+"2": 0.33
+}
+},
+"slide trumpet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.002,
+"works": 0,
+"parts": {}
+},
+"obbligato harpsichord": {
+"share": 0.005,
+"low": 0.002,
+"high": 0.011,
+"works": 3,
+"parts": {
+"1": 0.67,
+"2": 0.33
+}
+},
+"lute": {
+"share": 0.004,
+"low": 0.001,
+"high": 0.009,
+"works": 2,
+"parts": {
+"1": 0.5,
+"2": 0.5
+}
+},
+"mandolin": {
+"share": 0.005,
+"low": 0.001,
+"high": 0.011,
+"works": 3,
+"parts": {
+"1": 0.33,
+"2": 0.67
+}
+},
+"slide horn": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.002,
+"works": 0,
+"parts": {}
+}
+},
+"scorings": [
+[
+{
+"viola": 1,
+"violin": 3
+},
+261
+],
+[
+{
+"viola": 1,
+"violin": 2
+},
+62
+],
+[
+{
+"bassoon": 1,
+"viola": 1,
+"violin": 2
+},
+39
+],
+[
+{
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+28
+],
+[
+{
+"viola": 1,
+"violin": 4
+},
+28
+],
+[
+{
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+26
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+20
+],
+[
+{
+"viola": 1,
+"viola d'amore": 1,
+"violin": 2
+},
+7
+],
+[
+{
+"obbligato organ": 1,
+"viola": 1,
+"violin": 3
+},
+7
+],
+[
+{
+"recorder": 1,
+"viola": 1,
+"violin": 2
+},
+5
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 3
+},
+5
+],
+[
+{
+"solo cello": 1,
+"viola": 1,
+"violin": 3
+},
+4
+],
+[
+{
+"bassoon": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 3
+},
+3
+],
+[
+{
+"solo cello": 1,
+"viola": 1,
+"violin": 4
+},
+3
+],
+[
+{
+"viola": 1,
+"violin": 6
+},
+3
+],
+[
+{
+"clarinet": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"horn": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"trumpet": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 3
+},
+2
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 2,
+"solo cello": 1,
+"viola": 1,
+"violin": 3
+},
+2
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 3
+},
+2
+],
+[
+{
+"solo cello": 2,
+"viola": 1,
+"violin": 4
+},
+2
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"viola": 1,
+"violin": 4
+},
+2
+],
+[
+{
+"viola": 1,
+"violin": 5
+},
+2
+],
+[
+{
+"solo cello": 1,
+"viola": 1,
+"violin": 6
+},
+2
+],
+[
+{
+"bassoon": 1,
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"solo cello": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"obbligato harpsichord": 1,
+"oboe": 2,
+"solo cello": 1,
+"traverso": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 2,
+"traverso": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"obbligato harpsichord": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"mandolin": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"mandolin": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 2,
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"recorder": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"lute": 1,
+"viola": 1,
+"viola d'amore": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"viola d'amore": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"solo cello": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"recorder": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"chalumeau": 1,
+"oboe": 1,
+"viola": 1,
+"viola da gamba": 3,
+"violin": 3
+},
+1
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"timpani": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"recorder": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"obbligato organ": 1,
+"oboe": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"recorder": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"bassoon": 1,
+"clarinet": 2,
+"oboe": 2,
+"recorder": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"chalumeau": 2,
+"lute": 2,
+"mandolin": 2,
+"recorder": 2,
+"solo cello": 1,
+"trumpet": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"chalumeau": 1,
+"obbligato harpsichord": 2,
+"oboe": 1,
+"recorder": 2,
+"solo cello": 2,
+"trumpet": 2,
+"viola": 1,
+"viola da gamba": 2,
+"violin": 5
+},
+1
+]
+]
+},
+"cantata, Bach": {
+"works": 223,
+"instruments": {
+"violin": {
+"share": 0.982,
+"low": 0.965,
+"high": 0.994,
+"works": 219,
+"parts": {
+"1": 0.01,
+"2": 0.93,
+"3": 0.04,
+"4": 0.01,
+"5": 0.0
+}
+},
+"viola": {
+"share": 0.971,
+"low": 0.951,
+"high": 0.987,
+"works": 217,
+"parts": {
+"1": 0.94,
+"2": 0.05,
+"4": 0.01
+}
+},
+"oboe": {
+"share": 0.617,
+"low": 0.563,
+"high": 0.669,
+"works": 139,
+"parts": {
+"1": 0.16,
+"2": 0.73,
+"3": 0.11
+}
+},
+"bassoon": {
+"share": 0.171,
+"low": 0.131,
+"high": 0.213,
+"works": 38,
+"parts": {
+"1": 1.0
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.005,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+},
+"traverso": {
+"share": 0.264,
+"low": 0.218,
+"high": 0.313,
+"works": 60,
+"parts": {
+"1": 0.52,
+"2": 0.47,
+"3": 0.02
+}
+},
+"trumpet": {
+"share": 0.274,
+"low": 0.227,
+"high": 0.323,
+"works": 62,
+"parts": {
+"1": 0.32,
+"2": 0.05,
+"3": 0.6,
+"4": 0.03
+}
+},
+"oboe d'amore": {
+"share": 0.339,
+"low": 0.288,
+"high": 0.391,
+"works": 77,
+"parts": {
+"1": 0.45,
+"2": 0.55
+}
+},
+"solo cello": {
+"share": 0.093,
+"low": 0.063,
+"high": 0.126,
+"works": 21,
+"parts": {
+"1": 0.86,
+"2": 0.1,
+"3": 0.05
+}
+},
+"horn": {
+"share": 0.194,
+"low": 0.153,
+"high": 0.239,
+"works": 44,
+"parts": {
+"1": 0.59,
+"2": 0.39,
+"3": 0.02
+}
+},
+"cello part": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.009,
+"works": 0,
+"parts": {}
+},
+"timpani": {
+"share": 0.199,
+"low": 0.157,
+"high": 0.243,
+"works": 45,
+"parts": {
+"1": 1.0
+}
+},
+"recorder": {
+"share": 0.097,
+"low": 0.067,
+"high": 0.131,
+"works": 22,
+"parts": {
+"1": 0.27,
+"2": 0.59,
+"3": 0.14
+}
+},
+"violone": {
+"share": 0.049,
+"low": 0.028,
+"high": 0.075,
+"works": 11,
+"parts": {
+"1": 1.0
+}
+},
+"oboe da caccia": {
+"share": 0.106,
+"low": 0.074,
+"high": 0.141,
+"works": 24,
+"parts": {
+"1": 0.71,
+"2": 0.29
+}
+},
+"taille": {
+"share": 0.097,
+"low": 0.067,
+"high": 0.131,
+"works": 22,
+"parts": {
+"1": 0.91,
+"2": 0.09
+}
+},
+"obbligato organ": {
+"share": 0.053,
+"low": 0.031,
+"high": 0.079,
+"works": 12,
+"parts": {
+"1": 1.0
+}
+},
+"trombone": {
+"share": 0.071,
+"low": 0.045,
+"high": 0.101,
+"works": 16,
+"parts": {
+"1": 0.25,
+"3": 0.56,
+"4": 0.19
+}
+},
+"viola d'amore": {
+"share": 0.013,
+"low": 0.004,
+"high": 0.028,
+"works": 3,
+"parts": {
+"1": 1.0
+}
+},
+"cornett": {
+"share": 0.048,
+"low": 0.028,
+"high": 0.074,
+"works": 11,
+"parts": {
+"1": 1.0
+}
+},
+"violoncello piccolo": {
+"share": 0.048,
+"low": 0.028,
+"high": 0.074,
+"works": 11,
+"parts": {
+"1": 1.0
+}
+},
+"viola da gamba": {
+"share": 0.022,
+"low": 0.009,
+"high": 0.04,
+"works": 5,
+"parts": {
+"1": 0.6,
+"2": 0.4
+}
+},
+"clarinet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.005,
+"works": 0,
+"parts": {}
+},
+"chalumeau": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.005,
+"works": 0,
+"parts": {}
+},
+"slide trumpet": {
+"share": 0.018,
+"low": 0.006,
+"high": 0.034,
+"works": 4,
+"parts": {
+"1": 1.0
+}
+},
+"obbligato harpsichord": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.005,
+"works": 0,
+"parts": {}
+},
+"lute": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.005,
+"works": 0,
+"parts": {}
+},
+"mandolin": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.005,
+"works": 0,
+"parts": {}
+},
+"slide horn": {
+"share": 0.009,
+"low": 0.002,
+"high": 0.021,
+"works": 2,
+"parts": {
+"1": 1.0
+}
+}
+},
+"scorings": [
+[
+{
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 2
+},
+9
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+8
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+8
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+5
+],
+[
+{
+"oboe": 2,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+4
+],
+[
+{
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"oboe": 2,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"oboe": 2,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"oboe": 2,
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"oboe": 2,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"oboe": 2,
+"trombone": 4,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 2,
+"slide trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 1,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 3
+},
+2
+],
+[
+{
+"obbligato organ": 1,
+"oboe": 2,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"obbligato organ": 1,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"cornett": 1,
+"oboe d'amore": 1,
+"trombone": 3,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"oboe d'amore": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 2,
+"oboe da caccia": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 2,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+2
+],
+[
+{
+"taille": 2,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+2
+],
+[
+{
+"horn": 2,
+"oboe da caccia": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 2,
+"trombone": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"trombone": 3,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe da caccia": 1,
+"slide trumpet": 1,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 2,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"trumpet": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe da caccia": 1,
+"recorder": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"oboe da caccia": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"recorder": 2,
+"solo cello": 1,
+"viola": 4
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 2,
+"taille": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 3,
+"slide trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"timpani": 1,
+"trombone": 4,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"oboe": 2,
+"trombone": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 2,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"oboe": 2,
+"recorder": 3,
+"trombone": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 3,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"obbligato organ": 1,
+"oboe": 2,
+"oboe da caccia": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"oboe": 2,
+"taille": 1,
+"trombone": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"obbligato organ": 1,
+"oboe": 2,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"solo cello": 2,
+"taille": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"recorder": 1,
+"viola": 1,
+"viola d'amore": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"recorder": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 3,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe da caccia": 2,
+"recorder": 2,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"obbligato organ": 1,
+"oboe d'amore": 1,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"oboe": 3,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"solo cello": 1,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"timpani": 1,
+"trumpet": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"timpani": 1,
+"trumpet": 4,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe da caccia": 2,
+"recorder": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"slide horn": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"horn": 1,
+"oboe": 2,
+"taille": 1,
+"trombone": 3,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"oboe d'amore": 1,
+"oboe da caccia": 1,
+"recorder": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"solo cello": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"obbligato organ": 1,
+"oboe": 2,
+"recorder": 2,
+"solo cello": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe da caccia": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"oboe d'amore": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"oboe d'amore": 1,
+"trumpet": 1,
+"viola": 1,
+"viola da gamba": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"traverso": 1,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"timpani": 1,
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 2,
+"oboe da caccia": 1,
+"solo cello": 1,
+"taille": 1,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"oboe d'amore": 2,
+"oboe da caccia": 1,
+"solo cello": 1,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"recorder": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe d'amore": 2,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 3,
+"timpani": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"recorder": 1,
+"traverso": 1,
+"trombone": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe d'amore": 1,
+"timpani": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"oboe": 2,
+"oboe da caccia": 1,
+"taille": 1,
+"traverso": 1,
+"trombone": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"recorder": 1,
+"traverso": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 2,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"recorder": 2,
+"viola da gamba": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 2,
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"oboe d'amore": 1,
+"oboe da caccia": 1,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 2,
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"horn": 2,
+"trombone": 3
+},
+1
+],
+[
+{
+"oboe": 3,
+"oboe da caccia": 2,
+"recorder": 2,
+"timpani": 1,
+"trumpet": 4,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"recorder": 3,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe d'amore": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 1,
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"recorder": 2,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"oboe d'amore": 1,
+"oboe da caccia": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 1,
+"timpani": 1,
+"traverso": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 3,
+"timpani": 1,
+"traverso": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe d'amore": 1,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cornett": 1,
+"oboe": 2,
+"trombone": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"taille": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 3,
+"solo cello": 1,
+"timpani": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"traverso": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"obbligato organ": 1,
+"oboe": 2,
+"oboe d'amore": 2,
+"taille": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"oboe d'amore": 1,
+"oboe da caccia": 2,
+"solo cello": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"oboe da caccia": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 3,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"recorder": 1,
+"viola d'amore": 1,
+"viola da gamba": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"oboe d'amore": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"slide horn": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"solo cello": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"oboe da caccia": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"obbligato organ": 1,
+"oboe d'amore": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"obbligato organ": 1,
+"timpani": 1,
+"trumpet": 3,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"traverso": 2,
+"viola": 1,
+"violin": 1,
+"violone": 1
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"solo cello": 3,
+"taille": 1,
+"viola": 4,
+"violin": 5
+},
+1
+],
+[
+{
+"recorder": 3,
+"trumpet": 2,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"oboe da caccia": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"horn": 1,
+"oboe": 2,
+"oboe d'amore": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe da caccia": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"oboe da caccia": 1,
+"recorder": 2,
+"traverso": 2,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"oboe": 1,
+"traverso": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"recorder": 1,
+"solo cello": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"oboe da caccia": 2,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"obbligato organ": 1,
+"oboe": 1,
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"oboe d'amore": 2,
+"solo cello": 1,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"solo cello": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"oboe d'amore": 2,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe d'amore": 1,
+"solo cello": 1,
+"traverso": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe d'amore": 2,
+"traverso": 2,
+"viola": 1,
+"viola da gamba": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 2,
+"violoncello piccolo": 1
+},
+1
+],
+[
+{
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 1,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"oboe d'amore": 1,
+"timpani": 1,
+"traverso": 2,
+"trombone": 1,
+"trumpet": 3,
+"viola": 1,
+"viola d'amore": 1,
+"viola da gamba": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 2,
+"timpani": 1,
+"traverso": 3,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 2,
+"recorder": 2,
+"solo cello": 1,
+"taille": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 1,
+"traverso": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"oboe d'amore": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"oboe d'amore": 1,
+"solo cello": 1,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 2,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"timpani": 1,
+"traverso": 2,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"recorder": 2,
+"timpani": 1,
+"traverso": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"timpani": 1,
+"trumpet": 3,
+"viola": 1,
+"violin": 3
+},
+1
+]
+]
+},
+"vocal works, others": {
+"works": 93,
+"instruments": {
+"violin": {
+"share": 0.876,
+"low": 0.817,
+"high": 0.926,
+"works": 81,
+"parts": {
+"1": 0.09,
+"2": 0.8,
+"3": 0.04,
+"4": 0.07
+}
+},
+"viola": {
+"share": 0.596,
+"low": 0.514,
+"high": 0.676,
+"works": 54,
+"parts": {
+"1": 0.78,
+"2": 0.22
+}
+},
+"oboe": {
+"share": 0.19,
+"low": 0.129,
+"high": 0.258,
+"works": 17,
+"parts": {
+"1": 0.06,
+"2": 0.94
+}
+},
+"bassoon": {
+"share": 0.06,
+"low": 0.027,
+"high": 0.104,
+"works": 5,
+"parts": {
+"1": 0.8,
+"3": 0.2
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.267,
+"low": 0.197,
+"high": 0.343,
+"works": 25,
+"parts": {
+"1": 0.4,
+"2": 0.52,
+"3": 0.04,
+"4": 0.04
+}
+},
+"traverso": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.016,
+"works": 0,
+"parts": {}
+},
+"trumpet": {
+"share": 0.066,
+"low": 0.03,
+"high": 0.111,
+"works": 6,
+"parts": {
+"1": 0.33,
+"2": 0.33,
+"3": 0.17,
+"4": 0.17
+}
+},
+"oboe d'amore": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.016,
+"works": 0,
+"parts": {}
+},
+"solo cello": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.013,
+"works": 0,
+"parts": {}
+},
+"horn": {
+"share": 0.054,
+"low": 0.022,
+"high": 0.096,
+"works": 5,
+"parts": {
+"2": 1.0
+}
+},
+"cello part": {
+"share": 0.077,
+"low": 0.038,
+"high": 0.126,
+"works": 7,
+"parts": {
+"1": 0.71,
+"2": 0.29
+}
+},
+"timpani": {
+"share": 0.013,
+"low": 0.001,
+"high": 0.036,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"recorder": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"violone": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.014,
+"works": 0,
+"parts": {}
+},
+"oboe da caccia": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"taille": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"obbligato organ": {
+"share": 0.011,
+"low": 0.001,
+"high": 0.032,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"trombone": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"viola d'amore": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"cornett": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"violoncello piccolo": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"viola da gamba": {
+"share": 0.031,
+"low": 0.009,
+"high": 0.064,
+"works": 3,
+"parts": {
+"1": 1.0
+}
+},
+"clarinet": {
+"share": 0.042,
+"low": 0.015,
+"high": 0.079,
+"works": 4,
+"parts": {
+"1": 1.0
+}
+},
+"chalumeau": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"slide trumpet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.01,
+"works": 0,
+"parts": {}
+},
+"obbligato harpsichord": {
+"share": 0.01,
+"low": 0.001,
+"high": 0.031,
+"works": 1,
+"parts": {
+"2": 1.0
+}
+},
+"lute": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.01,
+"works": 0,
+"parts": {}
+},
+"mandolin": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.01,
+"works": 0,
+"parts": {}
+},
+"slide horn": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.01,
+"works": 0,
+"parts": {}
+}
+},
+"scorings": [
+[
+{
+"viola": 1,
+"violin": 2
+},
+20
+],
+[
+{
+"violin": 2
+},
+14
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+5
+],
+[
+{},
+3
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"violin": 2
+},
+3
+],
+[
+{
+"flute (traverso or recorder)": 1
+},
+3
+],
+[
+{
+"flute (traverso or recorder)": 2
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 1
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"horn": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"cello part": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"viola": 2,
+"viola da gamba": 1,
+"violin": 1
+},
+2
+],
+[
+{
+"oboe": 2,
+"viola": 2,
+"violin": 4
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"horn": 2,
+"oboe": 2,
+"trumpet": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 2,
+"trumpet": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"clarinet": 1,
+"flute (traverso or recorder)": 1
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"clarinet": 1,
+"flute (traverso or recorder)": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"cello part": 1,
+"flute (traverso or recorder)": 2,
+"viola": 2,
+"violin": 3
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 3
+},
+1
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"cello part": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"trumpet": 4,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 3,
+"trumpet": 3,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 2,
+"violin": 3
+},
+1
+],
+[
+{
+"obbligato harpsichord": 2,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"horn": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"trumpet": 2,
+"viola": 2,
+"violin": 4
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"clarinet": 1,
+"obbligato organ": 1,
+"timpani": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 2,
+"viola da gamba": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"viola": 2,
+"violin": 4
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"clarinet": 1,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"oboe": 2,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 4,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 1,
+"violin": 1
+},
+1
+]
+]
+},
+"sinfonia and others": {
+"works": 83,
+"instruments": {
+"violin": {
+"share": 0.987,
+"low": 0.963,
+"high": 0.999,
+"works": 82,
+"parts": {
+"1": 0.07,
+"2": 0.85,
+"3": 0.04,
+"4": 0.04
+}
+},
+"viola": {
+"share": 0.868,
+"low": 0.805,
+"high": 0.922,
+"works": 72,
+"parts": {
+"1": 0.82,
+"2": 0.18
+}
+},
+"oboe": {
+"share": 0.246,
+"low": 0.174,
+"high": 0.324,
+"works": 20,
+"parts": {
+"1": 0.45,
+"2": 0.55
+}
+},
+"bassoon": {
+"share": 0.135,
+"low": 0.081,
+"high": 0.199,
+"works": 11,
+"parts": {
+"1": 1.0
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.332,
+"low": 0.252,
+"high": 0.416,
+"works": 28,
+"parts": {
+"1": 0.71,
+"2": 0.29
+}
+},
+"traverso": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"trumpet": {
+"share": 0.073,
+"low": 0.034,
+"high": 0.123,
+"works": 6,
+"parts": {
+"1": 0.5,
+"2": 0.33,
+"4": 0.17
+}
+},
+"oboe d'amore": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"solo cello": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.014,
+"works": 0,
+"parts": {}
+},
+"horn": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"cello part": {
+"share": 0.324,
+"low": 0.245,
+"high": 0.408,
+"works": 28,
+"parts": {
+"1": 0.79,
+"2": 0.21
+}
+},
+"timpani": {
+"share": 0.014,
+"low": 0.001,
+"high": 0.04,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"recorder": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.013,
+"works": 0,
+"parts": {}
+},
+"violone": {
+"share": 0.025,
+"low": 0.005,
+"high": 0.057,
+"works": 2,
+"parts": {
+"1": 1.0
+}
+},
+"oboe da caccia": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.013,
+"works": 0,
+"parts": {}
+},
+"taille": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.013,
+"works": 0,
+"parts": {}
+},
+"obbligato organ": {
+"share": 0.012,
+"low": 0.001,
+"high": 0.035,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"trombone": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.014,
+"works": 0,
+"parts": {}
+},
+"viola d'amore": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"cornett": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"violoncello piccolo": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"viola da gamba": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"clarinet": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.013,
+"works": 0,
+"parts": {}
+},
+"chalumeau": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.012,
+"works": 0,
+"parts": {}
+},
+"slide trumpet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"obbligato harpsichord": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"lute": {
+"share": 0.012,
+"low": 0.001,
+"high": 0.034,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"mandolin": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+},
+"slide horn": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.011,
+"works": 0,
+"parts": {}
+}
+},
+"scorings": [
+[
+{
+"viola": 1,
+"violin": 2
+},
+22
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 2
+},
+8
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 2
+},
+5
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+4
+],
+[
+{
+"cello part": 2,
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 2
+},
+4
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"oboe": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"cello part": 2,
+"flute (traverso or recorder)": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"timpani": 1,
+"trumpet": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"obbligato organ": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 2,
+"oboe": 1,
+"viola": 2,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"lute": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"oboe": 2,
+"trumpet": 1,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"cello part": 2,
+"viola": 2,
+"violin": 4
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 2,
+"violin": 3
+},
+1
+],
+[
+{
+"cello part": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"cello part": 1,
+"oboe": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"cello part": 1,
+"trumpet": 4,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"trumpet": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 1,
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 1,
+"trumpet": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 2,
+"violin": 3
+},
+1
+],
+[
+{
+"violin": 3
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 2,
+"violin": 1,
+"violone": 1
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 1,
+"oboe": 1
+},
+1
+]
+]
+},
+"concerto, others": {
+"works": 60,
+"instruments": {
+"violin": {
+"share": 0.967,
+"low": 0.924,
+"high": 0.993,
+"works": 58,
+"parts": {
+"1": 0.02,
+"2": 0.64,
+"3": 0.19,
+"4": 0.14,
+"6": 0.02
+}
+},
+"viola": {
+"share": 0.914,
+"low": 0.851,
+"high": 0.963,
+"works": 55,
+"parts": {
+"1": 0.95,
+"2": 0.04,
+"3": 0.02
+}
+},
+"oboe": {
+"share": 0.117,
+"low": 0.059,
+"high": 0.188,
+"works": 6,
+"parts": {
+"1": 0.5,
+"2": 0.5
+}
+},
+"bassoon": {
+"share": 0.152,
+"low": 0.086,
+"high": 0.231,
+"works": 9,
+"parts": {
+"1": 0.78,
+"2": 0.22
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.419,
+"low": 0.32,
+"high": 0.52,
+"works": 26,
+"parts": {
+"1": 0.81,
+"2": 0.19
+}
+},
+"traverso": {
+"share": 0.004,
+"low": 0.0,
+"high": 0.023,
+"works": 0,
+"parts": {}
+},
+"trumpet": {
+"share": 0.007,
+"low": 0.0,
+"high": 0.028,
+"works": 0,
+"parts": {}
+},
+"oboe d'amore": {
+"share": 0.004,
+"low": 0.0,
+"high": 0.023,
+"works": 0,
+"parts": {}
+},
+"solo cello": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.019,
+"works": 0,
+"parts": {}
+},
+"horn": {
+"share": 0.004,
+"low": 0.0,
+"high": 0.023,
+"works": 0,
+"parts": {}
+},
+"cello part": {
+"share": 0.209,
+"low": 0.132,
+"high": 0.296,
+"works": 13,
+"parts": {
+"1": 1.0
+}
+},
+"timpani": {
+"share": 0.004,
+"low": 0.0,
+"high": 0.023,
+"works": 0,
+"parts": {}
+},
+"recorder": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"violone": {
+"share": 0.141,
+"low": 0.078,
+"high": 0.218,
+"works": 9,
+"parts": {
+"1": 1.0
+}
+},
+"oboe da caccia": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"taille": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"obbligato organ": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"trombone": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.018,
+"works": 0,
+"parts": {}
+},
+"viola d'amore": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+},
+"cornett": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.016,
+"works": 0,
+"parts": {}
+},
+"violoncello piccolo": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.016,
+"works": 0,
+"parts": {}
+},
+"viola da gamba": {
+"share": 0.016,
+"low": 0.001,
+"high": 0.048,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"clarinet": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.017,
+"works": 0,
+"parts": {}
+},
+"chalumeau": {
+"share": 0.016,
+"low": 0.001,
+"high": 0.046,
+"works": 1,
+"parts": {
+"2": 1.0
+}
+},
+"slide trumpet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+},
+"obbligato harpsichord": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+},
+"lute": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+},
+"mandolin": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+},
+"slide horn": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.015,
+"works": 0,
+"parts": {}
+}
+},
+"scorings": [
+[
+{
+"viola": 1,
+"violin": 2
+},
+9
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 2
+},
+6
+],
+[
+{
+"viola": 1,
+"violin": 3
+},
+4
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+4
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 4
+},
+3
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 2
+},
+3
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 3
+},
+2
+],
+[
+{
+"bassoon": 1,
+"viola": 1,
+"violin": 4
+},
+2
+],
+[
+{
+"viola": 1,
+"violin": 2,
+"violone": 1
+},
+2
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"cello part": 1,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"viola da gamba": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 2,
+"viola": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"viola": 3,
+"violin": 3
+},
+1
+],
+[
+{
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"violin": 4
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 2,
+"violone": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 3
+},
+1
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"oboe": 2,
+"viola": 2
+},
+1
+],
+[
+{
+"bassoon": 2,
+"chalumeau": 2,
+"viola": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"viola": 1,
+"violin": 4
+},
+1
+],
+[
+{
+"viola": 1,
+"violin": 3,
+"violone": 1
+},
+1
+],
+[
+{
+"viola": 1,
+"violin": 6,
+"violone": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"cello part": 1,
+"oboe": 1,
+"viola": 1,
+"violin": 2
+},
+1
+]
+]
+},
+"chamber music": {
+"works": 37,
+"instruments": {
+"violin": {
+"share": 0.877,
+"low": 0.786,
+"high": 0.948,
+"works": 32,
+"parts": {
+"1": 0.44,
+"2": 0.53,
+"3": 0.03
+}
+},
+"viola": {
+"share": 0.248,
+"low": 0.147,
+"high": 0.363,
+"works": 6,
+"parts": {
+"1": 1.0
+}
+},
+"oboe": {
+"share": 0.062,
+"low": 0.015,
+"high": 0.132,
+"works": 1,
+"parts": {
+"2": 1.0
+}
+},
+"bassoon": {
+"share": 0.045,
+"low": 0.008,
+"high": 0.107,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.267,
+"low": 0.163,
+"high": 0.384,
+"works": 10,
+"parts": {
+"1": 0.9,
+"2": 0.1
+}
+},
+"traverso": {
+"share": 0.007,
+"low": 0.0,
+"high": 0.035,
+"works": 0,
+"parts": {}
+},
+"trumpet": {
+"share": 0.01,
+"low": 0.0,
+"high": 0.043,
+"works": 0,
+"parts": {}
+},
+"oboe d'amore": {
+"share": 0.007,
+"low": 0.0,
+"high": 0.035,
+"works": 0,
+"parts": {}
+},
+"solo cello": {
+"share": 0.004,
+"low": 0.0,
+"high": 0.029,
+"works": 0,
+"parts": {}
+},
+"horn": {
+"share": 0.007,
+"low": 0.0,
+"high": 0.035,
+"works": 0,
+"parts": {}
+},
+"cello part": {
+"share": 0.227,
+"low": 0.13,
+"high": 0.34,
+"works": 9,
+"parts": {
+"1": 0.78,
+"2": 0.22
+}
+},
+"timpani": {
+"share": 0.007,
+"low": 0.0,
+"high": 0.035,
+"works": 0,
+"parts": {}
+},
+"recorder": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.026,
+"works": 0,
+"parts": {}
+},
+"violone": {
+"share": 0.076,
+"low": 0.023,
+"high": 0.152,
+"works": 3,
+"parts": {
+"1": 1.0
+}
+},
+"oboe da caccia": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.025,
+"works": 0,
+"parts": {}
+},
+"taille": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.025,
+"works": 0,
+"parts": {}
+},
+"obbligato organ": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.025,
+"works": 0,
+"parts": {}
+},
+"trombone": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.027,
+"works": 0,
+"parts": {}
+},
+"viola d'amore": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.022,
+"works": 0,
+"parts": {}
+},
+"cornett": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.023,
+"works": 0,
+"parts": {}
+},
+"violoncello piccolo": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.023,
+"works": 0,
+"parts": {}
+},
+"viola da gamba": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.024,
+"works": 0,
+"parts": {}
+},
+"clarinet": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.025,
+"works": 0,
+"parts": {}
+},
+"chalumeau": {
+"share": 0.024,
+"low": 0.001,
+"high": 0.071,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"slide trumpet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.022,
+"works": 0,
+"parts": {}
+},
+"obbligato harpsichord": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.022,
+"works": 0,
+"parts": {}
+},
+"lute": {
+"share": 0.024,
+"low": 0.001,
+"high": 0.071,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"mandolin": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.022,
+"works": 0,
+"parts": {}
+},
+"slide horn": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.022,
+"works": 0,
+"parts": {}
+}
+},
+"scorings": [
+[
+{
+"violin": 1
+},
+7
+],
+[
+{
+"violin": 2
+},
+6
+],
+[
+{
+"cello part": 1,
+"violin": 2
+},
+4
+],
+[
+{
+"violin": 2,
+"violone": 1
+},
+3
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"viola": 1,
+"violin": 1
+},
+3
+],
+[
+{
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"cello part": 2,
+"flute (traverso or recorder)": 1
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1
+},
+1
+],
+[
+{
+"cello part": 1,
+"chalumeau": 1,
+"flute (traverso or recorder)": 1
+},
+1
+],
+[
+{
+"violin": 3
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2
+},
+1
+],
+[
+{
+"cello part": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"cello part": 1,
+"flute (traverso or recorder)": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"lute": 1,
+"violin": 1
+},
+1
+]
+]
+},
+"suite and ouverture": {
+"works": 29,
+"instruments": {
+"violin": {
+"share": 0.995,
+"low": 0.965,
+"high": 1.0,
+"works": 29,
+"parts": {
+"1": 0.34,
+"2": 0.59,
+"3": 0.07
+}
+},
+"viola": {
+"share": 0.954,
+"low": 0.884,
+"high": 0.994,
+"works": 28,
+"parts": {
+"1": 0.39,
+"2": 0.61
+}
+},
+"oboe": {
+"share": 0.636,
+"low": 0.497,
+"high": 0.765,
+"works": 20,
+"parts": {
+"1": 0.05,
+"2": 0.9,
+"3": 0.05
+}
+},
+"bassoon": {
+"share": 0.409,
+"low": 0.275,
+"high": 0.549,
+"works": 13,
+"parts": {
+"1": 0.77,
+"2": 0.23
+}
+},
+"flute (traverso or recorder)": {
+"share": 0.389,
+"low": 0.257,
+"high": 0.528,
+"works": 12,
+"parts": {
+"1": 0.33,
+"2": 0.58,
+"3": 0.08
+}
+},
+"traverso": {
+"share": 0.008,
+"low": 0.0,
+"high": 0.043,
+"works": 0,
+"parts": {}
+},
+"trumpet": {
+"share": 0.101,
+"low": 0.033,
+"high": 0.196,
+"works": 3,
+"parts": {
+"1": 0.67,
+"2": 0.33
+}
+},
+"oboe d'amore": {
+"share": 0.008,
+"low": 0.0,
+"high": 0.043,
+"works": 0,
+"parts": {}
+},
+"solo cello": {
+"share": 0.004,
+"low": 0.0,
+"high": 0.035,
+"works": 0,
+"parts": {}
+},
+"horn": {
+"share": 0.067,
+"low": 0.015,
+"high": 0.148,
+"works": 2,
+"parts": {
+"2": 1.0
+}
+},
+"cello part": {
+"share": 0.046,
+"low": 0.006,
+"high": 0.115,
+"works": 1,
+"parts": {
+"1": 1.0
+}
+},
+"timpani": {
+"share": 0.096,
+"low": 0.03,
+"high": 0.19,
+"works": 3,
+"parts": {
+"1": 1.0
+}
+},
+"recorder": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.032,
+"works": 0,
+"parts": {}
+},
+"violone": {
+"share": 0.005,
+"low": 0.0,
+"high": 0.037,
+"works": 0,
+"parts": {}
+},
+"oboe da caccia": {
+"share": 0.003,
+"low": 0.0,
+"high": 0.031,
+"works": 0,
+"parts": {}
+},
+"taille": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.03,
+"works": 0,
+"parts": {}
+},
+"obbligato organ": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.03,
+"works": 0,
+"parts": {}
+},
+"trombone": {
+"share": 0.062,
+"low": 0.012,
+"high": 0.141,
+"works": 2,
+"parts": {
+"1": 1.0
+}
+},
+"viola d'amore": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.027,
+"works": 0,
+"parts": {}
+},
+"cornett": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.028,
+"works": 0,
+"parts": {}
+},
+"violoncello piccolo": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.028,
+"works": 0,
+"parts": {}
+},
+"viola da gamba": {
+"share": 0.002,
+"low": 0.0,
+"high": 0.029,
+"works": 0,
+"parts": {}
+},
+"clarinet": {
+"share": 0.031,
+"low": 0.002,
+"high": 0.091,
+"works": 1,
+"parts": {
+"2": 1.0
+}
+},
+"chalumeau": {
+"share": 0.001,
+"low": 0.0,
+"high": 0.027,
+"works": 0,
+"parts": {}
+},
+"slide trumpet": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.027,
+"works": 0,
+"parts": {}
+},
+"obbligato harpsichord": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.026,
+"works": 0,
+"parts": {}
+},
+"lute": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.026,
+"works": 0,
+"parts": {}
+},
+"mandolin": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.026,
+"works": 0,
+"parts": {}
+},
+"slide horn": {
+"share": 0.0,
+"low": 0.0,
+"high": 0.026,
+"works": 0,
+"parts": {}
+}
+},
+"scorings": [
+[
+{
+"viola": 1,
+"violin": 2
+},
+5
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 1,
+"oboe": 2,
+"viola": 2,
+"violin": 1
+},
+2
+],
+[
+{
+"viola": 2,
+"violin": 1
+},
+2
+],
+[
+{
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+2
+],
+[
+{
+"cello part": 1,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 3,
+"oboe": 2,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"oboe": 2,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"oboe": 2,
+"trumpet": 2,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"trombone": 1,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 1,
+"oboe": 2,
+"trombone": 1,
+"trumpet": 1,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 2,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"horn": 2,
+"oboe": 2,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 1,
+"clarinet": 2,
+"flute (traverso or recorder)": 2,
+"horn": 2,
+"oboe": 2,
+"timpani": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 2,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"timpani": 1,
+"trumpet": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 2,
+"flute (traverso or recorder)": 2,
+"oboe": 2,
+"timpani": 1,
+"violin": 1
+},
+1
+],
+[
+{
+"bassoon": 1,
+"flute (traverso or recorder)": 1,
+"oboe": 1,
+"viola": 2,
+"violin": 2
+},
+1
+],
+[
+{
+"oboe": 2,
+"viola": 2,
+"violin": 3
+},
+1
+],
+[
+{
+"oboe": 3,
+"viola": 1,
+"violin": 2
+},
+1
+],
+[
+{
+"bassoon": 2,
+"oboe": 2,
+"viola": 1,
+"violin": 3
+},
+1
+]
+]
+}
+},
+"note": "share: of works with the instrument; parts: how many of it where it plays",
+"all": {
+"violin": 0.968,
+"viola": 0.884,
+"oboe": 0.318,
+"bassoon": 0.174,
+"flute (traverso or recorder)": 0.236,
+"traverso": 0.058,
+"trumpet": 0.088,
+"oboe d'amore": 0.06,
+"solo cello": 0.032,
+"horn": 0.057,
+"cello part": 0.11,
+"timpani": 0.055,
+"recorder": 0.021,
+"violone": 0.037,
+"oboe da caccia": 0.019,
+"taille": 0.017,
+"obbligato organ": 0.016,
+"trombone": 0.023,
+"viola d'amore": 0.005,
+"cornett": 0.008,
+"violoncello piccolo": 0.008,
+"viola da gamba": 0.013,
+"clarinet": 0.013,
+"chalumeau": 0.004,
+"slide trumpet": 0.003,
+"obbligato harpsichord": 0.003,
+"lute": 0.003,
+"mandolin": 0.001,
+"slide horn": 0.001
+},
+"given (Bach's cantatas)": {
+"trumpet": {
+"timpani": [
+0.65,
+62
+],
+"horn": [
+0.05,
+62
+],
+"oboe": [
+0.79,
+62
+],
+"oboe d'amore": [
+0.39,
+62
+],
+"oboe da caccia": [
+0.14,
+62
+],
+"bassoon": [
+0.29,
+62
+],
+"recorder": [
+0.13,
+62
+],
+"traverso": [
+0.34,
+62
+],
+"trombone": [
+0.03,
+62
+],
+"cornett": [
+0.0,
+62
+]
+},
+"timpani": {
+"trumpet": [
+0.88,
+45
+],
+"horn": [
+0.14,
+45
+],
+"oboe": [
+0.81,
+45
+],
+"oboe d'amore": [
+0.38,
+45
+],
+"oboe da caccia": [
+0.09,
+45
+],
+"bassoon": [
+0.33,
+45
+],
+"recorder": [
+0.09,
+45
+],
+"traverso": [
+0.44,
+45
+],
+"trombone": [
+0.05,
+45
+],
+"cornett": [
+0.0,
+45
+]
+},
+"horn": {
+"trumpet": [
+0.08,
+44
+],
+"timpani": [
+0.14,
+44
+],
+"oboe": [
+0.59,
+44
+],
+"oboe d'amore": [
+0.43,
+44
+],
+"oboe da caccia": [
+0.11,
+44
+],
+"bassoon": [
+0.09,
+44
+],
+"recorder": [
+0.07,
+44
+],
+"traverso": [
+0.32,
+44
+],
+"trombone": [
+0.11,
+44
+],
+"cornett": [
+0.05,
+44
+]
+},
+"oboe": {
+"trumpet": [
+0.35,
+139
+],
+"timpani": [
+0.27,
+139
+],
+"horn": [
+0.19,
+139
+],
+"oboe d'amore": [
+0.22,
+139
+],
+"oboe da caccia": [
+0.13,
+139
+],
+"bassoon": [
+0.19,
+139
+],
+"recorder": [
+0.09,
+139
+],
+"traverso": [
+0.24,
+139
+],
+"trombone": [
+0.08,
+139
+],
+"cornett": [
+0.04,
+139
+]
+},
+"oboe d'amore": {
+"trumpet": [
+0.31,
+77
+],
+"timpani": [
+0.22,
+77
+],
+"horn": [
+0.25,
+77
+],
+"oboe": [
+0.4,
+77
+],
+"oboe da caccia": [
+0.1,
+77
+],
+"bassoon": [
+0.14,
+77
+],
+"recorder": [
+0.04,
+77
+],
+"traverso": [
+0.4,
+77
+],
+"trombone": [
+0.05,
+77
+],
+"cornett": [
+0.04,
+77
+]
+},
+"oboe da caccia": {
+"trumpet": [
+0.37,
+24
+],
+"timpani": [
+0.17,
+24
+],
+"horn": [
+0.21,
+24
+],
+"oboe": [
+0.74,
+24
+],
+"oboe d'amore": [
+0.33,
+24
+],
+"bassoon": [
+0.21,
+24
+],
+"recorder": [
+0.24,
+24
+],
+"traverso": [
+0.14,
+24
+],
+"trombone": [
+0.04,
+24
+],
+"cornett": [
+0.04,
+24
+]
+},
+"bassoon": {
+"trumpet": [
+0.46,
+38
+],
+"timpani": [
+0.39,
+38
+],
+"horn": [
+0.11,
+38
+],
+"oboe": [
+0.71,
+38
+],
+"oboe d'amore": [
+0.29,
+38
+],
+"oboe da caccia": [
+0.13,
+38
+],
+"recorder": [
+0.13,
+38
+],
+"traverso": [
+0.14,
+38
+],
+"trombone": [
+0.03,
+38
+],
+"cornett": [
+0.0,
+38
+]
+},
+"recorder": {
+"trumpet": [
+0.36,
+22
+],
+"timpani": [
+0.18,
+22
+],
+"horn": [
+0.14,
+22
+],
+"oboe": [
+0.55,
+22
+],
+"oboe d'amore": [
+0.15,
+22
+],
+"oboe da caccia": [
+0.26,
+22
+],
+"bassoon": [
+0.22,
+22
+],
+"traverso": [
+0.19,
+22
+],
+"trombone": [
+0.09,
+22
+],
+"cornett": [
+0.05,
+22
+]
+},
+"traverso": {
+"trumpet": [
+0.35,
+60
+],
+"timpani": [
+0.33,
+60
+],
+"horn": [
+0.23,
+60
+],
+"oboe": [
+0.57,
+60
+],
+"oboe d'amore": [
+0.51,
+60
+],
+"oboe da caccia": [
+0.05,
+60
+],
+"bassoon": [
+0.09,
+60
+],
+"recorder": [
+0.07,
+60
+],
+"trombone": [
+0.05,
+60
+],
+"cornett": [
+0.02,
+60
+]
+},
+"trombone": {
+"trumpet": [
+0.14,
+16
+],
+"timpani": [
+0.13,
+16
+],
+"horn": [
+0.3,
+16
+],
+"oboe": [
+0.68,
+16
+],
+"oboe d'amore": [
+0.26,
+16
+],
+"oboe da caccia": [
+0.07,
+16
+],
+"bassoon": [
+0.07,
+16
+],
+"recorder": [
+0.12,
+16
+],
+"traverso": [
+0.2,
+16
+],
+"cornett": [
+0.56,
+16
+]
+},
+"cornett": {
+"trumpet": [
+0.04,
+11
+],
+"timpani": [
+0.03,
+11
+],
+"horn": [
+0.18,
+11
+],
+"oboe": [
+0.56,
+11
+],
+"oboe d'amore": [
+0.28,
+11
+],
+"oboe da caccia": [
+0.09,
+11
+],
+"bassoon": [
+0.03,
+11
+],
+"recorder": [
+0.09,
+11
+],
+"traverso": [
+0.12,
+11
+],
+"trombone": [
+0.78,
+11
+]
+}
+},
+"by key": {
+"D major": {
+"works": 133,
+"trumpet": 0.256,
+"timpani": 0.219,
+"horn": 0.053,
+"oboe": 0.306,
+"oboe d'amore": 0.191,
+"oboe da caccia": 0.037,
+"bassoon": 0.15,
+"recorder": 0.03,
+"traverso": 0.214,
+"trombone": 0.008,
+"cornett": 0.008
+},
+"C major": {
+"works": 107,
+"trumpet": 0.155,
+"timpani": 0.091,
+"horn": 0.012,
+"oboe": 0.279,
+"oboe d'amore": 0.03,
+"oboe da caccia": 0.037,
+"bassoon": 0.211,
+"recorder": 0.064,
+"traverso": 0.04,
+"trombone": 0.001,
+"cornett": 0.0
+},
+"F major": {
+"works": 92,
+"trumpet": 0.045,
+"timpani": 0.003,
+"horn": 0.178,
+"oboe": 0.312,
+"oboe d'amore": 0.024,
+"oboe da caccia": 0.022,
+"bassoon": 0.254,
+"recorder": 0.053,
+"traverso": 0.098,
+"trombone": 0.011,
+"cornett": 0.001
+},
+"G major": {
+"works": 70,
+"trumpet": 0.059,
+"timpani": 0.043,
+"horn": 0.137,
+"oboe": 0.203,
+"oboe d'amore": 0.125,
+"oboe da caccia": 0.042,
+"bassoon": 0.129,
+"recorder": 0.029,
+"traverso": 0.206,
+"trombone": 0.001,
+"cornett": 0.001
+},
+"G minor": {
+"works": 67,
+"trumpet": 0.033,
+"timpani": 0.003,
+"horn": 0.06,
+"oboe": 0.406,
+"oboe d'amore": 0.033,
+"oboe da caccia": 0.015,
+"bassoon": 0.134,
+"recorder": 0.072,
+"traverso": 0.104,
+"trombone": 0.015,
+"cornett": 0.001
+},
+"Bb major": {
+"works": 64,
+"trumpet": 0.006,
+"timpani": 0.018,
+"horn": 0.033,
+"oboe": 0.163,
+"oboe d'amore": 0.005,
+"oboe da caccia": 0.002,
+"bassoon": 0.097,
+"recorder": 0.002,
+"traverso": 0.021,
+"trombone": 0.016,
+"cornett": 0.015
+},
+"A major": {
+"works": 53,
+"trumpet": 0.041,
+"timpani": 0.021,
+"horn": 0.074,
+"oboe": 0.073,
+"oboe d'amore": 0.162,
+"oboe da caccia": 0.002,
+"bassoon": 0.029,
+"recorder": 0.003,
+"traverso": 0.077,
+"trombone": 0.019,
+"cornett": 0.001
+},
+"D minor": {
+"works": 50,
+"trumpet": 0.043,
+"timpani": 0.004,
+"horn": 0.042,
+"oboe": 0.204,
+"oboe d'amore": 0.025,
+"oboe da caccia": 0.075,
+"bassoon": 0.103,
+"recorder": 0.058,
+"traverso": 0.081,
+"trombone": 0.038,
+"cornett": 0.037
+},
+"E minor": {
+"works": 37,
+"trumpet": 0.057,
+"timpani": 0.03,
+"horn": 0.031,
+"oboe": 0.267,
+"oboe d'amore": 0.152,
+"oboe da caccia": 0.003,
+"bassoon": 0.135,
+"recorder": 0.075,
+"traverso": 0.13,
+"trombone": 0.145,
+"cornett": 0.12
+},
+"A minor": {
+"works": 35,
+"trumpet": 0.01,
+"timpani": 0.006,
+"horn": 0.082,
+"oboe": 0.306,
+"oboe d'amore": 0.059,
+"oboe da caccia": 0.053,
+"bassoon": 0.167,
+"recorder": 0.029,
+"traverso": 0.062,
+"trombone": 0.027,
+"cornett": 0.026
+},
+"C minor": {
+"works": 29,
+"trumpet": 0.011,
+"timpani": 0.007,
+"horn": 0.067,
+"oboe": 0.271,
+"oboe d'amore": 0.011,
+"oboe da caccia": 0.092,
+"bassoon": 0.049,
+"recorder": 0.034,
+"traverso": 0.014,
+"trombone": 0.003,
+"cornett": 0.002
+},
+"B minor": {
+"works": 28,
+"trumpet": 0.072,
+"timpani": 0.007,
+"horn": 0.07,
+"oboe": 0.128,
+"oboe d'amore": 0.345,
+"oboe da caccia": 0.004,
+"bassoon": 0.081,
+"recorder": 0.035,
+"traverso": 0.226,
+"trombone": 0.003,
+"cornett": 0.002
+},
+"E major": {
+"works": 23,
+"trumpet": 0.014,
+"timpani": 0.044,
+"horn": 0.082,
+"oboe": 0.115,
+"oboe d'amore": 0.192,
+"oboe da caccia": 0.004,
+"bassoon": 0.06,
+"recorder": 0.006,
+"traverso": 0.088,
+"trombone": 0.003,
+"cornett": 0.002
+},
+"Eb major": {
+"works": 19,
+"trumpet": 0.016,
+"timpani": 0.01,
+"horn": 0.054,
+"oboe": 0.093,
+"oboe d'amore": 0.015,
+"oboe da caccia": 0.005,
+"bassoon": 0.07,
+"recorder": 0.048,
+"traverso": 0.019,
+"trombone": 0.004,
+"cornett": 0.002
+}
+},
+"chairs": {
+"violin": 0.387,
+"viola": 0.172,
+"cello": 0.129,
+"violone": 0.066,
+"oboe": 0.08,
+"flute": 0.045,
+"bassoon": 0.065,
+"horn": 0.008,
+"trumpet": 0.031,
+"timpani": 0.01,
+"lute": 0.009
+},
+"rosters": [
+{
+"name": "Bach's wish, Leipzig 1730 (Entwurff; middle of his ranges)",
+"violin": 5,
+"viola": 4,
+"cello": 2,
+"violone": 1,
+"oboe": 2.5,
+"bassoon": 1.5,
+"flute": 2,
+"trumpet": 3,
+"timpani": 1,
+"source": "https://revistas.usp.br/revistadatulha/article/download/146610/148173",
+"read": "a complete Portuguese translation"
+},
+{
+"name": "Quantz 1752, small (4 violins)",
+"violin": 4,
+"viola": 1,
+"cello": 1,
+"violone": 1,
+"source": "https://archive.org/details/10527689bsb",
+"read": "the German text"
+},
+{
+"name": "Quantz 1752, middle (8 violins)",
+"violin": 8,
+"viola": 2,
+"cello": 2,
+"violone": 2,
+"oboe": 2,
+"flute": 2,
+"bassoon": 2,
+"source": "https://archive.org/details/10527689bsb",
+"read": "the German text"
+},
+{
+"name": "Quantz 1752, large (12 violins)",
+"violin": 12,
+"viola": 3,
+"cello": 4,
+"violone": 2,
+"oboe": 4,
+"flute": 4,
+"bassoon": 3,
+"lute": 1,
+"source": "https://archive.org/details/10527689bsb",
+"read": "the German text"
+},
+{
+"name": "Handel's opera, London about 1720",
+"violin": 17,
+"viola": 2,
+"cello": 4,
+"violone": 2,
+"oboe": 4,
+"bassoon": 3,
+"trumpet": 1,
+"lute": 1,
+"source": "https://en.wikipedia.org/wiki/Royal_Academy_of_Music_(company)",
+"read": "a modern summary; so few violas want a second source"
+},
+{
+"name": "Handel's Messiah, Foundling Hospital 1754",
+"violin": 15,
+"viola": 5,
+"cello": 3,
+"violone": 2,
+"oboe": 4,
+"bassoon": 4,
+"horn": 2,
+"trumpet": 2,
+"timpani": 1,
+"source": "https://en.wikipedia.org/wiki/Messiah_(Handel)",
+"read": "a modern summary; Anthony Hicks counts 14 violins and 6 violas"
+},
+{
+"name": "The 24 Violons du Roi, Paris (five parts: 6, 4, 4, 4, 6)",
+"violin": 6,
+"viola": 12,
+"cello": 6,
+"source": "https://cmbv.fr/en/node/5026",
+"read": "a modern summary; the basses are basses de violon, larger than a cello"
+}
+]
+}

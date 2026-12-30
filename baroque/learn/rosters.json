@@ -1,0 +1,9 @@
+[
+ {"name": "Bach's wish, Leipzig 1730 (Entwurff; middle of his ranges)", "violin": 5, "viola": 4, "cello": 2, "violone": 1, "oboe": 2.5, "bassoon": 1.5, "flute": 2, "trumpet": 3, "timpani": 1, "source": "https://revistas.usp.br/revistadatulha/article/download/146610/148173", "read": "a complete Portuguese translation"},
+ {"name": "Quantz 1752, small (4 violins)", "violin": 4, "viola": 1, "cello": 1, "violone": 1, "source": "https://archive.org/details/10527689bsb", "read": "the German text"},
+ {"name": "Quantz 1752, middle (8 violins)", "violin": 8, "viola": 2, "cello": 2, "violone": 2, "oboe": 2, "flute": 2, "bassoon": 2, "source": "https://archive.org/details/10527689bsb", "read": "the German text"},
+ {"name": "Quantz 1752, large (12 violins)", "violin": 12, "viola": 3, "cello": 4, "violone": 2, "oboe": 4, "flute": 4, "bassoon": 3, "lute": 1, "source": "https://archive.org/details/10527689bsb", "read": "the German text"},
+ {"name": "Handel's opera, London about 1720", "violin": 17, "viola": 2, "cello": 4, "violone": 2, "oboe": 4, "bassoon": 3, "trumpet": 1, "lute": 1, "source": "https://en.wikipedia.org/wiki/Royal_Academy_of_Music_(company)", "read": "a modern summary; so few violas want a second source"},
+ {"name": "Handel's Messiah, Foundling Hospital 1754", "violin": 15, "viola": 5, "cello": 3, "violone": 2, "oboe": 4, "bassoon": 4, "horn": 2, "trumpet": 2, "timpani": 1, "source": "https://en.wikipedia.org/wiki/Messiah_(Handel)", "read": "a modern summary; Anthony Hicks counts 14 violins and 6 violas"},
+ {"name": "The 24 Violons du Roi, Paris (five parts: 6, 4, 4, 4, 6)", "violin": 6, "viola": 12, "cello": 6, "source": "https://cmbv.fr/en/node/5026", "read": "a modern summary; the basses are basses de violon, larger than a cello"}
+]

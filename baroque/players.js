@@ -1,0 +1,248 @@
+// What Baroque players add to the notes: ornaments, decorations of slow lines, a cadenza, slurs, and the weight of each note. No page and no sound in here.
+//   Players.perform(song, { seed, ornaments, divisions, cadenza, slurs, weights }) gives a new song (music.js's format) with a list `added` of what was put in where.
+// It goes between unpack() or readMidi() and withContinuo(), so that the continuo player hears the added notes; a part with continuo: true is left as it is.
+// Each amount: 0 none, 1 the usual, up to 2; cadenza also "auto" (a piece with one soloist over a bass). What is learned from what, and how well: learn/README.md.
+//   Players.drawBand(group, rng) draws a scoring that was really written, as often as it was used.
+// The engine's own ornaments (PJ_ORNAMENTS) are to be off when these are on: the two would decorate the same notes.
+const Players = (() => {
+const DATA = typeof PLAYERS_DATA !== "undefined" ? PLAYERS_DATA : require("./players_data.js");
+const Q = 480;  // (ticks a quarter)
+
+// xoshiro256** seeded through splitmix64, as src/rng.h.
+function makeRng(seed) {
+  const M = (1n << 64n) - 1n, rotl = (x, k) => ((x << k) | (x >> (64n - k))) & M; let z = BigInt(seed) & M;
+  const s = [0, 0, 0, 0].map(() => { z = (z + 0x9e3779b97f4a7c15n) & M; let r = z; r = ((r ^ (r >> 30n)) * 0xbf58476d1ce4e5b9n) & M; r = ((r ^ (r >> 27n)) * 0x94d049bb133111ebn) & M; return r ^ (r >> 31n); });
+  const next = () => { const r = (rotl((s[1] * 5n) & M, 7n) * 9n) & M, t = (s[1] << 17n) & M; s[2] ^= s[0]; s[3] ^= s[1]; s[1] ^= s[2]; s[0] ^= s[3]; s[2] ^= t; s[3] = rotl(s[3], 45n); return r; };
+  return { next, unit: () => Number(next() >> 11n) / 9007199254740992 };
+}
+// Streams that never meet: one seed for each purpose and part.
+const STREAM = { ornaments: 1, divisions: 2, cadenza: 3, slurs: 4, band: 5 };
+const streamRng = (seed, purpose, part = 0) => makeRng((BigInt(seed >>> 0) << 32n) | (BigInt(STREAM[purpose]) << 16n) | BigInt(part));
+
+// --- The learned networks (one hidden layer), and what they see at a note: the same as learn/tables.py (learn/check_same.cjs compares the two).
+function run(net, x) {
+  const h = new Float64Array(net.hidden), out = new Float64Array(net.outputs), n = net.inputs;
+  for (let j = 0; j < net.hidden; ++j) { let v = net.b1[j]; for (let i = 0; i < n; ++i) v += net.w1[j * n + i] * (x[i] - net.mean[i]) / net.sd[i]; h[j] = Math.tanh(v); }
+  for (let k = 0; k < net.outputs; ++k) { let v = net.b2[k]; for (let j = 0; j < net.hidden; ++j) v += net.w2[k * net.hidden + j] * h[j]; out[k] = v; }
+  return out;
+}
+const softmax = v => { const top = Math.max(...v), e = [...v].map(x => Math.exp(x - top)), t = e.reduce((a, b) => a + b); return e.map(x => x / t); };
+const KRUMHANSL = [[6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]];
+function findKey(notes) {  // [tonic, minor], notes: { length, key }, by the Krumhansl profiles
+  const h = new Float64Array(12); for (const n of notes) h[n.key % 12] += Math.min(n.length / Q, 2);
+  let best = [-2, 0, false]; const mh = h.reduce((a, b) => a + b, 0) / 12;
+  for (let t = 0; t < 12; ++t) for (const m of [0, 1]) { const p = KRUMHANSL[m], mp = p.reduce((a, b) => a + b) / 12; let xy = 0, xx = 0, yy = 0; for (let c = 0; c < 12; ++c) { const a = h[c] - mh, b = p[(c - t + 12) % 12] - mp; xy += a * b; xx += a * a; yy += b * b; } const r = xx ? xy / Math.sqrt(xx * yy) : 0; if (r > best[0] + 1e-12) best = [r, t, m === 1]; }
+  return [best[1], best[2]];
+}
+const metersOf = song => { const m = song.meters.length ? song.meters : [[0, 4, 4]]; return on => { let c = m[0]; for (const s of m) if (s[0] <= on + 0.01) c = s; return c; }; };  // (on in quarters)
+function strength(on, [bar0, beats, unit]) {
+  const one = 4 / unit, bar = beats * one, x = ((on - bar0) % bar + bar) % bar; if (Math.min(x, bar - x) < 0.02) return 3;
+  const step = beats % 3 === 0 && beats > 3 ? 3 * one : one, b = x / step, near = v => Math.abs(v - Math.round(v));
+  if (near(b) * step < 0.02) { const n = Math.round(bar / step); return n % 2 === 0 && Math.round(b) === n / 2 ? 2 : 1; }
+  const half = step > one ? one : step / 2; return near(x / half) * half < 0.02 ? 0.5 : 0;
+}
+const DEGREE = [{ 0: 1, 2: 2, 4: 3, 5: 4, 7: 5, 9: 6, 11: 7 }, { 0: 1, 2: 2, 3: 3, 5: 4, 7: 5, 8: 6, 10: 7, 9: 6, 11: 7 }];
+const clip = (v, a, b) => Math.max(a, Math.min(b, v)), quantile = (s, q) => { const x = q * (s.length - 1), i = Math.floor(x); return s[i] + (x - i) * ((s[i + 1] ?? s[i]) - s[i]); };
+function features(line, meter, [tonic, minor]) {  // line: one voice's notes in order; meter: on (quarters) -> [bar's start, beats, unit]
+  const n = line.length, on = line.map(x => x.on / Q), dur = line.map(x => x.length / Q), key = line.map(x => x.key), sorted = key.slice().sort((a, b) => a - b), mid = quantile(sorted, 0.5), span = Math.max(5, quantile(sorted, 0.95) - quantile(sorted, 0.05)), st = on.map(t => strength(t, meter(t))), out = [];
+  for (let i = 0; i < n; ++i) {
+    const gap0 = i === 0 || on[i] - (on[i - 1] + dur[i - 1]) > 0.2, gap1 = i === n - 1 || on[i + 1] - (on[i] + dur[i]) > 0.2, p = gap0 ? 0 : key[i] - key[i - 1], q = gap1 ? 0 : key[i + 1] - key[i], l = d => Math.log2(Math.max(d, 1 / 32)), ld = l(dur[i]);
+    const r1 = gap1 ? 0 : clip(ld - l(dur[i + 1]), -4, 4), r0 = gap0 ? 0 : clip(ld - l(dur[i - 1]), -4, 4), d = DEGREE[minor ? 1 : 0][(key[i] - tonic + 120) % 12] || 0, nt = !gap1 && (key[i + 1] - tonic + 120) % 12 === 0, near = key.slice(Math.max(0, i - 2), i + 3), top = Math.max(...near), low = Math.min(...near), beats = meter(on[i])[1];
+    const dotted = [0.375, 0.75, 1.5, 3].some(v => Math.abs(dur[i] - v) < 0.01), round = dur.slice(Math.max(0, i - 3), i + 4), speed = Math.log2(Math.max(1 / 8, round.reduce((a, b) => a + b) / round.length));
+    out.push([1, ld, r1, r0, st[i] === 3, st[i] === 2, st[i] === 1, st[i] === 0.5, clip(p / 4, -3, 3), clip(q / 4, -3, 3), -2 <= p && p < 0, 0 < p && p <= 2, Math.abs(p) > 2, !gap0 && p === 0, -2 <= q && q < 0, 0 < q && q <= 2, Math.abs(q) > 2, !gap1 && q === 0, gap0, gap1,
+      clip(2 * (key[i] - mid) / span, -1.5, 1.5), key[i] === top && low < key[i], key[i] === low && top > key[i], d === 7, d === 1, d === 2, d === 3, d === 4, d === 5, d === 6, d === 0, minor, nt, !gap1 && st[i + 1] >= 2, beats % 3 === 0, r1 > 0.4, r1 < -0.4, !gap0 && !gap1 && Math.abs(r1) < 0.1 && Math.abs(r0) < 0.1, r1 <= -1, dur[i] >= 1, dur[i] >= 2,
+      dotted, speed, nt && (d === 2 || d === 7) && dur[i] >= 0.5 && st[i + 1] > st[i]].map(Number));
+  }
+  return out;
+}
+
+// --- The song as its players see it.
+const secondsAt = song => tick => { const q = tick / Q; let v = song.tempo[0][1]; for (const t of song.tempo) if (t[0] <= q + 1e-6) v = t[1]; return 60 / v; };  // (a quarter's length)
+const WINDS = ["flute", "recorder", "oboe", "caccia", "clarinet", "bassoon", "trumpet", "horn"], BASSES = ["cello", "violone", "bassoon"], KEYS = ["harpsichord", "organ"];
+function read(song) {
+  const parts = song.parts.map((p, k) => {
+    const notes = p.notes; let chords = 0; for (let i = 1; i < notes.length; ++i) chords += notes[i].on < notes[i - 1].on + notes[i - 1].length - 30 && notes[i].on - notes[i - 1].on < 30;
+    return { k, name: p.name, instrument: p.instrument, single: !KEYS.includes(p.instrument) && !p.continuo && chords < 0.05 * notes.length, mean: notes.reduce((a, n) => a + n.key, 0) / Math.max(1, notes.length), notes };
+  });
+  const lines = parts.filter(p => p.single && p.notes.length), low = Math.min(...parts.map(p => p.mean)), solos = lines.filter(p => /\bsolo\b/i.test(p.name));
+  for (const p of parts) p.bass = parts.length > 1 && (/\bbasso\b|continuo/i.test(p.name) || BASSES.includes(p.instrument) && p.mean < low + 5 && p.mean < 57 && parts.some(q => q.mean > p.mean + 7));
+  for (const p of parts) p.solo = p.single && !p.bass && (solos.length ? solos.includes(p) || WINDS.includes(p.instrument) : lines.length <= 4 || WINDS.includes(p.instrument));
+  return parts;
+}
+// The notes in use round a place: a pitch class's weight over all parts, near notes more (within two bars, a leaky weight).
+function scaleAround(all, meter) {
+  return tick => { const [, beats, unit] = meter(tick / Q), bar = beats * 4 / unit * Q, w = new Float64Array(12); let a = 0, b = all.length; while (a < b) { const m = a + b >> 1; if (all[m].on < tick - 2 * bar) a = m + 1; else b = m; }
+    for (let i = a; i < all.length && all[i].on < tick + 2 * bar; ++i) w[all[i].key % 12] += Math.min(all[i].length, Q) * Math.exp(-Math.abs(all[i].on - tick) / bar); return w; };
+}
+const neighbour = (key, up, w) => { const a = key + up, b = key + 2 * up, x = w[a % 12], y = w[b % 12]; return x > y ? a : y > x ? b : up > 0 ? b : a; };
+
+// --- Ornaments. The place and kind by the learned network; how each is played, by the treatises (Quantz, C. P. E. Bach, Leopold Mozart).
+const KINDS = ["none", "trill", "prall", "above", "below", "slide"];
+// The shortest steps that stay on the engine's grid (its director leaves a file alone that is off it): a 32nd, a 16th triplet, a 16th.
+const stepFor = seconds => [60, 80, 120, 160].reduce((a, s) => Math.abs(Math.log(s / Q * seconds.quarter * seconds.rate)) < Math.abs(Math.log(a / Q * seconds.quarter * seconds.rate)) ? s : a);
+function decorate(note, kind, next, w, quarter, instrument, slow) {  // the notes played for it, or null where it does not fit
+  const L = note.length, v = note.velocity || 80, up = neighbour(note.key, 1, w), down = neighbour(note.key, -1, w), rate = (BASSES.includes(instrument) ? 7 : 8.5) * (slow ? 0.85 : 1), step = stepFor({ quarter, rate }), sec = t => t / Q * quarter, out = [];
+  let at = note.on; const put = (key, length, velocity = v) => { out.push({ on: at, length, key, velocity, join: true }); at += length; };  // (a grace is always slurred to its note)
+  if (kind === "trill") {
+    if (sec(L) < 0.3 || L < 4 * step) return null;
+    // From the upper note, leaned on; it stops on the main note before the next, or turns through the lower one where a longer note leads up or on.
+    const dotted = [360, 720, 1440].includes(L), turn = !dotted && next && next.key >= note.key && L >= 8 * step, lean = L >= 8 * step ? 2 * step : step, rest = turn ? 0 : dotted ? L / 3 : L >= 6 * step ? 2 * step : step; let n = Math.floor((L - lean - rest - (turn ? 2 * step : 0)) / step); n -= 1 - n % 2;
+    put(up, lean, v + 6); for (let i = 0; i < n; ++i) put(i % 2 ? up : note.key, step, v - 4); if (turn) put(down, step, v - 4); put(note.key, note.on + L - at, v - 6);
+  } else if (kind === "prall") {
+    const fast = sec(60) >= 0.045 ? 60 : 120; if (sec(L) < 0.22 || L < 4 * fast) return null; const other = next && next.key > note.key ? down : up;  // (a mordent where the line goes up, else a short trill)
+    if (other === down) put(note.key, fast, v + 5); else { put(up, fast, v + 5); put(note.key, fast, v - 2); } put(other, fast, v - 4); put(note.key, note.on + L - at, v);
+  } else if (kind === "above" || kind === "below") {
+    if (sec(L) < 0.3) return null; const three = [360, 720, 1440, 2160].includes(L); let lean = three ? L * 2 / 3 : L / 2; if (L < Q && !three) lean = Math.max(60, L / 4); lean = Math.min(lean, 2 * Q);
+    put(kind === "above" ? up : down, lean, v + 7); put(note.key, L - lean, v - 9);
+  } else if (kind === "slide") {
+    const s = sec(60) >= 0.05 ? 60 : 120; if (sec(L) < 0.35 || L < 4 * s) return null; put(neighbour(down, -1, w), s, v - 6); put(down, s, v - 3); put(note.key, note.on + L - at, v);
+  }
+  out[out.length - 1].join = note.join; return out;
+}
+const tooHigh = (notes, range) => notes.some(n => n.key < range[0] || n.key > range[1]);
+function rangeOf(notes) { const k = notes.map(n => n.key); return [Math.min(...k), Math.max(...k) + 2]; }  // (what the part asks of the instrument anyway, and a step more)
+
+function ornament(song, parts, o, added) {
+  const meter = metersOf(song), quarterAt = secondsAt(song), all = parts.flatMap(p => p.notes).sort((a, b) => a.on - b.on), around = scaleAround(all, meter), busy = [];  // (busy: where an ornament sounds already)
+  const starts = new Map(); for (const p of parts) for (const n of p.notes) { const s = n.on + ":" + n.key % 12; starts.set(s, (starts.get(s) || new Set()).add(p.k)); }
+  const share = 1 / Math.sqrt(Math.max(1, parts.filter(p => p.solo).length)), single = parts.filter(p => p.solo).length <= 2;  // (soloists share the graces; a texture of equal voices is not broken up into divisions)
+  for (const p of parts.filter(p => p.solo).sort((a, b) => b.mean - a.mean)) {
+    const rng = streamRng(o.seed, "ornaments", p.k), more = streamRng(o.seed, "divisions", p.k), line = p.notes, X = features(line, meter, findKey(line)), range = rangeOf(line), same = new Map(), said = new Map(), out = []; let last = -1e9;
+    const kind = [0, 1, 0, 0]; if (!WINDS.includes(p.instrument)) kind[0] = 1, kind[1] = 0; const heard = i => line.slice(i, i + 8).map((n, k) => `${n.key}/${n.length}/${n.on - line[i].on}`).join(" ");
+    line.forEach((note, i) => {
+      const x = X[i], next = line[i + 1], prev = line[i - 1], quarter = quarterAt(note.on), sec = note.length / Q * quarter, speed = x[42], slow = quarter * Math.pow(2, speed) > 0.42, first = !said.has(heard(i)); said.set(heard(i), true);
+      const overlapped = prev && prev.on + prev.length > note.on + 20 || next && next.on < note.on + note.length - 20, u = rng.unit(), v = rng.unit(), d = more.unit(); let got = null, name = "none";
+      if (!overlapped && sec >= 0.2) {
+        const prob = softmax(run(DATA.signs, [...x, ...kind])), cadence = x[43] === 1; let any = 1 - prob[0];
+        // Said again: a repeat is where a player varies (x 1.8); the cadence's trill is a duty (Quantz); a tutti in unison is left plain.
+        any = any / (1 - any) * o.ornaments * share * (first ? 1 : 1.8) * (slow ? 1.3 : 1); any = any / (1 + any); if (cadence && x[14] === 1 && o.ornaments > 0) any = Math.max(any, Math.min(0.95, 0.85 * o.ornaments));
+        const motif = [i ? note.key - prev.key : 99, next ? next.key - note.key : 99, note.length, next ? next.length : 0, x[4] + 2 * x[5]].join(), unison = [...(starts.get(note.on + ":" + note.key % 12) || [])].some(k => k !== p.k && parts[k].single && !parts[k].bass);
+        // The same figure takes the same ornament again, mostly: a motif keeps its shape.
+        if (same.has(motif) && first && u < 0.8) name = same.get(motif); else if (v < any) { let r = u * (1 - prob[0]); for (let c = 1; c < 6; ++c) { r -= prob[c]; if (r <= 0) { name = KINDS[c]; break; } } if (cadence && x[14] === 1) name = "trill"; }
+        const clash = busy.some(b => b[0] < note.on + note.length && b[1] > note.on && !(b[0] === note.on && b[1] === note.on + note.length));
+        if (!same.has(motif) && note.length >= Q / 2) same.set(motif, name);
+        if (name !== "none" && !clash && !(unison && !cadence) && note.on - last >= Q * 0.9) got = decorate(note, name, next, around(note.on), quarter, p.instrument, slow);
+        if (got && tooHigh(got, range)) got = null;
+      }
+      // Divisions: in slow music the way to a leap's goal is filled by steps in the note's last part (Corelli's Adagios as he is said to have graced them), more when said again.
+      if (!got && o.divisions > 0 && single && slow && next && !overlapped && note.length >= Q && sec >= 0.7 && next.on - note.on - note.length < 20) {
+        const leap = next.key - note.key, w = around(note.on), way = []; for (let k = note.key; way.length < 7;) { k = neighbour(k, Math.sign(leap) || 1, w); if (leap === 0 || (leap > 0 ? k >= next.key : k <= next.key)) break; way.push(k); }
+        const s = quarter * 0.25 >= 0.13 ? 120 : 240; if (Math.abs(leap) >= 3 && way.length && way.length * s <= note.length / 2 && d < 0.3 * o.divisions * (first ? 1 : 1.8)) { const v0 = note.velocity || 80; let at = note.on + note.length - way.length * s; got = [{ ...note, length: at - note.on, velocity: v0, join: true }, ...way.map((key, j) => ({ on: at + j * s, length: s, key, velocity: v0 - 8, join: j < way.length - 1 }))]; name = "division"; }
+      }
+      if (got) { out.push(...got); last = note.on; busy.push([note.on, note.on + note.length]); added.push({ part: p.name, on: note.on, kind: name, key: note.key }); } else out.push(note);
+    });
+    p.notes = out;
+  }
+}
+
+// --- The cadenza. Where: before the last cadence of the one soloist (second degree or leading note, falling or rising to the tonic, over a bass that goes from the fifth to the
+// first, or from the second to the first under the leading note), or before a movement's last half close (the Phrygian one: the bass falls a half tone to the fifth), where a small
+// one leads to the next movement. The players stop on the chord; the soloist plays alone for whole bars and comes to the written note, trilled, under which the others come back in.
+function cadencePlace(song, solo, bass, meter) {
+  let found = null; const end = Math.max(...solo.notes.map(n => n.on + n.length));
+  solo.notes.forEach((n, i) => { const next = solo.notes[i + 1]; if (!next || n.length < Q / 2 || strength(next.on / Q, meter(next.on / Q)) < 1) return;
+    // (the note may be followed by a short anticipation of the tonic)
+    let goal = next; if (next.length <= n.length / 2 && solo.notes[i + 2] && solo.notes[i + 2].key === next.key) goal = solo.notes[i + 2];
+    const under = t => bass.notes.reduce((a, b) => b.on <= t && b.on + b.length > t - 60 ? b : a, null), a = under(goal.on - 60), b = under(goal.on), tonic = goal.key % 12, d = (n.key - goal.key + 120) % 12;
+    if (!a || !b || Math.abs(n.key - goal.key) > 2 || b.key % 12 !== tonic) return; const from = (a.key - b.key + 120) % 12;
+    if (from === 7 && (d === 2 || d === 11) || from === 2 && d === 11) found = { on: n.on, tonic, key: n.key, end };
+    else if (from === 1 && goal.on + goal.length >= end - 30 && goal.length >= 1.5 * Q) found = { on: n.on, tonic: (tonic + 5) % 12, key: n.key, end, half: true }; });
+  return found;
+}
+const MODE = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
+function playCadenza(song, parts, o, added) {
+  const meter = metersOf(song), solos = parts.filter(p => p.solo), named = solos.filter(p => /\bsolo\b/i.test(p.name)), bass = parts.filter(p => p.bass)[0]; if (!bass || !solos.length) return song;
+  const solo = named.length === 1 ? named[0] : solos.length === 1 ? solos[0] : null; if (!solo || o.cadenza === "auto" && parts.some(p => KEYS.includes(p.instrument) && !p.bass)) return song;
+  const place = cadencePlace(song, solo, bass, meter); if (!place) return song;
+  // By itself only in a slow movement, near its end: a quick one of a sonata has none (cadenza: 1 puts it there too, and in works with a written-out keyboard part).
+  if (o.cadenza === "auto" && (secondsAt(song)(place.on) * Math.pow(2, features(solo.notes, meter, [0, false]).reduce((a, x) => a + x[42], 0) / solo.notes.length) < 0.35 || place.on < 0.75 * place.end)) return song;
+  const rng = streamRng(o.seed, "cadenza", solo.k), quarter = secondsAt(song)(place.on), [bar0, beats, unit] = meter(place.on / Q), bar = beats * 4 / unit * Q, wind = WINDS.includes(solo.instrument), F = DATA.figures;
+  // As long as one breath for a wind, half as long again for a string (Quantz XV: winds in one breath, strings as they like); whole bars, so that the metre stays.
+  const wanted = (wind ? 8 : 13) * (place.half ? 0.7 : 1) * (o.cadenza === "auto" ? 1 : Number(o.cadenza) || 1), bars = Math.max(1, Math.round(wanted / (bar / Q * quarter))), total = bars * bar;
+  const unitTicks = [60, 120, 240].reduce((a, s) => Math.abs(Math.log(s / Q * quarter / 0.135)) < Math.abs(Math.log(a / Q * quarter / 0.135)) ? s : a), cell = 4 * unitTicks, range = rangeOf(solo.notes); range[1] -= 2;
+  const w = scaleAround(parts.flatMap(p => p.notes).sort((a, b) => a.on - b.on), meter)(place.on), minor = place.half || w[(place.tonic + 3) % 12] > w[(place.tonic + 4) % 12], scale = MODE[minor ? "minor" : "major"];
+  // Steps of the scale of the goal's key, counted from the tonic near the middle of the soloist's compass.
+  const above = (place.key - place.tonic + 120) % 12, home = place.key - (above === 11 ? -1 : above), pitch = (s, raise) => { const d = (s % 7 + 7) % 7; return home + 12 * Math.floor(s / 7) + scale[d] + (minor && raise && d >= 5 ? 1 : 0); };
+  // The rhythm: a held note, the piece's opening motif, a breath, figures, and a slower last one into the trill.
+  const hold = Math.max(cell, Math.round(1.2 / quarter * Q / cell) * cell), notes = [], v0 = 84; let at = place.on;
+  const put = (key, length, velocity) => { notes.push({ on: at, length, key, velocity: Math.round(velocity) }); at += length; };
+  const five = [4, -3, 11].map(s => pitch(s)).filter(k => k >= range[0] && k <= range[1]).sort((a, b) => Math.abs(a - place.key) - Math.abs(b - place.key))[0] ?? place.key; put(five, Math.min(hold, total - 2 * cell), v0);
+  const degree = k => { let best = 0, d = 99; for (let s = -21; s <= 21; ++s) { const e = Math.abs(pitch(s) - k); if (e < d) d = e, best = s; } return best; };
+  const head = []; for (const n of solo.notes) { if (head.length && (n.on > head[0].on + head.reduce((a, b) => a + b.length, 0) + 60 || head.length >= 7)) break; head.push(n); if (head.length >= 4 && n.length >= Q) break; }
+  const [firstTonic] = findKey(solo.notes), size = head.reduce((a, n) => a + n.length, 0); let quoted = false;
+  if (head.length >= 3 && size <= 4 * Q && at + size + 4 * cell <= place.on + total) {  // (moved to the goal's key by the shorter way, and by octaves into the compass)
+    let move = ((place.tonic - firstTonic) % 12 + 12) % 12; if (move > 6) move -= 12; const top = Math.max(...head.map(n => n.key)), low = Math.min(...head.map(n => n.key)); while (top + move > range[1]) move -= 12; while (low + move < range[0]) move += 12;
+    if (top + move <= range[1]) { head.forEach((n, i) => put(pitch(degree(n.key + move)), n.length, v0 - 2 + 3 * (i === 0))); quoted = true; const odd = (place.on + total - at) % cell; if (odd) notes[notes.length - 1].length += odd, at += odd; }
+  }
+  // The figures: the learned ones, one after another as they follow each other in the works, over I, ii and V (or I and iv before a half close), up to a peak and down: the best of many (beam search, with chance).
+  const slowEnd = 2 * cell, count = Math.max(2, Math.floor((place.on + total - at - slowEnd) / cell)), CHORD = [[0, 2, 4], [1, 3, 5], [4, 6, 1, 3], [3, 5, 0]], chordAt = c => { const x = c / count; return x < 0.3 ? 0 : place.half ? 3 : x < 0.5 ? 1 : 2; };  // (I; ii; V7; iv)
+  const from = degree(notes[notes.length - 1].key), lowS = Math.ceil(degree(range[0])), highS = degree(range[1]), goal = degree(place.key), peak = Math.min(highS - 1, Math.max(goal + 7, from + 4)), aim = c => { const x = (c + 0.5) / count; return x < 0.6 ? from + (peak - from) * x / 0.6 : peak + (goal - peak) * (x - 0.6) / 0.4; };
+  const gumbel = () => -Math.log(-Math.log(Math.max(1e-12, rng.unit()))), inChord = (s, c) => CHORD[c].includes((s % 7 + 7) % 7); let beam = [{ score: 0, figure: -1, start: from, end: from, path: [] }];
+  for (let c = 0; c < count; ++c) { const grown = [];
+    for (const b of beam) { const options = [];
+      if (b.figure < 0) F.first.forEach((s, f) => s > 0.002 && [-2, -1, 1, 2].forEach(j => options.push([f, j, s / 4]))); else { const n = F.next[b.figure]; for (let i = 0; i < n.length; i += 3) options.push([n[i], n[i + 1], n[i + 2]]); F.share.forEach((s, f) => s > 0.012 && options.push([f, f % 2 ? 1 : -1, s * 0.05])); }
+      for (const [f, jump, share] of options) { const start = b.end + jump, steps = F.figures[f].map(x => start + x); if (Math.min(...steps) < lowS || Math.max(...steps) > highS) continue; const h = chordAt(c), mean = steps.reduce((a, x) => a + x) / 4;
+        const flat = new Set(steps).size, again = b.path.length > 1 && b.path.at(-1).f === f && b.path.at(-2).f === f ? 2.5 : 0; // (three alike in a row tire; a single note repeated says nothing alone)
+        const score = b.score + 0.7 * Math.log(share) + (inChord(steps[0], h) ? 1.1 : -0.9) + (inChord(steps[2], h) ? 0.4 : 0) - 0.12 * Math.abs(mean - aim(c)) - again - (flat === 1 ? 4 : flat === 2 ? 0.8 : 0) - (Math.abs(jump) > 4 ? 0.8 : 0) + 0.35 * gumbel();
+        grown.push({ score, figure: f, start, end: steps[3], path: [...b.path, { f, steps, h }] }); } }
+    grown.sort((a, b) => b.score - a.score); const seen = {}; const kept = grown.filter(g => (seen[g.end] = (seen[g.end] || 0) + 1) <= 8).slice(0, 48); if (!kept.length) break; beam = kept; }
+  const best = beam.map(b => ({ ...b, score: b.score - 0.8 * Math.abs(b.end - goal) })).sort((a, b) => b.score - a.score)[0], made = best.path; let previous = null;
+  made.forEach((m, c) => m.steps.forEach((s, i) => { const nextStep = m.steps[i + 1] ?? (made[c + 1] ? made[c + 1].steps[0] : goal), up = nextStep > s || previous !== null && previous < s && nextStep === s; const raise = m.h === 2 && (((s % 7) + 7) % 7 === 6 || up); previous = s;
+    put(pitch(s, raise), unitTicks, v0 - 6 + 10 * Math.sin(Math.PI * (c + i / 4) / made.length) + (i === 0 ? 4 : i === 2 ? 0 : -3)); }));
+  // The last figure twice as slow, by step to the written note.
+  const left = place.on + total - at, slowStep = Math.max(unitTicks * 2, left / 8), k = Math.max(1, Math.round(left / slowStep)); let dir = best.end > goal ? 1 : -1; if (goal + dir * k < lowS || goal + dir * k > highS) dir = -dir;
+  // (from a step above or below the goal the way goes round it: no note twice)
+  const lead = []; for (let i = k; i >= 1; --i) lead.push(goal + dir * i); if (lead[0] === best.end) lead[0] = clip(best.end + dir, lowS, highS) === best.end ? best.end - dir : best.end + dir; for (let i = 1; i < k; ++i) if (lead[i] === lead[i - 1]) lead[i] -= dir; if (lead[k - 1] === goal) lead[k - 1] = goal - dir;
+  lead.forEach((key, i) => { put(pitch(key, !place.half), i === k - 1 ? place.on + total - at : Math.round(left / k), v0 - 6 - 6 * i / k); });
+  // Time is put into every part: what sounds when the soloist stops is played as a short chord, then again in its place, under the trill.
+  const T = place.on, shifted = parts.map(p => { const before = p.notes.filter(n => n.on < T).map(n => ({ ...n, length: Math.min(n.length, T - n.on) })), after = p.notes.filter(n => n.on >= T).map(n => ({ ...n, on: n.on + total })), chord = p === solo ? notes : p.notes.filter(n => n.on <= T && n.on + n.length > T).map(n => ({ ...n, on: T, length: Math.min(Q, hold) }));
+    return [...before, ...chord, ...after]; });
+  const note = shifted[solo.k].find(n => n.on === T + total), next = shifted[solo.k].find(n => n.on > T + total), trilled = note && decorate(note, "trill", next, w, quarter, solo.instrument, true); if (trilled) shifted[solo.k].splice(shifted[solo.k].indexOf(note), 1, ...trilled);
+  const tq = T / Q, len = total / Q, base = 60 / quarter, quick = [[tq, 0.8], [tq + notes[0].length / Q, 0.95], [(notes[quoted ? head.length + 1 : 1].on) / Q, 1.0], [(at - left) / Q - (made.length * 0.5 * cell) / Q, 1.1], [(at - left) / Q, 0.8], [tq + len, 0.85]];
+  const back = shifted[solo.k].find(n => n.on >= T + total + (note ? note.length : Q)); quick.push([(back ? back.on : T + total + Q) / Q, 1]);
+  const tempo = [...song.tempo.filter(t => t[0] < tq), ...quick.map(([q, r]) => [q, Math.round(base * r * 100) / 100]), ...song.tempo.filter(t => t[0] > tq).map(([q, v]) => [q + len, v])].sort((a, b) => a[0] - b[0]).filter((t, i, all) => i + 1 === all.length || all[i + 1][0] > t[0] + 1e-6);
+  added.push({ part: solo.name, on: T, kind: "cadenza", key: place.key, ticks: total, seconds: Math.round(notes.reduce((a, n) => a + n.length, 0) / Q * quarter * 10) / 10, notes: notes.length, quoted });
+  for (const a of added) if (a.kind !== "cadenza" && a.on >= T) a.on += total;
+  parts.forEach((p, i) => { p.notes = shifted[i]; });
+  return { ...song, tempo, meters: song.meters.map(([q, b, u]) => q > tq ? [q + len, b, u] : [q, b, u]) };
+}
+
+// --- Slurs (decided on the written line, before the ornaments; in the end a slurred note reaches a little into the next) and the notes' weights, both learned.
+function slur(song, parts, o) {
+  const meter = metersOf(song); let count = 0;
+  for (const p of parts.filter(p => p.single && !p.bass)) { const rng = streamRng(o.seed, "slurs", p.k), line = p.notes, X = features(line, meter, findKey(line)), kind = WINDS.includes(p.instrument) ? [0, 1, 0, 0] : [1, 0, 0, 0], same = new Map(); let before = 0, long = 0;
+    // (a motif is bowed the same way again: the draw is by its shape within the beat)
+    line.forEach((n, i) => { const next = line[i + 1], u0 = rng.unit(); if (!next || X[i][19] || next.key === n.key || next.on - n.on - n.length > 20) { before = 0; long = 0; return; }
+      const shape = [i ? n.key - line[i - 1].key : 99, next.key - n.key, n.length, next.length, n.on % Q, before].join(), u = same.get(shape) ?? u0; same.set(shape, u); let v = run(DATA.slurs, [...X[i], ...kind, X[i][18] ? 0 : before])[0]; const pr = o.slurs * Math.exp(v) / (1 + o.slurs * Math.exp(v)), on = u < pr && long < 7;
+      if (on) { n.join = true; ++count; ++long; } else long = 0; before = on ? 1 : 0; }); }
+  return count;
+}
+function weigh(song, parts, o) {
+  const meter = metersOf(song), end = Math.max(...parts.flatMap(p => p.notes.map(n => n.on + n.length))) / Q, tops = new Map(); for (const p of parts) for (const n of p.notes) tops.set(n.on, Math.max(tops.get(n.on) || 0, n.key));
+  for (const p of parts.filter(p => p.single)) { const line = p.notes, X = features(line, meter, findKey(line)), much = o.weights * (p.solo ? 0.8 : 0.5); const raw = line.map((n, i) => { const on = n.on / Q, left = Math.min(Math.log2(1 + Math.max(0, end - on)), 6) / 6; return run(DATA.playing, [...X[i], left, 0, 0, n.key >= tops.get(n.on) ? 1 : 0])[3] * DATA.playing.sdOut[3]; }), mean = raw.reduce((a, b) => a + b, 0) / Math.max(1, raw.length);
+    line.forEach((n, i) => { n.velocity = Math.round(clip((n.velocity || 80) + much * (raw[i] - mean), 40, 112)); }); }
+}
+
+function perform(song, options = {}) {
+  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
+  for (const p of parts) p.notes = p.notes.map(n => ({ velocity: 80, ...n }));
+  // (the cadenza first: its place is read from the written notes, and its notes take no more ornaments)
+  if (o.cadenza) now = playCadenza(song, parts, o, added);
+  const free = added.find(a => a.kind === "cadenza"), inside = n => free && n.on >= free.on && n.on < free.on + free.ticks + 4 * Q, kept = parts.map(p => p.notes.filter(n => p.solo && inside(n)));
+  if (o.weights > 0) weigh(now, parts.map((p, k) => ({ ...p, notes: p.notes.filter(n => !kept[k].includes(n)) })), o);
+  parts.forEach((p, k) => { p.notes = p.notes.filter(n => !kept[k].includes(n)); });
+  const slurs = o.slurs > 0 ? slur(now, parts, o) : 0;
+  if (o.ornaments > 0 || o.divisions > 0) ornament(now, parts, o, added);
+  parts.forEach((p, k) => { p.notes = p.notes.concat(kept[k]).sort((a, b) => a.on - b.on); p.notes.forEach((n, i) => { const next = p.notes[i + 1]; if (n.join && next && next.key !== n.key && next.on > n.on && Math.abs(next.on - n.on - n.length) <= 20) n.length = next.on - n.on + 20; });
+    p.notes = p.notes.map(n => ({ on: Math.round(n.on), length: Math.max(1, Math.round(n.length)), key: n.key, velocity: Math.round(clip(n.velocity, 1, 127)) })).sort((a, b) => a.on - b.on || a.key - b.key || b.length - a.length).filter((n, i, all) => !i || all[i - 1].on !== n.on || all[i - 1].key !== n.key);  // (two hands on one key: one stroke)
+    const last = new Map(); for (const n of p.notes) { const b = last.get(n.key); if (b && b.on + b.length > n.on) b.length = Math.max(1, n.on - b.on); last.set(n.key, n); } });
+  added.sort((a, b) => a.on - b.on); return { ...now, parts: song.parts.map((p, k) => p.continuo ? p : { ...p, notes: parts[k].notes }), added, slurs };
+}
+
+// --- A band for a piece: a scoring that a composer wrote, drawn by how often it was used (group: a name in PLAYERS_DATA.instruments.groups).
+function drawBand(group, rng) {
+  const s = DATA.instruments.groups[group].scorings, total = s.reduce((a, x) => a + x[1], 0); let u = rng.unit() * total; for (const [parts, n] of s) if ((u -= n) <= 0) return { ...parts }; return { ...s[0][0] };
+}
+return { perform, drawBand, makeRng, streamRng, features, findKey, metersOf, run, softmax, read };
+})();
+if (typeof module !== "undefined") module.exports = Players;
