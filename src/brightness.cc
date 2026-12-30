@@ -319,7 +319,7 @@ void SingingArcPlayer::render(float* out, int n) {
   for (int i = 0; i < n; i += kBlock) {
     const int m = std::min(kBlock, n - i);
     tick(m / fs_);
-    m_.setBend(2.0 * roll_);
+    m_.setBend(2.0 * tailRoll(std::find(sounding_, sounding_ + 128, true) != sounding_ + 128));
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

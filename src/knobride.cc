@@ -33,7 +33,15 @@ KnobRide planKnobRide(const std::vector<RideNote>& part, const std::vector<doubl
     if (!ch.empty() && b - ch.back().bar < 4) continue;
     const double before = full[b - 2] + full[b - 1], after = full[b] + full[b + 1];
     const int way = after > 1.5 * before + 4 ? 1 : before > 1.5 * after + 4 ? -1 : 0;
-    if (way) ch.push_back({b, way});
+    if (!way) continue;
+    // (The first bar that passes the test can be one early, the full bar after it already counted: of it and the next two
+    // the one of the greatest contrast. PJ_KNOBRIDE_EDGE=0: the first, as before 2026-12-30.)
+    static const bool kEdge = knob("PJ_KNOBRIDE_EDGE", 1) > 0;
+    auto contrast = [&](int c) { return way * std::log((full[c] + full[c + 1] + 4) / (full[c - 2] + full[c - 1] + 4)); };
+    int at = b;
+    for (int c = b + 1; kEdge && c <= b + 2 && c + 1 < bars; ++c)
+      if (contrast(c) > contrast(at) + 1e-9) at = c;
+    ch.push_back({at, way});
   }
   // The part, bar by bar: how many notes, their mean pitch.
   std::vector<double> n(bars, 0.0), p(bars, 0.0);

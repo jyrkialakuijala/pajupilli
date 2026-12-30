@@ -342,7 +342,7 @@ void RainPlayer::render(float* out, int n) {
       vibPh_ -= std::floor(vibPh_);
       vib = 0.45 * wheel * std::sin(kTwoPi * vibPh_);
     }
-    m_.setBend((kModVib ? bendCents() / 100.0 : 2.0) * roll_ + vib);
+    m_.setBend((kModVib ? bendCents() / 100.0 : 2.0) * tailRoll(std::find(sounding_, sounding_ + 128, true) != sounding_ + 128) + vib);
     m_.process(out + i, m);
   }
   blowing_ = !m_.asleep();

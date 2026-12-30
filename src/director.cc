@@ -361,14 +361,18 @@ static bool readIdiom(const DirInput& in, Direction& d) {
     if (melody < 0 || chKey[c] / chN[c] > chKey[melody] / chN[melody]) melody = c;
   }
   if (parts == 0) return false;
-  auto synth = [](int p) { return p == 38 || p == 39 || p == 62 || p == 63 || (p >= 80 && p <= 103 && p != 85); };
+  // (House and techno, PJ_DIRECTOR_FLOOR, 1: the synth strings a synthesizer's too; and beside a sequencer's steps on a synthesizer
+  // a piano, an electric piano or an organ may play, where the bass drum keeps all four beats in half the bars or more.)
+  static const bool kFloor = knob("PJ_DIRECTOR_FLOOR", 1) > 0;
+  auto synth = [](int p) { return p == 38 || p == 39 || p == 62 || p == 63 || (kFloor && (p == 50 || p == 51)) || (p >= 80 && p <= 103 && p != 85); };
   auto folkProg = [](int p) { return (p >= 104 && p <= 111) || (p >= 75 && p <= 79 && p != 76) || (p >= 21 && p <= 23); };
-  bool allSynth = true, steps = false, hammond = false, electric = false, strum = false;
+  bool allSynth = true, allFloor = kFloor, synthSteps = false, steps = false, hammond = false, electric = false, strum = false;
   static const bool kSoulGuard = knob("PJ_DIRECTOR_SOUL_GUARD", 1) > 0;
   const bool cantataLike = !timeKeeping(in).kit && (in.program[40] + in.program[41] + in.program[42] + in.program[52] + in.program[53] > 0);
   for (int c = 0; c < 16; ++c) {
     if (chN[c] < 8) continue;
     allSynth &= synth(prog[c]);
+    allFloor &= synth(prog[c]) || (prog[c] >= 0 && prog[c] <= 7) || (prog[c] >= 16 && prog[c] <= 18);
     if (chN[c] >= (kSoulGuard && allSynth ? 8 : 16)) {  // (a sequencer's steps: one short length)
       std::map<long, int> len;
       int vLo = 127, vHi = 0;
@@ -382,7 +386,9 @@ static bool readIdiom(const DirInput& in, Direction& d) {
       long at = 0;
       for (auto& [l, k] : len) if (k > most) { most = k; at = l; }
       const bool flatShort = kSoulGuard && allSynth && chN[c] < 16 && (vHi - vLo) <= 4;
-      steps |= (chN[c] >= 16 || flatShort) && most >= 0.8 * chN[c] && at <= in.div / 2;
+      const bool stepped = (chN[c] >= 16 || flatShort) && most >= 0.8 * chN[c] && at <= in.div / 2;
+      steps |= stepped;
+      synthSteps |= stepped && synth(prog[c]);
     }
     // Soul/gospel Hammond organ guard (PJ_DIRECTOR_SOUL_GUARD=1, OrchestraReview Electric #4): include GM 19
     // Rock Organ (prog 18) when not a Baroque string/choral cantata so soul organ vamps suppress classical hairpins.
@@ -452,10 +458,18 @@ static bool readIdiom(const DirInput& in, Direction& d) {
       return true;  // (its chords struck together on the beats: never a Baroque reading)
     }
   }
-  if (allSynth && steps) {
+  bool floor = false;
+  if (allFloor && !allSynth && synthSteps) {
+    std::map<long, int> kicks;  // bar -> its beats with a bass drum
+    for (const auto& [t, k] : in.drums)
+      if (const long beat = (t + in.div / 16) / in.div; (k == 35 || k == 36) && std::labs(t - beat * in.div) <= in.div / 16) kicks[beat / 4] |= 1 << int(beat & 3);
+    const auto full = std::count_if(kicks.begin(), kicks.end(), [](const auto& b) { return b.second == 15; });
+    floor = kicks.size() >= 8 && 2 * size_t(full) >= kicks.size();
+  }
+  if ((allSynth && steps) || floor) {
     d.machine = true;
     d.idiom = "Electronic";
-    d.idiomWhy = "every part a synthesizer's";
+    d.idiomWhy = floor ? "synthesizers and keyboards over a bass drum on every beat" : "every part a synthesizer's";
   } else if (d.jazz || d.amped || hats >= 16 || hammond || electric) {
     d.idiom = d.jazz ? "Jazz" : "Band";
     d.idiomWhy = d.jazz ? "the jazz reading" : d.amped ? "rock, funk or blues" : hats >= 16 ? "a drum kit keeping time"
@@ -3197,6 +3211,27 @@ static Direction directOwn(const DirInput& in) {
     if (!d.orns.empty())
       sum += strf("  ornaments (the player's own, PJ_ORNAMENTS): %d cadential trills, %d appoggiaturas, %d mordents, %d turns\n",
                   ornN[0], ornN[1], ornN[2], ornN[3]);
+  }
+  // A sequencer's row keeps one gate length (PJ_STEP_GATE, 1): in a piece with a kit keeping time, a synthesizer's part of 16
+  // notes or more, 80 % of them of one length, an eighth or shorter, is not keyed anew at each repetition as a player's is.
+  static const bool kStepGate = knob("PJ_STEP_GATE", 1) > 0;
+  if (kStepGate && !d.cues.empty() && d.cues.size() == in.notes.size() && in.maqam.notes.size() >= in.notes.size() && !in.catalogue && timeKeeping(in).kit) {
+    std::map<long, int> len[16];
+    int synths[16] = {}, count[16] = {};
+    for (size_t k = 0; k < in.notes.size(); ++k) {
+      const DirNote& x = in.notes[k];
+      const int p = in.maqam.notes[k].program & 127;
+      ++count[x.ch], ++len[x.ch][x.tickOff - x.tick];
+      synths[x.ch] += p == 38 || p == 39 || p == 50 || p == 51 || p == 62 || p == 63 || (p >= 80 && p <= 103 && p != 85);
+    }
+    for (int c = 0; c < 16; ++c) {
+      if (count[c] < 16 || synths[c] < 0.8 * count[c]) continue;
+      const auto most = std::max_element(len[c].begin(), len[c].end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+      if (most->second < 0.8 * count[c] || most->first > in.div / 2) continue;
+      for (size_t k = 0; k < in.notes.size(); ++k)
+        if (in.notes[k].ch == c) d.cues[k].v[kCueLength] = 1;
+      sum += strf("  ch %d: a sequencer's steps, their gate as written (PJ_STEP_GATE)\n", c + 1);
+    }
   }
   d.summary = sum + lineWhy;
   return d;

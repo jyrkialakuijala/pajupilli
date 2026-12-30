@@ -87,6 +87,9 @@ struct LeadPatch {
   // and the window of soft sync from the first core's reset (share of the
   // ramp: 0 = free).
   double second = 0, secondSemis = 0, syncWin = 0;
+  // Hard sync (syncWin 1), swept: the second core's pitch up by the filter envelope (semitones at a full key; a soft key 0.3
+  // of it) and by the file's volume line (semitones a unit of it); the note stays, the overtones move.
+  double syncEnv = 0, syncBend = 0;
   double detune = 0;  // the two cores this far apart (semitones), split around the note
   // Noise from a reverse-biased junction: breath (band-passed, then a delay-
   // line comb at the note's period: pitched breath), its comb feedback; a
@@ -98,6 +101,7 @@ struct LeadPatch {
   // A formant bank (4 band-passes, "oo" to "ah" with the key's speed), a
   // bucket-brigade chorus after the amplifier, a slow pitch wobble (cents).
   double formants = 0, chorus = 0, wobble = 0;
+  double chorusHz = 0.5;  // (the paired chorus's sweep: PJ_CHORUS_STEREO=2)
   // Scat (the formant bank sings syllables): each attack a voiced stop (d or
   // b: a closure, a burst, the formants gliding in from the stop's locus) and
   // a vowel chosen by the key's speed: u, a, i, ei.
@@ -112,6 +116,10 @@ struct LeadPatch {
   // 303-style accent: from velocity ~100 up, opens the filter envelope and VCA by a step
   // (>= 2: full 303 wow-circuit with shortened decay and resonance kick).
   double accent = 0;
+  // The filter's output between the ladder's fourth pole (0: 24 dB an octave) and its second (1: 12, open and airy), the
+  // feedback from the fourth as ever; x PJ_LADDER_TAP (1; 0: the fourth, as before 2026-12-30). The cutoff goes 7 semitones down with it: the same -3 dB point;
+  // tapDb: its level made even with the fourth pole's.
+  double tap = 0, tapDb = 0;
   // Diode-ladder character (0: transistor ladder; > 0: 303-style high-pass feedback + 18 dB/oct stage-0).
   double diode = 0;
   // The pads' parts (GM 89-96):
@@ -191,6 +199,7 @@ class Lead : public Tube {
     int strike = 0;    // counts the attacks (a chiff pings on each)
     double vel = 0.5;  // the attacking key's speed 0..1
     double vowel = 2, breath = 0.35;  // singers: the vowel (0 u, 1 o, 2 a, 3 e, 4 i), breathiness 0..1
+    double sync = 0;                  // the second core above its interval (semitones: LeadPatch::syncEnv, syncBend)
     double detune = 1, drive = 1;     // (the knob rider's, on the clock fusion: x its detune, x its mixer)
     double attack = 0;                // the steps' LFOs reach further (src/clockosc.h, setAttack)
     bool shaped = false;              // the wave's knobs turned (src/clockosc.h, Shape)
@@ -200,6 +209,7 @@ class Lead : public Tube {
     double fltOpen = 1;               // the filter envelope's reach in this note, 0..1 (the phaser's depth)
   };
   const LeadPatch& patch() const { return *patch_; }
+  void setChorusSend(double g) { send_ = g; }  // (0 .. 1: the wet beside the dry; steady through a file)
   int boardIx() const { return boardIx_; }  // (its synthesizer's board, src/lead.cc)
   void setControls(const Controls& c) { ctl_ = c; }
   void reserveSide(int n) { sideCap_ = std::max<size_t>(1u << 17, n > 0 ? size_t(n) + 64 : 0); }
@@ -256,7 +266,14 @@ class Lead : public Tube {
   double vos_[5] = {};    // the ladder pairs' offsets (V)
   double ft_ = 0, bleed_ = 0;  // the OTA's control feedthrough (V at full level), closed bleed
   double jackA_ = 0, jack_ = 0, jackS_ = 0;  // the output jacks' coupling capacitors: the charge on them (mid, side)
+  const LeadPatch* tapGainFor_ = nullptr;
+  double tapGain_ = 1;    // (LeadPatch::tapDb)
   double cvNoise_ = 0;    // 1/f-like wander of the CV (semitones)
+  // Each core's own slow drift (cents): pink, three leaky integrators (0.3, 3, 30 s) of one size, and what the autotune left
+  // of it (PJ_LEAD_DRIFT x 1 c rms, within 1 c): two cores' beating never repeats. None in the basses (steady) and at seed 0.
+  Rng driftRng_{0};
+  double drift_[2][3] = {}, driftRest_[2] = {}, driftAmt_ = 0;
+  double coreDrift(int core, double dt);  // semitones
   // The filter's own wander (cutoff in semitones, resonance in its units): not
   // a random walk but kicks of Laplace-distributed size at random moments (a
   // few a second), each pulled back by a PID loop, so the setting is right on
@@ -303,6 +320,7 @@ class Lead : public Tube {
   double ff1_ = 1, ff2_ = 1, ff1Out_ = 0, ff2Out_ = 0;
   // The second core (its own capacitor and trim), soft-synced.
   double C2_ = 1e-9, v2_ = 0.3, dead2_ = 0, slope2_ = 0, out2_ = 0, tune2_[11] = {};
+  double syncMean_ = 0;  // (the cut ramp's mean off the ramp's middle, a share of the ramp)
   // Noise: breath band, the comb (pitched breath), the chiff's burst and resonator.
   double brLp_ = 0, brHp_ = 0, chiffEnv_ = 0, chiffA_ = 0, chiffB_ = 0, chiffG_ = 0, combLen_ = 100;
   int lastStrike_ = 0, bankStrike_ = 0;
@@ -324,6 +342,15 @@ class Lead : public Tube {
   std::vector<float> bbd_;
   int bbdPos_ = 0;
   double chPh1_ = 0, chPh2_ = 0.37, bbdLp_ = 0;
+  struct PairChorus {
+    std::vector<float> line;
+    int pos = 0;
+    double ph = 0, lp = 0, hp = 0, hpA = 0;
+    double step(double x, double fs, double hz, double* side);
+    void reset() { std::fill(line.begin(), line.end(), 0.0f); lp = hp = 0; }
+  };
+  PairChorus pair_, sendPair_;  // (the patch's own; the file's send)
+  double send_ = 0;
   // The pads' parts: the second core runs (for its own sound, a bell or a
   // ring); the bell's strike; the transformer's flux; the high-pass; the
   // ensemble's LFOs; the echo line; the phaser's stages.
@@ -475,7 +502,7 @@ class Lead : public Tube {
   // The chorus's wet in the sides, the dry in the middle (PJ_CHORUS_STEREO), and the 3-phase
   // string-machine ensemble's quadrature stereo spread (PJ_ENS_STEREO): their side now.
   double sineK_ = 1.6, sineKT_ = 1.6, sineTanhK_ = std::tanh(1.6), breathVel_ = 1;  // (velShape)
-  bool chorusStereo_ = false, ensStereo_ = false, xfmrPost_ = false;  // (and the transformer past the amplifier: PJ_XFMR_POST)
+  bool chorusStereo_ = false, chorusPair_ = false, ensStereo_ = false, xfmrPost_ = false;  // (and the transformer past the amplifier: PJ_XFMR_POST)
   double chSide_ = 0, chEc_ = 0, chEy_ = 0, chEa_ = 0, xfDc_ = 0, xfDcA_ = 0;
   // The ladder's late feedback made up (PJ_LADDER_COMP): its cutoff and resonance placed where an
   // ideal ladder's are (the resonance at the cutoff, r 1 the edge of oscillation); the resonance
@@ -567,13 +594,16 @@ class LeadPlayer : public Performer {
   void setHold(bool h) override;
   void setMute(double x) override { mute_ = std::clamp(x, 0.0, 1.0); }
   // A file's sound controllers, about the patch as it is (64): CC 74 the cutoff +-24 semitones, CC 71
-  // the resonance knob +-0.5, CC 73 and 72 the attack and release times x 1/16 .. 16 (2 a 16th).
+  // the resonance knob +-0.5, CC 73 and 72 the attack and release times x 1/16 .. 16 (2 a 16th),
+  // CC 75 the filter envelope's decay x 1/4 .. 4, the amplifier's by its square root.
   void soundController(int cc, double v) override {
     const double d = (std::clamp(v, 0.0, 127.0) - 64) / 64.0;
     if (cc == 74) ctlCut_ = 24 * d;
     else if (cc == 71) ctlRes_ = 0.5 * d;
     else if (cc == 73) ctlAtk_ = std::exp2(4 * d);
     else if (cc == 72) ctlRel_ = std::exp2(4 * d);
+    else if (cc == 75) ctlDec_ = std::exp2(2 * d);
+    else if (cc == 93) lead_.setChorusSend((lead_.patch().chorus > 0 || lead_.patch().ensemble > 0 ? 0.4 : 0.8) * std::clamp(v, 0.0, 127.0) / 127);
   }
   void seed(unsigned s) override;
   void portamento(int fromKey, double secsPerOctave) override { portaFrom_ = fromKey; portaRate_ = secsPerOctave; }
@@ -593,7 +623,10 @@ class LeadPlayer : public Performer {
   bool shaped_ = false;
   ClockOscBank::Shape shape_;
   KnobRide ride_;
-  double ctlCut_ = 0, ctlRes_ = 0, ctlAtk_ = 1, ctlRel_ = 1;  // (soundController)
+  double ctlCut_ = 0, ctlRes_ = 0, ctlAtk_ = 1, ctlRel_ = 1, ctlDec_ = 1;  // (soundController)
+  // This voice's own parts (PJ_VOICE_SPREAD): the filter's trim (semitones), its envelope's reach and its resonance, the
+  // filter's and the amplifier's envelope capacitors.
+  double trimCut_ = 0, trimEnv_ = 1, trimRes_ = 0, capFlt_ = 1, capAmp_ = 1;
   double mute_ = 0;                                           // (setMute / CC 67 soft pedal, PJ_SYNTH_MUTE)
   std::vector<SettledNote> settled_;  // (the roots and fifths' vibrato, src/riffplan.h: none or later)
   double settledLater_ = 0.4;

@@ -79,7 +79,9 @@ constexpr LevelTrim kLevelTrims[] = {
     {"synth-bass-2", 2.8f},
     {"synth-bass-1-clean", 0.8f},  // (the synth-bass-1 of before 2026-11-30)
     {"synth-bass-2-clean", 2.8f},  // (the synth-bass-2 of before 2026-11-30)
+    {"fm-bass", 5.4f},  // (by hand: as loud as synth-bass-2 at velocity 100, E1)
     {"acid-bass", 2.8f},
+    {"lead-sync", 5.0f},  // (by hand: as loud as lead-saw at A3..A5, velocity 110)
     {"synth-strings-1", -2.3f},
     {"synth-strings-2", -1.9f},
     {"synth-voice", 1.3f},

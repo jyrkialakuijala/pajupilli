@@ -5005,6 +5005,24 @@ A synth part is silent until its first key (`-play`, `-seq`): its oscillators ru
 and leak through the closed amplifier with the mains hum, 83 to 101 dB down, heard from that key
 on (`PJ_SYNTH_PREKEY=1`: from the start, as before).
 
+The voices are unequal, as a polysynth's hand-trimmed ones are: each its own filter trim (1 semitone rms), envelope reach and times (within 12 %) and
+resonance (`PJ_VOICE_SPREAD`, 1; 0: alike; the leads 0.4 of it, the basses and drums none), and each core drifts by itself, pink, about 1 cent rms
+(`PJ_LEAD_DRIFT`, 1; not the basses), so the beating of two cores never repeats. A one-line lead, synth brass or synth voice sounds from one place
+(`PJ_SYNTH_SEAT`, 1; 0: each voice its own seat). A released note keeps its bend when the file recentres the wheel (`PJ_TAIL_BEND`), and a
+portamento begun mid-glide goes on from the pitch sounding (`PJ_PORTA_HOLD`). The synth strings add on one bus, at a fixed trim (`PJ_STRINGS_SUM`,
+-4.8 dB; 0: evened by 1/sqrt(n)). From a file: CC 75 the filter envelope's decay (x 1/4 .. 4), CC 91 the part's room about General MIDI's 40, half its dB
+(`PJ_CC91`, 1). `PJ_LADDER_TAP` (1; 0: the fourth): synth brass 1, the polysynth and, half, synth strings 2 from the ladder's second pole, 12 dB an octave.
+
+`-inst lead-sync` (`-reinstrument lead-saw=lead-sync`, or a track named "Sync Lead", "Hard Sync" and the like): the swept hard sync: the second core
+restarted by the first at each period, its pitch thrown up to two octaves by the key (a soft key 0.3 of it) and falling back, and moved by the
+file's volume line; the note itself stands. `PJ_CHORUS_STEREO` (2: two lines swept against each other by one triangle,
+one to each side, heard in mono too; 1: as before 2026-12-31; 0: summed in the middle): the pads' and voices' chorus. With 2: `PJ_CHORUS_HZ` (0: the patch's 0.5 or 0.85), `PJ_CHORUS_WET` (0.6),
+`PJ_CHORUS_MONO` (0.5: the wet's share in the middle). `PJ_CC93` (1; 0: not read): the file's chorus send (CC 93, its median over the channel's notes)
+on the synth circuits but the basses and drums: the same two lines past the amplifier, the level kept.
+
+`-inst fm-bass` (`-reinstrument synth-bass-2=fm-bass`): the FM synth's factory bass on the FM piano's engine, algorithm 16 (`src/fmsynth.cc`,
+`research/bass_section.md` 8): velocity is its brightness, hardly its level; every stroke alike. No program plays it by itself yet.
+
 The same core, with a sound circuit of its own between the core and the filter, makes the other
 synths. The plain circuits (the leads but the voice, the fifths and the clocked ones; the strings,
 the brass, the pads but the choir) play C1..C8 (24..108):

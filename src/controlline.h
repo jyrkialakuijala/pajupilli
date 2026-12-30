@@ -18,11 +18,12 @@ class ControlLine {
     double small = 3;      // units (dB, cents)
     double quick = 0.01;   // s: a large change's length at the least
     double tau = 0.012;    // s: the leaky integrator, forwards and back
+    double gate = 1e9;     // units: a change as large as this that the next (or the last) one takes back is a gate's edge, quick
   };
   // unit(a, b): how far from a to b, in the manner's units.
   template <class Unit>
   void build(double before, const Manner& m, Unit unit) {
-    val_.clear(), at_ = 0;
+    val_.clear(), at_ = 0, gates_ = 0;
     if (pts_.empty()) { flat_ = before; return; }
     t0_ = pts_.front().t - m.ease - 8 * m.tau;
     const size_t n = size_t((pts_.back().t + 8 * m.tau - t0_) / kGrid) + 2;
@@ -30,12 +31,16 @@ class ControlLine {
     cut_.clear();
     double v = before, tPrev = -1e9;
     size_t i = 0;
-    for (const Pt& p : pts_) {
+    for (size_t at = 0; at < pts_.size(); ++at) {
+      const Pt& p = pts_[at];
       const double gap = p.t - tPrev, far = std::fabs(unit(v, p.v));
       double span = 0;
       if (!p.brk) {
         const double k = far > m.small ? m.small / far : 1.0;
         span = gap <= m.drawn ? gap : std::min(gap, std::max(m.quick, m.ease * k * k));
+        const auto back = [&](double a, double b) { return (b - a) * (p.v - v) < 0 && std::fabs(unit(a, b)) >= m.gate; };
+        if (far >= m.gate && ((at + 1 < pts_.size() && back(p.v, pts_[at + 1].v)) || (at > 0 && back(at > 1 ? pts_[at - 2].v : before, v))))
+          span = std::min(gap, m.quick), ++gates_;
       }
       for (; i < n && t0_ + i * kGrid < p.t; ++i) {
         const double x = span > 0 ? std::clamp((t0_ + i * kGrid - (p.t - span)) / span, 0.0, 1.0) : 0.0;
@@ -65,6 +70,7 @@ class ControlLine {
     if (!pts_.empty() && t <= pts_.back().t) { pts_.back().v = v, pts_.back().brk |= brk; return; }
     pts_.push_back({t, v, brk});
   }
+  bool gated() const { return gates_ >= 8; }  // (a rhythmic gate is written in it)
   bool empty() const { return pts_.empty(); }
   double begins() const { return t0_; }
   double ends() const { return t0_ + val_.size() * kGrid; }
@@ -82,6 +88,7 @@ class ControlLine {
 
  private:
   static constexpr double kGrid = 0.002;  // s
+  int gates_ = 0;
   struct Pt { double t, v; bool brk; };
   struct Cut { size_t i; double t; };
   std::vector<Pt> pts_;

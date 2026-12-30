@@ -10,7 +10,8 @@
 
 namespace pajupilli {
 
-bool fmPiano(const Instrument& inst) { return std::strcmp(inst.name, "electric-piano-2") == 0; }
+bool fmBass(const Instrument& inst) { return std::strcmp(inst.name, "fm-bass") == 0; }
+bool fmPiano(const Instrument& inst) { return std::strcmp(inst.name, "electric-piano-2") == 0 || fmBass(inst); }
 
 int& fmPianoOut() {
   static int out = -1;
@@ -75,6 +76,21 @@ const Voice& voice() {
     }
     return u;
   }();
+  return v;
+}
+
+// BASS 1 (research/bass_section.md 8.2, read from the factory bank): operator 6 first. Rates, levels; break point, left and
+// right depth, left and right curve (0 -LIN, 3 +LIN); rate scaling, detune (7: none), amplitude modulation, velocity, level;
+// ratio mode, coarse (0: x 0.5), fine.
+const Voice& bassVoice() {
+  static const Voice v = {{
+      {{94, 56, 24, 55}, {93, 28, 0, 0}, 0, 0, 0, 0, 0, 1, 7, 0, 7, 85, 0, 9, 0},
+      {{99, 0, 0, 0}, {99, 0, 0, 0}, 52, 75, 0, 0, 0, 7, 7, 0, 3, 62, 0, 0, 0},
+      {{90, 42, 7, 55}, {90, 30, 0, 0}, 0, 0, 0, 0, 0, 5, 7, 0, 5, 93, 0, 5, 0},
+      {{88, 96, 32, 30}, {79, 65, 0, 0}, 0, 0, 0, 0, 0, 6, 7, 0, 3, 99, 0, 0, 0},
+      {{99, 20, 0, 0}, {99, 0, 0, 0}, 41, 0, 0, 0, 0, 7, 7, 0, 0, 80, 0, 0, 0},
+      {{95, 62, 17, 58}, {99, 95, 32, 0}, 36, 57, 14, 3, 0, 7, 7, 0, 0, 99, 0, 0, 0},
+  }, 15, 7, 1};
   return v;
 }
 
@@ -212,6 +228,7 @@ void FmSynthModel::Env::keyDown(bool d) {
 
 FmSynthModel::FmSynthModel(const Instrument& inst) : Tube(inst) {
   (void)kSinInit;
+  bass_ = fmBass(inst);
   // The line out's high-pass. Algorithm 5's pairs 6 -> 5 (detunes +7 and -7) and 2 -> 1 (+3) put a
   // sideband at their detunes' difference, ~1-3 Hz: a slow swing of the line, 15-27 dB under the note
   // (weaknesses.md 2.7). The FM synth's output capacitor and whatever it plays into (a desk's input, a
@@ -284,8 +301,10 @@ void FmSynthModel::keyOn(int midi, int velocity) {
   static const int kTwo = int(knob("PJ_DX_ONE", 36)), kThree = int(knob("PJ_DX_TWO", 48));
   static const double kSpread = knob("PJ_DX_SPREAD", 1.0) * detuneAll(), kVary = knob("PJ_DX_VARY", 1.0);
   static const int kMax = int(knob("PJ_DX_POLY", 32));  // notes at once (the FM synth's 16 voices; here more)
-  const Voice& v = voice();
-  const int ng = midi < kTwo ? 1 : midi < kThree ? 2 : 3;
+  const Voice& v = bass_ ? bassVoice() : voice();
+  // (the bass: the note played two octaves up, the voice transposed one down for its scalings, its operators at half the key's)
+  const int at = bass_ ? std::min(midi + 12, 127) : midi;
+  const int ng = bass_ || midi < kTwo ? 1 : midi < kThree ? 2 : 3;
   // A key struck again: its sounding note goes on in its release, a new one starts (as on an FM synth).
   for (Note& n : notes_)
     if (n.midi == midi && n.down) {
@@ -332,7 +351,7 @@ void FmSynthModel::keyOn(int midi, int velocity) {
   n.midi = midi;
   n.gens.resize(ng);
   n.norm = kInPhase ? 1.0 / ng : 1 / std::sqrt(double(ng));
-  const double f0 = tunedHz(midi);
+  const double f0 = tunedHz(midi) * (bass_ ? 2 : 1);
   const double kRateScale = 44100.0 / instrument().fs;
   for (int gi = 0; gi < ng; ++gi) {
     Gen& g = n.gens[gi];
@@ -350,13 +369,13 @@ void FmSynthModel::keyOn(int midi, int velocity) {
       const OpParams& p = v.op[i];
       Op& o = g.op[i];
       int ol = scaleOutLevel(p.ol);
-      ol += scaleLevel(midi, p.bp, p.ld, p.rd, p.lc, p.rc);
+      ol += scaleLevel(at, p.bp, p.ld, p.rd, p.lc, p.rc);
       ol = std::min(127, ol);
       ol = ol << 5;
       ol += scaleVelocity(velocity, p.kvs);
       ol += int(std::lround(vary * 16 * u()));
       ol = std::max(0, ol);
-      o.env.init(p.rates, p.levels, ol, scaleRate(midi, p.rs), kRateScale * std::exp(vary * 0.03 * u()));
+      o.env.init(p.rates, p.levels, ol, scaleRate(at, p.rs), kRateScale * std::exp(vary * 0.03 * u()));
       o.logfreq = oscFreq(f0 + dHz, p);
       // Key sync off: each operator's phase wherever its free-running oscillator is.
       o.phase = v.oks ? 0 : kInPhase ? phase0[i] : uint32_t(rng_.next() >> 40);  // (24 bits)
@@ -386,7 +405,7 @@ void FmSynthModel::setBend(double semitones) {
 void FmSynthModel::block() {
   constexpr int N = 64;
   std::fill(buf_, buf_ + N, 0.0f);
-  const Voice& v = voice();
+  const Voice& v = bass_ ? bassVoice() : voice();
   const int fbShift = v.fb ? 8 - v.fb : 16;
   for (Note& n : notes_) {
     bool sounding = false;
@@ -402,7 +421,7 @@ void FmSynthModel::block() {
         on[i] = o.gain >= kLevelThresh || g2 >= kLevelThresh;
         o.gain = g2;
       }
-      if (on[1] || on[3] || on[5]) sounding = true;
+      if (on[5] || (!bass_ && (on[1] || on[3]))) sounding = true;
       // Algorithm 5: 6 (feedback) -> 5, 4 -> 3, 2 -> 1; carriers 1, 3, 5.
       Op* op = g.op;
       int32_t gg[6] = {g1[0], g1[1], g1[2], g1[3], g1[4], g1[5]};
@@ -420,6 +439,13 @@ void FmSynthModel::block() {
           y0 = y = 0;
         }
         int64_t out = 0;
+        if (bass_) {  // algorithm 16: 6 (feedback) -> 5, 4 -> 3; 5, 3 and 2 -> 1, the carrier
+          auto op1 = [&](int i, int32_t mod) { return on[i] ? int32_t((int64_t(sinQ24(op[i].phase + mod)) * gg[i]) >> 24) : 0; };
+          const int32_t m5 = op1(1, m6), m3 = op1(3, op1(2, 0)), m2 = op1(4, 0);
+          buf_[s] += float(double(op1(5, m5 + m3 + m2)) * n.norm * (1.0 / (1 << 24)));
+          for (int i = 0; i < 6; ++i) op[i].phase += op[i].freq;
+          continue;
+        }
         if (on[1]) out += (int64_t(sinQ24(op[1].phase + m6)) * gg[1]) >> 24;
         const int32_t m4 = on[2] ? int32_t((int64_t(sinQ24(op[2].phase)) * gg[2]) >> 24) : 0;
         if (on[3]) out += (int64_t(sinQ24(op[3].phase + m4)) * gg[3]) >> 24;
@@ -532,7 +558,7 @@ void FmSynthPlayer::render(float* out, int n) {
       lfoPh_ -= std::floor(lfoPh_);
       vib = kWheelC * std::clamp(wheel, 0.0, 1.0) * std::sin(2 * M_PI * lfoPh_);
     }
-    m_.setBend(2.0 * roll_ + vib / 100);
+    m_.setBend(2.0 * tailRoll(std::find(sounding_, sounding_ + 128, true) != sounding_ + 128) + vib / 100);
     m_.setRotaryFast(wheel >= 0.5);  // (the mod wheel: fast from 64, as the organ's)
     m_.process(out + i, m);
   }

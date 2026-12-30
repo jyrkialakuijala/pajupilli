@@ -137,7 +137,7 @@ static float leadBassSend(const Instrument& in, const Room& room, double g, floa
   const double directShare = room.directShare();
   static const double leadShare = knob("PJ_LEADBASS_REVERB", 0.6), bassShare = knob("PJ_SYNTHBASS_REVERB", 0.07);
   *make = 1;
-  const bool lead = std::strncmp(in.name, "lead-bass+lead", 14) == 0, bass = std::strncmp(in.name, "synth-bass", 10) == 0;
+  const bool lead = std::strncmp(in.name, "lead-bass+lead", 14) == 0, bass = std::strncmp(in.name, "synth-bass", 10) == 0 || std::strcmp(in.name, "fm-bass") == 0;
   const double share = lead ? leadShare : bass ? bassShare : -1;
   // (a floating part's larger room: its distance and its room are its reverb, not this share: the owner, 2026-12-06,
   // "does saw lead have enough reverb?", the bass and lead's tail in its 5 times room as dry as with no room at all)
@@ -216,7 +216,7 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
     static const double width = knob("PJ_PANWIDTH", 0.7);
     int k = 0;
     for (Slot& s : f_) {
-      if (!s.v->instrument().circuit() || f_.size() < 2) continue;
+      if (!s.v->instrument().circuit() || f_.size() < 2 || seats_ == 1) continue;  // (one line: the middle)
       double u = 0.5 + 0.6180339887 * k++;
       u -= std::floor(u);
       const double p = width * (2 * u - 1), a = (p + 1) * M_PI / 4;
@@ -1625,7 +1625,12 @@ void Ensemble::block(float* left, float* right, int n) {
   static const bool kPadSum = knob("PJ_PAD_SUM", 1) > 0;
   const bool padSum = kPadSum && !f_.empty() &&
                       (std::strcmp(f_[0].v->instrument().family, "pad") == 0 || std::strcmp(f_[0].v->instrument().family, "fx") == 0);
-  const double target = mixFixed_ || padSum ? 1.0 : 1 / std::sqrt(std::max(1, playing));
+  // (The synth strings the same: a string machine's keys add on one bus. PJ_STRINGS_SUM dB, their fixed trim: a chord of three
+  // as loud as it was; 0 or more: evened as before 2026-12-30.)
+  static const double kStringsDb = knob("PJ_STRINGS_SUM", -4.8);
+  const bool stringsSum = kStringsDb < 0 && !f_.empty() && f_[0].v->instrument().circuit() && std::strcmp(f_[0].v->instrument().family, "strings") == 0;
+  static const double kStringsMix = fastPow(10.0, kStringsDb / 20);
+  const double target = mixFixed_ || padSum ? 1.0 : stringsSum ? (mix_ = kStringsMix) : 1 / std::sqrt(std::max(1, playing));
   // Down at once when voices join (~40 ms: no clipping), back up slowly when
   // they leave (~2 s, as a compressor's release): a released note still
   // rings, and turning the others up under its tail is an "umpf" on every

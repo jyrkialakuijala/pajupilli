@@ -3504,3 +3504,30 @@ Off: `PJ_BRASS_NLSEAT` (the section's seats differ in steepening).
 **Already so in the source:** **T92adcd10**, **Tda1c06b3**, **T61af3e13**, **Tbb7776c7**, **T1c36ac52**, **T8c972794**, **T4be52650**, **Tea319038**, **T1ff4ca15**, **T6af9f3ab**, **Tcc4aebb1**.
 
 The others are not decided: `LensPending.md`.
+
+## synthesizers (100 reviewers, `synth-review-100.md`; begun 2026-12-30)
+
+Built, measured, tested. Heard 2026-12-30 ("otherwise I like B, but I like both of the synth basses"): the unequal voices, the strings' sum, the lead's one seat, the
+two-pole filter on the brass and the polysynth: kept as defaults; synth bass 2 and `fm-bass` both kept. The rest measured only. Each has its knob for the sound before.
+
+**Fixed:**
+- **Taede5337**, **Tb015d3cd**: a one-line synth lead, brass or voice from one seat (`PJ_SYNTH_SEAT`). Parts with chords keep their voices' seats (the narrower keyboard width proposed: not done).
+- **Tb69adee5**: a released note keeps its bend when the wheel breaks away (`PJ_TAIL_BEND`; the FM piano and the effects too): 0 c against a jump of 200.
+- **T981333dd** (part): a portamento begun mid-glide goes on from the pitch sounding where one voice plays both (`PJ_PORTA_HOLD`); a polyphonic lead's next voice still starts at the key.
+- **T7bce37b0**: the knob ride's section change on the bar of the greatest contrast (`PJ_KNOBRIDE_EDGE`): 16 to 40 onsets at bar 16, not 15; 64 to 16 too.
+- **Tbfe8a325**: the synth strings add on one bus (`PJ_STRINGS_SUM` -4.8 dB): a held C3 -0.3 dB under a joining chord, it was -7.3. A single line is 4.8 dB softer than before.
+- **T33db8315** (`PJ_VOICE_SPREAD`), **Tbdac2eaf** (`PJ_LEAD_DRIFT`): unequal voices, each core's own pink drift.
+- **T0eb503f2** (part): CC 75; no decay in the knob ride. **Tdc3eff74** (part): CC 91 (`PJ_CC91`); CC 93 below.
+- **Tb3dbe0e7** (`PJ_DIRECTOR_FLOOR`), **T5f7394ba** (`PJ_POP_SHUFFLE16`), **T4bb3d6e8** (`PJ_STEP_GATE`).
+- **Tb3ede75f** (`PJ_GATE_EDGES`): a sixteenth gate at 138 shut (under -25 dB) 31 % of the time, it was 3 %.
+- **Te5223312**: `fm-bass`, by name.
+
+- **T932cff37**: `lead-sync`, the swept hard sync, by name or by its track's name; the cut ramp's mean taken out; resets of both cores in one sample.
+- **T46ee87a2**: the two-pole tap (`PJ_LADDER_TAP`), its level matched; velocity rows not refitted.
+
+**Heard 2026-12-31 ("all B were better"), defaults now, with `lead-sync` by name:** **Tf5cf87f5** with **T30fdbd51**, `PJ_CHORUS_STEREO=2`: two lines swept against each other by a rounded triangle.
+A held C4 on the polysynth: the left ear's 100 ms levels swing 4.9 dB (8.5 before), mono 1.6 (0.2: no chorus in it).
+**Tdc3eff74**, CC 93: `PJ_CC93=1`, past the amplifier; the level within 0.1 dB, left against right correlated 0.42 at 127 (0.86 dry). 102 of 250 sampled files with synths send it.
+
+**Banked:** **Tec584374** (the velocity rows to be refitted with it), **Ta7a84bef** (new brass patches by bank select: General MIDI 2 is CC 0 = 121, CC 32 = 1 Synth Brass 3, 2 Analog 1, 3 Jump on 63; 1 Synth Brass 4, 2 Analog 2 on 64;
+the GS numbers not confirmed; 1 of 82 sampled files with synth brass asks for one). The others are not yet looked at.

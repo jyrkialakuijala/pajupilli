@@ -145,6 +145,8 @@ extern const Instrument kPlucked[] = {
     {"electric-piano-reed", 0, 33, 96, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
     // The FM synth's E.PIANO 1 (src/fmsynth.cc), General MIDI 6: A0 .. C8.
     {"electric-piano-2", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "piano"},
+    // ... and its factory bass (by -inst or -reinstrument; no program's own yet): E0 .. C5.
+    {"fm-bass", 0, 16, 72, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "bass"},
     // FX 8 (sci-fi) (src/scifi.cc), General MIDI 104: a folded discharge and an FM'd filter ping, A0 .. C8.
     {"fx-sci-fi", 0, 21, 108, 1, 1, 1, 48000, 0, false, false, 0, 1.0, Kind::kString, &kPianoDesign, "fx"},
     // FX 1 (rain) (src/rain.cc), General MIDI 97: rain on tuned glass bowls, A0 .. C8.

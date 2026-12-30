@@ -2485,7 +2485,10 @@ def tuned(inst, slack, inharm):
     """One synth's tuning over its range (-scale), modulo the octave, up to C7 (over it the
     autocorrelation tracker reads lead-saw's B7 +6 c where a Fourier scan finds +0.5); lead-fifths'
     lock."""
-    out = run(['-inst', inst, '-scale'], env={'PJ_INHARM': '0'} if inst in inharm else None).stdout
+    # (lead-voice without its chorus in the middle: with it the tracker reads G#3 a fifth up, its clarity 0.86, where the
+    # spectrum's harmonics 1-8 stand within 1 c on all 61 keys, 2026-12-31)
+    env = {'PJ_INHARM': '0'} if inst in inharm else {'PJ_CHORUS_STEREO': '1'} if inst == 'lead-voice' else None
+    out = run(['-inst', inst, '-scale'], env=env).stdout
     cs = [int(c) for f, c in re.findall(r'^\S+\s+(\S+)\s+\S+\s+([+-]\d+)', out, re.M) if float(f) < 2100]
     mod = [((c + 600) % 1200) - 600 for c in cs]
     worst = max((abs(c) for c in mod), default=99)
@@ -14444,6 +14447,44 @@ def file_controllers():
     fs0, x0, _ = play([(0, bytes([0xc0, 80]))] + rpn(1, 80) + note(480, 69, 1920), {'PJ_FINE_TUNE': '0'})
     c = 1200 * math.log2(hz(x, fs, 1.0, 2.2, 400, 480) / hz(x0, fs0, 1.0, 2.2, 400, 480))
     check('file controllers: a fine tuning of +25 c (RPN 1) tunes a lead +25 c', 20 < c < 30, f'{c:+.1f} c')
+    # The wheel recentred just after a bent note's key-up: the tail rings on at its bend (Performer::tailRoll).
+    fs, x, _ = play([(0, bytes([0xc0, 81])), (400, bytes([0xe0, 127, 127]))] + note(480, 72, 480) + [(990, bytes([0xe0, 0, 64]))])
+    c = 1200 * math.log2(hz(x, fs, 1.06, 1.14, 400, 700) / 587.33)
+    check('file controllers: a bent lead note\'s tail keeps its bend when the wheel is recentred', abs(c) < 12, f'{c:+.1f} c off the bent note')
+    # A portamento begun before the last has arrived goes on from where the pitch is (one voice: a synth bass).
+    fs, x, _ = play([(0, bytes([0xc0, 38])), (0, bytes([0xb0, 65, 127])), (0, bytes([0xb0, 5, 64]))] + note(480, 36, 250) + note(720, 48, 250) + note(960, 36, 900),
+                    {'PJ_BASS_MONO': '1'})
+    s = [69 + 12 * math.log2(hz(x, fs, t, t + 0.05, 55, 140) / 440) for t in (0.95, 1.0, 1.05)]
+    check('file controllers: a portamento begun mid-glide does not jump to the key before', s[1] < s[0] and s[2] < s[1], ' '.join(f'{v:.1f}' for v in s))
+    # The swept hard sync: the note stands, the second core's formant falls; a track's name brings it.
+    name = b'Sync Lead'
+    ev = [(0, b'\xff\x03' + bytes([len(name)]) + name), (0, bytes([0xc0, 81])), (480, bytes([0x90, 57, 110])), (2400, bytes([0x80, 57, 0]))]
+    fs, x, _ = play(ev, {'PJ_LEAD_DRIFT': '0'})
+    fs1, x1, _ = play(ev, {'PJ_LEAD_DRIFT': '0', 'PJ_NAMED_INST': '0'})
+    top = [hz(x, fs, t, t + 0.05, 330, 6000) for t in (0.53, 1.6)]
+    c = 1200 * math.log2(hz(x, fs, 1.4, 2.4, 200, 240) / 220)
+    m = min(len(x), len(x1))
+    check('file controllers: a track named Sync Lead plays the hard sync: the note stands, its strongest overtone falls over an octave',
+          abs(c) < 5 and top[0] > 2 * top[1] and np.abs(x[:m] - x1[:m]).max() > 0.05 * np.abs(x1).max(), f'{c:+.1f} c; {top[0]:.0f} to {top[1]:.0f} Hz')
+    # The file's chorus send (CC 93): as loud, and the note stands; none sent, nothing changed.
+    ev = [(0, bytes([0xc0, 81])), (0, bytes([0xb0, 93, 100]))] + note(480, 69, 1920)
+    fs, x, err = play(ev, {'PJ_CC93': '1'})
+    _, x0, err0 = play(ev, {'PJ_CC93': '0'})
+    s, s0 = x[int(1.0 * fs):int(2.3 * fs)], x0[int(1.0 * fs):int(2.3 * fs)]
+    d = 20 * np.log10(s.std() / s0.std())
+    c = 1200 * math.log2(hz(x, fs, 1.0, 2.3, 400, 480) / 440)
+    _, y, _ = play(ev[:1] + ev[2:], {'PJ_CC93': '1'})
+    _, y0, _ = play(ev[:1] + ev[2:], {'PJ_CC93': '0'})
+    check('file controllers: the chorus send (CC 93, PJ_CC93=1) reaches a lead, its level and note kept; without one nothing changes',
+          'chorus send 100' in err and 'chorus send' not in err0 and abs(d) < 3 and abs(c) < 8 and np.array_equal(y, y0), f'{d:+.1f} dB in mono, {c:+.1f} c')
+    # Synth strings add on one bus: a held note is not ducked by the notes that join it.
+    fs, x, _ = play([(0, bytes([0xc0, 50]))] + note(480, 48, 4000) + [e for k in (52, 55, 60, 64) for e in note(2400, k, 2000)])
+    def band(a, b):
+        X = np.abs(np.fft.rfft(x[int(a * fs):int(b * fs)])) ** 2 / (b - a)
+        f = np.fft.rfftfreq(int(b * fs) - int(a * fs), 1 / fs)
+        return 10 * np.log10(X[(f > 122) & (f < 139)].sum())
+    d = band(3.0, 4.3) - band(1.1, 2.4)
+    check('file controllers: a held synth-strings note keeps its level under a chord that joins it', abs(d) < 2, f'{d:+.1f} dB')
     ev = [(0, bytes([0xc0, 81])), (0, bytes([0xb0, 65, 127])), (0, bytes([0xb0, 5, 64]))] + note(480, 57, 960) + note(1440, 69, 1920)
     fs, x, _ = play(ev)
     fs0, x0, _ = play(ev, {'PJ_PORTAMENTO': '0'})

@@ -180,6 +180,16 @@ class Performer {
   void setVibrato(double depth) { if (std::isfinite(depth)) vibDepth_ = depth; }  // fraction of lung pressure
   void setVibratoRate(double hz) { if (std::isfinite(hz)) vibRate_ = hz; }
   void setLipRoll(double r) { if (std::isfinite(r)) roll_ = r; }       // -1 .. 1: pitch bend with the lips
+  // The wheel (roll_) as a released note hears it: a break of more than 40 cents after its key is up (the file recentres the
+  // wheel, or bends ahead for the next note) is not its own, and it rings on at the bend it had; a wheel moved along the
+  // release it follows. Called once a block. PJ_TAIL_BEND=0: every tail breaks with the wheel, as before 2026-12-30.
+  double tailRoll(bool keyDown) {
+    static const bool kOn = knob("PJ_TAIL_BEND", 1) > 0;
+    if (keyDown || !kOn) tailCut_ = false;
+    else if (std::fabs(roll_ - tailRoll_) * (bendCents() > 0 ? bendCents() : 200) > 40) tailCut_ = true;
+    if (!tailCut_) tailRoll_ = roll_;
+    return tailRoll_;
+  }
   void setNoise(double n) { if (std::isfinite(n)) noiseCtl_ = n; }     // breath noise multiplier
   void setAir(double a) { if (std::isfinite(a)) air_ = a; }            // 0 focused .. 1 airy
   void setWander(double w) { if (std::isfinite(w)) { wander_ = w; straight_ = w <= 0; } }  // (0: a measured tone, also without the flutes' natural vibrato; PJ_WANDER=0 leaves that)  // 0 machine-steady .. 1 natural .. 3 unsteady
@@ -420,6 +430,8 @@ class Performer {
   double fs_;
   int note_ = -1;
   bool blowing_ = false, hold_ = false;
+  bool tailCut_ = false;  // (tailRoll: the wheel broke away from the released note)
+  double tailRoll_ = 0;
   double pressScale_ = 1;
   double dyn_ = 0.5, breathCtl_ = 0, vibDepth_ = 0.0, vibRate_ = 5.0, roll_ = 0;
   double vibBase_ = 5.0;  // (the instrument's own vibrato rate, Hz, that a cue's rate multiplies: the duduk's 4.1)

@@ -15,6 +15,10 @@
 // whole FM synth voices (generators), 1/7 Hz apart, each with its own slightly different output levels
 // and envelope speeds; in the low range two; in the bass one (that one exactly the FM synth's).
 //
+// The same engine's factory bass (ROM1A voice 15 BASS 1, ROM3A 12 E.BASS 1; -inst fm-bass; research/bass_section.md section 8):
+// algorithm 16, operators 2, 3 (<- 4) and 5 (<- 6, feedback 7) on the one carrier, key sync on: every stroke alike, one generator.
+// Velocity is its brightness, hardly its level.
+//
 // What is recorded (fmPianoOut, -inst electric-piano-2:OUTPUT; PJ_FMPIANO_OUT over it): di (2,
 // default) its line out direct; combo (3) into a clean valve 2 x 12 combo, miked, its DI 30 %
 // under it (as the tine piano's); leslie (4) into the two Leslies left and right in the room (the
@@ -35,7 +39,8 @@
 
 namespace pajupilli {
 
-bool fmPiano(const Instrument& inst);  // -inst electric-piano-2
+bool fmPiano(const Instrument& inst);  // -inst electric-piano-2 (and fm-bass: this engine's instruments)
+bool fmBass(const Instrument& inst);   // -inst fm-bass
 int& fmPianoOut();  // the output the command line asked for (2 di, 3 combo, 4 leslie; -1: the DI)
 
 class FmSynthModel : public Tube {
@@ -93,6 +98,7 @@ class FmSynthModel : public Tube {
   float sample() override;
   void block();
   void retune(Note& n);
+  bool bass_ = false;    // (fmBass: the factory bass, algorithm 16)
   std::vector<Note> notes_;
   int pos_ = 64;         // sample within the current block
   double bend_ = 0;      // semitones
