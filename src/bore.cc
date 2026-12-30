@@ -253,6 +253,14 @@ void Bore::update() {
   dirty_ = false;
 }
 
+// The loops marked so work each cell for itself: none reads what another iteration wrote (the arrays are members apart from each
+// other, which a compiler cannot see), so they go a vector at a time.
+#if defined(__clang__)
+#define PJ_EACH_CELL _Pragma("clang loop vectorize(assume_safety)")
+#else
+#define PJ_EACH_CELL _Pragma("GCC ivdep")
+#endif
+
 void Bore::step(int ec, float* pOld, float* J, float pRoom) {
   float* __restrict p = s.p();
   float* __restrict u = s.u();
@@ -262,6 +270,7 @@ void Bore::step(int ec, float* pOld, float* J, float pRoom) {
     stepNonlinear(ec, pOld, J, pRoom);
     return;
   }
+  PJ_EACH_CELL
   for (int i = 0; i < n; ++i) {
     const float drv = k.au[i] * u[i] - k.bu[i] * (p[i + 1] - p[i]);
     const float loss = (k.ck[0][i] * s.psi[0][i] + k.ck[1][i] * s.psi[1][i]) + k.ck[2][i] * s.psi[2][i];
@@ -320,27 +329,37 @@ void Bore::stepNonlinear(int ec, float* pOld, float* J, float pRoom) {
   constexpr float kVMax = float(0.1 * kC), kPMax = float(0.12 * kRho * kC * kC);  // (the guard)
   constexpr float kConv = 1, kStiff = 1;  // (the convection's and the stiffness's shares)
   float* __restrict K = nlK_ + 1;  // (K[-1] reads 0: the cork's side)
+  // (std::clamp's result, by values: its references kept the loops from being vectors)
+  const auto within = [](float x, float most) { const float y = x < -most ? -most : x; return y > most ? most : y; };
   // The cells' kinetic pressure from this step's flows (u[-1] is the zero pad, nlInvA_[-1] = 0).
+  PJ_EACH_CELL
   for (int i = 0; i < n; ++i) {
     const float va = u[i - 1] * nlInvA_[i - 1], vb = u[i] * nlInvA_[i];
     // (the cell's compression: its flows' difference over its area, not the velocities' (a cone's
     // flow speeds up or slows down along it uncompressed))
-    const float vm = std::clamp(0.5f * (va + vb), -kVMax, kVMax);
+    const float vm = within(0.5f * (va + vb), kVMax);
     const float dv = std::max(-kVMax, std::min(0.0f, (u[i] - u[i - 1]) * nlInvS_[i]));
     K[i] = nlM_[i] * (kConv * 0.5f * kRhoF * vm * vm + qq * dv * dv);
   }
   K[n] = 0;
   const float dtdx = float(dt_ / dx_);
+  // What drives each flow, all of it from this step's old flows; then the flows. (Until 2026-12-30 one loop did both, and the second difference
+  // below took its left flow already new: a loop no vector could do, at eleven times the time.)
+  alignas(64) float drive[kRow];
+  PJ_EACH_CELL
   for (int i = 0; i < n; ++i) {
-    const float pi = nlM_[i] * std::clamp(0.5f * (p[i] + p[i + 1]), -kPMax, kPMax);
+    const float pi = nlM_[i] * within(0.5f * (p[i] + p[i + 1]), kPMax);
     const float grad = (p[i + 1] - p[i]) / (1 + kStiff * pi * kInvRC2) + (K[i + 1] - K[i]);
     // (the flow carried by itself, v dv/dx, taken explicitly: its Lax-Wendroff term, (v dt / dx)^2 / 2
     // of the flows' second difference, keeps it stable (forward in time and centred in space alone, it
     // grows) and second order)
-    const float cv = kConv * nlM_[i] * std::clamp(u[i] * nlInvA_[i], -kVMax, kVMax) * dtdx * nlInvSt_[i];
+    const float cv = kConv * nlM_[i] * within(u[i] * nlInvA_[i], kVMax) * dtdx * nlInvSt_[i];
     const float lw = 0.5f * cv * cv * (u[i + 1] - 2 * u[i] + u[i - 1]);
-    const float un = k.au[i] * u[i] - k.bu[i] * grad - k.ck[0][i] * s.psi[0][i] - k.ck[1][i] * s.psi[1][i] -
-                     k.ck[2][i] * s.psi[2][i] + lw;
+    drive[i] = k.au[i] * u[i] - k.bu[i] * grad + lw;
+  }
+  PJ_EACH_CELL
+  for (int i = 0; i < n; ++i) {
+    const float un = drive[i] - k.ck[0][i] * s.psi[0][i] - k.ck[1][i] * s.psi[1][i] - k.ck[2][i] * s.psi[2][i];
     const float du = un - u[i];
     s.psi[0][i] = k.a[0] * s.psi[0][i] + k.g[0] * du;
     s.psi[1][i] = k.a[1] * s.psi[1][i] + k.g[1] * du;
@@ -354,11 +373,12 @@ void Bore::stepNonlinear(int ec, float* pOld, float* J, float pRoom) {
   const float dtdx2 = float(dt_ / dx_);
   const float* __restrict v0 = k.v[0];
   p[-1] = p[0];
+  PJ_EACH_CELL
   for (int i = 0; i < n; ++i) {
     const float va = u[i - 1] * nlInvA_[i - 1], vb = u[i] * nlInvA_[i];
-    const float vm = std::clamp(0.5f * (va + vb), -kVMax, kVMax);
+    const float vm = within(0.5f * (va + vb), kVMax);
     const float pl = p[i - 1], cp = kConv * dtdx2 * nlInvSt_[i] * vm;
-    nlDp_[i] = nlM_[i] * (kStiff * v0[i] * (u[i - 1] - u[i]) * kGamma * kInvRC2 * std::clamp(p[i], -kPMax, kPMax) -
+    nlDp_[i] = nlM_[i] * (kStiff * v0[i] * (u[i - 1] - u[i]) * kGamma * kInvRC2 * within(p[i], kPMax) -
                           0.5f * cp * (p[i + 1] - pl) + 0.5f * std::fabs(cp) * (p[i + 1] - 2 * p[i] + pl));
   }
   p[-1] = 0;
