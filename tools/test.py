@@ -3319,17 +3319,24 @@ def solo_strings():
         check(f'cello: double stop {a}+{b}, v90 .. 126, within 5 c rms of the ratio {p}:{q} (with PJ_DS_INTONE=0 PJ_DS_EVEN=1 over 7 c)', now < 5 and was > 7,
               f'{was:.1f} -> {now:.1f} c rms: ' + ' '.join(f'{c:+.1f}' for c in miss[1]))
     # The cello's vibrato on a double stop (BowPlayer::dsVibrato): narrower than a single note's (PJ_DS_VIB=0), a fifth's the
-    # most, a sixth's and a seventh's too; the upper string's own swing at 3.3-7.5 Hz, on a partial the lower one has not.
+    # most, a sixth's and a seventh's too; the upper string's own swing at 3.3-7.5 Hz, on the partials the lower one has not.
     from scipy.signal import butter, sosfiltfilt
-    def swing(x, fs, k, o):
-        h = max((h for h in range(1, 9) if min(abs(h * f0(k) - j * f0(o)) for j in range(1, 20)) >= 32), key=lambda h: h * h * tone(x, fs, h * f0(k)))
-        z = x * np.exp(-2j * np.pi * h * f0(k) * np.arange(len(x)) / fs)
-        low, band = butter(3, 16, fs=fs, output='sos'), butter(2, [3.3, 7.5], 'bandpass', fs=200, output='sos')
-        z = sosfiltfilt(low, z.real) + 1j * sosfiltfilt(low, z.imag)
-        c = 1200 / np.log(2) * np.gradient(np.unwrap(np.angle(z))[::fs // 200], 1 / 200) / (2 * np.pi * h * f0(k))
-        return float(sosfiltfilt(band, np.clip(c, -150, 150))[300:800].std() * 2 ** 0.5)
+    def swing(x, fs, k, o):  # (each of its partials clear of the other's, weighed by its strength: a weak one jitters by itself)
+        out, sizes = [], []
+        for h in (h for h in range(1, 9) if min(abs(h * f0(k) - j * f0(o)) for j in range(1, 20)) >= 32):
+            z = x * np.exp(-2j * np.pi * h * f0(k) * np.arange(len(x)) / fs)
+            low, band = butter(3, 16, fs=fs, output='sos'), butter(2, [3.3, 7.5], 'bandpass', fs=200, output='sos')
+            z = sosfiltfilt(low, z.real) + 1j * sosfiltfilt(low, z.imag)
+            c = 1200 / np.log(2) * np.gradient(np.unwrap(np.angle(z))[::fs // 200], 1 / 200) / (2 * np.pi * h * f0(k))
+            out.append(float(sosfiltfilt(band, np.clip(c, -150, 150))[300:800].std() * 2 ** 0.5))
+            sizes.append(float(np.abs(z).mean()))
+        return float(np.average(out, weights=sizes))
     f0 = lambda k: 440 * 2 ** ((k - 69) / 12)
-    tone = lambda x, fs, c: abs(np.mean(x * np.exp(-2j * np.pi * c * np.arange(len(x)) / fs)))
+    # Any interval has its whole-number ratio on the cello (cellosRatio): a seventh 7:4, a tritone 7:5, a second 9:8, a major seventh 13:7.
+    for a, b, p, q in ((52, 62, 7, 4), (53, 59, 7, 5), (50, 52, 9, 8), (48, 59, 13, 7)):
+        fs, x = render('cello', f'on {a} 88 on {b} 88 wait 2.5 off {a} off {b} wait 0.2', env)
+        c = 1200 * np.log2(q * pitch(x, fs, b, a, 0.8, 2.4) / (p * pitch(x, fs, a, b, 0.8, 2.4)))
+        check(f'cello: double stop {a}+{b} within 5 c of the ratio {p}:{q}', abs(c) < 5, f'{c:+.1f} c')
     for a, b in ((41, 48), (41, 50), (52, 62)):
         w = [swing(render('cello', f'on {a} 92 on {b} 92 wait 4.2 off {a} off {b} wait .1', e)[1], 48000, b, a) for e in ({'PJ_DS_VIB': '0'}, {})]
         check(f"cello: double stop {a}+{b}: the vibrato narrower than a single note's (at most 0.65 x)", w[1] <= 0.65 * w[0], f'{w[0]:.1f} -> {w[1]:.1f} c each way')

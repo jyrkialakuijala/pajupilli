@@ -2451,6 +2451,24 @@ void BowPlayer::dropStop(int s) {
 //     PJ_DS_PURE_TAU (50 ms); then once more by what it hears the strings sound (below). The finger
 //     stays there for the note.
 // A single note is not touched (its correction 0).
+// The whole-number ratio a cellist tunes an interval to, any interval (upper : lower = m : n, an octave more doubles it): the
+// simple ones, and where there is none, the nearest that beats the least (PJ_DS_RATIO_<semitones> 11.07 is 11 : 7, for tries).
+static void cellosRatio(int semis, int* m, int* n) {
+  static const auto kRatio = [] {
+    static constexpr int kM[12] = {1, 13, 9, 6, 5, 4, 7, 3, 8, 5, 7, 13}, kN[12] = {1, 12, 8, 5, 4, 3, 5, 2, 5, 3, 4, 7};
+    std::array<std::array<int, 2>, 12> t{};
+    for (int i = 0; i < 12; ++i) {
+      const double v = knob(("PJ_DS_RATIO_" + std::to_string(i)).c_str(), 0);
+      const int a = int(v), b = int(std::lround((v - a) * 100));
+      t[i] = a > 0 && b > 0 ? std::array<int, 2>{a, b} : std::array<int, 2>{kM[i], kN[i]};
+    }
+    return t;
+  }();
+  const auto& q = kRatio[semis % 12];
+  const int a = q[0] << (semis / 12), g = std::gcd(a, q[1]);
+  *m = a / g, *n = q[1] / g;
+}
+
 void BowPlayer::tunePure(double bdt) {
   static const double kPure = knob("PJ_DS_PURE", 1), kWin = knob("PJ_DS_PURE_WIN", 25), kPre = knob("PJ_DS_PURE_PRE", 0.5),
                       kTau = knob("PJ_DS_PURE_TAU", 0.05), kHalf = knob("PJ_DS_PURE_HALF", 0.01);
@@ -2510,6 +2528,10 @@ void BowPlayer::tunePure(double bdt) {
         const double w = 1 / std::sqrt((1 - r * r) * (1 - r * r) + r * r * qz * qz) / (m * nn);
         if (w > best) best = w, dev = d, bm = m, bn = nn;
       }
+    if (tunesJust() && &b.spec() == &kCelloSpec) {
+      cellosRatio(key_[hi] - key_[lo], &bm, &bn);
+      dev = 1200 * std::log2(bn * fh / (bm * fl)), best = 1;
+    }
     const bool stopLo = key_[lo] > open_[lo], stopHi = key_[hi] > open_[hi];
     int mover = -1;
     if (stopLo && stopHi) mover = std::fabs(keyAge(lo) - keyAge(hi)) < 0.03 ? hi : keyAge(lo) < keyAge(hi) ? lo : hi;
@@ -2666,6 +2688,10 @@ void BowPlayer::justPair(int lo, int hi, double ear, double earMoved, double bdt
         const double w = 1 / std::sqrt((1 - x * x) * (1 - x * x) + x * x * qz * qz) / (m * n);
         if (std::fabs(d) <= kWin && w > best) best = w, dsM_ = m, dsN_ = n, dsStep_ = -d;
       }
+    if (&sp == &kCelloSpec) {
+      cellosRatio(key_[hi] - key_[lo], &dsM_, &dsN_);
+      dsStep_ = 1200 * std::log2(dsM_ * fl / (dsN_ * fh));
+    }
     // (where the pair stands with nothing else sounding)
     const bool oldLo = keyAge(lo) - keyAge(hi) >= 0.03, oldHi = keyAge(hi) - keyAge(lo) >= 0.03;
     double home[2];
