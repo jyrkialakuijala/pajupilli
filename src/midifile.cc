@@ -6477,6 +6477,79 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
     std::fprintf(stderr, "  (the maqam's slides: %d zahfa, %d of them down into the tonic at a phrase's end; %d ta'wir)\n", zahfas, cadences, tawirs);
   }
+  // A raga's sitar (PJ_SITAR_RAGA, 1; 0: every note a plain stroke): its left hand (sitarStrokes, src/sing_hindustani.h).
+  // The notes one stroke carries are one note-on at the fret, the wheel the string's pull. A channel with its own
+  // wheel, or one that is no line, is left alone.
+  if (static const bool kHand = knob("PJ_SITAR_RAGA", 1) > 0; kHand && hindustaniPiece().on) {
+    std::vector<SungNote> line[16];
+    std::vector<std::pair<size_t, size_t>> at[16];  // (its on, its off; events)
+    std::map<int, size_t> open;                     // channel * 128 + key -> its place in the line
+    bool wheel[16] = {};
+    int pr[16] = {};
+    BendRanges br;
+    for (size_t i = 0; i < song.ev.size(); ++i) {
+      const Event& e = song.ev[i];
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      br.see(e);
+      if (kind == 0xc0) pr[ch] = e.a;
+      if (kind == 0xe0) wheel[ch] |= (e.b << 7 | e.a) != 8192;
+      if (ch == 9 || e.skip || (kind != 0x90 && kind != 0x80)) continue;
+      if (auto it = open.find(ch * 128 + e.a); it != open.end()) {
+        line[ch][it->second].off = e.t;
+        at[ch][it->second].second = i;
+        open.erase(it);
+      }
+      if (kind != 0x90 || e.b == 0) continue;
+      const Instrument* in = forProgram(pr[ch]);
+      if (!in || std::strcmp(in->name, "sitar") != 0) continue;
+      SungNote n;
+      n.on = n.off = e.t, n.key = e.a, n.vel = e.b;
+      open[ch * 128 + e.a] = line[ch].size();
+      line[ch].push_back(n);
+      at[ch].push_back({i, i});
+    }
+    std::vector<Event> turns;
+    for (int ch = 0; ch < 16; ++ch) {
+      std::vector<SungNote>& ln = line[ch];
+      if (ln.empty() || wheel[ch]) continue;
+      size_t over = 0;
+      for (size_t k = 0; k + 1 < ln.size(); ++k) over += ln[k].off > ln[k + 1].on + 0.05;
+      if (double(over) > 0.15 * double(ln.size())) continue;
+      // (one line: a note is let go as the next begins; a short gap is the next stroke's, the string sounds through it)
+      for (size_t k = 0; k + 1 < ln.size(); ++k)
+        if (ln[k].off > ln[k + 1].on - 0.15) ln[k].off = ln[k + 1].on;
+      const double full = br.cents[ch] > 0 ? br.cents[ch] : 500.0;
+      const std::vector<SitarStroke> strokes = sitarStrokes(ln, 49 + sitarTuning().shift, std::min(full, 500.0), uint32_t(ch));
+      int pulled = 0;
+      for (const SitarStroke& s : strokes) {
+        const auto [on, off] = at[ch][size_t(s.first)];
+        const auto [lastOn, lastOff] = at[ch][size_t(s.last)];
+        if (off == on || lastOff == lastOn) continue;  // (never let go)
+        const bool more = size_t(s.last) + 1 < ln.size();
+        const double end = more ? std::min(std::max(song.ev[lastOff].t, song.ev[on].t + 0.01), ln[size_t(s.last) + 1].on - 0.001) : song.ev[lastOff].t;
+        for (int k = s.first + 1; k <= s.last; ++k) song.ev[at[ch][size_t(k)].first].skip = song.ev[at[ch][size_t(k)].second].skip = true;
+        song.ev[on].a = song.ev[off].a = uint8_t(s.fret);
+        song.ev[off].t = std::max(end, song.ev[on].t + 0.001);
+        auto turn = [&](double t, double cents) {
+          const int w = std::clamp(8192 + int(std::lround(8192 * cents / full)), 0, 16383);
+          Event e = song.ev[on];
+          e.t = t, e.status = uint8_t(0xe0 | ch), e.a = uint8_t(w & 127), e.b = uint8_t(w >> 7);
+          e.cue = e.lyric = -1;
+          turns.push_back(e);
+        };
+        pulled += !s.pull.empty();
+        turn(song.ev[on].t, s.pull.empty() ? 0.0 : s.pull.front().second);
+        for (size_t k = 1; k < s.pull.size(); ++k) turn(s.pull[k].first, s.pull[k].second);
+      }
+      if (!strokes.empty())
+        std::fprintf(stderr, "  (the sitar's left hand, channel %d: %zu notes on %zu strokes, %d of them pulled)\n", ch + 1, ln.size(), strokes.size(), pulled);
+    }
+    if (!turns.empty()) {  // (a stroke's own pull before its note-on)
+      turns.insert(turns.end(), song.ev.begin(), song.ev.end());
+      song.ev = std::move(turns);
+      std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
+    }
+  }
   // The vibrato in Arabic and Middle Eastern music (the owner's notes, 2026-11-29): an ornament for chosen notes, not a
   // colour on every one. A line's note has it at a phrase's end, on a peak (the highest note of the
   // two seconds about it), the longest within three seconds, or where a slide settled (the hazzah, above): slower and wider on
@@ -8100,11 +8173,16 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       break;
     }
   for (auto& [id, p] : parts)
-    if (std::strcmp(p.inst->name, "sitar") == 0 && song.tonic >= 0 && knob("PJ_SITAR_SA", 1) > 0) {
+    if (std::strcmp(p.inst->name, "sitar") == 0 && (song.tonic >= 0 || hindustaniPiece().sa >= 0) && knob("PJ_SITAR_SA", 1) > 0) {
       static const char* const kNames[12] = {"C", "C#", "D", "E-flat", "E", "F", "F#", "G", "A-flat", "A", "B-flat", "B"};
-      const int up = (song.tonic + 11) % 12, sa = up <= 3 || up >= 9 ? song.tonic : (song.tonic + 5) % 12;
-      std::fprintf(stderr, "  (the sitar's Sa on %s, the piece's %s%s %s; its tarafs on the scale)\n", kNames[sa], kNames[song.tonic],
-                   song.minor ? " minor" : "", sa == song.tonic ? "the Sa" : "its Pa");
+      const SitarTuning t = sitarTuning();
+      const int sa = (t.shift + 13) % 12;
+      const HindustaniPiece& hp = hindustaniPiece();
+      if (hp.on && hp.sa >= 0)
+        std::fprintf(stderr, "  (the sitar's Sa on %s, the raga's%s)\n", kNames[hp.sa], t.sa == 5 ? ": its open main string" : t.sa ? ": its pancham string and its chikari" : "");
+      else
+        std::fprintf(stderr, "  (the sitar's Sa on %s, the piece's %s%s %s; its tarafs on the scale)\n", kNames[sa], kNames[song.tonic],
+                     song.minor ? " minor" : "", sa == song.tonic ? "the Sa" : "its Pa");
       break;
     }
   // A string band (country, bluegrass): the banjo and the fiddle at least a tenth of the notes, with the acoustic

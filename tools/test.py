@@ -3584,6 +3584,43 @@ def modals():
     ink, out = band(71), max(band(68), band(73))
     check('sitar: its Sa and tarafs by the piece (G major: Sa on C)', 'Sa on C' in r.stderr and ink - out > 20,
           f'B4 {ink:.0f} dB, G#4/C#5 {out:.0f} dB after the phrase')
+    # A raga's sitar (PJ_SITAR_RAGA): the alap whose notes read as F minor keeps the raga's Sa (C#); several notes on one
+    # stroke, the pitch pulled from the one to the next through the pitches between (PJ_SITAR_RAGA=0: a step).
+    def alap(d, name, env=None, title=b'Raga Yaman alap', keys=(60, 63, 65, 63, 65, 67, 68, 67, 65, 63, 60, 63, 61), lens=(10, 10, 20, 8, 8, 10, 20, 8, 12, 15, 8, 8, 30)):
+        mid, wav = os.path.join(d, name + '.mid'), os.path.join(d, name + '.wav')
+        tr = bytearray(b'\x00\xff\x03' + vlq(len(title)) + title + b'\x00\xff\x51\x03\x07\xa1\x20\x00\xc0\x68')
+        gap = 480
+        for k, n in zip(keys, lens):
+            tr += vlq(gap) + bytes([0x90, k, 72]) + vlq(n * 96 - 5) + bytes([0x80, k, 0])
+            gap = 5
+        tr += b'\x00\xff\x2f\x00'
+        open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(tr)) + tr)
+        r = subprocess.run([FLUTE, '-play', mid, '-room', 'dry', '-o', wav], capture_output=True, encoding='utf-8', errors='replace',
+                           env={**os.environ, **(env or {})}, cwd=ROOT)
+        fs, x = wavfile.read(wav)
+        return r, fs, x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+    def between(fs, x, t0, t1, lo, hi):  # how many 25 ms steps the pitch stands between lo and hi (cents over C#4)
+        g, base, n = np.arange(-250, 650, 5.0), 440 * 2 ** (-8 / 12), int(0.08 * fs)
+        count = 0
+        for t in np.arange(t0, t1, 0.025):
+            i = int(t * fs) - n // 2
+            X = np.abs(np.fft.rfft(x[i:i + n] * np.hanning(n), 1 << 17))
+            f = np.fft.rfftfreq(1 << 17, 1 / fs)
+            sc = sum(np.log(1e-6 * X.max() + np.interp(h * base * 2 ** (g / 1200), f, X)) for h in range(1, 7))
+            count += lo < g[int(np.argmax(sc))] < hi
+        return count
+    with tempfile.TemporaryDirectory() as d:
+        r, fs, x = alap(d, 'on')
+        q, fq, y = alap(d, 'off', {'PJ_SITAR_RAGA': '0'})
+        g, _, _ = alap(d, 'g', title=b'Raga Yaman', keys=(66, 69, 71, 73, 74, 71, 69, 67), lens=(8, 8, 15, 8, 15, 8, 12, 30))
+    m = re.search(r"the sitar's left hand, channel 1: (\d+) notes on (\d+) strokes, (\d+) of them pulled", r.stderr)
+    check('sitar: a raga\'s Sa is the sitar\'s (Yaman on C#, its notes read as F minor; on G: the open main string)',
+          "the sitar's Sa on C#, the raga's" in r.stderr and "the sitar's Sa on G, the raga's: its open main string" in g.stderr,
+          str(re.findall(r"the sitar's Sa on [^\n]*", r.stderr + g.stderr)))
+    check('sitar: in a raga one stroke carries several notes', m is not None and int(m.group(1)) == 13 and 5 <= int(m.group(2)) <= 11 and int(m.group(3)) >= 3,
+          m.group(0) if m else '(no such line)')
+    on, off = between(fs, x, 1.0, 1.7, -75, 175), between(fq, y, 1.0, 1.7, -75, 175)
+    check('sitar: the meend passes through the pitches between Ni and Re (PJ_SITAR_RAGA=0: a step)', on >= 4 and off <= 2, f'{on} and {off} steps of 25 ms between them')
     # The vibraphone's soft strokes reach the top bars (2026-12-05, PJ_VIB_YARNK: the yarn's first touch; with the
     # bare power law a velocity-16 stroke gave F6 -88 dB against F3's -43): F6 and B5 at velocity 16 within 15 dB
     # of F3 and D5, and louder at 32 than at 16; vibraphone-25r the same.

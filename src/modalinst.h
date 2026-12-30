@@ -24,6 +24,11 @@
 
 namespace pajupilli {
 
+// How the piece tunes the sitar: its strings `shift` semitones off the C# set; the raga's Sa `sa` semitones over
+// theirs (0: on it).
+struct SitarTuning { int shift = 0, sa = 0; };
+SitarTuning sitarTuning();
+
 class ModalModel : public Tube {
  public:
   void seed(unsigned s) override {

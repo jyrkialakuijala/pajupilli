@@ -378,14 +378,13 @@ float HindPlan::carry(int i) const {
   return float((g_[size_t(i)].held - g_[size_t(i)].base) / 100);
 }
 
-float HindPlan::cents(int i, double u, double len) const {
-  if (i < 0 || size_t(i) >= g_.size()) return 0;
+namespace {
+
+// The line's pitch at tau (s) in note i (cents), without the note's own ornament: the note, the way into it, the way
+// on into the next.
+double linePitch(const std::vector<HindPlan::Gesture>& g_, int i, double tau) {
+  using Gesture = HindPlan::Gesture;
   const Gesture& g = g_[size_t(i)];
-  // (the voice is behind what is asked by about 80 ms, measured on the glides' ends: the ways between
-  // the notes are asked PJ_SINGER_HIND_LAG_MS, 40, early: a glide into a note is then nine tenths done 60 ms before the
-  // note begins and complete just after)
-  static const double kLag = 1e-3 * knob("PJ_SINGER_HIND_LAG_MS", mannerv::PJ_SINGER_HIND_LAG_MS);
-  const double x = len > 0 ? std::clamp(u / len, 0.0, 1.0) : 0.0, tau = g.on + x * (g.off - g.on) + kLag;
   double pitch = g.base;
   if (g.joined && i > 0 && tau < g.on + g.mAfter) {  // the way in from the note before: a meend, else a quick step
     const Gesture& p = g_[size_t(i) - 1];
@@ -399,13 +398,27 @@ float HindPlan::cents(int i, double u, double len) const {
     if (tau > n.on - lead)
       if (const double first = ornament(n, 0, n.off - n.on); first != 0) pitch += first * smooth((tau - (n.on - lead)) / std::max(1e-3, lead));
   }
+  return pitch;
+}
+
+}  // namespace
+
+float HindPlan::cents(int i, double u, double len) const {
+  if (i < 0 || size_t(i) >= g_.size()) return 0;
+  const Gesture& g = g_[size_t(i)];
+  // (the voice is behind what is asked by about 80 ms, measured on the glides' ends: the ways between
+  // the notes are asked PJ_SINGER_HIND_LAG_MS, 40, early: a glide into a note is then nine tenths done 60 ms before the
+  // note begins and complete just after)
+  static const double kLag = 1e-3 * knob("PJ_SINGER_HIND_LAG_MS", mannerv::PJ_SINGER_HIND_LAG_MS);
+  const double x = len > 0 ? std::clamp(u / len, 0.0, 1.0) : 0.0, tau = g.on + x * (g.off - g.on) + kLag;
+  double pitch = linePitch(g_, i, tau);
   pitch += ornament(g, u, len);
   const double d = pitch - g.held;
   return d == 0 ? 0.0f : asked(d);
 }
 
 std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, const std::vector<char>& newSyl, const std::vector<int>& phraseFirst,
-                                         uint32_t singer) {
+                                         uint32_t singer, Stream stream) {
   const HindustaniPiece& piece = hindustaniPiece();
   if (!piece.on || notes.empty()) return nullptr;
   std::vector<std::string> texts;
@@ -465,7 +478,7 @@ std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, con
   // ektal's 12, jhaptal's 10, keherwa's 8, rupak's 7, dadra's 6; an aalap written in bars of four has none)
   bool tala = false;
   for (const SungNote& s : notes) tala |= s.inBar >= 5.0f;
-  Rng rng(streamSeed(Stream::kSingerHindustani, singer));
+  Rng rng(streamSeed(stream, singer));
   int meends = 0, kans = 0, andolans = 0, gamaks = 0, turns = 0, sams = 0, shakes = 0;
   bool runGamak = false, prevQuick = false;
   int aakaarRuns = 0;
@@ -640,6 +653,90 @@ std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, con
                 laya == 0 ? "vilambit" : laya == 1 ? "madhya" : "drut", meends, kans, andolans, gamaks, shakes, turns, sams);
   plan->summary_ = b;
   return plan;
+}
+
+std::vector<SitarStroke> sitarStrokes(const std::vector<SungNote>& line, int lowest, double reach, uint32_t player) {
+  using G = HindPlan::Gesture;
+  std::vector<SitarStroke> out;
+  const std::shared_ptr<HindPlan> plan = hindustaniPlan(line, {}, {}, player, Stream::kSitarRaga);
+  if (!plan) return out;
+  static const double kCarry = knob("PJ_SITAR_CARRY", 0.8);
+  std::vector<G>& g = plan->g_;
+  const int n = int(g.size());
+  const HindustaniPiece& piece = hindustaniPiece();
+  const unsigned mask = piece.sa >= 0 ? ragaMask(piece.raga) : 0u;
+  auto pitch = [](int key) { return 100.0 * key + keyCents(key); };
+  // (the frets stand on the raga's notes; none known: on every semitone)
+  auto fretUnder = [&](double cents) {
+    for (int k = int(cents / 100) + 1; k >= lowest; --k)
+      if ((!mask || (mask >> (((k - piece.sa) % 12 + 12) % 12) & 1)) && pitch(k) <= cents + 0.5) return k;
+    return -1;
+  };
+  auto plain = [&](int i) {
+    G& x = g[size_t(i)];
+    x.in = G::kPlain, x.hold = G::kStraight, x.joined = false;
+    x.steps.clear();
+  };
+  auto stroke = [&](auto&& self, int f, int l) -> void {
+    SitarStroke s;
+    s.first = f, s.last = l, s.fret = line[size_t(f)].key;
+    const G a = g[size_t(f)];
+    const bool anew = f > 0 && a.in == G::kMeend;  // (struck on the old pitch, pulled into the note)
+    const double alen = a.off - a.on, span = std::min(a.mBefore + a.mAfter, 0.45 * alen);
+    double lo = 1e9, hi = -1e9;
+    int i = f;
+    for (double t = a.on; t < g[size_t(l)].off; t += 0.008) {
+      while (i < l && t >= g[size_t(i) + 1].on) ++i;
+      const G& x = g[size_t(i)];
+      double c = linePitch(g, i, t) + ornament(x, t - x.on, x.off - x.on);
+      if (anew && i == f) {
+        const double from = g[size_t(f) - 1].base;
+        c += (from - a.base) * (1 - meendPath(a, from, a.base, (t - a.on - 0.04) / span));
+      }
+      lo = std::min(lo, c), hi = std::max(hi, c);
+      s.pull.push_back({t, c});
+    }
+    if (s.pull.empty() || hi - lo < 0.5) {  // a straight note
+      s.pull.clear();
+      out.push_back(s);
+      return;
+    }
+    const int fret = fretUnder(lo);
+    if (fret < 0 || hi - pitch(fret) > reach) {  // (below the strings, or too far to pull: plain strokes)
+      for (int k = f; k <= l; ++k) plain(k);
+      for (int k = f; k <= l; ++k) self(self, k, k);
+      return;
+    }
+    s.fret = fret;
+    std::vector<std::pair<double, double>> p;
+    for (const auto& [t, c] : s.pull) {
+      const double over = std::max(0.0, c - pitch(fret));
+      if (p.empty() || std::fabs(over - p.back().second) > 0.2) p.push_back({t, over});
+    }
+    s.pull = std::move(p);
+    out.push_back(s);
+  };
+  // (which notes are struck: all but a meend's that the string still sounds for, within a pull's reach, no accent)
+  double struck = -1e9, lo = 0, hi = 0;
+  for (int i = 0; i < n; ++i) {
+    G& x = g[size_t(i)];
+    if (x.in == G::kGamak) x.in = G::kPlain;
+    const bool goesOn = i > 0 && x.joined && x.in == G::kMeend && x.on - x.mBefore - struck <= kCarry &&
+                        line[size_t(i)].vel <= line[size_t(i) - 1].vel + 12 && std::max(hi, x.base) - std::min(lo, x.base) <= reach;
+    if (goesOn) {
+      lo = std::min(lo, x.base), hi = std::max(hi, x.base);
+      continue;
+    }
+    x.joined = false;
+    struck = x.on, lo = hi = x.base;
+  }
+  for (int f = 0; f < n;) {
+    int l = f;
+    while (l + 1 < n && g[size_t(l) + 1].joined) ++l;
+    stroke(stroke, f, l);
+    f = l + 1;
+  }
+  return out;
 }
 
 }  // namespace pajupilli

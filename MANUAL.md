@@ -2273,6 +2273,16 @@ where the strings reach it (A#2 .. E3 round the usual C#3), from F to A the toni
 fifth under (A#2 .. D3); the strings are the same, their tension moved with the pitch; the 13 tarafs
 on the piece's scale (major; minor with the raised 7th too) from the 7th under the high Sa up. With
 no key known (`-note`, `-seq`) it is the C# sitar with the raga's tarafs.
+In a raga (named, or read from the scale) its Sa is the raga's, whatever key the notes alone would suggest. From F to A
+that Sa is the open main string (the strings' own Sa the raga's Pa), or in a raga without Pa the pancham string, the
+chikari tuned up to it.
+
+A raga's sitar has a left hand (`PJ_SITAR_RAGA`, 1; 0: every note a plain stroke; `sitarStrokes` in
+`src/sing_hindustani.h`): the singer's gestures (meend, kan, andolan, khatka, murki) as pulls of the string, only ever up
+from the fret and at most a fourth. A meend begun within 0.8 s of the stroke (`PJ_SITAR_CARRY`) goes on with it, so one
+stroke carries several notes; later, or into an accented note, the string is struck again on the old pitch and pulled into
+the new. A swing under the note is played from a lower fret. A taan's quick notes stay plain strokes. A channel with its
+own pitch wheel, or that is no single line, is played as written. The log says how many notes went on how many strokes.
 
 The bagpipe (a woodwind, GM 110) has its drones too: a key below the chanter (G4-A5) down to A1 is a
 drone, a cylindrical pipe sounded by a single beating cane reed from the same bag, its tuning slide

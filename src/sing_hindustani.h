@@ -43,10 +43,12 @@
 #include <vector>
 
 #include "maqam.h"
+#include "streams.h"
 
 namespace pajupilli {
 
 struct SungNote;
+struct SitarStroke;
 
 // The piece's raga, as the director's reading left it (off: not a piece of this tradition).
 struct HindustaniPiece {
@@ -82,7 +84,8 @@ class HindPlan {
   std::string summary() const { return summary_; }
   struct Gesture;
  private:
-  friend std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>&, const std::vector<char>&, const std::vector<int>&, uint32_t);
+  friend std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>&, const std::vector<char>&, const std::vector<int>&, uint32_t, Stream);
+  friend std::vector<SitarStroke> sitarStrokes(const std::vector<SungNote>&, int, double, uint32_t);
   std::vector<Gesture> g_;
   std::string summary_;
 };
@@ -90,7 +93,20 @@ class HindPlan {
 // The plan for a part (null: the piece is not of the tradition, or the gestures are off). newSyl: the note begins a
 // syllable with a text; phraseFirst: each phrase's first note. (A part whose words are a bhajan's: the plain manner.)
 std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, const std::vector<char>& newSyl, const std::vector<int>& phraseFirst,
-                                         uint32_t singer);
+                                         uint32_t singer, Stream stream = Stream::kSingerHindustani);
+
+// The same gestures under a sitarist's left hand (gayaki ang): the string stopped at a fret and pulled aside, so only
+// ever up from it. A meend begun while the stroke before still sounds (PJ_SITAR_CARRY, 0.8 s) goes on with that
+// stroke: several notes from one; later, or into an accented note, the string is struck anew on the old pitch and
+// pulled into the note. A swing or a touch under the note is played from a lower fret, the string pulled up to the
+// note (Darbari's ga from Re). The singer's gamak of a taan is left out: each of its notes is a plain stroke.
+struct SitarStroke {
+  int first = 0, last = 0;  // the line's notes on this stroke
+  int fret = 0;             // the key stopped
+  std::vector<std::pair<double, double>> pull;  // (s, cents over the fret), from the stroke on; empty: not pulled
+};
+// lowest: the lowest key the strings have; reach: how far a pull goes, cents. (Empty: no raga's piece, or no gestures.)
+std::vector<SitarStroke> sitarStrokes(const std::vector<SungNote>& line, int lowest, double reach, uint32_t player);
 
 }  // namespace pajupilli
 

@@ -184,6 +184,30 @@ extern const Instrument kModals[] = {
 };
 extern const int kNumModals = int(sizeof kModals / sizeof kModals[0]);
 
+// Sa by the piece (PJ_SITAR_SA, 1): a raga read (src/sing_hindustani.h): its Sa; else the piece's tonic. Where the
+// strings reach it (A#2 .. E3 round the usual C#3: tighter would break the main string, slacker would rattle) they are
+// tuned to it. F to A: the tonic is Pa, Sa a fifth under it (A#2 .. D3); but a raga's Sa stays Sa: on the open main
+// string (the strings' own Sa the raga's Pa), or, in a raga without Pa, on the pancham string (theirs its Ma), the
+// chikari on it. No key known (-note, -seq): C#.
+SitarTuning sitarTuning() {
+  SitarTuning t;
+  static const bool kBySong = knob("PJ_SITAR_SA", 1) > 0;
+  if (!kBySong) return t;
+  const HindustaniPiece& hp = hindustaniPiece();
+  const bool raga = hp.on && hp.sa >= 0;
+  const int tonic = raga ? hp.sa : SongClock::get().tonic;
+  if (tonic < 0) return t;
+  const int up = (tonic + 11) % 12;  // semitones over C#
+  if (up <= 3) t.shift = up;
+  else if (up >= 9) t.shift = up - 12;
+  else {
+    const unsigned mask = raga ? ragaMask(hp.raga) : 0u;
+    if (raga) t.sa = !mask || (mask >> 7 & 1) ? 5 : 7;
+    t.shift = up - (raga ? t.sa : 7);
+  }
+  return t;
+}
+
 ModalModel::ModalModel(const Instrument& inst) : Tube(inst), set_(inst.fs) {
   static const char* names[] = {"sitar", "banjo", "shamisen", "koto", "kalimba", "fiddle-waveguide", "tinkle-bell",
                                 "agogo", "steel-drums", "woodblock", "taiko", "reverse-cymbal", "vibraphone", "fret-noise",
@@ -701,18 +725,18 @@ void ModalModel::build1() {
       struct SD { int midi; double L, T, B; int n; } main[] = {{54, 0.88, 61, 1.8e-5, 64}, {49, 0.88, 40, 1.5e-5, 48},
                                                              {37, 0.88, 35, 3e-5, 32}, {44, 0.88, 40, 3e-5, 32},
                                                              {61, 0.60, 30, 1.2e-5, 32}, {73, 0.45, 28, 1e-5, 16}};
-      // Sa by the piece (PJ_SITAR_SA, 1): its tonic where the strings reach it, A#2 .. E3 round the
-      // usual C#3 (tighter would break the main string, slacker would rattle); F to A the tonic is Pa,
-      // Sa a fifth under it (A#2 .. D3). The strings tuned so are the same strings: tension x r^2,
-      // stiffness's share / r^2. No key known (-note, -seq): C#.
-      static const bool kBySong = knob("PJ_SITAR_SA", 1) > 0;
-      const int tonic = kBySong ? SongClock::get().tonic : -1;
+      // Sa by the piece (sitarTuning): the strings tuned so are the same strings: tension x r^2, stiffness's
+      // share / r^2.
+      const SitarTuning tuned = sitarTuning();
+      const int shift = tuned.shift, tonic = knob("PJ_SITAR_SA", 1) > 0 ? SongClock::get().tonic : -1;
       const bool minor = SongClock::get().minor;
-      int shift = 0;
-      if (tonic >= 0) {
-        const int up = ((tonic - 1) % 12 + 12) % 12;  // semitones over C#
-        shift = up <= 3 ? up : up >= 9 ? up - 12 : ((tonic - 7 - 1) % 12 + 12) % 12;
-        if (shift > 3) shift -= 12;
+      if (tuned.sa) {  // (Sa on the main string or the pancham: the chikari up to it, and with the main string's the pancham down to it)
+        auto to = [](SD& d, int semis) {
+          const double q = std::exp2(semis / 6.0);
+          d.midi += semis, d.T *= q, d.B /= q;
+        };
+        to(main[4], tuned.sa), to(main[5], tuned.sa);
+        if (tuned.sa == 5) to(main[3], -2);
       }
       const double r = std::exp2(shift / 12.0);
       static const double kJaw = knob("PJ_JAWARI", 1);  // the jawari's curve, x (0: none)
