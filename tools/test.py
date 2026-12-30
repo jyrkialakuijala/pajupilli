@@ -3633,6 +3633,15 @@ def modals():
           f"the first sweep at {first:.3f} s, {re.findall(r'[0-9]+ notes on [0-9]+ strokes', jr.stderr)}, the taan the same: {np.array_equal(t1, t0)}")
     on, off = between(fs, x, 1.0, 1.7, -75, 175), between(fq, y, 1.0, 1.7, -75, 175)
     check('sitar: the meend passes through the pitches between Ni and Re (PJ_SITAR_RAGA=0: a step)', on >= 4 and off <= 2, f'{on} and {off} steps of 25 ms between them')
+    # An alap's chikari (PJ_SITAR_ALAP): a light sweep 1.2 s after a stroke left to ring, not before; none at 0.
+    with tempfile.TemporaryDirectory() as d:
+        long = dict(keys=(65, 65), lens=(30, 10), vel=70)
+        _, fs, x = alap(d, 'a1', **long)
+        _, _, y = alap(d, 'a0', {'PJ_SITAR_ALAP': '0'}, **long)
+    k = min(len(x), len(y))
+    e = np.abs(x[:k] - y[:k])
+    first = np.argmax(e > 0.01 * np.abs(y).max()) / fs
+    check('sitar: an alap\'s long note is marked by the chikari 1.2 s after its stroke', 1.68 < first < 1.75, f'the first sweep at {first:.3f} s (the stroke at 0.5 s)')
     # The low register (2026-12-30, src/modalinst.cc pickString): C#2 on the kharaj and G#2 on the pancham sound where
     # written, not an octave up: their odd harmonics are there, and no weaker than 12 dB under C#3's stroke.
     with tempfile.TemporaryDirectory() as d:

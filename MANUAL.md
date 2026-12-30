@@ -2321,7 +2321,8 @@ pipes faster or slower to reach it; with both set the first one counts.
 - **Sitar**: Ma (F#3) and jod as melody strings, under them the pancham (G#2) and the kharaj (C#2) for the low
   register (both also drones), and two chikari (in the gaps: one sweep
   after a loud stroke left to ring for 0.45 s; in a jhala, from the fourth of even strokes 0.26–0.8 s apart
-  at velocity 75 and up on average, one or three between the strokes, `PJ_SITAR_JHALA` their loudness, 0 for none), 13 tarafs ringing in sympathy; a soft key above a held one within a fifth is a meend
+  at velocity 75 and up on average, one or three between the strokes, `PJ_SITAR_JHALA` their loudness, 0 for none; in
+  a raga's alap a light sweep marks a stroke left to ring for 1.2 s, and one more after 2.4 s, `PJ_SITAR_ALAP`), 13 tarafs ringing in sympathy; a soft key above a held one within a fifth is a meend
   (the string pulled along its fret), the joystick pulls it up to a fourth. **Banjo**: a Deering
   Eagle II as Woodhouse, Politzer & Mansour measured it, the light bridge on the Mylar head (the
   500–800 Hz formant; it is loud and dies fast). **Shamisen**: silk strings, the first buzzing on

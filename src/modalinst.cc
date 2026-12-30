@@ -2565,6 +2565,14 @@ void ModalPlayer::noteOn(int midi, int velocity) {
               chikariStep_ = 0.45;
               chikariLeft_ = velocity > 90 ? 1 : 0;
               chikariAmp_ = amp;
+              // (an alap: a raga's softer stroke left to ring is marked by a light sweep 1.2 s on and one more as long
+              // after, not while the string is being pulled: render(). PJ_SITAR_ALAP: x their loudness, 0: none)
+              static const double kAlap = knob("PJ_SITAR_ALAP", 1.0);
+              if (kAlap > 0 && !chikariLeft_ && velocity > 40 && hindustaniPiece().on && hindustaniPiece().sa >= 0) {
+                chikariStep_ = 1.2;
+                chikariLeft_ = 2;
+                chikariAmp_ = 0.8 * kAlap * amp;
+              }
             }
             chikariNext_ = chikariLeft_ > 0 ? clock_ + chikariStep_ : -1;
           }
@@ -3125,6 +3133,7 @@ void ModalPlayer::render(float* out, int n) {
           if (std::fabs(cents - lastCents_[v]) < 0.2) continue;
           lastCents_[v] = cents;
           s_.retune(v, base * std::exp2(cents / 1200));
+          if (chikariNext_ > 0 && chikariStep_ > 1) chikariNext_ = std::max(chikariNext_, clock_ + 0.7);  // (an alap's: the pull first)
         }
       }
     }
