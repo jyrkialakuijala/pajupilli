@@ -129,6 +129,80 @@ DrumTempo tempoAtBeatSafe(const std::vector<DrumTempo>& tempo, double q) {
 
 }  // namespace
 
+double BandLevel::level(double from, double to) const {
+  if (sum.size() < 2) return -99;
+  const double end = double(sum.size() - 1);
+  auto at = [&](double q) {
+    q = std::clamp(q, 0.0, end);
+    const size_t k = std::min(sum.size() - 2, size_t(q));
+    return sum[k] + (q - k) * (sum[k + 1] - sum[k]);
+  };
+  const double a = std::clamp(from, 0.0, end), b = std::clamp(to, 0.0, end);
+  if (!(b > a)) return -99;
+  const double db = 10 * std::log10((at(b) - at(a)) / (b - a) + 1e-12) - usual;
+  return db > -25 ? db : -99;
+}
+
+double BandLevel::follow(double beat) const {
+  if (go.empty() || !std::isfinite(beat)) return 0;
+  beat = std::clamp(beat, 0.0, double(go.size() - 1));
+  const size_t k = size_t(beat);
+  return k + 1 < go.size() ? go[k] + (beat - k) * (go[k + 1] - go[k]) : go[k];
+}
+
+BandLevel bandLevel(const std::vector<BandSound>& sounds, double bpb) {
+  BandLevel out;
+  double end = 0;
+  for (const BandSound& s : sounds)
+    if (std::isfinite(s.beat) && std::isfinite(s.off) && s.off < kMaxPlanBeats) end = std::max(end, s.off);
+  if (!(end > 0) || !(bpb > 0)) return out;
+  const size_t beats = size_t(end) + 2;
+  std::vector<double> p(beats, 0.0);
+  for (const BandSound& s : sounds) {
+    if (!std::isfinite(s.beat) || !(s.off < kMaxPlanBeats)) continue;
+    const double e = std::pow(10.0, s.db / 10);
+    for (double q = std::max(0.0, s.beat); q < s.off;) {
+      const size_t k = std::min(beats - 1, size_t(q));
+      const double z = std::min(s.off, double(k + 1));
+      p[k] += e * (z - q);
+      if (!(z > q)) break;
+      q = z;
+    }
+  }
+  out.sum.assign(beats + 1, 0.0);
+  for (size_t k = 0; k < beats; ++k) out.sum[k + 1] = out.sum[k] + p[k];
+  std::vector<double> lv;
+  for (double q = 0; q < end; q += bpb)
+    if (const double x = out.level(q, q + bpb); x > -99) lv.push_back(x);
+  if (lv.empty()) return out;
+  // (the usual: between the 30th and the 70th percentile, so that a piece half soft and half loud is under and over it)
+  const auto middle = [](std::vector<double> v) {
+    std::sort(v.begin(), v.end());
+    return 0.5 * (v[(v.size() - 1) * 3 / 10] + v[(v.size() - 1) * 7 / 10]);
+  };
+  out.usual = middle(lv);
+  // What the players go with: 0.4 dB a dB of the power heard over the last bar (dP/dt = (p - P) / one bar); where the band rests, back
+  // to their own.
+  static const double kFollow = knob("PJ_RIDE_FOLLOW", 4.0), kShare = knob("PJ_BAND_FOLLOW", 0.4);
+  const double in = 1 - std::exp(-1 / bpb), usualPower = std::pow(10.0, out.usual / 10);
+  const double first = out.level(0, 2 * bpb);
+  double P = first > -99 ? usualPower * std::pow(10.0, first / 10) : usualPower;
+  std::vector<double> x;
+  for (size_t k = 0; k <= beats; ++k) {  // (at beat k: what was heard up to it)
+    if (k > 0) P += in * ((out.level(double(k) - 1, double(k)) > -99 ? p[k - 1] : usualPower) - P);
+    x.push_back(10 * std::log10(P + 1e-12) - out.usual);
+  }
+  const double own = middle(x);
+  for (double d : x) out.go.push_back(std::clamp(kShare * (d - own), -kFollow, kFollow));
+  return out;
+}
+
+int drumVelocity(int key, int velocity, double db) {
+  if (std::fabs(db) < 0.05) return velocity;
+  const Curve c = curveFor(key);
+  return std::clamp(int(std::lround(c.vel(c.at(velocity) + db))), 1, 127);
+}
+
 std::vector<double> planSwirlLag(const std::vector<SwirlLagBeat>& q, double bpb, const std::vector<Groove>& grooves, std::string* summary) {
   std::vector<double> y(q.size(), 0.42);
   if (!(bpb > 0 && std::isfinite(bpb))) return y;
@@ -238,7 +312,7 @@ std::vector<Groove> planGrooves(const std::vector<GroovePhrase>& ph, std::string
   static const double kOn = knob("PJ_GROOVES", 1);
   std::vector<double> lv;
   for (const GroovePhrase& p : ph)
-    if (p.level >= 0) lv.push_back(p.level);
+    if (p.level > -99) lv.push_back(p.level);
   if (kOn <= 0 || lv.size() < 2) return g;
   std::sort(lv.begin(), lv.end());
   const double med = lv[lv.size() / 2], p75 = lv[lv.size() * 3 / 4];
@@ -246,7 +320,7 @@ std::vector<Groove> planGrooves(const std::vector<GroovePhrase>& ph, std::string
   // its pocket there)
   std::vector<double> bs, rs;
   for (const GroovePhrase& p : ph)
-    if (p.level >= 0) { bs.push_back(p.bassPerBar); rs.push_back(p.runShare); }
+    if (p.level > -99) { bs.push_back(p.bassPerBar); rs.push_back(p.runShare); }
   std::sort(bs.begin(), bs.end());
   std::sort(rs.begin(), rs.end());
   const double bassMed = bs[bs.size() / 2], runMed = rs[rs.size() / 2];
@@ -254,14 +328,14 @@ std::vector<Groove> planGrooves(const std::vector<GroovePhrase>& ph, std::string
   for (size_t i = 0; i < ph.size(); ++i) {
     const GroovePhrase& p = ph[i];
     Groove& o = g[i];
-    const bool quiet = p.level >= 0 && p.level <= med;
-    if (i > 0 && p.level >= p75 && p.level >= med + 6) o.kind = 's';
+    const bool quiet = p.level > -99 && p.level <= med;
+    if (i > 0 && p.level >= p75 && p.level >= med + 3) o.kind = 's';
     else if ((p.bassPerBar > 0 && p.bassPerBar <= 2.6 && bassMed >= 1.3 * p.bassPerBar) || p.runShare >= std::max(0.25, 2 * runMed) || (i == 0 && quiet) ||
              (i > 0 && g[i - 1].kind == 's' && quiet))
       o.kind = 'g';
     if (o.kind == 's') { o.lean = 2; }  // (its wider swing: from the loudness, src/midifile.cc)
     else if (o.kind == 'g') { o.lean = -0.6; o.swing = 0.5; }
-    else if (p.level >= 0) o.lean = 1 + std::clamp((p.level - med) / 10, -0.5, 0.5);
+    else if (p.level > -99) o.lean = 1 + std::clamp((p.level - med) / 6, -0.5, 0.5);
     seq += o.kind;
   }
   if (summary) *summary = "the grooves by 8 bars (g grounded on 1 and 3, p the pocket, s shout): " + seq;
@@ -399,7 +473,7 @@ std::vector<RideFigure> planRidePatterns(std::vector<double> beats, double beats
 
 std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo,
                                  double beatsPerBar, bool quantized, const std::vector<Groove>& grooves,
-                                 std::string* summary, const BandBeat* bandNow) {
+                                 std::string* summary, const BandLevel& loud, const BandBeat* bandNow) {
   auto isRide = [](int k) { return k == 51 || k == 59; };
   auto mine = [](int k) { return k == 51 || k == 59 || k == 53 || k == 42 || k == 44 || k == 46; };
   std::vector<size_t> idx;
@@ -462,29 +536,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
     else { odd += notes[i].velocity; ++no; }
   }
   const bool evenBeats = no && ne && std::fabs(even / ne - odd / no) < 3;
-  // The band's level: the pitched parts' mean velocity over the last bar, against its median over
-  // the piece.
-  std::vector<double> pb;  // (the pitched notes' beats, in order, and the running sum of their velocities)
-  std::vector<double> sum = {0};
-  for (const DrumPlanNote& n : notes)
-    if (!n.drum) {
-      pb.push_back(beatAt(n.t));
-      sum.push_back(sum.back() + n.velocity);
-    }
-  auto bandAt = [&](double t) {
-    const double b = beatAt(t);
-    const size_t a = std::lower_bound(pb.begin(), pb.end(), b - beatsPerBar) - pb.begin();
-    const size_t e = std::lower_bound(pb.begin(), pb.end(), b + 0.1) - pb.begin();
-    return e >= a + 3 ? (sum[e] - sum[a]) / double(e - a) : -1.0;
-  };
-  std::vector<double> bl;
-  for (size_t i : idx) {
-    const double b = bandAt(notes[i].t);
-    if (b >= 0) bl.push_back(b);
-  }
-  std::sort(bl.begin(), bl.end());
-  const double bandRef = bl.empty() ? -1 : bl[bl.size() / 2];
-  static const double kLean = knob("PJ_RIDE_LEAN", 1.0), kSkip = knob("PJ_RIDE_SKIP", 6.0), kFollow = knob("PJ_RIDE_FOLLOW", 4.0);
+  static const double kLean = knob("PJ_RIDE_LEAN", 1.0), kSkip = knob("PJ_RIDE_SKIP", 6.0);
   Rng rng(0x51de);
   auto gauss = [&] { float a, b; rng.pair(a, b); float c, d; rng.pair(c, d); return (a + b + c + d) * 0.866; };  // (sd ~1)
   const Curve ride = curveFor(51), timeCurve = hatTime ? curveFor(42) : ride;
@@ -576,15 +628,15 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
   int dropped = 0, moved = 0, footAhead = 0;
   long dropBar = -1;
   bool dropThis = false;
-  double lo = 1e9, hi = -1e9;
+  double lo = 1e9, hi = -1e9, goLo = 0, goHi = 0;
   for (size_t j = 0; j < idx.size(); ++j) {
     const DrumPlanNote& n = notes[idx[j]];
     RideStroke& o = out[j];
     const Place p = placeOf(n.t);
     const Curve c = isRide(n.key) || n.key == 53 ? ride : curveFor(n.key);
     double db = c.at(n.velocity);
-    const double band = bandAt(n.t);
-    const double follow = bandRef > 0 && band >= 0 ? std::clamp(0.12 * (band - bandRef), -kFollow, kFollow) : 0;
+    const double follow = loud.follow(beatAt(n.t));
+    goLo = std::min(goLo, follow); goHi = std::max(goHi, follow);
     const bool pattern = isTime(n.key);  // (the time-keeping strokes: ride 51/59, or hi-hat 42/46 under hatTime)
     const size_t gp = size_t(std::max(0L, p.bar / 8));
     const Groove gr = gp < grooves.size() ? grooves[gp] : Groove{};
@@ -651,11 +703,11 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
   if (summary) {
     char buf[400];
     std::snprintf(buf, sizeof buf,
-                  "the drummer's %s: %s (%zu strokes%s); 2 and 4 +%.1f dB, the skip -%.0f dB under 1 and 3; following the band +-%.0f dB; "
+                  "the drummer's %s: %s (%zu strokes%s); 2 and 4 +%.1f dB, the skip -%.0f dB under 1 and 3; following the band %+.1f .. %+.1f dB; "
                   "%d skips left out, %d strokes loosened, the foot ahead on %d; the %s %.1f .. %.1f dB",
                   hatTime ? "hi-hat" : "ride",
                   flat ? "flat in the file, played as the drummer's" : straighten ? "played in, made straight" : "played in, its accents kept", rv.size(),
-                  !flat && evenBeats ? ", its even beats leaned" : "", kLean, kSkip, kFollow, dropped, moved, footAhead,
+                  !flat && evenBeats ? ", its even beats leaned" : "", kLean, kSkip, goLo, goHi, dropped, moved, footAhead,
                   hatTime ? "hi-hat" : "ride", lo, hi);
     *summary = buf;
     if (straighten) {
@@ -669,7 +721,7 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
 
 PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<DrumTempo>& tempo, double bpb,
                       const std::vector<Groove>& grooves, const std::vector<double>& depth, bool latin,
-                      std::string* summary, const BassManner* manner) {
+                      const BandLevel& loud, std::string* summary, const BassManner* manner) {
   std::vector<PocketNote> notes = written;
   PocketPlan plan;
   plan.dt.assign(notes.size(), 0.0);
@@ -740,24 +792,6 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
   }
   if (nd < 32 || nb < 32) return plan;  // (no drummer or no bassist to agree with)
   const long beats = long(std::ceil(last)) + 2;
-  // The band's level: the mean velocity from beat q on over `len` beats.
-  std::vector<double> vs(beats + 1, 0.0), vn(beats + 1, 0.0);
-  for (size_t i = 0; i < n; ++i) {
-    if (notes[i].who == PocketNote::kDrum || notes[i].who == PocketNote::kBass) continue;
-    const long q = std::clamp(long(std::floor(at[i] + 0.1)), 0L, beats - 1);
-    vs[q + 1] += notes[i].velocity;
-    vn[q + 1] += 1;
-  }
-  for (long q = 0; q < beats; ++q) { vs[q + 1] += vs[q]; vn[q + 1] += vn[q]; }
-  auto level = [&](double a, double b) {
-    const long x = std::clamp(long(a), 0L, beats), y = std::clamp(long(b), 0L, beats);
-    return vn[y] - vn[x] >= 3 ? (vs[y] - vs[x]) / (vn[y] - vn[x]) : -1.0;
-  };
-  std::vector<double> lv;
-  for (long q = 0; q < beats; q += 4)
-    if (const double x = level(q - bpb, q + bpb); x >= 0) lv.push_back(x);
-  std::sort(lv.begin(), lv.end());
-  const double med = lv.empty() ? -1 : lv[lv.size() / 2];
   // What a player leans in the file, by the phrase: the median of the strokes on the beat (the
   // bass's; the ride's, or the stick's hi-hat's), ms. A written grid has none.
   auto leans = [&](int who) {
@@ -831,9 +865,9 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
     const double ahead = timeAt(double(q)) + 0.35;  // (the tempo to come, as the swing's)
     const double len = tempoAt(ahead).len, bpm = 60 / len;
     const char kind = ph < grooves.size() ? grooves[ph].kind : 'p';
-    const double here = level(q - bpb, q + bpb), before = level(q - 4 * bpb, q), next = level(q, q + 4 * bpb);
-    const double L = med > 0 && here >= 0 ? std::clamp((here - med) / 12, -1.0, 1.0) : 0;
-    const double R = before >= 0 && next >= 0 ? std::clamp((next - before) / 10, -1.0, 1.0) : 0;
+    const double here = loud.level(q - bpb, q + bpb), before = loud.level(q - 4 * bpb, q), next = loud.level(q, q + 4 * bpb);
+    const double L = here > -99 ? std::clamp(here / 6, -1.0, 1.0) : 0;
+    const double R = before > -99 && next > -99 ? std::clamp((next - before) / 5, -1.0, 1.0) : 0;
     const double u = std::clamp(0.8 * std::clamp((bpm - 165) / 70, -1.0, 1.0) + (kind == 'g' ? -0.6 : kind == 's' ? 0.5 : 0.0) +
                                     0.5 * L + 0.5 * R, -1.0, 1.0);
     const double climax = std::clamp((L - 0.5) / 0.4, 0.0, 1.0) * std::clamp((u - 0.5) / 0.4, 0.0, 1.0);

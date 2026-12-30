@@ -63,15 +63,28 @@ double swingWarp(double p, double r);
 //   - the pocket ('p'): 2 and 4 (lean 1), the swing as it is; the weight growing with the band's
 //     level (lean 0.5 .. 1.5: a solo building);
 //   - shout ('s'): hard 2 and 4 (lean 2), wider by its loudness (the swing follows the band's
-//     level, src/midifile.cc). The loudest quarter of the phrases, 6
-//     velocity over the median, not the first.
+//     level, src/midifile.cc). The loudest quarter of the phrases, 3 dB
+//     over the median, not the first.
 // The hi-hat's foot with it (a shout's 1 dB up, grounded's 1.6 down). PJ_GROOVES=0: the pocket
 // throughout.
 struct GroovePhrase {
-  double level = -1;      // the pitched parts' mean velocity (-1: none)
+  double level = -99;     // the band's level, dB against its usual (BandLevel; -99: nobody plays)
   double bassPerBar = 0;  // the bass's notes a bar
   double runShare = 0;    // the beats with sixteenth runs (0 .. 1)
 };
+// How loud the band is, by the beat: what the drummer and the bassist hear and go with. The powers of all notes sounding (33.3 dB a
+// decade of velocity, with their parts' volumes and level lines) added, so that players entering raise it (a mean velocity fell when
+// a softer part joined the lead); without the drums and the bass, who follow it and not themselves.
+struct BandSound { double beat, off, db; };  // (a stretch of a note, in beats, at one level: dB re velocity 127)
+struct BandLevel {
+  std::vector<double> sum;  // (the power's running sum by beat)
+  double usual = 0;         // (dB: the middle bars', between the 30th and the 70th percentile)
+  std::vector<double> go;   // (dB, by beat: how far the players go with it, -kFollow .. kFollow; the last bar's, through a leaky integrator)
+  double level(double from, double to) const;  // dB against the usual, the mean power between two beats; -99: nobody plays
+  double follow(double beat) const;            // dB (0: none)
+};
+BandLevel bandLevel(const std::vector<BandSound>& sounds, double beatsPerBar);
+int drumVelocity(int key, int velocity, double db);  // (a drum stroke's velocity for db more, by the kit's own levels)
 struct Groove {
   double lean = 1, swing = 1;
   char kind = 'p';
@@ -180,7 +193,7 @@ BassManner chooseBassManner(const std::vector<PocketNote>& notes, const std::vec
                             const std::vector<Groove>& grooves, bool latin);
 PocketPlan planPocket(const std::vector<PocketNote>& notes, const std::vector<DrumTempo>& tempo, double beatsPerBar,
                       const std::vector<Groove>& grooves, const std::vector<double>& depth, bool latin,
-                      std::string* summary, const BassManner* manner = nullptr);
+                      const BandLevel& loud, std::string* summary, const BassManner* manner = nullptr);
 
 // The horns' and the voices' weight in swung eighths (the owner, 2026-11-29: "off-beats accented, downbeats
 // ghosted"; Pocket.md 1.3: da-DAH, not DA-da): in a line of eighths (the neighbours under 0.8 of a beat and over 0.25
@@ -380,6 +393,6 @@ struct RideStroke {
 // drummer read and chose.
 std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo,
                                  double beatsPerBar, bool quantized, const std::vector<Groove>& grooves,
-                                 std::string* summary, const BandBeat* band = nullptr);
+                                 std::string* summary, const BandLevel& loud, const BandBeat* band = nullptr);
 
 }  // namespace pajupilli

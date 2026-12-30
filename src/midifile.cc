@@ -4402,6 +4402,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   BandBeat bandOff;  // (where the band's beat is against the tempo map)
   std::vector<Groove> grooves;  // (a jazz piece's, by 8 bars: planGrooves)
   std::string groovesSaid;
+  BandLevel bandLoud;  // (a jazz piece's: how loud the band is, by the beat; the drummer and the bassist go with it)
   std::vector<double> swingDepth;  // (the rhythm section's swing course by the beat, where it is swung)
   JazzTime jazzClock;              // (what the jazz guitarist's time leans on: the pocket's course)
   std::map<std::pair<int, uint64_t>, double> jazzLag;  // (a jazz guitar's note: how far behind it the drummer's swing would put it, s)
@@ -4506,6 +4507,60 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     bassChannel = bassCh;
     if (jazzTime) {  // (the grooves by phrase: the band's level, the bass's notes a bar, the sixteenth runs)
       const double bpb = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
+      {
+        // The band as it will be heard: each note's velocity, its part's faders (CC 7, CC 11) and, where the director took a
+        // crescendo out of the keys into the part's line, the line (20 dB a unit).
+        const auto holds = [](int p) { return (p >= 16 && p <= 23) || (p >= 40 && p <= 44) || (p >= 48 && p <= 54) || (p >= 56 && p <= 95) || p == 110; };
+        const auto isBassPart = [&](int ch, int p) { return ch == bassCh || (bassCh < 0 && p >= 32 && p <= 39); };
+        std::vector<std::pair<double, double>> fader[16];  // (s, dB)
+        int cc[16][2];
+        for (auto& c : cc) c[0] = 100, c[1] = 127;
+        for (const Event& e : song.ev)
+          if ((e.status & 0xf0) == 0xb0 && (e.a == 7 || e.a == 11)) {
+            int* c = cc[e.status & 15];
+            c[e.a == 11] = e.b;
+            fader[e.status & 15].push_back({e.t, 40 * std::log10(std::max(1, c[0]) / 100.0 * std::max(1, c[1]) / 127.0)});
+          }
+        const auto partDb = [&](int ch, int p, double t) {
+          double db = 0;
+          const auto& f = fader[ch];
+          if (auto it = std::upper_bound(f.begin(), f.end(), std::make_pair(t + 1e-6, 1e9)); it != f.begin()) db = std::prev(it)->second;
+          const auto& l = dirLevel[ch];
+          if (l.empty() || dir.rideLined[ch] || !(dir.lined[ch] || (dir.acts && holds(p)))) return db;
+          auto it = std::upper_bound(l.begin(), l.end(), t, [](double x, const std::pair<double, float>& y) { return x < y.first; });
+          double lv = it == l.begin() ? l.front().second : std::prev(it)->second;
+          if (it != l.begin() && it != l.end()) lv += (it->second - lv) * (t - std::prev(it)->first) / std::max(1e-9, it->first - std::prev(it)->first);
+          return db + 20 * (lv - 0.5);
+        };
+        std::vector<BandSound> sounds;
+        struct Held { double t; int vel, prog; };
+        std::map<int, Held> held;
+        int prog[16] = {};
+        const auto close = [&](int id, const Held& h, double off) {
+          const double b0 = beatAt(h.t), b1 = std::max(b0 + 0.5, beatAt(off)), own = 33.3 * std::log10(h.vel / 127.0);
+          for (double b = b0; b < b1 - 1e-9;) {  // (a beat at a time: a held note swells, a struck one dies away, 10 dB a second)
+            const double z = std::min(b1, std::floor(b + 1e-9) + 1), t = h.t + (0.5 * (b + z) - b0) * lenAt(h.t);
+            const double db = own + partDb(id / 128, h.prog, t) - (holds(h.prog) ? 0 : 10 * (t - h.t));
+            if (db < -80) break;
+            sounds.push_back({b, z, db});
+            b = z;
+          }
+        };
+        for (const Event& e : song.ev) {
+          const int ch = e.status & 15, kind = e.status & 0xf0, id = ch * 128 + e.a;
+          if (kind == 0xc0) prog[ch] = e.a;
+          if (ch == 9 || (kind != 0x90 && kind != 0x80)) continue;
+          if (auto h = held.find(id); h != held.end()) { close(id, h->second, e.t); held.erase(h); }
+          if (kind == 0x90 && e.b > 0 && !e.skip && !isBassPart(ch, prog[ch])) held[id] = {e.t, e.b, prog[ch]};
+        }
+        for (const auto& [id, h] : held) close(id, h, h.t);
+        bandLoud = bandLevel(sounds, bpb);
+        if (const char* f = std::getenv("PJ_BAND_DUMP"))  // ("beat, dB against the usual over the last bar, dB the players go")
+          if (std::FILE* o = std::fopen(f, "w")) {
+            for (size_t q = 0; q < bandLoud.go.size(); ++q) std::fprintf(o, "%zu %.2f %.2f\n", q, bandLoud.level(double(q) - bpb, double(q)), bandLoud.go[q]);
+            std::fclose(o);
+          }
+      }
       struct Acc { double vel = 0; int n = 0, bass = 0; std::set<long> runBeats; };
       std::vector<Acc> acc;
       std::map<std::pair<int, long>, int> six;
@@ -4531,7 +4586,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       std::vector<GroovePhrase> gp(acc.size());
       for (size_t i = 0; i < acc.size(); ++i) {
-        if (acc[i].n > 0) gp[i].level = acc[i].vel / acc[i].n;
+        if (acc[i].n > 0) gp[i].level = bandLoud.level(i * 8 * bpb, (i + 1) * 8 * bpb);
         gp[i].bassPerBar = acc[i].bass / 8.0;
         gp[i].runShare = acc[i].runBeats.size() / (8 * bpb);
       }
@@ -4556,7 +4611,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           double len = 0.5;
           for (const Song::Tempo& x : song.tempo)
             if (x.beat <= i * 8 * bpb + 4 * bpb) len = x.len;
-          on[i] = gp[i].level >= 0 && gp[i].level <= mid && 60 / len >= 90;
+          on[i] = gp[i].level > -99 && gp[i].level <= mid && 60 / len >= 90;
         }
         int prog9 = 0, moved = 0;
         std::map<int, int> open;  // (a ride key's held note: its count moved)
@@ -4718,32 +4773,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
       }
       // The dynamics in the swing (the owner, 2026-11-28): louder wider, softer straighter. The
-      // band's level over the bar before (the pitched parts' mean velocity) against the piece's
-      // median: the ratio x (1 + 0.012 per velocity), 0.75 .. 1.2 (PJ_SWING_DYN scales the slope);
-      // a sudden drop flattens at once. The horns' lay-back with it (none when soft).
-      std::vector<double> pbeat, psum = {0};
-      for (const Event& e : song.ev)
-        if ((e.status & 0xf0) == 0x90 && e.b > 0 && (e.status & 15) != 9) {
-          pbeat.push_back(beatAt(e.t));
-          psum.push_back(psum.back() + e.b);
-        }
-      auto levelAt = [&](double b) {
-        const size_t a = std::lower_bound(pbeat.begin(), pbeat.end(), b - bpb) - pbeat.begin();
-        const size_t z = std::lower_bound(pbeat.begin(), pbeat.end(), b + 0.01) - pbeat.begin();
-        return z >= a + 3 ? (psum[z] - psum[a]) / double(z - a) : -1.0;
-      };
-      double levelMed = -1;
-      {
-        std::vector<double> l;
-        for (double b : pbeat)
-          if (const double x = levelAt(b); x >= 0) l.push_back(x);
-        if (!l.empty()) { std::nth_element(l.begin(), l.begin() + l.size() / 2, l.end()); levelMed = l[l.size() / 2]; }
-      }
+      // band's level over the bar before (bandLoud) against the piece's median; a sudden drop
+      // flattens at once. The horns' lay-back with it (none when soft).
       // The director's course of the swing through the piece (swingCourse: dx/dt = (T - x) / tau,
       // src/rideplan.h). The target T by the beat: the phrase's groove x the dynamics, 0 in a break
       // and in the last two beats into the final note (the band lands together, unswung); the
       // rhythm section's also 0 in its float. The dynamics (the owner's model): the band's level
-      // against the piece's own mezzo forte (its median), d = (level - median) / 24 in -1 .. 1, the
+      // against the piece's own mezzo forte (its median), d = dB over it / 8 in -1 .. 1, the
       // swing x (1 + 0.25 d) (PJ_SWING_DYN: the 0.25).
       // The tempo it swings to is anticipated (the owner's model): the tempo 0.35 s ahead
       // (PJ_SWING_ANTICIPATE), so an accelerando straightens and a ritardando widens before they
@@ -4765,8 +4801,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         bpmLo = std::min(bpmLo, bpmAt[q]); bpmHi = std::max(bpmHi, bpmAt[q]);
         const size_t gq = size_t(std::floor(q / bpb / 8));
         const double gs = gq < grooves.size() ? grooves[gq].swing : 1.0;
-        const double lv = levelMed > 0 ? levelAt(double(q)) : -1.0;
-        dynAt[q] = lv >= 0 ? 1 + kDyn * std::clamp((lv - levelMed) / 24, -1.0, 1.0) : 1.0;
+        const double lv = bandLoud.level(q - bpb, double(q));
+        dynAt[q] = lv > -99 ? 1 + kDyn * std::clamp(lv / 8, -1.0, 1.0) : 1.0;
         tAll[q] = allStraight.count(q) ? 0.0 : gs * dynAt[q];
         tRh[q] = rhythmStraight.count(q) ? 0.0 : tAll[q];
       }
@@ -5178,13 +5214,44 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       band = bandBeat(st, tm);
       bandOff = band;
     }
-    const std::vector<RideStroke> rs = planRide(notes, tm, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, drumsGridded, grooves, &said, &band);
+    const std::vector<RideStroke> rs = planRide(notes, tm, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, drumsGridded, grooves, &said, bandLoud, &band);
     bool moved = false;
     for (size_t j = 0; j < mine.size() && j < rs.size(); ++j) {
       Event& e = song.ev[mine[j]];
       e.b = uint8_t(std::clamp(rs[j].velocity, 1, 127));
       if (rs[j].drop) e.skip = true;
       if (rs[j].dt != 0) { e.t = std::max(0.0, e.t + rs[j].dt); moved = true; }
+    }
+    {
+      // The drummer's other limbs and the bassist go with the band too: the snare and the toms as the ride (half of it where played
+      // in), the bass drum, the crashes and the bass (never over 2.5 dB; a bass with dynamics of its own a third) half as far.
+      const double hand = drumsGridded ? 1.0 : 0.5;
+      static const double kBass = knob("PJ_BASS_FOLLOW", 0.5);
+      std::map<int, std::set<int>> vels;
+      int pg[16] = {};
+      const auto isBass = [&](int ch) { return ch != 9 && (ch == bassChannel || (bassChannel < 0 && pg[ch] >= 32 && pg[ch] <= 39)); };
+      for (const Event& e : song.ev) {
+        if ((e.status & 0xf0) == 0xc0) pg[e.status & 15] = e.a;
+        if ((e.status & 0xf0) == 0x90 && e.b > 0 && isBass(e.status & 15)) vels[e.status & 15].insert(e.b);
+      }
+      std::fill(pg, pg + 16, 0);
+      double lo = 0, hi = 0;
+      for (Event& e : song.ev) {
+        const int ch = e.status & 15;
+        if ((e.status & 0xf0) == 0xc0) pg[ch] = e.a;
+        if ((e.status & 0xf0) != 0x90 || e.b == 0 || e.skip) continue;
+        const double go = bandLoud.follow(drumBeatAt(tm, e.t));
+        if (ch == 9) {
+          const bool comping = (e.a >= 37 && e.a <= 40) || e.a == 41 || e.a == 43 || e.a == 45 || e.a == 47 || e.a == 48 || e.a == 50;
+          const bool under = e.a == 35 || e.a == 36 || e.a == 49 || e.a == 57 || e.a == 52 || e.a == 55;
+          if (comping || under) e.b = uint8_t(drumVelocity(e.a, e.b, go * hand * (under ? 0.5 : 1.0)));
+        } else if (isBass(ch)) {
+          const double db = std::clamp(kBass * (vels[ch].size() <= 3 ? 1.0 : 0.67) * go, -2.5, 2.5);
+          e.b = uint8_t(std::clamp(int(std::lround(e.b * std::pow(10.0, db / 33.3))), 1, 127));
+          lo = std::min(lo, db); hi = std::max(hi, db);
+        }
+      }
+      if (hi > lo) std::fprintf(stderr, "  (the bassist goes with the band's level too: %+.1f .. %+.1f dB)\n", lo, hi);
     }
     if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     if (!groovesSaid.empty()) std::fprintf(stderr, "  (%s)\n", groovesSaid.c_str());
@@ -5409,7 +5476,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const double bpb = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
       // The bassist's manner for the piece (Pocket.md 1.8): its lean goes into the equations, its lengths below.
       const BassManner manner = chooseBassManner(pn, tm, bpb, grooves, latinPiece);
-      const PocketPlan plan = planPocket(pn, tm, bpb, grooves, swingDepth, latinPiece, &pocket, &manner);
+      const PocketPlan plan = planPocket(pn, tm, bpb, grooves, swingDepth, latinPiece, bandLoud, &pocket, &manner);
       if (!plan.bass.empty()) {
         bassPocketed = true;
         bassMannered = manner.kind != BassManner::kNone;
@@ -13381,7 +13448,14 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (p.bplan)
             for (const auto& [a, b] : p.bplan->shouts) on |= now > a - 0.3 && now < b;
         shoutLift += (1 - std::exp(-double(kBlock) / kRate / (on ? 0.12 : 0.6))) * ((on ? 1.0 : 0.0) - shoutLift);
-        shoutGain = float(fastPow(10.0, kLift * shoutLift / 20));
+        // (what the drummer already plays louder with the band counts: the lift is the whole of it)
+        double gone = 0;
+        if (shoutLift > 1e-4) {
+          const Song::Tempo* x = song.tempo.empty() ? nullptr : &song.tempo.front();
+          for (const Song::Tempo& y : song.tempo) if (y.t <= now) x = &y;
+          gone = std::clamp((drumsGridded ? 1.0 : 0.5) * bandLoud.follow(x ? x->beat + (now - x->t) / x->len : now / 0.5), 0.0, kLift);
+        }
+        shoutGain = float(fastPow(10.0, (kLift - gone) * shoutLift / 20));
       }
       for (auto& [id, p] : parts) {
         if (p.resetNow) {  // (the guard's reset, here, out of the render threads: a shared part is another's too)

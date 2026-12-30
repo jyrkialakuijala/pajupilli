@@ -1703,6 +1703,13 @@ frequency over E1's, r, and the velocity v, in ms (`research/gm_compare/work/pia
 
 In jazz the drummer, the bassist and the pianist then lean ahead or behind by agreement (`PJ_POCKET`; `Pocket.md`).
 
+**The drummer and the bassist go with the band's loudness** (jazz). One level, by the beat: the powers of all notes sounding
+added (33.3 dB a decade of velocity, their parts' volumes and the director's level lines in them), without the drums and the
+bass, over the last bar, against the piece's usual. The ride and the hi-hat follow it by 0.4 dB a dB (`PJ_BAND_FOLLOW`), at
+most 4 dB (`PJ_RIDE_FOLLOW`), the snare and the toms with them, the bass drum, the crashes and the bass half as far
+(`PJ_BASS_FOLLOW` 0.5, the bass at most 2.5 dB); a played-in part goes less. The grooves, the swing's width and the pocket's
+drive read the same level. `PJ_BAND_DUMP=FILE` writes it: beat, dB over the usual, dB followed.
+
 **A doubled piano.** A file that writes one piano part twice, on the bright piano and the grand (or on two grands), did so
 for a richer sound than a poorer piano had: with `-play` the grand alone plays it (`PJ_PLAY_PIANODOUBLE` 1; 0: as written).
 Doubled: 80 % (`_SHARE`) of one channel's notes are the other's too (the same key within 45 ms, `_MS`; the velocities free), and

@@ -209,7 +209,7 @@ slope (~0.3 dB a unit at mezzo forte).
   Garth Brooks file and some pop remain (tools: research/gm_compare/work/swing/).
 - **The director's course**: before the song, the swing's depth x by the beat, dx/dt = (T - x) / tau,
   tau 60 ms flattening, 300 ms deepening (`swingCourse`). T: the phrase's groove x the dynamics
-  (1 + 0.25 d, d the band's level against the piece's median), 0 in straight passages and in the
+  (1 + 0.25 d, d the band's level against the piece's usual / 8 dB), 0 in straight passages and in the
   last two beats. The tempo taken 0.35 s ahead.
 - **Straight inside the swing**: a part's even runs (found from their spacing; heads x 1.08), ensemble
   breaks, the drummer's float before a chorus top; a breath (up to 140 ms) as the band comes back.
@@ -224,7 +224,7 @@ slope (~0.3 dB a unit at mezzo forte).
 ### 3.4 The phrase: listening to the band
 
 - **Following the level:** the ride's and the foot's velocities follow the band's level around them
-  (the pitched parts' velocities over the last bar, as `bandVel` does for the swirls), ±4 dB, a bar's lag
+  (the powers of all who play, over the last bar: `bandLevel`; 0.4 dB a dB), ±4 dB, a bar's lag
   **[E]**. Under a singer or a quiet solo it comes down. When a horn solo builds, it goes up.
 - **The form:** the first beat of a 4- and 8-bar phrase +1 dB. The first beat of a section or chorus
   (where the director's phrases begin after a two-bar gap or a change of lead) +2 dB, with the

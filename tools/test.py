@@ -6929,6 +6929,56 @@ def drums_and_director():
     check("the jazz drummer's ending: a roll under the held chord and its last hit stay, a ride running on does not", kept == [25, 0], f'{kept[0]} and {kept[1]} strokes kept')
 
 
+def band_level():
+    """The drummer and the bassist go with how loud the band is: the powers of all who play added (src/rideplan.h bandLevel)."""
+    import struct
+    def played(progs, notes):
+        ev = []
+        for c, k, v, t, d in notes:
+            ev += [(round(t * 480), 1, bytes([0x90 | c, k, v])), (round((t + d) * 480), 0, bytes([0x80 | c, k, 64]))]
+        ev.sort(key=lambda e: e[:2])
+        data, t = b'\0\xff\x51\x03' + int(6e7 / 140).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs), 0
+        for x, _, m in ev:
+            n, d = x - t, [(x - t) & 127]
+            while n > 127:
+                n >>= 7
+                d.insert(0, n & 127 | 128)
+            data, t = data + bytes(d) + m, x
+        data += b'\0\xff\x2f\0'
+        with tempfile.TemporaryDirectory() as d:
+            mid, dump, band = (os.path.join(d, f) for f in ('d.mid', 'notes', 'band'))
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+            run(['-play', mid, '-v', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.1', 'PJ_PLAY_DUMP': dump, 'PJ_BAND_DUMP': band})
+            got = [[float(x) for x in l.split()[:5]] for l in open(dump) if len(l.split()) >= 5 and l[0].isdigit()]
+            return got, [[float(x) for x in l.split()] for l in open(band)]
+    def mean(got, ch, keys, half):  # (the mean velocity in bars 3-14 or 19-30)
+        a, z = (8 + 64 * half) * 60 / 140, (56 + 64 * half) * 60 / 140
+        v = [n[4] for n in got if n[2] == ch and n[3] in keys and a <= n[0] < z]
+        return sum(v) / max(1, len(v))
+    time, walk = [], [36, 40, 43, 45, 41, 45, 48, 50]
+    for b in range(128):
+        time += [(9, 51, 80, b, 0.2), (9, 36, 60, b, 0.2), (1, walk[b & 7], 80, b, 0.9)] + ([(9, 51, 80, b + 2 / 3, 0.2), (9, 44, 70, b, 0.2)] if b & 1 else [])
+        time += [(9, 38, 70, b + 2 / 3, 0.2)] if b % 8 == 6 else []
+    tune = [67, 69, 71, 72, 74, 76, 79, 77, 76, 74, 72, 71, 69, 71, 67, 67]
+    band = [(0, 65), (1, 32), (2, 56), (3, 57), (4, 66), (9, 0)]
+    lead = [(0, tune[(5 * i + (i >> 4)) & 15], 100, i, 0.6) for i in range(128)]
+    horns = [(c, k, 80, 4 * b, 3.6) for b in range(16, 32) for c, k in ((2, 72), (3, 64), (4, 55))]
+    # Horns softer than the lead join it: the mean velocity falls, the band is louder.
+    got, _ = played(band, time + lead + horns)
+    ride, kick = (mean(got, 10, k, 1) - mean(got, 10, k, 0) for k in ((51,), (36,)))
+    check('band level: three horns join a soloist: the ride and the bass drum rise with them', ride > 3 and kick > 1, f'ride {ride:+.1f}, bass drum {kick:+.1f} velocity')
+    # The horns' crescendo, though the director takes it out of their keys.
+    _, lv = played(band, time + [(c, k, 70 + 35 * max(0, b - 12) // 19, 4 * b + q, 1.8) for b in range(32) for q in (0, 2) for c, k in ((2, 72), (3, 64), (4, 55))])
+    rise = sum(x[1] for x in lv[112:124]) / 12 - sum(x[1] for x in lv[16:40]) / 24
+    check("band level: the horns' written crescendo is heard", 2.5 < rise < 9 and lv[120][2] > lv[30][2] + 0.8, f'{rise:.1f} dB, the drummer {lv[120][2] - lv[30][2]:+.1f} dB')
+    trio, comp = [(5, 0), (1, 32), (9, 0)], lambda soft, loud: [(5, k, soft if b < 16 else loud, 4 * b + q, 1.5) for b in range(32) for q in (0, 5 / 3) for k in (52, 55, 60, 64)]
+    got, lv = played(trio, time + comp(60, 90))
+    snare, kick = (mean(got, 10, k, 1) - mean(got, 10, k, 0) for k in ((38,), (36,)))
+    check('band level: a pianist soft, then loud: the snare and the bass drum too', snare > 2 and kick > 1, f'snare {snare:+.1f}, bass drum {kick:+.1f} velocity')
+    _, lv = played(trio, time + comp(75, 75))
+    check('band level: nobody louder or softer: nothing to go with', max(abs(x[2]) for x in lv[8:120]) < 0.5, f'{max(abs(x[2]) for x in lv[8:120]):.2f} dB at most')
+
+
 def drum_kits():
     """The drum channel's kits and maps (src/drumkit.cc, src/midifile.cc; weaknesses.md 13.2): a file's
     hardest stroke reaches the top of the model's range at the SoundFonts' level (one gain a kit, set by the
@@ -14959,7 +15009,7 @@ def no_clicks():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

@@ -312,8 +312,8 @@ ornaments inside a single-note line; the modal pianist's pedal across keys; a cr
 |---|---|
 | the tempo 0.35 s ahead | 0.8 x clamp((bpm - 165) / 70) |
 | the groove of the 8 bars (`planGrooves`) | grounded -0.6, shout +0.5 |
-| the band's level, a bar each way, over its median | 0.5 x clamp(difference / 12 velocity) |
-| its rise: the next 4 bars over the last 4 | 0.5 x clamp(difference / 10) |
+| the band's level (`bandLevel`), a bar each way, over its usual | 0.5 x clamp(difference / 6 dB) |
+| its rise: the next 4 bars over the last 4 | 0.5 x clamp(difference / 5 dB) |
 
 **The spread** `s = -12 u` ms (positive: wide), and **the common lean** `m`: +6 ms x ballad (85 down to 65 bpm), -6 ms x climax
 (the level and the drive both over half). A climax or a ballad halves the spread. Both are scaled by
