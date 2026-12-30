@@ -2316,8 +2316,9 @@ pipes faster or slower to reach it; with both set the first one counts.
   the buzz blooms ~0.3 s after the stroke (the centroid from ~1 to ~2.6 kHz) and fades over seconds.
 - **Mallets** (sticks, bachi, clapper, rubber tips) are masses on a Hertz contact (F = K c^1.5),
   solved with the step by Newton (an explicit contact rang up on a light bell).
-- **Sitar**: Ma (F#3) and jod as melody strings, drones and two chikari (struck after a loud
-  stroke), 13 tarafs ringing in sympathy; a soft key above a held one within a fifth is a meend
+- **Sitar**: Ma (F#3) and jod as melody strings, drones and two chikari (in the gaps: one sweep
+  after a loud stroke left to ring for 0.45 s; in a jhala, from the fourth of even strokes 0.26–0.8 s apart
+  at velocity 75 and up on average, one or three between the strokes, `PJ_SITAR_JHALA` their loudness, 0 for none), 13 tarafs ringing in sympathy; a soft key above a held one within a fifth is a meend
   (the string pulled along its fret), the joystick pulls it up to a fourth. **Banjo**: a Deering
   Eagle II as Woodhouse, Politzer & Mansour measured it, the light bridge on the Mylar head (the
   500–800 Hz formant; it is loud and dies fast). **Shamisen**: silk strings, the first buzzing on

@@ -1,5 +1,6 @@
 // North Indian classical singing: the raga's reading and tuning, the singer's gestures. sing_hindustani.h.
 #include "sing_hindustani.h"
+#include "jhala.h"
 
 #include <algorithm>
 #include <cctype>
@@ -717,9 +718,17 @@ std::vector<SitarStroke> sitarStrokes(const std::vector<SungNote>& line, int low
     out.push_back(s);
   };
   // (which notes are struck: all but a meend's that the string still sounds for, within a pull's reach, no accent)
+  // (in a jhala every note is struck, and straight: the right hand's passage)
+  std::vector<char> jhala(size_t(n), 0);
+  JhalaEar ear;
+  if (n > 0) ear.level = line[0].vel;
+  for (int i = 1; i < n; ++i)
+    if (ear.stroke(line[size_t(i)].on - line[size_t(i) - 1].on, line[size_t(i)].vel))
+      for (int k = i - ear.run; k <= i; ++k) jhala[size_t(k)] = 1;
   double struck = -1e9, lo = 0, hi = 0;
   for (int i = 0; i < n; ++i) {
     G& x = g[size_t(i)];
+    if (jhala[size_t(i)]) plain(i);
     if (x.in == G::kGamak) x.in = G::kPlain;
     const bool goesOn = i > 0 && x.joined && x.in == G::kMeend && x.on - x.mBefore - struck <= kCarry &&
                         line[size_t(i)].vel <= line[size_t(i) - 1].vel + 12 && std::max(hi, x.base) - std::min(lo, x.base) <= reach;

@@ -99,7 +99,8 @@ std::shared_ptr<HindPlan> hindustaniPlan(const std::vector<SungNote>& notes, con
 // ever up from it. A meend begun while the stroke before still sounds (PJ_SITAR_CARRY, 0.8 s) goes on with that
 // stroke: several notes from one; later, or into an accented note, the string is struck anew on the old pitch and
 // pulled into the note. A swing or a touch under the note is played from a lower fret, the string pulled up to the
-// note (Darbari's ga from Re). The singer's gamak of a taan is left out: each of its notes is a plain stroke.
+// note (Darbari's ga from Re). The singer's gamak of a taan is left out, and in
+// a jhala (jhala.h) every note is struck: each a plain stroke.
 struct SitarStroke {
   int first = 0, last = 0;  // the line's notes on this stroke
   int fret = 0;             // the key stopped

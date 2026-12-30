@@ -2533,23 +2533,24 @@ void ModalPlayer::noteOn(int midi, int velocity) {
           }
         }
         if (t == ModalModel::kSitar) {
-          if (velocity > 90) {  // the two chikari (strings[4..5]), struck after a loud stroke
-            for (int c = 4; c < 6 && c < int(m_.strings.size()); ++c)
-              s_.pluck(m_.strings[c].vib, 1.5 * amp, 0.0015, 0.001, 0.0002, 0.7);
-          }
-          // Sitar jhala rhythmic chikari accompaniment (PJ_SITAR_JHALA=1, OrchestraReview World p.2480):
-          // on energetic multi-note phrases (v >= 68, recent stroke within 0.08..0.45 s), pulse alternating
-          // chikari drone strings (C#4/C#5) on the subdivision between melodic strokes; isolated notes and
-          // quiet alap (v < 60) leave jhala silent.
+          // The chikari (strings[4..5]) sound in the gaps of the melody, both in one sweep of the mizrab, never on
+          // top of its stroke: the next stroke takes the hand back. In a jhala (JhalaEar; PJ_SITAR_JHALA, x its
+          // loudness; 0: none) the gap is filled to pulses of 0.09 .. 0.2 s: da ra, or da ra ra ra. Any other loud
+          // stroke (over 90) is answered once, if it is left to ring for 0.45 s.
           static const double kJhala = knob("PJ_SITAR_JHALA", 1.0);
           const double gap = clock_ - prevStroke;
-          if (kJhala > 0 && velocity >= 68 && int(m_.strings.size()) >= 6 && gap > 0.08 && gap < 0.45) {
-            jhalaStep_ = std::clamp(0.5 * gap, 0.09, 0.22);
-            jhalaNext_ = clock_ + jhalaStep_;
-            jhalaUntil_ = clock_ + std::min(1.4, 6.0 * jhalaStep_);
-            jhalaAmp_ = kJhala * 0.65 * amp * std::clamp((velocity - 58.0) / 55.0, 0.25, 1.0);
-          } else if (velocity < 60) {
-            jhalaNext_ = -1;
+          if (gap > 0.03 && int(m_.strings.size()) >= 6) {  // (not a chord's second note)
+            if (jhala_.stroke(gap, velocity) && kJhala > 0) {
+              const int pulses = gap < 0.36 ? 2 : 4;
+              chikariStep_ = gap / pulses;
+              chikariLeft_ = pulses - 1;
+              chikariAmp_ = 0.8 * kJhala * amp;
+            } else {
+              chikariStep_ = 0.45;
+              chikariLeft_ = velocity > 90 ? 1 : 0;
+              chikariAmp_ = amp;
+            }
+            chikariNext_ = chikariLeft_ > 0 ? clock_ + chikariStep_ : -1;
           }
         }
       }
@@ -3022,16 +3023,10 @@ void ModalPlayer::render(float* out, int n) {
     clock_ += bdt;
     for (int v = 0; v < ModalSet::kMaxVib; ++v) sinceOn_[v] += bdt;
     if (panRoll_.active()) rollStrokes();
-    if (m_.type() == ModalModel::kSitar && jhalaNext_ > 0 && clock_ >= jhalaNext_) {
-      if (clock_ > jhalaUntil_ || jhalaAmp_ < 0.05 || (keyOf_[0] < 0 && keyOf_[1] < 0 && clock_ > strokeAt_ + 0.5)) {
-        jhalaNext_ = -1;
-      } else {
-        const int c = (jhalaIdx_++ & 1) ? 5 : 4;
-        if (c < int(m_.strings.size()))
-          s_.pluck(m_.strings[c].vib, jhalaAmp_ * (0.85 + 0.3 * urand()), 0.0014, 0.0008, 0.0002, 0.7);
-        jhalaAmp_ *= 0.86;
-        jhalaNext_ += jhalaStep_ * (0.95 + 0.1 * urand());
-      }
+    if (chikariNext_ > 0 && clock_ >= chikariNext_) {  // (the sitar's)
+      const double a = chikariAmp_ * (0.93 + 0.07 * urand());
+      for (int c = 4; c < 6; ++c) s_.pluck(m_.strings[c].vib, a, 0.0014, 0.0008, 0.0002, 0.7);
+      chikariNext_ = --chikariLeft_ > 0 ? chikariNext_ + chikariStep_ * (1 + 0.02 * urand()) : -1;
     }
     if (m_.type() == ModalModel::kBanjo)
       for (int si = 0; si < 5; ++si) {
@@ -3164,7 +3159,7 @@ void ModalPlayer::render(float* out, int n) {
     }
     m_.process(out + i, m);
   }
-  bool pending = panRoll_.active() || jhalaNext_ > 0;
+  bool pending = panRoll_.active() || chikariNext_ > 0;
   for (int si = 0; si < 5 && !pending; ++si)
     if (slide_[si].to >= 0 || ringTo_[si] > 0) pending = true;
   for (int v = 0; v < ModalSet::kMaxVib && !pending; ++v)

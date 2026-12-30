@@ -9,6 +9,7 @@
 
 #include <memory>
 
+#include "jhala.h"
 #include "pluckhands.h"
 #include "modal.h"
 #include "sfx.h"
@@ -243,9 +244,11 @@ class ModalPlayer : public Performer, public PluckingHands, public StrikingHands
   double strokeAt_ = -1e9;
   int strokeVel_ = 0, strokeSi_ = -1;
   bool strokeUp_ = false;
-  // Sitar jhala rhythmic chikari pulse (PJ_SITAR_JHALA=1, OrchestraReview World p.2480).
-  double jhalaNext_ = -1, jhalaUntil_ = 0, jhalaStep_ = 0.16, jhalaAmp_ = 0;
-  int jhalaIdx_ = 0;
+  // The sitar's chikari in the melody's gaps: the next sweep (-1: none), how many are left, their spacing and
+  // force.
+  double chikariNext_ = -1, chikariStep_ = 0, chikariAmp_ = 0;
+  int chikariLeft_ = 0;
+  JhalaEar jhala_;
   int velOf_[128] = {};
   int lastKey_[ModalSet::kMaxVib] = {};  // (the key each vibrator sounded last, its key let go or not)
   void fingerTouch(int si, bool pull, double amp, double oldLen);
