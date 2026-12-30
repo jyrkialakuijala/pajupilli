@@ -6,7 +6,7 @@
 // 23 harbour, 24 cafe, 25 summer night, 26 old record), dance (0 swing, 1 tango, 2 samba, 3 rumba, 4 paso doble, 5 cha-cha-cha), intro (1 with the scene's music, 0 the tune alone), bar (the first bar; without its opening), seed,
 // solo (a seat's number alone: 0 clarinet, 1 2 altos, 3 4 tenors, 5 baritone, 6 bass, 7 guitar, 8 hi-hat, 9 kick, 10 whistler, 11 mezzo, 12 tenor, 13 lead, 14 baritone,
 // 15 bass, 16 17 18 trumpets, 19 20 21 trombones, 22 the drummer's traps), mute (one seat). After at=T: from T seconds on.
-// brass (0 none .. 1), drummer (0 the same bar round and round .. 1 listening: brass.h), punch (0 the drums as they are .. 1 a studio's). ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
+// brass (0 none .. 1, as amplitude; 0.6 as it starts), drummer (0 the same bar round and round .. 1 listening: brass.h; 0.6), punch (0 the drums and the brass as they are .. 1 a studio's). ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
 // start=T: the band begins T seconds in; the record turns before it.
 // keys=FILE: "time seat key" there whenever a key changes. It says the peak, the level, and the share of real time it took.
 #include <chrono>

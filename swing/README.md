@@ -24,14 +24,14 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
   office, cars, weather, animals, dance floor, chaos .. ; `render.cc` lists their numbers), as an opening, returns between choruses and glimpses in the tune's holes; the engine knows only `Passage`s. A new
   place is one case in each of four functions there. `scenes_test.cc` holds every one of them against the rules.
 - `brass.h`: what the brass says to the reeds' tune (nothing in the first A, soft answers in the second, held trombones in the bridge, everyone in the last;
-  the trombones alone, softly, behind a whistler or singers), and the drummer who hears it: set-ups, accents, fills, eights that grow, and who of bass and drums is ahead.
-  `brass_test.cc` holds it against its rules.
+  the trombones alone, softly, behind a whistler or singers, in the last A with a background of their own), and the drummer who hears it: set-ups, accents, fills, eights that grow, and who of bass and drums is ahead.
+  `brass_test.cc` holds it against its rules. The page starts with both at 60 %, by ear: all of it was "a bit overwhelming" (2026-12-30).
 - `endings.h`: how a song ends, 20 ways, calmer than the openings: short, softer and softer, home to the tune's first chord, one sound of the place far away, and
   silence. In one of them a trumpet has the last word, made up anew every time. "End the song" on the page (`sw_end`) puts one in place of the bar after an A part's last long note; which one suits, the song's energy and place decide.
 - `traps.h`: the drummer's table: more than seventy small physical models, struck, blown, turned, rushing, of birds, beasts, talk and rain, and the
   dances' hand percussion.
 - `Intros.md`: how the bands of the time began their pieces, and the plan the openings came from.
-- `COMPRESSION.md`: the drums' compressors (`Punch` in `engine.cc`), how they were chosen, and the plan for the brass's.
+- `COMPRESSION.md`: the drums' and the brass's compressors (`Punch`, `Evener` in `engine.cc`), and how they were chosen.
 - `engine.cc`: the band, the room, the record. Three copies run in the page, for the reeds and voices, the rhythm section, and the brass, each on its own core.
 - `reednotes.cc`: writes `reednotes_data.h`, the reeds', the trumpet's and the trombone's calibrations from pajupilli's stored ones (it takes a minute an instrument to find them). To
   be written anew when a saxophone, the clarinet or the trumpet is calibrated anew.
