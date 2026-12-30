@@ -62,7 +62,7 @@ enum {
   kCueOwnBusy,    // the band's activity while it sounds: the other parts' note-ons per second
   kCueOwnRamp,    // 0 .. 1: it leads up: the part's next note higher and harder, the band busier after it
   kCueOwnSize,    // 0 .. 1: how far it may grow, considered (0: a pad's note, a chord's, under a melody)
-  kCueSlide,      // a wind's slide into this note from the one before (s; 0: none): the zahfa, src/zahfa.h
+  kCueSlide,      // a wind's slide into this note from the one before (s; 0: none): the zahfa, src/zahfa.h; a brass section's rip
   // The note's place, for whoever plans a long note's vibrato after the director (src/midifile.cc):
   kCuePhraseStart,  // 1: the first note of a phrase in its part
   kCueClimax,       // 1: the phrase's climax (the melody's highest note in it)

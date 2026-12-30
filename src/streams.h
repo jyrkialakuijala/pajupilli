@@ -326,7 +326,8 @@ enum class Stream : uint16_t {
   kTuneupPlayer = 312,  // tuneup.cc: what each player does as the orchestra tunes, by the evening, the player and its row
   kTuneupStir = 313,  // tuneup.cc: which winds try again under the strings, by the evening and the player
   kTuneupAgain = 314,  // tuneup.cc: ... and what they play then, by the evening and the player
-  kLastStream = kTuneupAgain,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kBrassRip = 315,  // midifile.cc: whether a big band's trumpets rip up into a high, loud note, by its tick (every part's the same)
+  kLastStream = kBrassRip,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");

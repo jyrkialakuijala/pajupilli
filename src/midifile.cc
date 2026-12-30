@@ -269,6 +269,7 @@ struct Event {
   bool dead = false;   // (a bass's dead note: planBassChoices)
   bool thump = false;  // (a bass's dead note that is a thump on its body)
   bool addedDead = false;  // (a dead note the bassist put in)
+  bool shout = false;  // (a brass section's note written at velocity 100 or over, before the director's hand on its keys)
   float ahead = 0;     // (a note-on: s it was moved early to be heard on the beat: noteAhead)
   float hat = -1;      // (a hi-hat stroke: the drummer's foot for it, src/hatplan.h; -1: as written)
   bool stop = false;   // (a tubular bell's note-off: the felt fully down, a clashing harmony comes)
@@ -366,6 +367,15 @@ int doitHeight(const Cue& c, uint64_t tick, double secs) {
   for (const auto& k : kHeights)
     if (q < k.to) { h = k.semis; break; }
   return secs < 0.2 ? std::min(h, 7) : h;  // (no time for more)
+}
+
+// Whether the director would have a big band's trumpets rip up into this note, if it is high and loud after a rest
+// (Ensemble::brassAssign): now and then. PJ_BRASS_RIP: how often (0: never .. 1: at every such note).
+bool ripsInto(uint64_t tick) {
+  static const double kShare = std::clamp(knob("PJ_BRASS_RIP", 0.3), 0.0, 1.0);
+  Rng rng(streamSeed(Stream::kBrassRip, uint32_t(tick)));
+  rng.alike();  // (every part at this tick the same)
+  return rng.unit() < kShare;
 }
 
 struct Song {
@@ -2396,24 +2406,28 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // Which snare the drummer plays. The usual file: sticks. A file whose band
   // has a piano and an upright bass (General MIDI programs 1 .. 4, and 33 or
   // the fretless 36, with notes on them) is a jazz group: the brushed snare. A file that selects a
-  // Brush kit gets the brushes whatever its band.
+  // Brush kit gets the brushes whatever its band. A big band that shouts (a brass section, a tenth or more of its notes
+  // at velocity 100 or over) gets sticks: under eight brass the brushes were not heard, and the band had no drummer.
   ScopedJazzBandFile scopedJazz(false, false);
-  bool jazzBand = false;
+  bool jazzBand = false, shouts = false;
+  float drumsGain = 1;  // the drums' fader: up in a big band that shouts
   {
-    int pr[16] = {};
+    int pr[16] = {}, brass = 0, loud = 0;
     bool piano = false, upright = false, drums = false, other = false;
-    for (const Event& e : song.ev) {
+    for (Event& e : song.ev) {
       const int ch = e.status & 15, kind = e.status & 0xf0;
       if (kind == 0xc0) pr[ch] = e.a;
       else if (kind == 0x90 && e.b > 0 && ch != 9) {
         piano |= pr[ch] <= 3;
         upright |= pr[ch] == 32 || pr[ch] == 35;  // (acoustic; fretless too: what a sequenced upright is often set to)
         other |= pr[ch] > 3 && pr[ch] != 32 && pr[ch] != 35;
+        if (pr[ch] == 61) ++brass, loud += e.shout = e.b >= 100;
       } else if (kind == 0x90 && e.b > 0) {
         drums = true;
       }
     }
     jazzBand = piano && upright;
+    shouts = loud >= 4 && 10 * loud >= brass;
     gJazzTrio = jazzBand && drums && !other;  // (the piano, the upright bass and the drums alone: PJ_TRIO_BASS_DB)
     // Is it pop (src/popmode.h; PopDrums.md 8a)? Then a piano and an upright or fretless bass somewhere
     // in the band do not make it a jazz group.
@@ -2481,7 +2495,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (orchestraKit(kitProg(program)) || machineKit(program)) return Kit::kStandard;  // (the Orchestra kit, the machines: sticks)
     if (brushKitWanted() || kitFor(program) == Kit::kBrush) return Kit::kBrush;
     if (kJazzKit && kitFor(program) == Kit::kJazz) return Kit::kJazz;
-    return jazzBand ? Kit::kJazz : Kit::kStandard;
+    return jazzBand && !shouts ? Kit::kJazz : Kit::kStandard;
   };
   {
     // The piece's kit: its drum channel's at the first stroke (the drums' gains are that kit's: drumkit.h).
@@ -2492,6 +2506,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       if ((e.status & 0xf0) == 0x90 && e.b > 0) break;
     }
     setDrumKitNow(kitOf(pr9));
+    // (the owner 2026-12-29, of a shouting band's sticks: "the drums are still quiet in B, could be 1.3 db higher";
+    // PJ_SHOUT_DRUMS_DB)
+    if (jazzBand && shouts && kitOf(pr9) == Kit::kStandard) drumsGain = float(fastPow(10.0, knob("PJ_SHOUT_DRUMS_DB", 1.3) / 20));
     if (kJazzKit && !jazzBand && kitFor(pr9) == Kit::kJazz && !brushKitWanted())
       std::fprintf(stderr, "  (drums: the file's Jazz kit: the jazz drummer, the brushed snare)\n");
     if (orchestraKit(kitProg(pr9))) std::fprintf(stderr, "  (drums: the file's Orchestra kit: timpani on 41 .. 53, the concert drums)\n");
@@ -8074,7 +8091,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   if (!song.title.empty()) std::fprintf(stderr, "%s\n", song.title.c_str());
   std::fprintf(stderr, "%.1f s, %zu parts%s:\n", song.ev.back().t, parts.size(),
-               jazzBand ? " (a piano and an upright bass: the snare with brushes)" : "");
+               !jazzBand ? "" : shouts ? " (a big band that shouts: the drummer with sticks)" : " (a piano and an upright bass: the snare with brushes)");
   for (auto& [id, p] : parts)
     if (std::strncmp(p.inst->name, "harpsichord", 11) == 0 && !std::getenv("PJ_HPSI_TUNING")) {
       static const char* const kNames[12] = {"C", "C#", "D", "E-flat", "E", "F", "F#", "G", "A-flat", "A", "B-flat", "B"};
@@ -9783,7 +9800,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (it == on.end()) continue;
         const Event& o = song.ev[it->second.first];
         notes.push_back({o.t, e.t, long(o.tick), ech, o.a, o.b, it->second.second,
-                         ech == id / 128 && it->second.second == id % 128});
+                         ech == id / 128 && it->second.second == id % 128, o.shout});
         on.erase(it);
       }
     }
@@ -12297,6 +12314,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     size_t winAt = 0;
     double winE = 0, lastWinE = -1;
     bool rungOut = false;
+    double shoutLift = 0;  // (0 .. 1: how far the drummer has leaned in)
     for (size_t n = 0; n < framesMax; n += kBlock) {
       if (n >= frames && rungOut) {
         total.store(n, std::memory_order_release);
@@ -12733,6 +12751,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
                                    : 0.0f;
             dc.v[kCueDoit] = dc.v[kCueFall] < 0 ? float(doitHeight(dc, e.tick, -dc.v[kCueFall])) : 0.0f;
             dc.v[kCueFall] = std::fabs(dc.v[kCueFall]);
+            if (brassSectionInstrument(*it->second.inst)) dc.v[kCueSlide] = ripsInto(e.tick) ? 0.15f : 0.0f;
             it->second.ens->direct(dc);
             // (the accent's own level, PJ_LINE_ACCENT dB for a whole one; a slurred note leans by half)
             static const double kAcc = knob("PJ_LINE_ACCENT", 3.0);
@@ -13244,6 +13263,18 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
         }
       }
+      // (where the brass shouts the drummer leans in, PJ_SHOUT_DRUMS_LIFT dB more, from a little before it: the owner
+      // 2026-12-30, "the drum energy could raise 2 db when the brass 'shouts'")
+      float shoutGain = 1;
+      if (drumsGain != 1) {
+        static const double kLift = knob("PJ_SHOUT_DRUMS_LIFT", 2.0);
+        bool on = false;
+        for (auto& [id, p] : parts)
+          if (p.bplan)
+            for (const auto& [a, b] : p.bplan->shouts) on |= now > a - 0.3 && now < b;
+        shoutLift += (1 - std::exp(-double(kBlock) / kRate / (on ? 0.12 : 0.6))) * ((on ? 1.0 : 0.0) - shoutLift);
+        shoutGain = float(fastPow(10.0, kLift * shoutLift / 20));
+      }
       for (auto& [id, p] : parts) {
         if (p.resetNow) {  // (the guard's reset, here, out of the render threads: a shared part is another's too)
           p.ens->resetAir();
@@ -13263,6 +13294,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         // (and the program's level: where the SoundFonts put it against their piano, src/gmlevels_data.h;
         // the drums have theirs key by key, src/drumcal_data.h)
         if (ch != 9) g *= p.gmGain * p.dirGain;
+        else g *= drumsGain * shoutGain;
         if (p.ens->sharedPart()) g = 1;
         // (one Tonewheel playing several channels: one fader, the channels' own by how many of its
         // notes each plays)

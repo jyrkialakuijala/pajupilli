@@ -730,6 +730,72 @@ const BrassHint* BrassPlan::find(int key, double on) const {
 
 // ---- The plan: the part and the song read once (research 4.3) ----
 
+// Where another part plays something of its own (from, to; quarter notes): the phrases of the parts that play one note at
+// a time, three notes or more with under 1.5 quarters of rest between them. Not a phrase that goes with the section: half
+// its notes or more struck together with the brass, or with two other such parts (a saxophone section). Nor a riff: half its
+// notes or more the same key as so many quarters (1 .. 8) before.
+static std::vector<std::pair<double, double>> soloPhrases(const std::vector<const BrassNoteIn*>& own, const std::vector<const BrassNoteIn*>& others, int div) {
+  std::vector<std::pair<double, double>> out;
+  std::map<int, std::vector<const BrassNoteIn*>> by;
+  double t0 = 1e18, t1 = -1e18;
+  long k0 = 0, k1 = 0;
+  for (const auto* list : {&own, &others})
+    for (const BrassNoteIn* n : *list) {
+      if (n->on < t0) t0 = n->on, k0 = n->tick;
+      if (n->on > t1) t1 = n->on, k1 = n->tick;
+    }
+  if (div <= 0 || k1 <= k0 || t1 <= t0) return out;
+  const double perSec = double(k1 - k0) / div / (t1 - t0);  // (quarters a second, over the piece: for the notes' lengths)
+  for (const BrassNoteIn* n : others) {
+    const int p = n->prog;
+    if (n->ch == 9 || (p >= 32 && p <= 39) || (p >= 47 && p <= 51) || p == 55 || p == 58 || (p >= 61 && p <= 63) || p >= 88) continue;
+    by[n->ch].push_back(n);
+  }
+  auto near = [&](const std::vector<long>& v, long k) {
+    auto it = std::lower_bound(v.begin(), v.end(), k - div / 12);
+    return it != v.end() && *it <= k + div / 12;
+  };
+  std::vector<long> brass;
+  for (const BrassNoteIn* n : own) brass.push_back(n->tick);
+  std::sort(brass.begin(), brass.end());
+  std::map<int, std::vector<long>> lines;
+  for (auto& [ch, v] : by) {
+    std::sort(v.begin(), v.end(), [](const BrassNoteIn* a, const BrassNoteIn* b) { return a->tick < b->tick; });
+    size_t chord = 0;
+    for (size_t i = 1; i < v.size(); ++i) chord += v[i]->tick - v[i - 1]->tick < div / 12;
+    if (10 * chord < v.size())
+      for (const BrassNoteIn* n : v) lines[ch].push_back(n->tick);
+  }
+  for (const auto& [ch, ticks] : lines) {
+    const auto& v = by[ch];
+    for (size_t i = 0; i < v.size();) {
+      size_t j = i, with = 0;
+      double end = 0;
+      for (;; ++j) {
+        const double at = double(v[j]->tick) / div;
+        end = std::max(end, at + (v[j]->off - v[j]->on) * perSec);
+        int others2 = 0;
+        for (const auto& [c2, t2] : lines) others2 += c2 != ch && near(t2, v[j]->tick);
+        with += near(brass, v[j]->tick) || others2 >= 2;
+        if (j + 1 >= v.size() || double(v[j + 1]->tick) / div >= end + 1.5) break;
+      }
+      size_t riff = 0;
+      for (int q = 1; q <= 8; ++q) {
+        size_t same = 0;
+        for (size_t a = i, b = i; b <= j; ++b) {
+          while (v[a]->tick < v[b]->tick - long(q) * div - div / 12) ++a;
+          for (size_t c = a; c < b && v[c]->tick <= v[b]->tick - long(q) * div + div / 12; ++c)
+            if (v[c]->key == v[b]->key) { ++same; break; }
+        }
+        riff = std::max(riff, same);
+      }
+      if (j - i + 1 >= 3 && 2 * with < j - i + 1 && 2 * riff < j - i + 1) out.push_back({double(v[i]->tick) / div, end});
+      i = j + 1;
+    }
+  }
+  return out;
+}
+
 BrassPlan planBrassSection(const std::vector<BrassNoteIn>& notes, int div, int style) {
   BrassPlan P;
   std::vector<const BrassNoteIn*> own, others;
@@ -860,17 +926,40 @@ BrassPlan planBrassSection(const std::vector<BrassNoteIn>& notes, int div, int s
                 known >= 0.6 * sparseLen && fit >= 0.75 * known;
   if (kHarm >= 2 && P.mode != kBrassOrchestral) P.harmonise = true;
   const bool lines = g1 >= 0.5 * G;
-  for (size_t gi = 0; gi < groups.size(); ++gi)
+  // Under a solo a big band's brass plays backgrounds, and shouts between its phrases, or where the tune is its own (the
+  // owner, 2026-12-29). PJ_BRASS_UNDER_SOLO=0: as written.
+  static const bool kUnder = knob("PJ_BRASS_UNDER_SOLO", 1) > 0;
+  std::vector<std::pair<double, double>> solos;
+  if (kUnder && P.mode == kBrassBigBand) solos = soloPhrases(own, others, div);
+  const double quarters = groups.size() > 1 && groups.back()[0]->on > groups[0][0]->on && div > 0
+                              ? double(groups.back()[0]->tick - groups[0][0]->tick) / div / (groups.back()[0]->on - groups[0][0]->on) : 2.0;
+  // (a phrase that sounds where the note begins, or over a quarter of it)
+  auto under = [&](const BrassNoteIn* n) {
+    const double a = double(n->tick) / std::max(1, div), len = std::max(0.1, (n->off - n->on) * quarters);
+    for (const auto& [s, e] : solos)
+      if ((a >= s && a < e) || std::min(e, a + len) - std::max(s, a) > 0.25 * len) return true;
+    return false;
+  };
+  int backed = 0;
+  for (size_t gi = 0; gi < groups.size(); ++gi) {
+    const bool solo = std::any_of(groups[gi].begin(), groups[gi].end(), under);
+    backed += solo;
+    bool shout = false;
+    double off = 0;
+    for (const BrassNoteIn* n : groups[gi]) shout |= n->shout, off = std::max(off, n->off);
+    if (P.mode == kBrassBigBand && !solo && shout) P.shouts.push_back({groups[gi][0]->on, off});
     for (const BrassNoteIn* n : groups[gi]) {
       BrassHint h;
       h.root = harm[gi].known ? harm[gi].root : -1;
       h.quality = harm[gi].known ? harm[gi].q : -1;
       h.len = n->off - n->on;
+      h.solo = solo;
       h.line = lines && groups[gi].size() == 1;
       h.octaves = P.octaves;
       h.harmonise = P.harmonise && harm[gi].known && (P.mode == kBrassBigBand ? h.len >= 0.08 : h.len >= 0.3);
       P.hints.push_back({{n->key, std::llround(n->on * 1e6)}, h});
     }
+  }
   std::sort(P.hints.begin(), P.hints.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   char b[512];
   std::snprintf(b, sizeof b,
@@ -880,6 +969,7 @@ BrassPlan planBrassSection(const std::vector<BrassNoteIn>& notes, int div, int s
                 P.harmonise ? "sparse onsets voiced under the song's chords" : "the keys as written",
                 P.octaves ? "" : " (its own octaves: none added)");
   P.summary = b;
+  if (backed > 0) P.summary += "; " + std::to_string(backed) + " onsets under a solo: not shouted";
   return P;
 }
 
@@ -1025,6 +1115,8 @@ void BrassSectionPlayer::render(float* out, int n) {
 
 // ---- The section's playing (Ensemble) ----
 
+constexpr double kRipStart = 0.05;  // s: how long a rip stays on the note it starts from
+
 struct BrassState {
   const Instrument* inst = nullptr;
   // (the room kept by value: the section is built again when the piece's plan names its manner (setBrassMode), long
@@ -1044,6 +1136,8 @@ struct BrassState {
       bool lead = false, added = false;
       bool stab = false;  // (a release: of a short note, by the tongue)
       double len = 0;     // (a note: its length, s, where a file tells it)
+      double rip = 0;     // (... and the time of a rip up into it, s; 0: none)
+      double under = 0;   // (... and how far under its own level a solo puts it, dB)
     };
     int slot = 0;
     int cur = -1, want = -1;  // the note it plays; the latest planned target (-1: none)
@@ -1052,9 +1146,13 @@ struct BrassState {
     bool curAdded = false;    // whether cur is an added voicing/doubling voice (for live keysW)
     double at = 0;            // ... from when (legacy mirror of queue.back().at)
     std::deque<Pending> queue;
+    bool solo = false;        // (another part's solo over its note: no shake)
     int vel = 64, body = 0;   // (body: bodyNext's, its accent the attack's; 0: as vel)
     double habit = 0;         // its own lateness (s)
     double noteAt = -1e9;     // when its note began
+    double endAt = -1e9;      // ... and when its last one ended
+    double rip = 0;           // the rip up into its note still to come: the time it takes (s)
+    double ripSecs = 0, ripFrom = -1e9;  // ... and under way: the time it takes, and when it left
     double bendDelay = 0, bendSpeed = 1, roll = 0;
     double downAt = -1e9;     // when the bend last took it a semitone down
     double fallAt = -1e9, bent = 0;  // when its fall began; the bend it follows
@@ -1085,6 +1183,8 @@ struct BrassState {
   double cueVib = -1;         // the director's vibrato depth (x the player's; -1: none given)
   bool phraseEnd = false;     // the director: the notes now are a phrase's last
   double noteLen = 0;         // ... and their length (s)
+  double rip = 0;             // ... and the time of a rip up into them (s; 0: none), if they are the notes for one
+  double ripAt = -1e9;        // when the trumpets last ripped
   double fallSecs = 0;        // ... and the time their fall takes, planned (kCueFall; 0: none)
   int doit = 0;               // ... or a doit's height, the same for every player (kCueDoit, semitones; 0: a fall)
   std::vector<std::pair<double, double>> bends;  // (s, bend) as it came
@@ -1233,6 +1333,7 @@ void Ensemble::brassCue(const Cue& c) {
   brass_->fallSecs = c.v[kCueFall];
   brass_->doit = int(std::lround(c.v[kCueDoit]));
   brass_->noteLen = c.v[kCueNoteLen];
+  brass_->rip = c.v[kCueSlide];
 }
 
 void Ensemble::brassBend(double x) {
@@ -1371,6 +1472,10 @@ void Ensemble::brassAssign() {
   for (int j = 0; j < n && !tpInst; ++j)
     if (B.voicer->seat(j).kind == kBrTrumpet) tpInst = &kids_[0].ens->f_[B.seats[j].slot].v->instrument();
   bool leadSet = false;
+  // A big band's trumpets rip up into a high, loud, held note after a rest, where the director says so, and seldom. (Only
+  // from a file, whose keys come early enough to be on the note at its beat.)
+  const bool rips = B.rip > 0 && B.mode == kBrassBigBand && !h.solo && B.lead >= 0.15 && top >= 74 && topVel >= 92 && B.noteLen >= 0.4 &&
+                    (B.ripAt == now_ || now_ - B.ripAt > 8);
   for (int i = 0; i < n; ++i) {
     BrassState::Seat& s = B.seats[i];
     const int w = v[i];
@@ -1408,7 +1513,12 @@ void Ensemble::brassAssign() {
     }
     const BrassKind kind = B.voicer->seat(i).kind;
     const double mom = moment[kind];
-    const int keyVel = src >= 0 ? sheld_[src] : topVel;
+    int keyVel = src >= 0 ? sheld_[src] : topVel;
+    // (under a solo a background, below the soloist: softly blown, its accents left a little, and, the louder it is written,
+    // up to PJ_BRASS_UNDER_DB lower: eight players at velocity 73 still covered one trumpet)
+    static const double kUnderDb = std::clamp(knob("PJ_BRASS_UNDER_DB", 7.0), 0.0, 24.0);
+    const double under = h.solo ? kUnderDb * std::clamp((keyVel - 60) / 40.0, 0.0, 1.0) : 0.0;
+    if (h.solo && keyVel > 60) keyVel = 60 + (keyVel - 60) / 4;
     // Its velocity: the key's, its own a little (+-4 %); the voicing's added notes 8 % softer, under the lead. (Shares of the
     // key's, the level's curve being the velocity's logarithm: the fixed 4 and 8 of before took 0.9 dB off an added note at a
     // key of 127 but 3 dB at 40, and the low brass's octave sank under a soft G4.)
@@ -1428,6 +1538,8 @@ void Ensemble::brassAssign() {
     else if (longish) d = std::max(0.0005, 0.010 + 0.015 * B.gauss() + s.habit + mom);
     else d = std::max(0.002, 0.004 + 0.006 * B.gauss() + s.habit + mom);  // (the others after the lead)
     d = std::max(0.0, d + ahead);
+    const bool rip = rips && kind == kBrTrumpet && s.cur < 0 && now_ - s.endAt > 0.35;
+    if (rip) d = std::max(0.0, d - B.rip - kRipStart + 0.03), B.ripAt = now_;  // (at its top when it would have spoken)
     // Replace only events queued at the exact same timestamp (chord keys arriving one-by-one at now_),
     // preserving earlier scheduled transitions so short notes < B.lead are never dropped.
     while (!s.queue.empty() && s.queue.back().queuedAt == now_) s.queue.pop_back();
@@ -1447,9 +1559,12 @@ void Ensemble::brassAssign() {
     }
     BrassState::Seat::Pending onEv{now_ + d, now_, w, src, vel, body, isLead, isAdded};
     onEv.len = B.noteLen;
+    onEv.rip = rip ? B.rip : 0;
+    onEv.under = under;
     if (!s.queue.empty() && onEv.at < s.queue.back().at + 0.001) onEv.at = s.queue.back().at + 0.001;
     s.queue.push_back(onEv);
     s.vel = vel;
+    s.solo = h.solo;
     s.body = body;
     s.want = w;
     s.at = onEv.at;
@@ -1514,7 +1629,9 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           if (fresh) s.dynAt = B.expr;
           kid.f_[s.slot].v->player().setDynamics(std::clamp(B.dyn + 0.6 * (B.expr - s.dynAt), 0.0, 1.0));
           // (the bend already held when the note starts: played at the bent key from the start, not struck and then glided)
-          const int to = glideTo(s, ev.note, 0);
+          // (a rip: from a fifth below, softer; the player goes up its partials: HornPlayer)
+          const int to = ev.rip > 0 ? -7 : glideTo(s, ev.note, 0);
+          s.rip = ev.rip;
           // (a slur onto the very note the bend had taken it to: let go first, the same key)
           if (s.cur >= 0 && s.cur + s.shift == ev.note + to) kid.drive(s.slot, s.cur + s.shift, 0, false), s.cur = -1;
           kid.drive(s.slot, ev.note + to, ev.vel, true, ev.body);
@@ -1527,7 +1644,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           s.curSrc = ev.src;
           s.curAdded = ev.added;
           Slot& f = kid.f_[s.slot];
-          double g = ev.lead ? fastPow(10.0, kLeadDb / 20) : 1.0;
+          double g = fastPow(10.0, ((ev.lead ? kLeadDb : 0.0) - ev.under) / 20);
           static const bool kRows = knob("PJ_BRASS_KEYROWS", 1) > 0;
           // (The velocity's row is the seat's own instrument's: a trombone's level rises 8 dB more than a trumpet's over the
           // keys' velocities and a horn's 6 dB less, and one row for all, the plain lips' of 2026-12-11, left the section 31 dB
@@ -1543,7 +1660,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           s.vgTo = g;
           s.vgBody = 0;
           if (velGain_ && ev.body > 0) s.vgFull = g, s.vgBody = g * fastPow(10.0, (velDb(ev.body) - velDb(ev.vel)) / 20);
-          if (fresh || !f.v->player().busy()) s.vg = g;
+          if (fresh || !f.v->player().busy()) s.vg = ev.rip > 0 ? 0.4 * g : g;
           if (s.cur >= 0) kid.drive(s.slot, s.cur + s.shift, 0, false);
           s.shift = to;
         } else {
@@ -1552,6 +1669,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           if ((ev.stab || (s.fallSecs > 0 && s.way > 0)) && s.cur >= 0 && s.queue.empty())
             if (auto* hp = dynamic_cast<HornPlayer*>(&kid.f_[s.slot].v->player())) hp->endWithTongue();
           s.shift = 0;
+          s.endAt = now_;
           s.curSrc = -1;
           s.curAdded = false;
         }
@@ -1601,7 +1719,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
       // In a big band the lead trumpet shakes a long, high, loud note (PJ_BRASS_SHAKE, 0.35:
       // HornPlayer::setShake; 0: never).
       static const double kShake = std::clamp(knob("PJ_BRASS_SHAKE", 0.35), 0.0, 0.6);
-      const bool shakes = B.mode == kBrassBigBand && kind == kBrTrumpet && s.lead && s.cur >= 77 && s.vel >= 90 &&
+      const bool shakes = B.mode == kBrassBigBand && kind == kBrTrumpet && s.lead && !s.solo && s.cur >= 77 && s.vel >= 90 &&
                           B.fallSecs == 0 && s.len >= 1.2 && now_ - s.noteAt > 0.35;
       s.shake += (1 - std::exp(-dt / 0.06)) * ((shakes ? kShake : 0) - s.shake);
       if (auto* hp = dynamic_cast<HornPlayer*>(&p)) hp->setShake(s.shake > 0.01 ? s.shake : 0);
@@ -1655,6 +1773,8 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           if (to != s.shift) s.fallSecs = secs, s.gone = now_;
           secs = s.fallSecs;
         }
+        if (s.rip > 0 && now_ - s.noteAt < kRipStart) to = s.shift;
+        else if (s.rip > 0) secs = s.ripSecs = s.rip, s.rip = 0, s.ripFrom = now_;
         if (to != s.shift) {
           p.forceGlideNext(secs, s.fallSecs > 0 && s.way > 0 ? -2.5 : 1.2);
           kid.drive(s.slot, s.cur + to, s.vel, true);  // (explicit glide preserving breath dynamics)
@@ -1663,7 +1783,7 @@ void Ensemble::brassRender(float* left, float* right, int n) {
           s.shift = to;
         }
       }
-      double rest = semis - s.shift;
+      double rest = s.rip > 0 ? 0 : semis - s.shift;
       // Down a semitone, the lips lead into the new note from below, as in a slur, and come up to what is left of the bend
       // after it. Until 2026-12-27 they were raised at once, by up to 12 %, while the valves still went down: the trumpets
       // stayed on the note's sharp side (a fall of two semitones from C5 ended 60 c over it). The dip is the trumpets' and
@@ -1673,6 +1793,11 @@ void Ensemble::brassRender(float* left, float* right, int n) {
         const double age = (now_ - s.downAt) / 0.12, off = std::exp(-age * age);
         if (rest > 0) rest *= 1 - off;
         rest -= dip * off;
+      }
+      if (const double a = now_ - s.ripFrom; a < 0.6) {
+        // Up a rip as up a doit (below): without, the second trumpet stopped on the F#5 under its A flat, and stayed there.
+        const double w = std::clamp((a / s.ripSecs - 0.35) / 0.5, 0.0, 1.0), v = std::max(0.0, a - 0.95 * s.ripSecs) / 0.035;
+        rest += 2 * w * w * (3 - 2 * w) * std::exp(-v * v);
       }
       if (s.fallSecs > 0) {
         // The fifth's glide: the lips lead it down by half a semitone, early, and let go just before the landing. Without,

@@ -998,6 +998,12 @@ Unison fanfare (pop):             G4 -> tp1-3 G4, tb1-2 G3;  C5 -> tp1-3 C5, tb1
   semitone or two, rarely a third or a fourth; further in louder notes and at the piece's end; every player the same, the
   saxophones too (`PJ_DOIT_TO`: always so many semitones; 0: as far as the wheel). It is slow at first and then ever faster, until the key's release, where the tongue stops it. The lips catch on the
   partials as they go, and may end on the one just under.
+- A big band's trumpets rip up into a high, loud, long chord after a rest, from a fifth below in 0.15 s, at the top on the
+  beat: in `-play`, at about a third of such chords (`PJ_BRASS_RIP`, 0.3; 0: never; 1: at every one), and not twice within 8 s.
+- Under a solo (another part's own line, one note at a time, not struck together with the brass or a saxophone section, and
+  not a riff that repeats itself) a big
+  band's brass plays backgrounds: blown softly, up to 7 dB lower (`PJ_BRASS_UNDER_DB`), no rip and no shake. It shouts between
+  the solo's phrases and where the tune is its own (`PJ_BRASS_UNDER_SOLO=0`: as written everywhere).
 - A rip: on a brass with valves a glide up of a fourth or more (a soft key under a held one, played live) steps from
   partial to partial in 0.15-0.26 s (`PJ_HORN_RIP`, 0: a plain glide). A file writes one as quick slurred notes.
 - A short note (under 0.3 s) with a rest after it ends with the tongue, a stab; the others with the breath.
@@ -5146,6 +5152,9 @@ The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is th
 
 - Brush (40..47): brushes. Jazz (32..39): the jazz drummer (the brushed snare, the jazz kick),
   as for a piano with an upright bass (`PJ_KIT_JAZZ=0`: by the band alone, as before).
+  A big band that shouts (a brass section with a tenth or more of its notes at velocity 100 or over), with no Brush or Jazz
+  kit asked for, has sticks instead, and its drums 1.3 dB up (`PJ_SHOUT_DRUMS_DB`), and 2 dB
+  more where the brass shouts (`PJ_SHOUT_DRUMS_LIFT`): from a little before the shout, and easing back after it.
 - Orchestra (48; GS and General MIDI 2, not XG's 48): timpani on 41..53 (F2..F3, at their
   pitch), the concert bass drum (the gran cassa, below), the concert snare under sticks, castanets
   (39), the concert cymbals (57, 59: a pair clashed by hand, sized by the orchestra), its own

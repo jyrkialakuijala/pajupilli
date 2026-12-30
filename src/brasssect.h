@@ -95,6 +95,7 @@ struct BrassHint {
   bool line = true;       // a unison line (the octave below may double it)
   bool octaves = true;    // the part does not write its own octaves
   double len = -1;        // the note's length (s; -1: not known)
+  bool solo = false;      // another part plays a solo phrase over it: a big band's brass does not shout there
 };
 // A chord symbol ("Dm7", "G7", "Cmaj7", "F#m7b5", "Bb6", "C"): root and quality; false if not one.
 bool parseBrassChord(const std::string& s, int* root, int* quality);
@@ -134,11 +135,13 @@ struct BrassNoteIn {
   long tick;
   int ch, key, vel, prog;
   bool self;       // this part's own note
+  bool shout = false;  // written at velocity 100 or over (vel: after the director, who takes a line's level out of its keys)
 };
 struct BrassPlan {
   int mode = kBrassPop;
   bool harmonise = false, octaves = true;
   std::string summary;
+  std::vector<std::pair<double, double>> shouts;  // (from, to; s) where a big band's brass shouts, in order: the drummer leans in there
   std::vector<std::pair<std::pair<int, long long>, BrassHint>> hints;  // ((key, on in us), hint), sorted
   const BrassHint* find(int key, double on) const;
 };

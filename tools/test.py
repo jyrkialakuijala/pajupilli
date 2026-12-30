@@ -11434,6 +11434,54 @@ def brass_section():
         ups.append((high(2.02, 2.06) - high(1.6, 1.88), high(2.2, 2.24) - high(1.6, 1.88)) if len(x) >= 3 * fs else (0, 0))
     check("brass-section, alto-sax: a doit at a phrase's end is on its way for 0.1 s and more, slowly at first, and ends a sixth up",
           all(50 <= a <= 0.5 * b and 750 <= b <= 1050 for a, b in ups), ' '.join(f'{a:+.0f},{b:+.0f}' for a, b in ups) + ' c')
+    # A big band shouts: the drummer on sticks; the trumpets rip up into a high, long chord after a rest (PJ_BRASS_RIP=1: at every such
+    # one). Under another part's solo the same chord is a background: far softer, no rip. (The other parts silent: their volume 0.)
+    def shout(solo, vel=116, heard=0, **env):  # (heard: the channel to hear alone)
+        ev = [(0, 0, bytes([0xc0 | c, p])) for c, p in ((0, 61), (1, 56), (2, 0), (3, 32), (9, 0))] + [(0, 0, bytes([0xb0 | c, 7, 0])) for c in (0, 1, 2, 3, 9) if c != heard]
+        def note(c, k, v, t, d):
+            ev.extend([(int(t * 480), 2, bytes([0x90 | c, k, v])), (int((t + d) * 480), 1, bytes([0x80 | c, k, 64]))])
+        for t, d in ((0, 0.3), (1.67, 0.3), (3, 0.3), (5, 2.5), (9, 0.3), (10.67, 0.3)):
+            for k in (74, 77, 80, 82):
+                note(0, k, vel if d > 1 else vel - 12, t, d)
+        for b in range(12):
+            note(3, (46, 50, 53, 56)[b & 3], 80, b, 0.9)
+            note(9, 38 if b & 1 else 51, 80, b, 0.2)
+            note(2, (65, 68)[b & 1], 64, b + 0.67, 0.3)
+            if solo:
+                note(1, 70 + 2 * (b & 3) if solo == 'riff' else (70, 74, 77, 75, 72, 79, 77, 70, 81, 76, 74, 72)[b], 90, b + 0.33, 0.6)
+        ev.sort(key=lambda e: (e[0], e[1]))
+        data, t = b'\0\xff\x51\x03' + (500000).to_bytes(3, 'big'), 0
+        for x, _, m in ev:
+            n, d = x - t, [(x - t) & 127]
+            while n > 127:
+                n >>= 7
+                d.insert(0, n & 127 | 128)
+            data, t = data + bytes(d) + m, x
+        data += b'\0\xff\x2f\0'
+        with tempfile.TemporaryDirectory() as d:
+            mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+            r = run(['-play', mid, '-room', 'dry', '-o', wav], env={'PJ_NOCAL': '1', **env})
+            x = wavfile.read(wav)[1].astype(float) if r.returncode == 0 else np.zeros(48000 * 6)
+            m = re.search(r'the whole song (-[\d.]+) dB', r.stderr)
+            return (x.mean(1) if x.ndim > 1 else x) * 10 ** (-float(m.group(1)) / 20 if m else 0), r.stderr
+    level = lambda x, a, b: 10 * np.log10(np.mean(x[int(a * 48000):int(b * 48000)] ** 2) + 1e-12)
+    (plain, said), (ripped, _), (under, usaid), (urip, _) = (shout(s, PJ_BRASS_RIP=r) for s in (False, True) for r in ('0', '1'))
+    lead = level(ripped, 2.38, 2.46) - level(plain, 2.38, 2.46)
+    after = abs(level(ripped, 2.8, 3.4) - level(plain, 2.8, 3.4))
+    check('brass-section: a rip into a high, long chord after a rest, the chord as without it', lead > 10 and after < 1.5,
+          f'just before the beat {lead:+.1f} dB, the chord {after:.1f} dB off')
+    back = level(under, 2.6, 3.4) - level(plain, 2.6, 3.4)
+    check("brass-section: no shout and no rip under another part's solo", 'onsets under a solo' in usaid and 'under a solo' not in said and
+          back < -7 and np.array_equal(under, urip), f'{back:+.1f} dB, the rip {"none" if np.array_equal(under, urip) else "played"}')
+    check('brass-section: a riff that goes round under it is no solo', 'under a solo' not in shout('riff')[1])
+    soft = shout(False, 84)[1]
+    check('a big band that shouts: the drummer with sticks; a soft one: brushes', 'stick-snare' in said and 'brush-snare' not in said and 'brush-snare' in soft,
+          f'{"sticks" if "stick-snare" in said else "brushes"}, {"brushes" if "brush-snare" in soft else "sticks"}')
+    flat, lifted = (shout(False, heard=9, PJ_SHOUT_DRUMS_LIFT=x)[0] for x in ('0', '2'))
+    lifts = [level(lifted, a, b) - level(flat, a, b) for a, b in ((2.6, 3.6), (4.0, 4.2))]
+    check('a big band that shouts: the drums 2 dB up in the long shout, and coming down after it', abs(lifts[0] - 2) < 0.3 and 0.3 < lifts[1] < 1.7,
+          ' '.join(f'{x:+.2f}' for x in lifts) + ' dB')
     # ... and a saxophonist's fingers run into a note begun with the wheel away from it, from two semitones: a scoop, a plop.
     intos = []
     for prog, down in ((65, 5), (66, 10)):
