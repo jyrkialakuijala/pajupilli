@@ -7,6 +7,8 @@
 //           off-beat after it is part of the rhythm.
 // But not every note is a bell of its own. Notes near each other in pitch and about as long belong together, as the syllables of a word do
 // (bondOf): they are joined on one breath, the word has one stress and a level that moves in small steps about it, and only its last note dies away.
+// And nobody is surprised by a loud note: the line is planned from its end to its beginning (plannedOf). A phrase grows to its top and goes down from
+// it, and a note before a heavier one leans into it: it grows over its second half (grow, dB), and where it is too short for that it is said heavier.
 // The bridge sings more and bounces less, and the second A bounces more than the first: what comes back is said another way.
 #pragma once
 
@@ -18,7 +20,7 @@
 
 namespace swing {
 
-struct Touch { double weight = 0, taper = 0, keep = 1; };
+struct Touch { double weight = 0, taper = 0, keep = 1, grow = 0; };
 
 // How much note i and the next one belong together, 0 .. 1: whole for a step between notes of like length, nothing over a fourth, across a breath,
 // or for the same key again (it has to be tongued). A long note and a short one after it, half as much.
@@ -85,5 +87,66 @@ inline Touch touchOf(const std::vector<Note>& tune, size_t i, double bounce, dou
 
 // How far a note has become lighter at x (0 .. 1) of its length: soon at first, then slower, as a struck thing dies away.
 inline double lighter(double x) { return (1 - std::exp(-2.5 * std::clamp(x, 0.0, 1.0))) / (1 - std::exp(-2.5)); }
+
+
+// How much of its growing a note has done at x of its length: nothing at first, the most just before the next note.
+inline double grown(double x) { const double u = std::clamp((x - 0.25) / 0.75, 0.0, 1.0); return u * u; }
+// A note's level at x of its length (dB over the usual).
+inline double levelAt(double weight, double taper, double grow, double x) { return weight - taper * lighter(x) + grow * grown(x); }
+
+// Where the note is in its phrase's one arch: up to the top note, and down from it (dB).
+inline double archOf(const std::vector<Note>& tune, size_t i) {
+  size_t a = i, z = i;
+  while (a > 0 && !tune[a].first) --a;
+  while (z + 1 < tune.size() && !tune[z + 1].first) ++z;
+  size_t top = a;
+  for (size_t k = a; k <= z; ++k) if (tune[k].key >= tune[top].key) top = k;
+  const double far = tune[i].at - tune[top].at;
+  return 0.7 + (far < 0 ? 2.0 * far / (tune[top].at - tune[a].at) : far > 0 ? -1.5 * far / (tune[z].at - tune[top].at) : 0);
+}
+
+// The note in the whole line's plan. form(beat): dB, how loud the song is there. Its phrase is gone through backwards, from the next one's first note:
+// a step up of more than kStep is prepared by the note before it, which may then need preparing itself.
+constexpr double kStep = 1.5, kGrowABeat = 5, kGrowMost = 8, kLiftMost = 4;  // (dB)
+template <class Form> Touch plannedOf(const std::vector<Note>& tune, size_t i, double bounce, double connect, const Form& form) {
+  const auto plain = [&](size_t k) {
+    Touch t = touchOf(tune, k, bounce, connect);
+    t.weight += archOf(tune, k) + form(tune[k].at);
+    return t;
+  };
+  size_t z = i;
+  while (z + 1 < tune.size() && !tune[z + 1].first) ++z;
+  double next = z + 1 < tune.size() ? plain(z + 1).weight : -100;
+  for (size_t k = z;; --k) {
+    Touch t = plain(k);
+    // (a bell stays a bell before a note no heavier than what is left of it half way; a phrase's end before a rest grows only if a louder phrase follows)
+    const bool soon = k < z || (z + 1 < tune.size() && tune[z + 1].at - tune[z].at - tune[z].len < 0.6);
+    const double over = next - kStep - (t.weight - (soon ? 0.5 * t.taper : 0));
+    if (over > 0) {
+      // (what leads somewhere has not died away before it turns, and is held till it is there: only a breath or the tongue between them)
+      const double leads = std::min(1.0, over / 3);
+      t.taper *= 1 - 0.5 * leads;
+      if (soon) t.keep = std::max(t.keep, t.keep + (0.96 - t.keep) * leads);
+      const double most = std::min(kGrowABeat * tune[k].len * t.keep, kGrowMost), up = next - kStep - (t.weight - t.taper);
+      t.grow = std::clamp(up, 0.0, most);
+      t.weight += std::clamp(0.5 * (up - most), 0.0, kLiftMost);
+    }
+    if (k == i) return t;
+    next = t.weight;
+  }
+}
+
+
+// How much room the tune leaves for the others at this beat: 0 while it moves .. 1 where it rests, or has held a note for a while.
+inline double roomIn(const std::vector<Note>& tune, double at) {
+  double room = 1;
+  for (const Note& n : tune) if (at >= n.at && at < n.at + n.len) room = n.len < 1.5 ? 0 : std::clamp((at - n.at - 0.25) / 0.75, 0.0, 1.0);
+  return room;
+}
+inline double roomIn(const std::vector<Note>& tune, double from, double to) {
+  double sum = 0;
+  for (int k = 0; k < 8; ++k) sum += roomIn(tune, from + (to - from) * (k + 0.5) / 8) / 8;
+  return sum;
+}
 
 }  // namespace swing

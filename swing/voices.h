@@ -12,7 +12,7 @@
 namespace swing {
 
 enum Syllable { kGoesOn, kDoo, kBah, kWah, kOoh };  // (kGoesOn: the same breath and vowel, a new note)
-struct Sung { int key = 60; float level = 0.5f, weight = 0, taper = 0, len = 0, cents = 0, vibrato = 1, scoop = 0; Syllable say = kDoo; };
+struct Sung { int key = 60; float level = 0.5f, weight = 0, taper = 0, grow = 0, len = 0, cents = 0, vibrato = 1, scoop = 0; Syllable say = kDoo; };
 
 class Mouth {
  public:
@@ -42,7 +42,7 @@ class Mouth {
     now_ = s, age_ = 0, on_ = true;
     if (!joined) note_ = s.key, under_ = 15 + s.scoop;
   }
-  double db() const { return now_.weight - (now_.len > 0 ? now_.taper * lighter(age_ / now_.len) : 0); }
+  double db() const { return levelAt(now_.weight, now_.taper, now_.grow, now_.len > 0 ? age_ / now_.len : 0); }
   pajupilli::Rng rng_;
   Sung now_;
   bool on_ = false;

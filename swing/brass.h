@@ -7,7 +7,7 @@
 // and none in the other dances. The last bar of every part is left to the places' own sounds (scenes.h's glimpses) and the pickup.
 //
 // The drummer hears it coming: a tap of the snare on the beat before an accent off the beat, the hi-hat open with it and the bass drum under it, and a small
-// fill in the last two beats of a part. The eight bars grow a little towards their end. Bass and drums agree on who is ahead: in the first A and the bridge
+// fill in the last two beats of a part. He follows the song's plan as everybody does (songAt). Bass and drums agree on who is ahead: in the first A and the bridge
 // the bass early and the drummer behind, which is wide and easy; in the last A both early, which drives.
 //
 // Times are in quarter notes as in tune.h; keys sound as written here (the tune's keys have kKey in them already).
@@ -62,8 +62,9 @@ inline Six held(Chord c, std::array<int, 3>& at) {
 // What the brass says in one part: the lead's notes, from the part's first beat, and how loud each eight is.
 //   weight  dB over a soft answer's level
 struct Say { double at, len; int key; double weight; };
-inline const std::vector<Say>& sayingOf(int eight) {
-  // (written in E flat over the tune's chords; two notes, "du-dat", the second shorter and heavier, are the band's word)
+// behind: the trombones alone under a whistler or singers.
+inline const std::vector<Say>& sayingOf(int eight, bool behind = false) {
+  // (written in E flat over the tune's chords; two notes, "du-dat", the first full, the second short (kDat) and heavier, are the band's word)
   static const std::vector<Say> kNone, kAnswers = {
       {6.5, 0.5, 79, -1}, {7, 0.5, 82, 1},                          // E dim
       {13, 0.5, 80, -1}, {13.5, 0.75, 77, 1},                       // B flat 7
@@ -77,8 +78,11 @@ inline const std::vector<Say>& sayingOf(int eight) {
       {17.5, 0.5, 79, 5}, {19.5, 0.5, 79, 5},
       {21.5, 0.5, 80, 6}, {23.5, 0.5, 82, 6},
       {25.5, 0.5, 79, 5}, {26, 0.5, 82, 6}, {26.5, 1.5, 84, 7}};
-  return eight == 1 ? kAnswers : eight == 3 ? kShout : kNone;
+  // (in the last A they stay under the singers' tune, an octave down, and begin where it holds)
+  static const std::vector<Say> kUnder = {{6.5, 1.25, 79, -2}, {12.5, 1.75, 74, -1}, {25, 2.5, 72, 0}};
+  return eight == 1 ? kAnswers : eight == 3 ? (behind ? kUnder : kShout) : kNone;
 }
+constexpr double kDat = 0.36;  // (beats a short last note sounds)
 inline bool isStab(const Say& s) { return s.len < 0.8; }
 
 // The drummer's bar. at: beats into it; snare, hat, kick: 0 .. 1, how hard (0: not); a hat stroke here opens the hi-hat in place of what it would have had.
@@ -112,12 +116,19 @@ inline std::vector<Hit> hitsOf(int bar, bool heard, double which) {
   return out;
 }
 
-// How much harder the rhythm section plays at this beat of the chorus (steps of the velocity): each eight grows and the next begins again lower, the last highest.
-inline double growth(double beat) {
-  static constexpr double kEight[4] = {-2, 0, -1, 4};
-  const double x = std::fmod(beat, 32) / 32;
-  return kEight[int(beat / 32) & 3] + 5 * x * x;
+// The song's one plan, which everybody follows (dB, by the beat of the chorus): the first A is told quietly, the second opens up and goes down again in its
+// last bars, so that the bridge begins in a hush; the bridge climbs all its way into the last A, which is open from its first beat, has its height on
+// the last push (its beat 26.5) and comes home. No turn is a step: each one is prepared by the bars before it.
+inline double songAt(double beat) {
+  static constexpr double kPlan[][2] = {{0, -1.5}, {24, 0}, {32, -0.2}, {56, 1.2}, {60, 0.8}, {64, -2.2}, {80, -0.8}, {90, 0.8}, {96, 2.8}, {112, 3.0}, {122.5, 4.2}, {125, 2.5}, {128, -1.5}};
+  const double at = std::fmod(beat, 128);
+  size_t k = 1;
+  while (at > kPlan[k][0]) ++k;
+  const double x = (at - kPlan[k - 1][0]) / (kPlan[k][0] - kPlan[k - 1][0]);
+  return kPlan[k - 1][1] + (kPlan[k][1] - kPlan[k - 1][1]) * x * x * (3 - 2 * x);
 }
+// How much harder the rhythm section plays there (steps of the velocity).
+inline double growth(double beat) { return 2.2 * songAt(beat); }
 
 // Who is ahead (s; under 0 early), at the tempo's scale: the players hold to it through a leaky integrator, so nobody jumps.
 struct Lean { double bass, drums; };

@@ -14,7 +14,10 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 
 - `reeds.h`: the arranger's rules: a melody note and a chord become five notes (unison, close, drop-2, Miller). `reeds_test.cc` checks the chorus.
 - `tune.h`: the chorus, 32 bars A A B A, written for this page.
-- `phrasing.h`: every note's weight, how it gets lighter, how much of its length it sounds. `moves.h`: the section's bells swinging in time, its
+- `phrasing.h`: every note's weight, how it gets lighter, how much of its length it sounds; and the line planned from its end to its beginning
+  (`plannedOf`): a phrase is one arch, and a note before a heavier one stays up, grows into it and is held till it is there. The song's own plan is
+  `songAt` in `brass.h`: everyone follows it. Who accompanies gives way where the tune moves and comes forward where it rests (`roomIn`), and the
+  rhythm section is softer behind one voice (`kForVoice` in `engine.cc`). `moves.h`: the section's bells swinging in time, its
   standing up and sitting down (the trombones' figures wait there for the brass).
 - `barbershop.h`: four men's notes, in pure tuning. `voices.h`: the whistler (a mouth's resonance driven by its jet) and the singers (`../src/singer.h`'s
   tract and folds, with syllables, lungs and vibrato of their own here).

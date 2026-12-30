@@ -43,7 +43,7 @@ inline Ring barbershop(int lead, Chord c, int lastBass) {
   double mean = 0;
   for (int m = 0; m < kMen; ++m) {
     const int d = over(best.key[size_t(m)]);
-    best.cents[size_t(m)] = d == 10 && c.quality == kSeven ? -31 : d == 9 && c.quality == kMinorSix ? -33 : kPure[d];  // (the harmonic seventh, 7:4)
+    best.cents[size_t(m)] = d == 10 && c.quality == kSeven ? -31 : d == 3 && c.quality == kMinorSix ? -33 : kPure[d];  // (the harmonic seventh, 7:4; the low third, 7:6, which is pure to the sixth)
     mean += best.cents[size_t(m)] / kMen;
   }
   for (double& x : best.cents) x -= mean;

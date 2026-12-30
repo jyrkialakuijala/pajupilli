@@ -17,10 +17,10 @@ int main(int argc, char**) {
       if (k < (p < kTromboneOne ? kTrumpetLeast : kTromboneLeast) || k > (p < kTromboneOne ? kTrumpetMost : kTromboneMost)) fail("out of range", eight, at, k);
     }
   };
-  for (int eight = 0; eight < 4; ++eight) {
+  for (int eight = 0; eight < 5; ++eight) {  // (4: the last A behind singers)
     double end = -1;
-    for (const Say& y : sayingOf(eight)) {
-      const Chord c = chordAt(32 * eight + y.at);
+    for (const Say& y : sayingOf(std::min(eight, 3), eight == 4)) {
+      const Chord c = chordAt(32 * std::min(eight, 3) + y.at);
       const Six s = tutti(y.key + kKey, c);
       if (argc > 1) std::printf("eight %d beat %4.1f len %.2f: %d %d %d | %d %d %d\n", eight, y.at, y.len, s[0], s[1], s[2], s[3], s[4], s[5]);
       if (y.at < end) fail("notes overlap", eight, y.at, y.key);
@@ -58,7 +58,7 @@ int main(int argc, char**) {
         }
         if (!heard && (bar & 7) != 7 && !hits.empty()) fail("a stroke without the brass", bar >> 3, 0, bar);
       }
-  for (double b = 0; b < 127; ++b) if ((int(b) & 31) != 31 && std::fabs(growth(b + 1) - growth(b)) > 0.5) fail("a step in the drummer's growth", int(b) >> 5, b, 0);
+  for (double b = 0; b < 128; ++b) if (std::fabs(songAt(b + 1) - songAt(b)) > 2.1) fail("a step in the song's plan", int(b) >> 5, b, 0);
   std::printf("%d notes, %d wrong\n", notes, bad);
   return bad > 0;
 }
