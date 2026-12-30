@@ -33,17 +33,17 @@ int main(int argc, char** argv) {
     }
     std::fprintf(stderr, "%s: %d notes, %d not ok\n", argv[a], n, bad);
   }
-  std::puts("};\n// The trumpet's more: which fingering, whether the lips meet when loud and their inward mode falls, and the lips in tune at dynamics 0, 0.1 .. 1.\n"
-            "struct LipRow { int key, fingering; float contact, lip2, curve[11]; };\nconstexpr LipRow kLipRows[] = {");
+  std::puts("};\n// The brass's more: which fingering, whether the lips meet when loud and their inward mode falls, and the lips in tune at dynamics 0, 0.1 .. 1.\n"
+            "struct LipRow { const char* name; int key, fingering; float contact, lip2, curve[11]; };\nconstexpr LipRow kLipRows[] = {");
   for (int a = 1; a + 1 < argc; a += 2) {
-    if (std::string(argv[a]) != "trumpet") continue;
+    if (std::string(argv[a]) != "trumpet" && std::string(argv[a]) != "trombone") continue;
     auto c = std::make_unique<Calibration>();
     FILE* f = std::fopen(argv[a + 1], "rb");
     if (!f || std::fread(c.get(), sizeof *c, 1, f) != 1) return 1;
     std::fclose(f);
     for (int k = 0; k < 128; ++k) {
       if (!c->ok[k] && c->cover[k] == 1 && c->press[k] == 1) continue;
-      std::printf("    {%d, %d, %.4g, %.4g, {", k, c->fingering[k], c->contact[k], c->lip2[k]);
+      std::printf("    {\"%s\", %d, %d, %.4g, %.4g, {", argv[a], k, c->fingering[k], c->contact[k], c->lip2[k]);
       for (int i = 0; i < Calibration::kCurve; ++i) std::printf("%s%.6g", i ? ", " : "", c->curve[k][i]);
       std::puts("}},");
     }

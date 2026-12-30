@@ -4,9 +4,9 @@
 // A bar is written down when the one before it is nearly over: the voicing (reeds.h), who comes when, how loud. So a change of the voicing or of
 // the time is heard from the next bar on; the levels, the section's swell and the record at once.
 //
-// The page has two of these, each on a processor core of its own: one plays the reeds, the other the rhythm section (sw_init's part). Both write down the
+// The page has three of these, each on a processor core of its own: the reeds and voices, the rhythm section, the brass (sw_init's part). All write down the
 // whole band from the same seed, so they agree on every moment; the settings must reach both before the same sw_render. The room is linear:
-// its two halves are added (sw_in), and then the record is cut of the sum (sw_finish).
+// its parts are added (sw_in), and then the record is cut of the sum (sw_finish).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,6 +27,7 @@
 #include "../src/room.h"
 #include "../src/songclock.h"
 #include "barbershop.h"
+#include "brass.h"
 #include "dances.h"
 #include "endings.h"
 #include "moves.h"
@@ -53,22 +54,24 @@ namespace {
 constexpr double kFs = 48000;
 constexpr int kBlock = 32, kMost = 4096;    // (samples at once inside, and the most asked for from outside)
 constexpr double kAhead = 0.08;             // s: every player is told this much early, less what each needs to speak
-enum Seat { kBass = kReeds, kGuitar, kHat, kKick, kWhistle, kMezzo, kTenorMan, kMainMan, kBaritoneMan, kBassMan, kTrumpet, kTrapSeat, kSeats };
+enum Seat { kBass = kReeds, kGuitar, kHat, kKick, kWhistle, kMezzo, kTenorMan, kMainMan, kBaritoneMan, kBassMan, kTrumpet, kTrapSeat = kTrumpet + kBrassMen, kSeats };  // (from kTrumpet on the brass, as brass.h has them)
 constexpr int kHeard = kTrapSeat;  // (the seats with a place of their own in the room: the traps stand by the bass drum, and are heard from there)
-constexpr int kPlayers = kWhistle;  // (the seats from here on have mouths, not instruments: voices.h; then the trumpet, who comes in for a last word: endings.h; the last is the drummer's traps: traps.h)
+constexpr int kPlayers = kWhistle;  // (the seats from here on have mouths, not instruments: voices.h; then the brass: brass.h, whose first trumpet has a ballad's last word too: endings.h; the last is the drummer's traps: traps.h)
+constexpr double kRings = 0.45;  // s: so long a horn is computed after its note (0.3 s after it is 88 dB under the note, 0.4 s 110)
 enum Front { kReedsLead, kWhistled, kDuet, kInTurn, kFronts };  // (who has the tune; in turn: a chorus each, the reeds the whistler's bridge)
 
-enum Param { kTempo, kSwing, kLate, kLoose, kVibrato, kSwell, kRecord, kRoom, kVoicing, kPhrasing, kBounce, kFront, kMove, kConnect, kEnergy, kHumour, kScene, kIntro, kDance, kHowEnds, kParams };
+enum Param { kTempo, kSwing, kLate, kLoose, kVibrato, kSwell, kRecord, kRoom, kVoicing, kPhrasing, kBounce, kFront, kMove, kConnect, kEnergy, kHumour, kScene, kIntro, kDance, kHowEnds, kBrassPlays, kDrummer, kParams };
 // Quarter notes a minute; the first eighth's share of a beat; s the reeds are behind the rhythm; 0 .. 1 how far the section is from
 // one player; x the vibrato; 0 .. 1; 0 the ballroom .. 1 the record; 0 near the band .. 1 far in the room; reeds.h Voicing; phrasing.h: 0 every note alike
 // and held, as an organ's .. 1 as written there .. 1.5 more; 0 the notes' full length .. 1 .. 1.5 short; Front;
 // 0 the reeds sit still .. 1 they move as moves.h has it .. 1.5; 0 every note alone .. 1 joined into words where they belong together (phrasing.h).
 // The song (song.h): 0 a ballad .. 1 fast and 0 serious .. 1 joking, either of which sets the tempo, the swing and the other manners above anew;
 // the scene; 1 with its opening, its returns between the choruses and its glimpses in the tune, 0 the tune alone; the dance (dances.h), which sets the manners anew too;
-// how it ends when it is told to (sw_end): endings.h, 0 as suits the song.
-constexpr float kLow[kParams] = {50, 0.5f, -0.02f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, kHigh[kParams] = {240, 0.75f, 0.06f, 1, 2, 1, 1, 1, kVoicings - 1, 1.5f, 1.5f, kFronts - 1, 1.5f, 1, 1, 1, kScenes - 1, 1, kDances - 1, kEndings - 1};
-float gParam[kParams] = {92, 0.64f, 0.012f, 0.35f, 1, 0.5f, 0.8f, 0.5f, kMiller, 1, 1, kInTurn, 1, 1, 0.34f, 0.5f, kTrainRide, 1, kSwingDance, kBySong};
-float gLevel[kSeats] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+// how it ends when it is told to (sw_end): endings.h, 0 as suits the song;
+// the brass, 0 none .. 1 (brass.h); the drummer, 0 the same bar round and round .. 1 listening, with set-ups, fills and a lean (brass.h).
+constexpr float kLow[kParams] = {50, 0.5f, -0.02f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, kHigh[kParams] = {240, 0.75f, 0.06f, 1, 2, 1, 1, 1, kVoicings - 1, 1.5f, 1.5f, kFronts - 1, 1.5f, 1, 1, 1, kScenes - 1, 1, kDances - 1, kEndings - 1, 1, 1};
+float gParam[kParams] = {92, 0.64f, 0.012f, 0.35f, 1, 0.5f, 0.8f, 0.5f, kMiller, 1, 1, kInTurn, 1, 1, 0.34f, 0.5f, kTrainRide, 1, kSwingDance, kBySong, 1, 1};
+float gLevel[kSeats] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 Character character() { return {gParam[kEnergy], gParam[kHumour], Scene(std::clamp(int(std::lround(gParam[kScene])), 0, int(kScenes) - 1)), Dance(std::clamp(int(std::lround(gParam[kDance])), 0, int(kDances) - 1))}; }
 
 // The settings energy and humour decide (song.h), and what they make of them.
@@ -81,37 +84,39 @@ float gOut[2 * kMost], gIn[2 * kMost];
 float gPose[3 * kReeds];  // (rad to the listener's right, rad down, m up: the reeds, for the page)
 int gKeys[kSeats];  // (the keys sounding, for the page: -1 none)
 
-// A model's rate to 48 kHz where they stand as M to L (the tenor's 36 kHz, 3 to 4; the baritone's 24 kHz, 1 to 2): a windowed sinc.
+// A model's rate to 48 kHz where they stand as M to L (the tenor's 36 kHz, 3 to 4; the baritone's 24 kHz, 1 to 2; a trombone's 32 kHz, 2 to 3): a windowed
+// sinc. A block of 32 is no whole number of a trombone's samples: at_ is how far into the next one the last block came (in 1 / L), and all of it is a sample late.
 class Upsampler {
  public:
-  explicit Upsampler(int rate) : L_(rate == 48000 ? 1 : rate == 36000 ? 4 : 2), M_(rate == 36000 ? 3 : 1) {
-    const int n = L_ * kTaps;
+  explicit Upsampler(int rate) : L_(rate == 48000 ? 1 : rate == 36000 ? 4 : rate == 32000 ? 3 : 2), M_(rate == 36000 ? 3 : rate == 32000 ? 2 : 1), late_(rate == 32000) {
+    const int n = L_ * kLong;
     h_.resize(size_t(n));
     for (int i = 0; i < n; ++i) {
       const double x = (i - 0.5 * (n - 1)) / L_, w = 2 * M_PI * (i + 0.5) / n;
       const double sinc = std::fabs(x) < 1e-9 ? 0.9 : std::sin(M_PI * 0.9 * x) / (M_PI * x);
       h_[size_t(i)] = float(sinc * (0.42 - 0.5 * std::cos(w) + 0.08 * std::cos(2 * w)));
     }
-    past_.assign(kTaps + kBlock, 0.0f);
+    past_.assign(kTaps + 1 + kBlock, 0.0f);
   }
   bool same() const { return L_ == 1; }
-  int needed(int n) const { return n * M_ / L_; }  // (n a multiple of L)
+  int needed(int n) const { return (at_ + n * M_) / L_; }
   float* in() { return past_.data() + kTaps; }
   void out(float* y, int n) {
     for (int k = 0; k < n; ++k) {
-      const int at = k * M_ / L_, phase = k * M_ % L_;
-      const float* x = past_.data() + kTaps + at;
+      const int at = (at_ + k * M_) / L_, phase = (at_ + k * M_) % L_;
+      const float* x = past_.data() + kTaps + at - late_;
       float s = 0;
-      for (int t = 0; t < kTaps; ++t) s += h_[size_t(t * L_ + phase)] * x[-t];
+      for (int t = 0; t < kLong; ++t) s += h_[size_t(t * L_ + phase)] * x[-t];
       y[k] = s;
     }
     const int m = needed(n);
     std::copy(past_.begin() + m, past_.begin() + m + kTaps, past_.begin());
+    at_ = (at_ + n * M_) % L_;
   }
 
  private:
-  static constexpr int kTaps = 32;
-  int L_, M_;
+  static constexpr int kLong = 32, kTaps = kLong + 1;  // (the sinc's length; the past kept, one more for the late)
+  int L_, M_, late_, at_ = 0;
   std::vector<float> h_, past_;
 };
 
@@ -122,8 +127,8 @@ struct Player {
   std::unique_ptr<Mouth> mouth;
   float gain = 1;
   double speaks = 0;  // s from being told to being heard
-  bool reed = false, blown = false;  // (blown: a reed or the trumpet)
-  long long until = 0;               // (the trumpet: its tube still rings, and is worth computing)
+  bool reed = false, blown = false;  // (blown: a reed or a brass player)
+  long long until = 0;               // (the brass: the tube still rings, and is worth computing)
   int key = -1;
   double detune = 0, late = 0, shake = 1;  // -1 .. 1, this player's own ways: the tuning, the time; x the vibrato's rate
   double size = 0;  // (-1 .. 1: how largely this player moves)
@@ -132,6 +137,8 @@ struct Player {
   // The note's weight and how it gets lighter (phrasing.h): half of it the breath's, which darkens the tone with it (bodyCourseNext), and the breath's
   // reach is short on some notes: the other half this level's, through a leaky integrator.
   float weight = 0, taper = 0, len = 0, age = 0, air = 1;
+  HornPlayer* horn = nullptr;  // (a brass player's hands, whose tongue can end a note)
+  bool stab = false;
   bool joined = false;  // (from the last note on one breath: the level goes over to this note's in its own time, not at once)
   float x[kBlock];
 
@@ -158,23 +165,24 @@ struct Player {
   }
 };
 
-// The bass drum, felt more than heard: seven soft strokes of the model, played once at the beginning, one a velocity. (Two membranes and the
+// The bass drum, felt more than heard: seven soft strokes of the model, played once at the beginning, one a velocity, and two harder ones for the accents. (Two membranes and the
 // air between them cost as much as the five reeds, for a sound 25 dB under them.)
 class SoftKick {
  public:
-  static constexpr int kSoftest = 27, kStrokes = 7;
+  static constexpr int kSoftest = 27, kStrokes = 7, kHard[2] = {50, 66};
   explicit SoftKick(const Instrument& in, unsigned voice) {
     KickModel m(in);
     KickPlayer p(m);
     m.seed(voice), p.seed(voice);
     for (auto& s : strokes_) {
       s.resize(kLong);
-      p.noteOn(36, kSoftest + int(&s - strokes_.data()));
+      const int k = int(&s - strokes_.data());
+      p.noteOn(36, k < kStrokes ? kSoftest + k : kHard[k - kStrokes]);
       for (int at = 0; at < kLong; at += kBlock) p.render(s.data() + at, kBlock);
       for (int k = 0; k < kFade; ++k) s[size_t(kLong - 1 - k)] *= 0.5f - 0.5f * float(std::cos(M_PI * k / kFade));
     }
   }
-  void strike(int velocity) { next_ = (next_ + 1) & 3, on_[next_] = {&strokes_[size_t(std::clamp(velocity - kSoftest, 0, kStrokes - 1))], 0}; }
+  void strike(int velocity) { next_ = (next_ + 1) & 3, on_[next_] = {&strokes_[size_t(velocity >= 58 ? kStrokes + 1 : velocity >= 42 ? kStrokes : std::clamp(velocity - kSoftest, 0, kStrokes - 1))], 0}; }
   void render(float* x, int n, float gain) {
     std::fill(x, x + n, 0.0f);
     for (auto& [s, at] : on_)
@@ -186,7 +194,7 @@ class SoftKick {
 
  private:
   static constexpr int kLong = 28800, kFade = 9600;  // (0.6 s)
-  std::array<std::vector<float>, kStrokes> strokes_;
+  std::array<std::vector<float>, kStrokes + 2> strokes_;
   std::array<std::pair<const std::vector<float>*, int>, 4> on_{};
   int next_ = 0;
 };
@@ -245,11 +253,38 @@ class Record {
   Section2 low_[2], high_[2];
 };
 
+// The last thing before the ear: nothing goes over 0.95, whoever comes in together. It looks 2 ms ahead (all of it is that much later), so the level is down
+// when the peak arrives, and lets go through a leaky integrator. Under 0.95 the sound is as it came.
+class Limiter {
+ public:
+  void block(float* l, float* r, int n) {
+    static const float kBack = float(1 - std::exp(-1 / (0.08 * kFs)));
+    for (int k = 0; k < n; ++k) {
+      const float most = std::max(std::fabs(l[k]), std::fabs(r[k])), to = most > 0.95f ? 0.95f / most : 1.0f;
+      if (to <= held_) held_ = to, wait_ = kAhead;
+      else if (wait_ > 0) --wait_;
+      else held_ += (1 - held_) * kBack;
+      sum_ += double(held_) - gain_[size_t(at_)], gain_[size_t(at_)] = held_;
+      std::swap(l[k], past_[0][size_t(at_)]), std::swap(r[k], past_[1][size_t(at_)]);
+      at_ = (at_ + 1) % kAhead;
+      const float g = float(std::min(1.0, sum_ / kAhead));
+      l[k] *= g, r[k] *= g;
+    }
+  }
+
+ private:
+  static constexpr int kAhead = 96;
+  std::array<float, kAhead> gain_ = [] { std::array<float, kAhead> a; a.fill(1); return a; }(), past_[2] = {};
+  float held_ = 1;
+  double sum_ = kAhead;
+  int wait_ = 0, at_ = 0;
+};
+
 RoomSpec ballroom() { return {"ballroom", 5200, 1.35, 6.5}; }  // (m^3, s, m)
 // Where they sit (m, left to right, from the middle): the reeds in the front row, the rhythm section to the left behind it.
-std::vector<double> places() { return {0.0, 0.0, 0.9, -0.95, 1.85, -1.9, -2.7, -3.4, 2.6, 2.95, 0.3, 0.75, -1.15, -0.4, -0.75, -1.5, 1.3}; }
+std::vector<double> places() { return {0.0, 0.0, 0.9, -0.95, 1.85, -1.9, -2.7, -3.4, 2.6, 2.95, 0.3, 0.75, -1.15, -0.4, -0.75, -1.5, 1.3, 0.7, 1.9, -0.2, 0.4, -0.8}; }
 
-struct Shape { float weight = 0, taper = 0, len = 0; };  // (dB, dB, s: phrasing.h)
+struct Shape { float weight = 0, taper = 0, len = 0; bool stab = false; };  // (dB, dB, s: phrasing.h; stopped by the tongue)
 struct Event { long long at; int seat, key, vel; Cue cue; double cents; Shape shape; Sung sung; Sound sound; };  // (vel 0: let go)
 
 class Band {
@@ -305,17 +340,23 @@ class Band {
     }
     const uint64_t traps = root.next();
     if (part_ & 2) traps_ = std::make_unique<TrapTable>(traps);
-    gKeys[kTrapSeat] = gKeys[kTrumpet] = -1;
+    gKeys[kTrapSeat] = -1;
     luck_.reseed(root.next());
-    Player& p = band_[kTrumpet];
-    const Instrument& in = *bandInstrument("trumpet");
-    p.blown = true, p.gain = float(in.gain * levelTrim(in)) * kBalance[kTrumpet], p.speaks = 0.040;
-    if (!(part_ & 1)) return;
-    auto* m = new Horn(in);
-    p.model.reset(m), p.hands.reset(new HornPlayer(*m));
-    p.hands->setCalibration(reedCalibration(in)), p.hands->setEar(true);
-    p.up = std::make_unique<Upsampler>(int(in.fs));
-    p.model->seed(unsigned(kTrumpet + 1)), p.hands->seed(unsigned(kTrumpet + 1));
+    brass_.reseed(root.next()), drum_.reseed(root.next());
+    for (int s = kTrumpet; s < kTrapSeat; ++s) {
+      Player& p = band_[s];
+      const bool slide = s >= kTrumpet + kTromboneOne;
+      const Instrument& in = *bandInstrument(slide ? "trombone" : "trumpet");
+      p.blown = true, p.gain = float(in.gain * levelTrim(in)) * kBalance[s], p.speaks = slide ? 0.060 : 0.040;
+      p.late = brass_.sym(), p.detune = brass_.sym(), gKeys[s] = -1;
+      if (!(part_ & 4)) continue;
+      auto* m = new Horn(in);
+      p.model.reset(m), p.hands.reset(p.horn = new HornPlayer(*m));
+      p.hands->setCalibration(reedCalibration(in)), p.hands->setEar(true);
+      p.up = std::make_unique<Upsampler>(int(in.fs));
+      p.model->seed(unsigned(s + 1)), p.hands->seed(unsigned(s + 1));
+      if (s != kTrumpet) p.model->vary(unsigned(s + 1)), p.hands->vary(unsigned(s + 1));  // (each an instrument and lips of their own)
+    }
   }
 
   void play(bool on) {
@@ -343,10 +384,11 @@ class Band {
   // The song comes to its end (endings.h): after the next A part, or the one it is in. Then the band rests. off: it goes on after all.
   void end(bool on) { if (!passage_.closes) ends_ = on && !over_; }
 
-  // The two halves made one, and the record.
+  // The parts made one, the record, and the limiter.
   void finish(int n) {
     for (int k = 0; k < n; ++k) gOut[k] += gIn[k], gOut[kMost + k] += gIn[kMost + k];
     for (int at = 0; at < n; at += kBlock) record_->block(gOut + at, gOut + kMost + at, std::min(kBlock, n - at), gParam[kRecord]);
+    limiter_.block(gOut, gOut + kMost, n);
     std::fill(gIn, gIn + 2 * kMost, 0.0f);
   }
   void render(int n) {
@@ -354,16 +396,17 @@ class Band {
   }
 
  private:
-  int part_;  // (1 the reeds, 2 the rhythm section, 3 both)
+  int part_;  // (1 the reeds and voices, 2 the rhythm section, 4 the brass, or their sum)
   // By the meter: how loud each is in the room, over its level in pajupilli: the clarinet 3 dB down into the section, the rhythm up under it.
-  static constexpr float kBalance[kSeats] = {0.71f, 1, 1, 0.94f, 1, 0.84f, 1.8f, 1.5f, 1.25f, 1.6f, 0.155f, 0.085f, 0.036f, 0.080f, 0.062f, 0.090f, 0.7f, 1};
+  static constexpr float kBalance[kSeats] = {0.71f, 1, 1, 0.94f, 1, 0.84f, 1.8f, 1.5f, 1.25f, 1.6f, 0.155f, 0.085f, 0.036f, 0.080f, 0.062f, 0.090f, 0.7f, 0.7f, 0.7f, 0.8f, 0.8f, 0.8f, 1};
   Room room_;
   std::vector<Note> tune_;
   std::array<Player, kSeats> band_;
   HiHatPlayer* hat_ = nullptr;
   std::unique_ptr<SoftKick> kick_;
   std::unique_ptr<Record> record_;
-  Rng feel_, walk_, mind_, luck_;  // (the players' timing and touch; the bass's line; the singers' timing; what the trumpet thinks of)
+  Limiter limiter_;
+  Rng feel_, walk_, mind_, luck_, brass_, drum_;  // (the last two the brass's timing and touch, and the drummer's choices; the players' timing and touch; the bass's line; the singers' timing; what the trumpet thinks of)
   std::vector<Event> due_;
   bool playing_ = false;
   long long now_ = 0, nextBar_ = 0;
@@ -390,7 +433,7 @@ class Band {
     Player& p = band_[s];
     if (s == kGuitar && p.hands) for (int k : chord_) p.hands->noteOff(k);
     if (s == kGuitar) chord_.clear();
-    if (p.key >= 0 && p.hands) p.hands->noteOff(p.key), p.until = now_ + (long long)(1.5 * kFs);
+    if (p.key >= 0 && p.hands) p.hands->noteOff(p.key), p.until = now_ + (long long)(kRings * kFs);
     if (p.mouth) p.mouth->stop();
     p.key = gKeys[s] = -1;
   }
@@ -463,8 +506,9 @@ class Band {
         lo_ = 4 * bar_ + 2;  // (nobody holds chords under it)
       }
       melody(time);
+      brass(time);
       const double from = 4.0 * bar_;
-      rhythm(time, beat, {kAllPlay, 4}, [&](double b) { return returns && b >= 4 ? passage_.at(b - 4) : chordAt(from + b); });
+      rhythm(time, beat, {kAllPlay, 4}, [&](double b) { return returns && b >= 4 ? passage_.at(b - 4) : chordAt(from + b); }, nullptr, bar_);
     }
     const bool stands = between || frontAt(4.0 * bar_) == kReedsLead;
     bars_.push_back({nextBar_ + (long long)(kAhead * kFs), bar, chorus_, stands, beat});
@@ -477,6 +521,53 @@ class Band {
 
   // The tune's notes from beat lo_ to hi_, and the chords behind them.
   template <class Time> void melody(const Time& time) { reeds(time), whistle(time), sing(time); }
+
+  // The brass's part of this bar of the chorus (brass.h).
+  bool brassHeard() const { return gParam[kBrassPlays] >= 0.02f && character().dance == kSwingDance && !isBallad(character()); }
+  template <class Time> void brass(const Time& time) {
+    if (gParam[kBrassPlays] < 0.02f || character().dance != kSwingDance) return;
+    const int eight = bar_ >> 3, bar = bar_ & 7;
+    const double from = 4.0 * bar_, level = 24 * (gParam[kBrassPlays] - 1);
+    const bool behind = frontAt(from) != kReedsLead;
+    if (eight == 2) {
+      if (behind) return;  // (the reeds have the chords there: pads)
+      const auto same = [](Chord a, Chord b) { return a.root == b.root && a.quality == b.quality; };
+      const bool whole = same(chordAt(from), chordAt(from + 2)), lifts = bar == 7;
+      for (int b = 0; b < (whole || lifts ? 2 : 4); b += 2) {
+        const Six s = held(chordAt(from + b), slides_);
+        const double on = time(b), end = time(b + (whole && !lifts ? 3.6 : 1.8));
+        for (int p = kTromboneOne; p < kBrassMen; ++p) blow(p, on, end, s[size_t(p)], level - 4 + 0.35 * bar, 3, false, 6);
+      }
+      return;
+    }
+    if (!brassHeard()) return;
+    for (const Say& y : sayingOf(eight)) {
+      if (y.at < 4 * bar || y.at >= 4 * bar + 4) continue;
+      const double b = y.at - 4 * bar, on = time(b), full = time(b + y.len) - on, end = on + full * (isStab(y) ? 0.72 : 0.92);
+      const Chord c = chordAt(4 * (bar_ - bar) + y.at);
+      Six s = tutti(y.key + kKey, c);
+      if (behind) { const auto v = closeUnder(y.key + kKey - 12, c); s = {-1, -1, -1, v[0], v[1], v[2]}; }
+      for (int p = 0; p < kBrassMen; ++p)
+        if (s[size_t(p)] >= 0) blow(p, on, end, s[size_t(p)], level + (behind ? std::min(y.weight, 1.0) - 6 : y.weight), isStab(y) ? 2 : 8, isStab(y));
+    }
+  }
+  std::array<int, 3> slides_{60, 56, 51};  // (where the trombones' held notes were)
+
+  // (Six of them, each 9.5 dB under the trumpet alone, by half of the 19 here: in the last A their loud notes are about 1 dB over the reeds', by the meter.)
+  // One brass player's note; lift: dB louder and no brighter. The first of them is on the beat, the others a few thousandths of a second after.
+  void blow(int p, double on, double end, int key, double weight, double taper, bool stab, double lift = 0) {
+    const int s = kTrumpet + p;
+    const double ms = (p == kTrumpetOne ? 0 : 0.003 + 0.004 * brass_.sym() + 0.003 * band_[s].late), len = end - on, longer = std::clamp(len - 0.5, 0.0, 1.0);
+    Cue c{};
+    c.v[kCueLength] = 1, c.v[kCueLevel] = c.v[kCueLevelEnd] = c.v[kCueSwellPeak] = 0.5f;
+    c.v[kCueVibRate] = 1, c.v[kCueVibDepth] = float(p == kTrumpetOne ? 0.6 * gParam[kVibrato] * longer : 0), c.v[kCueVibDelay] = 0.3f;
+    c.v[kCueEra] = 4, c.v[kCueMelody] = p == kTrumpetOne, c.v[kCuePhraseStart] = c.v[kCuePhraseEnd] = 1, c.v[kCueOwnLen] = float(len);
+    c.v[kCueAccent] = float(std::clamp(weight / 8, -0.6, 0.8));
+    const int vel = int(std::lround(std::clamp(72 + 2.6 * weight + 2.5 * brass_.sym() - (p == kTrumpetOne ? 0 : 3), 30.0, 112.0)));
+    put(on + ms, s, key, vel, c, 4 * band_[s].detune, {float(weight - 19 + 2 * lift), float(taper), float(len), stab});
+    put(end + ms, s, key, 0);
+  }
+
 
   // A passage's bar that begins at its beat `from`. next: the chorus that follows (whose front takes the calls), or, exactly, the front itself.
   template <class Time> void perform(const Time& time, const Passage& p, double from, int next, bool exactly = false) {
@@ -718,11 +809,17 @@ class Band {
   }
 
   // g: who plays, until which beat; chord(b): the harmony b beats into this bar. A ballad's bass goes in two and its hi-hat is only touched.
-  // own: the bass's own bar, instead of walking (bassfigures.h).
-  template <class Time, class Harmony> void rhythm(const Time& time, double beat, const Groove& g, const Harmony& chord, const std::vector<Pluck>* own = nullptr) {
+  // own: the bass's own bar, instead of walking (bassfigures.h). bar: the chorus's, -1 in a passage.
+  template <class Time, class Harmony> void rhythm(const Time& time, double beat, const Groove& g, const Harmony& chord, const std::vector<Pluck>* own = nullptr, int bar = -1) {
     const bool ballad = isBallad(character());
     if (character().dance != kSwingDance) return dancing(time, g, chord, patternOf(character().dance));
-    const int harder = int(std::lround(14 * std::max(0.0f, gParam[kEnergy] - 0.34f))) - softer_;
+    const int usual = int(std::lround(14 * std::max(0.0f, gParam[kEnergy] - 0.34f))) - softer_;
+    // The drummer who listens (brass.h): what he hits in this bar of the chorus, and by how much he and the bass lean on the beat.
+    const double listens = ballad ? 0 : gParam[kDrummer];
+    const double choice = drum_.unit();
+    std::vector<Hit> hits;
+    if (bar >= 0 && listens > 0) hits = hitsOf(bar, brassHeard() && frontAt(4.0 * bar) == kReedsLead, choice);
+    const Lean lean = bar >= 0 ? leanOf(bar >> 3, gParam[kEnergy]) : Lean{0, 0};
     const auto near = [&](int pc) {  // (the bass's nearest place for it)
       int best = -1;
       for (int k = 28; k <= 47; ++k)
@@ -734,11 +831,13 @@ class Band {
       for (size_t i = 0; i < own->size(); ++i) {
         const Pluck& p = (*own)[i];
         if (p.at >= g.until) continue;
-        put(time(p.at) + 0.002 * feel_.sym(), kBass, keys[i], std::clamp(int(80 * p.level + 3 * feel_.sym()) + harder, softer_ ? 12 : 30, 118));
+        put(time(p.at) + 0.002 * feel_.sym(), kBass, keys[i], std::clamp(int(80 * p.level + 3 * feel_.sym()) + usual, softer_ ? 12 : 30, 118));
         put(time(std::min(p.at + p.len, g.until)), kBass, keys[i], 0);
       }
     }
     for (int b = 0; b < 4; ++b) {
+      const int harder = usual + (bar >= 0 ? int(std::lround(listens * growth(4 * bar + b))) : 0);
+      bassLean_ += 0.25 * (listens * lean.bass - bassLean_), drumLean_ += 0.25 * (listens * lean.drums - drumLean_);
       const Chord c = chord(b), after = chord(b + 1);
       const auto t = tonesOf(c.quality);
       const bool turns = after.root != c.root || after.quality != c.quality, begins = b == 0 || (b == 2 && [&] { const Chord o = chord(1); return o.root != c.root || o.quality != c.quality; }());
@@ -752,8 +851,8 @@ class Band {
       const double on = time(b) + 0.002 * feel_.sym();
       const bool now = b < g.until;
       if (now && !own && (g.who & kBassPlays) && (!ballad || !(b & 1))) {
-        put(on, kBass, key, 74 + int(4 * feel_.sym()) + (b & 1 ? 3 : 0) + harder - (ballad ? 6 : 0));
-        put(on + (ballad ? 1.8 : 0.88) * beat, kBass, key, 0);
+        put(on + bassLean_, kBass, key, 74 + int(4 * feel_.sym()) + (b & 1 ? 3 : 0) + harder - (ballad ? 6 : 0));
+        put(on + bassLean_ + (ballad ? 1.8 : 0.88) * beat, kBass, key, 0);
       }
       // The guitar, four to the bar: root, seventh (or sixth) and third, short.
       int root = c.root + 36;
@@ -765,10 +864,22 @@ class Band {
       }
       // The hi-hat: let open on one and three, closed on two and four, the skip note before the next.
       if (now && (g.who & kHatPlays) && (!ballad || (b & 1))) {
-        put(on, kHat, b & 1 ? 42 : 46, (b & 1 ? 66 : 54) + int(5 * feel_.sym()) + harder - (ballad ? 16 : 0));
-        if ((b & 1) && !ballad) put(time(b + 0.5), kHat, 46, 40 + int(5 * feel_.sym()));
+        put(on + drumLean_, kHat, b & 1 ? 42 : 46, (b & 1 ? 66 : 54) + int(5 * feel_.sym()) + harder - (ballad ? 16 : 0));
+        // (the skip note: never the same twice for a drummer who listens; now and then none, now and then one more, and none where an accent is)
+        const double skips = drum_.unit(), touch = drum_.sym();
+        const bool taken = std::any_of(hits.begin(), hits.end(), [&](const Hit& h) { return h.hat > 0 && std::fabs(h.at - b - 0.5) < 0.1; });
+        const bool skip = b & 1 ? skips >= 0.12 * listens : skips < 0.10 * listens;
+        const int soft = b & 1 ? 40 + int(5 * feel_.sym()) : 34;
+        if (skip && !ballad && !taken) put(time(b + 0.5) + drumLean_, kHat, 46, std::max(20, soft + int(listens * (6 * touch + 0.5 * (harder - usual)))));
       }
-      if (now && (g.who & kKickPlays)) put(on, kKick, 36, 30 + int(3 * feel_.sym()));  // (felt more than heard)
+      if (now && (g.who & kKickPlays)) put(on + drumLean_, kKick, 36, 30 + int(3 * feel_.sym()));  // (felt more than heard)
+    }
+    for (const Hit& h : hits) {
+      const double at = time(h.at) + drumLean_ + 0.003 * drum_.sym(), own = 1 + 0.10 * drum_.sym();
+      if (h.at >= g.until) continue;
+      if (h.snare > 0) put(at, Sound{kSnare, 0, 0.05, 2.5 * listens * own * h.snare, 0.9});
+      if (h.hat > 0) put(at, kHat, 46, std::clamp(int(60 + 48 * listens * own * h.hat), 40, 118));
+      if (h.kick > 0) put(at, kKick, 36, int(34 + 45 * listens * h.kick));
     }
   }
 
@@ -802,6 +913,7 @@ class Band {
         put(time(b) + 0.003 * feel_.sym(), Sound{Trap(s.what), 0, time(b + s.len) - time(b), s.level * harder * (1 + 0.08 * feel_.sym()), 0.9});
       }
   }
+  double bassLean_ = 0, drumLean_ = 0;  // (s: brass.h leanOf, through a leaky integrator)
   int patternAt_ = 0, softer_ = 0;  // (softer_: how much less the rhythm section plays, in steps of the velocity)
 
   void tell(const Event& e) {
@@ -812,8 +924,9 @@ class Band {
     }
     Player& p = band_[e.seat];
     if (e.vel == 0) {
+      if (p.horn && p.stab && p.key == e.key) p.horn->endWithTongue();
       if (p.hands) p.hands->noteOff(e.key);
-      if (p.key == e.key) p.until = e.at + (long long)(1.5 * kFs);  // (not a slur's last key)
+      if (p.key == e.key) p.until = e.at + (long long)(kRings * kFs);  // (not a slur's last key)
       if (p.mouth) p.mouth->stop(e.key);
       if (e.seat == kGuitar) chord_.erase(std::remove(chord_.begin(), chord_.end(), e.key), chord_.end());
       if (p.key == e.key) p.key = gKeys[e.seat] = -1;
@@ -824,7 +937,7 @@ class Band {
       if (p.key == e.key) p.hands->noteOff(e.key);  // (the same note again: tongued)
       p.hands->direct(e.cue);
       p.hands->setTuning(e.cents);
-      p.weight = e.shape.weight, p.taper = e.shape.taper, p.len = e.shape.len, p.age = 0, p.joined = e.cue.v[kCueJoin] == 1;
+      p.weight = e.shape.weight, p.taper = e.shape.taper, p.len = e.shape.len, p.age = 0, p.stab = e.shape.stab, p.joined = e.cue.v[kCueJoin] == 1;
       if (e.shape.taper > 0 && p.reed) {  // (a trumpet's lips would stop: its level alone goes down)
         BodyCourse c;
         c.len = e.shape.len;
@@ -834,7 +947,7 @@ class Band {
       if (e.seat == kClarinet) p.hands->setModWheel(0.35 * e.cue.v[kCueVibDepth]);  // (clarinettists play straight, but these did not)
     }
     if (e.seat == kGuitar) chord_.push_back(e.key);
-    if (e.seat == kHat && e.key == 46 && hat_) hat_->footNext(0.3);
+    if (e.seat == kHat && e.key == 46 && hat_) hat_->footNext(e.vel > 74 ? 0.7 : 0.3);  // (an accent rings)
     if (p.hands) p.hands->noteOn(e.key, e.vel);
     if (p.mouth) p.mouth->start(e.sung);
     if (e.seat == kKick && kick_) kick_->strike(e.vel);
@@ -860,7 +973,7 @@ class Band {
       Player& p = band_[s];
       if (p.reed && p.hands) p.arc += (arcTo_ * gParam[kSwell] - p.arc) * kSlow, p.hands->setBreath(p.arc);
       if (s == kKick && kick_) kick_->render(p.x, n, p.gain);
-      else if (s == kTrumpet && now_ >= p.until) std::fill(p.x, p.x + n, 0.0f);
+      else if (s >= kTrumpet && now_ >= p.until) std::fill(p.x, p.x + n, 0.0f);
       else p.render(n);
       if (p.blown && p.hands) p.phrase(n);
       level_[s] += (gLevel[s] - level_[s]) * float(1 - std::exp(-n / (0.01 * kFs)));
@@ -893,14 +1006,14 @@ class Band {
     for (int k = 0; k < n; ++k) l[k] *= even, r[k] *= even;
     now_ += n;
   }
-  float level_[kSeats] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+  float level_[kSeats] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
   static constexpr float kMaster = 1;
 };
 constexpr float Band::kBalance[kSeats];
 std::unique_ptr<Band> gBand;
 }  // namespace
 
-API void sw_init(uint32_t a, uint32_t b, int part) { gBand.reset(), gBand.reset(new Band(uint64_t(a) << 32 | b, part & 3)); }  // (part: 1 the reeds, 2 the rhythm section, 3 both)
+API void sw_init(uint32_t a, uint32_t b, int part) { gBand.reset(), gBand.reset(new Band(uint64_t(a) << 32 | b, part & 7)); }  // (part: 1 the reeds and voices, 2 the rhythm section, 4 the brass, or their sum: 7 all)
 API void sw_set(int p, float v) { if (p >= 0 && p < kParams && std::isfinite(v)) gParam[p] = std::clamp(v, kLow[p], kHigh[p]), p == kEnergy || p == kHumour || p == kDance ? setManner() : void(); }
 API float sw_get(int p) { return p >= 0 && p < kParams ? gParam[p] : 0; }
 API void sw_level(int seat, float g) { if (seat >= 0 && seat < kSeats && std::isfinite(g)) gLevel[seat] = std::clamp(g, 0.0f, 4.0f); }
@@ -918,6 +1031,6 @@ API float sw_manner(int p, float energy, float humour) {  // (what they would ma
 API float* sw_poses() { return gPose; }  // (three floats a reed)
 API int* sw_keys() { return gKeys; }
 API float* sw_out() { return gOut; }  // (left, and right 4096 floats further)
-API float* sw_in() { return gIn; }    // (the other half, as sw_out has it; taken by sw_finish)
+API float* sw_in() { return gIn; }    // (what the other parts made, added up, as sw_out has it; taken by sw_finish)
 API void sw_render(int n) { gBand->render(std::clamp(n, 0, kMost)); }
 API void sw_finish(int n) { gBand->finish(std::clamp(n, 0, kMost)); }

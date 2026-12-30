@@ -1,8 +1,8 @@
 # Pajupilli swing
 
-A dance band's sound of the 1930s and 1940s to take apart, in one web page: five reeds over bass, guitar, hi-hat and bass drum, and in front of
+A dance band's sound of the 1930s and 1940s to take apart, in one web page: five reeds, three trumpets and three trombones over bass, guitar, hi-hat and bass drum, and in front of
 them a whistler, a barbershop quartet and a mezzo-soprano; all of them physical models, in a ballroom or on a shellac record. A song has an energy
-(ballad to fast), a humour (serious to joking) and a place in everyday life, whose sounds open it and come back in it. The brass, the
+(ballad to fast), a humour (serious to joking) and a place in everyday life, whose sounds open it and come back in it. The
 arranger and the other bands are to come.
 
 ## Dependencies: only from here to pajupilli
@@ -23,17 +23,20 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 - `song.h`: energy and humour, and what they make of the band's manner (tempo, swing, bounce, vibrato ..). `scenes.h`: the places (27: train, station,
   office, cars, weather, animals, dance floor, chaos .. ; `render.cc` lists their numbers), as an opening, returns between choruses and glimpses in the tune's holes; the engine knows only `Passage`s. A new
   place is one case in each of four functions there. `scenes_test.cc` holds every one of them against the rules.
+- `brass.h`: what the brass says to the reeds' tune (nothing in the first A, soft answers in the second, held trombones in the bridge, everyone in the last;
+  the trombones alone, softly, behind a whistler or singers), and the drummer who hears it: set-ups, accents, fills, eights that grow, and who of bass and drums is ahead.
+  `brass_test.cc` holds it against its rules.
 - `endings.h`: how a song ends, 20 ways, calmer than the openings: short, softer and softer, home to the tune's first chord, one sound of the place far away, and
   silence. In one of them a trumpet has the last word, made up anew every time. "End the song" on the page (`sw_end`) puts one in place of the bar after an A part's last long note; which one suits, the song's energy and place decide.
 - `traps.h`: the drummer's table: more than seventy small physical models, struck, blown, turned, rushing, of birds, beasts, talk and rain, and the
   dances' hand percussion.
 - `Intros.md`: how the bands of the time began their pieces, and the plan the openings came from.
-- `engine.cc`: the band, the room, the record. Two copies run in the page, one for the reeds and voices and one for the rhythm section, each on its own core.
-- `reednotes.cc`: writes `reednotes_data.h`, the reeds' and the trumpet's calibrations from pajupilli's stored ones (it takes a minute an instrument to find them). To
+- `engine.cc`: the band, the room, the record. Three copies run in the page, for the reeds and voices, the rhythm section, and the brass, each on its own core.
+- `reednotes.cc`: writes `reednotes_data.h`, the reeds', the trumpet's and the trombone's calibrations from pajupilli's stored ones (it takes a minute an instrument to find them). To
   be written anew when a saxophone, the clarinet or the trumpet is calibrated anew.
 - `page.html`, `pack.py`: the page. `./build.sh` (Emscripten; `JOBS=n`) makes `build/engine.wasm` and packs both into `index.html`, one file that runs from a disk.
 - `./build.sh native`: `build/render OUT.wav SECONDS [name=value ...] [at=T name=value ...]`, for listening files (`render.cc`).
-- `node check.mjs [halves] [fronts] [settings] [scenes] [dances] [endings] [0/3]`: every voicing and setting, the two halves against the whole, the processor time. `node browser.mjs FOLDER`: the page in Chrome.
+- `node check.mjs [halves] [fronts] [settings] [scenes] [dances] [endings] [0/3]`: every voicing and setting, the three parts against the whole, the processor time. `node browser.mjs FOLDER`: the page in Chrome.
 - `g++ -O1 -std=c++17 scenes_test.cc -o build/scenes_test && build/scenes_test`. `python3 traps_heard.py build/render FOLDER [SCENE [ENERGY HUMOUR]]`: is each
   of the traps heard over the band?
 - `python3 notes.py build/render FOLDER`: every reed's notes and tuning against what was written (needs `build/reeds_test`). `voicenotes.py` the same for
@@ -44,6 +47,8 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 - The guitar is pajupilli's jazz guitar through its amplifier; a 1940 rhythm guitar was an unamplified archtop.
 - The bass drum's strokes are seven recordings of the model, made when the page starts.
 - The singers have syllables (doo, bah, wah, ooh), no words. The whistler and singers stand still; only the reeds move.
+- The brass plays open: cup mutes, plungers, falls and shakes are to come, and it rests in the openings, returns and endings (but for the one trumpet) and in the
+  other dances. In a ballad only the bridge's trombones play.
 - The clarinet's vibrato is the mod wheel's.
 - In Miller's voicing the clarinettist, the first alto's player, changes instruments in no time where a riff goes over into a call.
 - A dance changes the rhythm section, the speed and the notes' lengths, not the chords: a real tango or paso doble would be in minor.

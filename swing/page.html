@@ -74,7 +74,7 @@ const wasm = "@ENGINE@";
 const $ = id => document.getElementById(id), make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const NAMES = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"], keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
 // The engine's seats (engine.cc: ReedSeat, Seat), and its settings (Param): name, least, most, step, at first, what to show.
-const SEATS = ["Clarinet", "1st alto", "2nd alto", "1st tenor", "2nd tenor", "Baritone", "Bass", "Guitar", "Hi-hat", "Bass drum", "Whistler", "Mezzo", "Tenor", "Lead", "Baritone", "Bass", "Trumpet", "Traps"];
+const SEATS = ["Clarinet", "1st alto", "2nd alto", "1st tenor", "2nd tenor", "Baritone", "Bass", "Guitar", "Hi-hat", "Bass drum", "Whistler", "Mezzo", "Tenor", "Lead", "Baritone", "Bass", "1st trumpet", "2nd trumpet", "3rd trumpet", "1st trombone", "2nd trombone", "3rd trombone", "Traps"];
 const TRAPS = ["tick", "tock", "bell", "ring", "alarm", "rails", "drop", "whistle", "kettle", "chuff", "steam",
   "typing", "bell", "coin", "motor", "thump", "carriage", "crank", "klaxon", "revs", "spin", "bang", "slosh", "tsi", "thunder", "rain", "umpts", "beep", "five!",
   "cuckoo", "tit", "blackbird", "finch", "owl", "moo", "baa", "oink", "howl", "howl", "cock", "fire", "match", "step", "heel", "crowd", "glide", "pick",
@@ -85,6 +85,7 @@ const KNOBS = [
   [0, "Tempo", 60, 200, 1, 92, v => v + " a minute"], [1, "Swing: the first eighth's share", 0.5, 0.75, 0.01, 0.64, percent],
   [2, "Reeds behind the beat", -0.02, 0.06, 0.001, 0.012, ms], [3, "Section, tight to loose", 0, 1, 0.01, 0.35, percent],
   [4, "Vibrato", 0, 2, 0.01, 1, percent], [5, "Swell with the line", 0, 1, 0.01, 0.5, percent],
+  [20, "Brass, none to all", 0, 1, 0.01, 1, percent], [21, "The drummer keeps time, to listens", 0, 1, 0.01, 1, percent],
   [7, "Near the band, to far in the room", 0, 1, 0.01, 0.5, percent], [6, "The ballroom, to a record of 1940", 0, 1, 0.01, 0.8, percent]];
 const SONG = [[14, "Energy", "a ballad", "fast", 0.34], [15, "Humour", "serious", "joking", 0.5]];
 const PLACES = [["Just the band", "No place in particular: the opening is made of the tune itself."],
@@ -139,35 +140,38 @@ const set = KNOBS.reduce((s, k) => (s[k[0]] = k[5], s), []); set[8] = 3; set[11]
 const off = SEATS.map(() => false); let alone = -1;
 
 // The worker plays the band ahead of time and hands pieces to the audio thread, which says when each begins to be heard.
-// Two workers have an engine each. This one plays the reeds and leads: with every piece it asks the other (the rhythm section, on another processor
-// core) for the same piece after the same settings, adds it, and cuts the record. A piece is N samples.
+// Three workers have an engine each. This one plays the reeds and voices and leads: with every piece it asks the others (the rhythm section and the brass, each on a
+// processor core of its own) for the same piece after the same settings, adds them, and cuts the record. A piece is N samples.
 const common = `const N = 2048, any = new Proxy({}, { get: () => () => 0 });
 let e; const wake = async (bytes, seed, part) => { e = (await WebAssembly.instantiate(bytes, { env: any, wasi_snapshot_preview1: any })).instance.exports; if (e._initialize) e._initialize(); e.sw_init(seed[0], seed[1], part); };
 const put = m => { if (m.set) e.sw_set(m.set[0], m.set[1]); if (m.level) e.sw_level(m.level[0], m.level[1]); if ("from" in m) e.sw_from(m.from); if ("end" in m) e.sw_end(m.end ? 1 : 0); if ("play" in m) e.sw_play(m.play ? 1 : 0); };
 const sound = k => new Float32Array(e.memory.buffer, e.sw_out() + 4 * 4096 * k, N);
 `;
-const rhythmCode = common + `let port; onmessage = async m => { port = m.data.port; try { await wake(m.data.bytes, m.data.seed, 2); } catch (x) { return port.postMessage({ failed: String(x) }); }
+const otherCode = common + `let port; onmessage = async m => { port = m.data.port; try { await wake(m.data.bytes, m.data.seed, m.data.part); } catch (x) { return port.postMessage({ failed: String(x) }); }
   port.onmessage = q => { q.data.forEach(put); const t = performance.now(); e.sw_render(N); const l = sound(0).slice(), r = sound(1).slice(); port.postMessage({ l, r, spent: performance.now() - t }, [l.buffer, r.buffer]); };
   port.postMessage({ ready: true }); };`;
-const workerCode = common + `let port, other, sent = 0, taken = 0, wait = [], busy = false, up = 0, mine = 0, spent = [0, 0], made = 0;
+const workerCode = common + `let port, others = [], sent = 0, taken = 0, wait = [], left = 0, up = 0, mine = 0, spent = [0, 0, 0], made = 0;
 const AHEAD = 48000 * 0.5;
 function turn() {
-  if (busy || up < 2 || sent - taken >= AHEAD) return;
-  busy = true; other.postMessage(wait); wait.forEach(put); wait = [];
+  if (left || up < 3 || sent - taken >= AHEAD) return;
+  left = 2; others.forEach(o => o.postMessage(wait)); wait.forEach(put); wait = [];
   const t = performance.now(); e.sw_render(N); mine = performance.now() - t;
 }
-function add(d) {
-  const t = performance.now(), i = e.sw_in(); new Float32Array(e.memory.buffer, i, N).set(d.l); new Float32Array(e.memory.buffer, i + 4 * 4096, N).set(d.r); e.sw_finish(N);
-  const l = sound(0).slice(), r = sound(1).slice(), keys = Array.from(new Int32Array(e.memory.buffer, e.sw_keys(), 18)), poses = Array.from(new Float32Array(e.memory.buffer, e.sw_poses(), 18));
+function add(d, who) {
+  const t = performance.now(), i = e.sw_in(), l0 = new Float32Array(e.memory.buffer, i, N), r0 = new Float32Array(e.memory.buffer, i + 4 * 4096, N);
+  for (let k = 0; k < N; ++k) l0[k] += d.l[k], r0[k] += d.r[k];
+  spent[1 + who] += d.spent; if (--left) return;
+  e.sw_finish(N);
+  const l = sound(0).slice(), r = sound(1).slice(), keys = Array.from(new Int32Array(e.memory.buffer, e.sw_keys(), 23)), poses = Array.from(new Float32Array(e.memory.buffer, e.sw_poses(), 18));
   port.postMessage({ l, r, keys, poses, bar: e.sw_bar() }, [l.buffer, r.buffer]); sent += N; made += N;
-  spent[0] += mine + performance.now() - t; spent[1] += d.spent;
-  if (made >= 96000) { postMessage({ share: spent.map(s => s / 1000 / (made / 48000)) }); spent = [0, 0]; made = 0; }
-  busy = false; turn();
+  spent[0] += mine + performance.now() - t;
+  if (made >= 96000) { postMessage({ share: spent.map(s => s / 1000 / (made / 48000)) }); spent = [0, 0, 0]; made = 0; }
+  turn();
 }
-const started = () => { if (++up === 2) { postMessage({ ready: true }); turn(); } };
+const started = () => { if (++up === 3) { postMessage({ ready: true }); turn(); } };
 onmessage = m => { const d = m.data; if (!d.bytes) return void wait.push(d);
   port = d.port; port.onmessage = q => { taken = q.data; turn(); };
-  other = d.other; other.onmessage = q => q.data.l ? add(q.data) : q.data.ready ? started() : postMessage(q.data);
+  others = d.others; others.forEach((o, who) => o.onmessage = q => q.data.l ? add(q.data, who) : q.data.ready ? started() : postMessage(q.data));
   wake(d.bytes, d.seed, 1).then(started, x => postMessage({ failed: String(x) })); };`;
 const workletCode = `registerProcessor("swing", class extends AudioWorkletProcessor {
   constructor() { super(); this.q = []; this.at = 0; this.played = 0; this.gaps = 0; this.begun = false;
@@ -194,15 +198,15 @@ async function begin() {
   const node = new AudioWorkletNode(context, "swing", { numberOfInputs: 0, outputChannelCount: [2] }), line = new MessageChannel();
   node.port.postMessage({ port: line.port1 }, [line.port1]); node.connect(context.destination);
   node.port.onmessage = m => { if (m.data.gap) say("The sound broke off: this computer does not keep up with the band."); else show(m.data); };
-  const w = new Worker(url(workerCode)), rhythm = new Worker(url(rhythmCode)), between = new MessageChannel();
+  const w = new Worker(url(workerCode)), parts = [2, 4].map(part => ({ part, worker: new Worker(url(otherCode)), line: new MessageChannel() }));
   w.onmessage = m => { const d = m.data;
     if (d.failed) say("The engine did not start: " + d.failed);
     if (d.ready) say("Changes of voicing and time are heard from the next bar, a new place when the song comes back to it. Opening starts it over.");
-    if (d.share) $("play").title = "The reeds and voices take " + Math.round(100 * d.share[0]) + " % of a processor core, the rhythm section " + Math.round(100 * d.share[1]) + " % of another"; };
+    if (d.share) $("play").title = "The reeds and voices take " + Math.round(100 * d.share[0]) + " % of a processor core, the rhythm section " + Math.round(100 * d.share[1]) + " % of another, the brass " + Math.round(100 * d.share[2]) + " % of a third"; };
   const raw = Uint8Array.from(atob(wasm), c => c.charCodeAt(0));
   const seed = [...crypto.getRandomValues(new Uint32Array(2))];
-  rhythm.postMessage({ bytes: raw, port: between.port2, seed }, [between.port2]);
-  w.postMessage({ bytes: raw, port: line.port2, other: between.port1, seed }, [line.port2, between.port1]);
+  parts.forEach(p => p.worker.postMessage({ bytes: raw, port: p.line.port2, seed, part: p.part }, [p.line.port2]));
+  w.postMessage({ bytes: raw, port: line.port2, others: parts.map(p => p.line.port1), seed }, [line.port2, ...parts.map(p => p.line.port1)]);
   worker = w; [18, 14, 15, ...[...set.keys()].filter(i => ![14, 15, 18].includes(i))].forEach(i => tell({ set: [i, set[i]] }));  // (these three first: they set others)
   levels(); waiting.splice(0).forEach(tell);
 }
@@ -227,7 +231,7 @@ function draw() {
     const quiet = alone >= 0 ? k !== alone : off[k];
     s.box.className = "seat" + (quiet ? " off" : heard[k] >= 0 ? " sounds" : (k === 0 && set[8] !== 3) || (k === 5 && set[8] === 3) ? " rests" : "");
     s.who.setAttribute("aria-pressed", String(!quiet)); s.only.setAttribute("aria-pressed", String(k === alone));
-    s.key.textContent = k === 17 ? TRAPS[heard[k]] || "" : (k < 8 || k > 9) && heard[k] >= 0 ? keyName(heard[k]) : heard[k] >= 0 ? "●" : "";
+    s.key.textContent = k === 22 ? TRAPS[heard[k]] || "" : (k < 8 || k > 9) && heard[k] >= 0 ? keyName(heard[k]) : heard[k] >= 0 ? "●" : "";
   });
 }
 const bars = Array.from({ length: 32 }, (_, k) => {

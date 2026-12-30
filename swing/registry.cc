@@ -39,8 +39,8 @@ Calibration reedCalibration(const Instrument& in) {
     c.press[k] = r.cal[5], c.damp[k] = r.cal[6], c.ok[k] = r.ok;
     for (int i = 0; i < Calibration::kOffs; ++i) c.off[k][i] = r.off[i], c.earSlope[k][i] = r.slope[i];
   }
-  if (std::strcmp(in.name, "trumpet") == 0)
-    for (const swing::LipRow& r : swing::kLipRows) {
+  for (const swing::LipRow& r : swing::kLipRows)
+    if (std::strcmp(in.name, r.name) == 0) {
       c.fingering[r.key] = r.fingering, c.contact[r.key] = r.contact, c.lip2[r.key] = r.lip2;
       for (int i = 0; i < Calibration::kCurve; ++i) c.curve[r.key][i] = r.curve[i];
     }
