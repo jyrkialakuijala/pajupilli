@@ -2451,22 +2451,101 @@ void BowPlayer::dropStop(int s) {
 //     PJ_DS_PURE_TAU (50 ms); then once more by what it hears the strings sound (below). The finger
 //     stays there for the note.
 // A single note is not touched (its correction 0).
-// The whole-number ratio a cellist tunes an interval to, any interval (upper : lower = m : n, an octave more doubles it): the
-// simple ones, and where there is none, the nearest that beats the least (PJ_DS_RATIO_<semitones> 11.07 is 11 : 7, for tries).
-static void cellosRatio(int semis, int* m, int* n) {
-  static const auto kRatio = [] {
-    static constexpr int kM[12] = {1, 13, 9, 6, 5, 4, 7, 3, 8, 5, 7, 13}, kN[12] = {1, 12, 8, 5, 4, 3, 5, 2, 5, 3, 4, 7};
-    std::array<std::array<int, 2>, 12> t{};
-    for (int i = 0; i < 12; ++i) {
-      const double v = knob(("PJ_DS_RATIO_" + std::to_string(i)).c_str(), 0);
-      const int a = int(v), b = int(std::lround((v - a) * 100));
-      t[i] = a > 0 && b > 0 ? std::array<int, 2>{a, b} : std::array<int, 2>{kM[i], kN[i]};
-    }
-    return t;
+// Whose double stops are tuned by their beating, to a whole-number ratio at any interval, under one bow speed and with the vibrato
+// the interval bears: the cello's; the violin's and the viola's too with PJ_DS_FIDDLES=1 (0: not heard by the owner yet).
+static bool tunesByBeats(const BassSpec& sp) {
+  static const bool kFiddles = knob("PJ_DS_FIDDLES", 0) > 0;
+  return &sp == &kCelloSpec || (kFiddles && (&sp == &kViolinSpec || &sp == &kViolaSpec));
+}
+
+// What has sounded lately, for pickRatio: each key's level, falling with a time constant of PJ_DS_CONTEXT_MEM (2 s), and its tuning
+// (cents): this player's own notes and, where it hears them, the band's. Looked at 20 times a second.
+void BowPlayer::hearAround(double bdt) {
+  static const double kMem = std::max(0.05, knob("PJ_DS_CONTEXT_MEM", 2.0));
+  if (!tunesByBeats(m_.bass().spec()) || (aroundT_ += bdt) < 0.05) return;
+  const float keep = float(std::exp(-aroundT_ / kMem));
+  aroundT_ = 0;
+  for (Around& a : around_) a.level *= keep;
+  const auto note = [&](int key, double level, double cents) {
+    if (key >= 0 && key < 128 && level > around_[key].level) around_[key] = {float(level), float(cents)};
+  };
+  for (int s = 0; s < 4; ++s)
+    if (on_[s] && key_[s] >= 0) note(key_[s], 1, tuning(key_[s]));
+  if (band_ && hearsBand())
+    for (const BandNote& o : band_->notes())
+      if (o.ch != bandSelf_ && std::isfinite(o.level) && std::isfinite(o.cents)) note(o.pitch, std::min(1.0, 4 * o.level), o.cents);
+}
+
+// The whole-number ratio (upper : lower = m : n) this double stop is tuned to. Several are right for one interval, and the music
+// round it says which (the owner, 2026-12-30: "they might both be musically valid things"; alone, no measure of the sound told 7 : 4
+// from 9 : 5; 8 : 7 did fuse worse than 9 : 8, and is not among them): each is weighed by how the two notes' partials meet those of the notes sounding, of the ones just heard
+// (hearAround) and of the instrument's open strings (PJ_DS_CONTEXT_OPEN, 0.05 of a note): a meeting k : j within PJ_DS_CONTEXT_WIN
+// (12 c) counts 1 / (k j), the simpler the more; the pair's own m : n counts as PJ_DS_CONTEXT_OWN (3) such notes, its two strings
+// slipping on the same hairs, whose combination tones fuse only in a simple ratio ("double stops are special"). So E + D is 7 : 4 alone
+// and after E G# B, 16 : 9 or 9 : 5 among E G B. PJ_DS_CONTEXT 0: always the first of each row. PJ_DS_RATIO_<semitones> 11.07: 11 : 7, for tries.
+void BowPlayer::pickRatio(int lo, int hi, int* m, int* n) const {
+  static constexpr int kWays[12][3][2] = {{{1, 1}}, {{13, 12}, {16, 15}}, {{9, 8}, {10, 9}}, {{6, 5}, {7, 6}}, {{5, 4}, {9, 7}}, {{4, 3}},
+                                          {{7, 5}, {10, 7}}, {{3, 2}}, {{8, 5}, {11, 7}}, {{5, 3}, {12, 7}}, {{7, 4}, {9, 5}, {16, 9}}, {{13, 7}, {15, 8}}};
+  static const bool kContext = knob("PJ_DS_CONTEXT", 1) > 0, kLog = knob("PJ_DS_PURE_LOG", 0) > 0;
+  static const double kOpen = knob("PJ_DS_CONTEXT_OPEN", 0.05), kWin = std::max(1.0, knob("PJ_DS_CONTEXT_WIN", 12)), kOwn = knob("PJ_DS_CONTEXT_OWN", 3);
+  static const auto kTry = [] {
+    std::array<double, 12> v{};
+    for (int i = 0; i < 12; ++i) v[i] = knob(("PJ_DS_RATIO_" + std::to_string(i)).c_str(), 0);
+    return v;
   }();
-  const auto& q = kRatio[semis % 12];
-  const int a = q[0] << (semis / 12), g = std::gcd(a, q[1]);
-  *m = a / g, *n = q[1] / g;
+  const int semis = key_[hi] - key_[lo], c = semis % 12;
+  const auto set = [&](int a, int b) {
+    a <<= semis / 12;
+    const int g = std::gcd(a, b);
+    *m = a / g, *n = b / g;
+  };
+  if (kTry[c] > 0) return set(int(kTry[c]), std::max(1, int(std::lround((kTry[c] - int(kTry[c])) * 100))));
+  set(kWays[c][0][0], kWays[c][0][1]);
+  if (!kContext || kWays[c][1][0] == 0) return;
+  const BassSpec& sp = m_.bass().spec();
+  // (how well a note at `at`, in cents of the keyboard, meets one at `other`)
+  const auto meets = [&](double at, double other) {
+    double sum = 0;
+    for (int k = 1; k <= 13; ++k)
+      for (int j = 1; j <= 13 && k * j <= 60; ++j) {
+        if (std::gcd(k, j) != 1) continue;
+        const double d = (at - other + 1200 * std::log2(double(k) / j)) / kWin;
+        if (std::fabs(d) < 3) sum += std::exp(-d * d) / (k * j);
+      }
+    return sum;
+  };
+  std::array<Around, 128> ctx = around_;
+  for (int k = 0; k < 128; ++k)  // (the pair's own notes are what is being placed: their memory is no witness)
+    if ((k - key_[lo]) % 12 == 0 || (k - key_[hi]) % 12 == 0) ctx[k].level = 0;
+  bool live = false;
+  if (band_ && hearsBand())
+    for (const BandNote& o : band_->notes())
+      if (o.ch != bandSelf_ && o.pitch >= 0 && o.pitch < 128 && std::isfinite(o.level) && std::isfinite(o.cents))
+        ctx[o.pitch] = {float(std::min(1.0, 4 * o.level)), float(o.cents)}, live = true;
+  const auto fits = [&](double at) {
+    double sum = 0;
+    for (int k = 0; k < 128; ++k)
+      if (ctx[k].level > 0.01f) sum += ctx[k].level * meets(at, 100.0 * k + ctx[k].cents);
+    for (int s = 0; s < 4; ++s) sum += kOpen * meets(at, 100.0 * open_[s] - 100 * sp.openFlat[s]);
+    return sum;
+  };
+  // (an open string or a note sounding already stays; two new ones among others may stand up to 15 c off to meet them)
+  const bool heldLo = key_[lo] == open_[lo] || keyAge(lo) - keyAge(hi) >= 0.03, heldHi = !heldLo && (key_[hi] == open_[hi] || keyAge(hi) - keyAge(lo) >= 0.03);
+  const int reach = live && !heldLo && !heldHi ? 5 : 0;
+  double best = -1;
+  int bestI = 0;
+  for (int i = 0; i < 3 && kWays[c][i][0] > 0; ++i) {
+    const double step = 1200 * std::log2(double(kWays[c][i][0]) / kWays[c][i][1]) + 1200 * (semis / 12);
+    double top = 0;
+    const double own = kOwn / (kWays[c][i][0] * kWays[c][i][1]);
+    for (int x = -reach; x <= reach; ++x) {
+      const double low = heldHi ? 100.0 * key_[hi] + tuning(key_[hi]) - step : 100.0 * key_[lo] + (heldLo ? tuning(key_[lo]) : 3.0 * x);
+      top = std::max(top, own + fits(low) + fits(low + step));
+    }
+    if (kLog) std::fprintf(stderr, "ds ratio: keys %d %d %d:%d fits %.4f\n", key_[lo], key_[hi], kWays[c][i][0], kWays[c][i][1], top);
+    if (top > best) best = top, bestI = i;
+  }
+  set(kWays[c][bestI][0], kWays[c][bestI][1]);
 }
 
 void BowPlayer::tunePure(double bdt) {
@@ -2528,8 +2607,8 @@ void BowPlayer::tunePure(double bdt) {
         const double w = 1 / std::sqrt((1 - r * r) * (1 - r * r) + r * r * qz * qz) / (m * nn);
         if (w > best) best = w, dev = d, bm = m, bn = nn;
       }
-    if (tunesJust() && &b.spec() == &kCelloSpec) {
-      cellosRatio(key_[hi] - key_[lo], &bm, &bn);
+    if (tunesJust() && tunesByBeats(b.spec())) {
+      pickRatio(lo, hi, &bm, &bn);
       dev = 1200 * std::log2(bn * fh / (bm * fl)), best = 1;
     }
     const bool stopLo = key_[lo] > open_[lo], stopHi = key_[hi] > open_[hi];
@@ -2671,7 +2750,10 @@ void BowPlayer::justPair(int lo, int hi, double ear, double earMoved, double bdt
     const int semis = key_[s] - open_[s];
     return sp.strings[s].f0 * std::exp2((semis + sp.openFlat[s] + (keyCents(sp.open[s] + semis) - keyCents(sp.open[s])) / 100) / 12);
   };
-  const bool fresh = key_[lo] != dsPairLo_ || key_[hi] != dsPairHi_;
+  const bool newPair = key_[lo] != dsPairLo_ || key_[hi] != dsPairHi_, byBeats = tunesByBeats(sp);
+  int pm = dsM_, pn = dsN_;  // (its ratio: chosen as it begins, and again if others come in with it; then it stays)
+  if (byBeats && (newPair || (std::min(keyAge(lo), keyAge(hi)) < 0.06 && band_ && band_->version() != dsBandVersion_))) pickRatio(lo, hi, &pm, &pn);
+  const bool fresh = newPair || pm != dsM_ || pn != dsN_;
   if (fresh) {
     dsPairLo_ = key_[lo], dsPairHi_ = key_[hi];
     dsPairT_ = 0;
@@ -2688,8 +2770,8 @@ void BowPlayer::justPair(int lo, int hi, double ear, double earMoved, double bdt
         const double w = 1 / std::sqrt((1 - x * x) * (1 - x * x) + x * x * qz * qz) / (m * n);
         if (std::fabs(d) <= kWin && w > best) best = w, dsM_ = m, dsN_ = n, dsStep_ = -d;
       }
-    if (&sp == &kCelloSpec) {
-      cellosRatio(key_[hi] - key_[lo], &dsM_, &dsN_);
+    if (byBeats) {
+      dsM_ = pm, dsN_ = pn;
       dsStep_ = 1200 * std::log2(dsM_ * fl / (dsN_ * fh));
     }
     // (where the pair stands with nothing else sounding)
@@ -2975,7 +3057,7 @@ void BowPlayer::feelBeats(double bdt) {
   static const bool kLog = knob("PJ_DS_FEEL_LOG", 0) > 0;
   const Bass& b = m_.bass();
   int str[2] = {-1, -1}, n = 0;
-  if (kOn && dsMode_ > 0 && tunesJust() && !tunedToMaqam() && &b.spec() == &kCelloSpec && dsM_ > 0)
+  if (kOn && dsMode_ > 0 && tunesJust() && !tunedToMaqam() && tunesByBeats(b.spec()) && dsM_ > 0)
     for (int s = 0; s < 4; ++s)
       if (ds_[s] && on_[s] && key_[s] >= 0 && !harm_[s]) {
         if (n < 2) str[n] = s;
@@ -3051,7 +3133,7 @@ void BowPlayer::dsVibrato(double bdt) {
   static const double kPerfect = knob("PJ_DS_VIB_PERFECT", 0.12), kThird = knob("PJ_DS_VIB_THIRD", 0.45), kDiss = knob("PJ_DS_VIB_DISSONANT", 0.25),
                       kCalm = std::max(0.5, knob("PJ_DS_VIB_CALM", 8)), kFrom = knob("PJ_DS_VIB_FROM", 0.3);
   const Bass& b = m_.bass();
-  if (!kOn || &b.spec() != &kCelloSpec) return;
+  if (!kOn || !tunesByBeats(b.spec())) return;
   int str[2] = {-1, -1}, n = 0;
   if (dsMode_ > 0)
     for (int s = 0; s < 4; ++s)
@@ -3827,6 +3909,7 @@ void BowPlayer::render(float* out, int n) {
     }
     const double turn = vib_.step(bdt, b.spec().vibRate * vibRate_ * vibRateFelt() * dsVibRate_ * rateNear * steer, sinceOn, support, wander_ * (1 - tog));
     const double vib = vibOut() * turn * vib_.env() * vib_.depthMul, wheel = vibOut() * turn * vib_.depthMul;  // (wheel: without its bloom)
+    hearAround(bdt);
     tunePure(bdt);  // (a double stop's notes by ear: dsPure_, 0 on a single note)
     intone(bdt);    // (a single stopped note by ear: tone_)
     feelBeats(bdt);  // (a double stop's beating: feel_)
@@ -4365,7 +4448,7 @@ void BowPlayer::render(float* out, int n) {
     if (anyDs) {
       static const double kLead = knob("PJ_ARCO_LEAD", 0.25), kWander = knob("PJ_DS_WANDER", 0.06);
       static const double kEvenOwn = knob("PJ_DS_EVEN", 0);
-      const bool cello = &b.spec() == &kCelloSpec;
+      const bool oneSpeed = tunesByBeats(b.spec());
       double sp = 0, lg = 0, tl = 0, lgEven = 0;
       int n = 0, keys[4], str[4];
       for (int s = 0; s < 4; ++s)
@@ -4387,7 +4470,7 @@ void BowPlayer::render(float* out, int n) {
         if (!defer[s]) continue;
         const double w = dsBlend_[s];
         const double shSp = n ? sp / n : dSpd[s], shDist = n ? std::exp(lg / n) : dDist[s], shTilt = n ? tl / n : dTilt[s];
-        const double evened = cello && n ? std::exp(lgEven / n + kEvenOwn * (std::log(dEven[s]) - lgEven / n)) : dEven[s];
+        const double evened = oneSpeed && n ? std::exp(lgEven / n + kEvenOwn * (std::log(dEven[s]) - lgEven / n)) : dEven[s];
         const double spd = dSpd[s] + w * (shSp * evened - dSpd[s]);
         const double dist = dDist[s] * std::pow(shDist / dDist[s], w);
         const double bal = 1 + w * (dsBal_[s] * (1 + kWander * dsTilt_ * side[s]) - 1);

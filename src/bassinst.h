@@ -5,6 +5,7 @@
 // per string (the ensemble's pool is one voice).
 #pragma once
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -420,6 +421,14 @@ class BowPlayer : public BassPlayer {
   bool tunesJust() const;
   bool hearsBand() const;
   void justPair(int lo, int hi, double ear, double earMoved, double bdt);
+  // (the notes heard lately, a key each, and the ratio a double stop takes among them: hearAround, pickRatio)
+  struct Around {
+    float level = 0, cents = 0;
+  };
+  std::array<Around, 128> around_{};
+  double aroundT_ = 0;
+  void hearAround(double bdt);
+  void pickRatio(int lo, int hi, int* m, int* n) const;
   void intone(double bdt);    // a single stopped note held in tune by ear (PJ_BOW_PITCH_EAR): tone_
   void breakChord();       // more than two strings under the bow: after a moment, the top two
   bool joinKey(int midi, int velocity, int planS);  // a key joining the strings sounding (planNext)

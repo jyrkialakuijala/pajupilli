@@ -3332,11 +3332,13 @@ def solo_strings():
             sizes.append(float(np.abs(z).mean()))
         return float(np.average(out, weights=sizes))
     f0 = lambda k: 440 * 2 ** ((k - 69) / 12)
-    # Any interval has its whole-number ratio on the cello (cellosRatio): a seventh 7:4, a tritone 7:5, a second 9:8, a major seventh 13:7.
-    for a, b, p, q in ((52, 62, 7, 4), (53, 59, 7, 5), (50, 52, 9, 8), (48, 59, 13, 7)):
-        fs, x = render('cello', f'on {a} 88 on {b} 88 wait 2.5 off {a} off {b} wait 0.2', env)
+    # Any interval has its whole-number ratio on the cello (BowPlayer::pickRatio), by what is heard round it: E + D alone and after E G# B
+    # 7:4, after E A C 16:9.
+    for before, a, b, p, q in (((), 52, 62, 7, 4), ((56, 59), 52, 62, 7, 4), ((57, 60), 52, 62, 16, 9), ((), 53, 59, 7, 5), ((), 50, 52, 9, 8), ((52, 55), 48, 59, 15, 8)):
+        fs, x = render('cello', ''.join(f'on {k} 85 wait .35 off {k} ' for k in before) + f'on {a} 88 on {b} 88 wait 2.5 off {a} off {b} wait 0.2', env)
+        x = x[int(0.35 * len(before) * fs):]
         c = 1200 * np.log2(q * pitch(x, fs, b, a, 0.8, 2.4) / (p * pitch(x, fs, a, b, 0.8, 2.4)))
-        check(f'cello: double stop {a}+{b} within 5 c of the ratio {p}:{q}', abs(c) < 5, f'{c:+.1f} c')
+        check(f'cello: double stop {a}+{b} after {before} within 5 c of the ratio {p}:{q}', abs(c) < 5, f'{c:+.1f} c')
     for a, b in ((41, 48), (41, 50), (52, 62)):
         w = [swing(render('cello', f'on {a} 92 on {b} 92 wait 4.2 off {a} off {b} wait .1', e)[1], 48000, b, a) for e in ({'PJ_DS_VIB': '0'}, {})]
         check(f"cello: double stop {a}+{b}: the vibrato narrower than a single note's (at most 0.65 x)", w[1] <= 0.65 * w[0], f'{w[0]:.1f} -> {w[1]:.1f} c each way')
