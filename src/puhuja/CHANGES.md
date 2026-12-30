@@ -1544,6 +1544,25 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   more at 0.5-2 kHz. The singers' practised tables were learned before it. Not yet heard.
 - For puhuja: there already.
 
+### 2026-12-30: puhuja's new folds for the singers, all their tables practised again
+- Motivation: the owner on a soprano's line, old folds against upstream's new ones: "new folds much much better".
+- Change: STRING_KAPPA 0.6 (0.4002035), STRING_ROUND 0.00006 (0.00012336226; the singers do not hear it), STRING_KV_SHEAR 0.05 (0.02),
+  LARYNX_SRC_GAIN_DB -4.4 (0), LINE_ASP_VOICED 0.6246 (1.0365374), LINE_ASP_VOICED_F 0.0839 (0.1392711): upstream's, so string.cc and puhuja.cc are
+  upstream's 54d4cd2 again. Still kept different: LARYNX_CYCLE_JITTER and _SHIMMER, line.h's nose seed, the phrase draws by Rng.
+  Outside this directory: the tenor and the countertenor sing at a drive (setFoldDrive, in place of STRING_KAPPA) of 0.48,
+  PJ_SINGER_DRIVE_HIGHMAN (src/jazzsinger.cc): at 0.6 the countertenor's E5 cracked (clean from 0.4 to 0.55) and the tenor's mixed A4 closed as
+  long as his thick fold (0.373 of the cycle against 0.399; 0.337 at 0.48). Practised again on these folds and 54d4cd2's vowels:
+  src/singer_data.h, singerformant_data.h, singerdyn_data.h, singervowel_data.h, singerintone_data.h, in this order (the intonation last: practised
+  before the formants, it was off by up to 23 cents).
+- Judged by: the owner, mezzo and baritone, old folds against new: "much better". Pitch with the ear off, nine voices, nine cells in ten within: soprano
+  1.0, mezzo 0.6, contralto 0.5, coloratura 0.6, countertenor 0.7, tenor 0.8, baritone 1.7, bass 1.4, profondo 2.3 cents; single cells, most at the
+  least pressure that sounds, miss by far more (a semitone or more in the soprano, contralto, coloratura, mezzo and countertenor).
+  tools/singertone.py, eight voices: 2-6 dB more ring, 3-5 dB more at 5-10 kHz. Its harmonics to noise fall with the brightness alone; measured
+  under 1500 Hz they are 26.1 dB against 26.8. Some soft "ee" notes of the mezzo and the contralto from D4 to F#4 start or drift off pitch, before and
+  after. The band's 28 calls: the same lengths and beats, the level within 1.9 dB, the same on average.
+  40 singer, choir, lyrics and band groups of tools/test.py: 366 checks, none fails.
+- For puhuja: there already; its speaker keeps one drive for all voices.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

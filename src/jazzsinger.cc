@@ -404,10 +404,15 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   // The areas and lengths are a man's; a woman's are smaller by her share of the way to puhuja's female voice
   // (areas x 0.75, lengths x 0.87 for the mezzo).
   // (PJ_SINGER_DRIVE: the share of the air's pressure that moves the folds, puhuja's setFoldDrive; < 0, the default:
-  // the speaker's 0.42. Not practised: the dynamics', the vowels' and the intonation's tables are the old folds'.)
+  // the speaker's, 0.6 since 2026-12-29. The singers' tables are practised at these values: practise again after a change.)
   // (PJ_SINGER_DRIVE_WOMAN: a woman's, by her share of the way to puhuja's female voice; < 0: PJ_SINGER_DRIVE)
   static const float kDrive = float(knobD("PJ_SINGER_DRIVE", -1)), kDriveW = float(knobD("PJ_SINGER_DRIVE_WOMAN", -1));
   if (kDrive >= 0) s.setFoldDrive(kDriveW >= 0 ? kDrive + (kDriveW - kDrive) * std::clamp(vt.woman, 0.0f, 1.0f) : kDrive);
+  // (PJ_SINGER_DRIVE_HIGHMAN: the tenor's and the countertenor's, where PJ_SINGER_DRIVE is not given; < 0: the speaker's.
+  // 2026-12-30: at the speaker's 0.6 the countertenor's E5 cracked (clean from 0.4 to 0.55) and the tenor's mixed A4
+  // closed for 0.373 of the cycle, as long as the thick fold's 0.399 (0.337 at 0.48, 0.344 at 0.5).)
+  static const float kDriveHighMan = float(knobD("PJ_SINGER_DRIVE_HIGHMAN", 0.48));
+  if (kDrive < 0 && kDriveHighMan >= 0 && (!std::strcmp(vt.name, "tenor") || !std::strcmp(vt.name, "countertenor"))) s.setFoldDrive(kDriveHighMan);
   const double kThroat = throat;
   // (a manner's own colour on a throat left as the speaker's or trained: nose, the port to the nose left this far
   // open through the vowels (cm^2; French, soul: JazzSinger::noseOpen); twang, the larynx tube narrowed to this

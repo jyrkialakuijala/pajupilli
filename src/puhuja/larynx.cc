@@ -68,7 +68,7 @@ const float kCycleJitter = param("LARYNX_CYCLE_JITTER", 0.00636f), kCycleShimmer
 // The string folds' vibration as the line tract receives it (dB): the flow's movement above LARYNX_SRC_GAIN_HZ only, so the
 // steady flow that makes the hiss and the bursts stays. The stiffer cover with more friction (STRING_KAPPA 0.6, 2026-12-29) swings
 // 4 dB more, which left the consonants 4 dB weaker beside their vowels.
-const float kSrcGain = std::pow(10.0f, param("LARYNX_SRC_GAIN_DB", 0.0f) / 20.0f), kSrcGainHz = param("LARYNX_SRC_GAIN_HZ", 20.0f); // (pajupilli: the singers' folds stay as they were practised; upstream -4.4 since 2026-12-29: CHANGES.md)
+const float kSrcGain = std::pow(10.0f, param("LARYNX_SRC_GAIN_DB", -4.4f) / 20.0f), kSrcGainHz = param("LARYNX_SRC_GAIN_HZ", 20.0f);
 const float kSrcGainInv = 1.0f / kSrcGain;
 // The slow micro-variation x this (1: as before).
 const float kMicroX = param("LARYNX_MICRO_X", 1.0f);
