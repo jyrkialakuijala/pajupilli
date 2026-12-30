@@ -1,6 +1,7 @@
 # Compression for the swing band: design and first listening
 
-Status 2026-12-30: a design, tried offline on finished stems. Nothing of it is in `engine.cc` yet.
+Status 2026-12-30: stages 1 and 2 are in `engine.cc` (`Punch`), set by `punch`: 0 the drums as they are (the same bits), 0.5 as it starts, 1 all of it. Stages 3
+and 4 are a design, tried offline on finished stems.
 
 ## The stack
 
@@ -10,7 +11,7 @@ Times in s. "Loud level": the 90th percentile of the stem's level, to be kept as
 |---|---|---|---|---|
 | 1. drum bus: hi-hat and bass drum, one gain | 2.5:1, 6 dB | 0.015 / timed to the next stroke | 5 dB under the loud level | 1.2-1.4 / 4-5 dB |
 | 2. a crushed copy of the drums (over 130 Hz) under them | 6:1, 6 dB | 0.002 / 0.09 | 14 dB under | 8-9 / 15-16 dB |
-| 3. brass: one gain for the trumpets, one for the trombones | 2:1, 6 dB | 0.025 / 0.12, 40 % of it slow | 5 dB under, fixed | 0.3-0.7 / 3.7 dB (on the reeds: there is no brass here yet) |
+| 3. brass: one gain for the trumpets, one for the trombones | 2:1, 6 dB | 0.025 / 0.12, 40 % of it slow | 5 dB under, fixed | 0.3-0.7 / 3.7 dB (tried on the reeds, not yet on the brass) |
 | 4. the whole band, before the record | 1.5:1, 6 dB | 0.03 / 0.2, 50 % of it slow | 3 dB under | 0.3-0.5 / 1.7 dB |
 
 - The timed release: (gap to the next stroke - 0.03) / 3, within 0.035 .. 0.30. The skip note under beats 2 and 4, at 92 / 147 a minute:
@@ -22,12 +23,17 @@ Times in s. "Loud level": the 90th percentile of the stem's level, to be kept as
 
 - Stages 1 and 2, drum levels matched, against none: the owner, 2026-12-30: "B sounds a little better but more 'studio' and A more natural, village
   orchester".
-- Waiting for a verdict: the same at half strength, and stage 1 alone (it lifts the quiet moments 1.4-1.6 dB, the crushed copy with it does not).
-- Until then the plan is: Punch (1, 2) about half strength, 0 the village band; brass from half strength; Glue (4) off.
+- The same at half strength, and stage 1 alone (it lifts the quiet moments 1.4-1.6 dB, the crushed copy with it does not): "they are all good". Built at half
+  strength, the nearest to the village band.
+- The brass is to begin from half strength too; stage 4 stays off until it is heard.
 
-## Where it would go
+## In the engine
 
-- Stages 1-3 before the room (`Band::block`), the traps' sound kept out of the drum bus (it is added to the bass drum's signal there).
-- The gap to the next stroke is worked out when a bar is written: the event queue looks only 0.12 s ahead.
-- Stage 4 in `finish()`, where the page's two halves meet.
-- `Compressor` in `../beatbox/compressors.h` has the quick and slow integrators; its knee and rates would need to be settable.
+- Before the room and before the levels (muting one drum does not change the other). The traps, with the listening drummer's snare among them, are added after it.
+- The gap to the next stroke is read from the events already written, or is the time to the next bar: the drummer who listens never plays the same twice.
+- The loud level there is -23 dB (energy 0.2 .. 0.95: -25 .. -21). 20 s of the drums alone, at energy 0.34 / 0.75: the skip note goes from -9.9 / -9.4 dB under
+  beats 2 and 4 to -7.2 / -7.7 at 0.5 and -5.7 / -6.2 at 1; the drums' loudness stays within 0.5 dB at 0.5, 0.75 at 1; the bus takes 0.9 / 1.4 dB (median), 5 / 8 at most.
+
+## Where the rest would go
+
+- Stage 3 as stage 1 (`Band::block`), on the brass's own part. Stage 4 in `finish()`, where the page's three parts meet.

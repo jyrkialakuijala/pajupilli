@@ -6,7 +6,7 @@
 // 23 harbour, 24 cafe, 25 summer night, 26 old record), dance (0 swing, 1 tango, 2 samba, 3 rumba, 4 paso doble, 5 cha-cha-cha), intro (1 with the scene's music, 0 the tune alone), bar (the first bar; without its opening), seed,
 // solo (a seat's number alone: 0 clarinet, 1 2 altos, 3 4 tenors, 5 baritone, 6 bass, 7 guitar, 8 hi-hat, 9 kick, 10 whistler, 11 mezzo, 12 tenor, 13 lead, 14 baritone,
 // 15 bass, 16 17 18 trumpets, 19 20 21 trombones, 22 the drummer's traps), mute (one seat). After at=T: from T seconds on.
-// brass (0 none .. 1), drummer (0 the same bar round and round .. 1 listening: brass.h). ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
+// brass (0 none .. 1), drummer (0 the same bar round and round .. 1 listening: brass.h), punch (0 the drums as they are .. 1 a studio's). ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
 // start=T: the band begins T seconds in; the record turns before it.
 // keys=FILE: "time seat key" there whenever a key changes. It says the peak, the level, and the share of real time it took.
 #include <chrono>
@@ -21,7 +21,7 @@ extern "C" { void sw_init(uint32_t, uint32_t, int); void sw_set(int, float); voi
 
 int main(int argc, char** argv) {
   if (argc < 3) return std::fprintf(stderr, "render OUT.wav SECONDS [name=value ...] [at=T name=value ...]\n"), 1;
-  static const char* const kNames[] = {"tempo", "swing", "late", "loose", "vibrato", "swell", "record", "room", "voicing", "phrasing", "bounce", "front", "move", "connect", "energy", "humour", "scene", "intro", "dance", "ending", "brass", "drummer"};
+  static const char* const kNames[] = {"tempo", "swing", "late", "loose", "vibrato", "swell", "record", "room", "voicing", "phrasing", "bounce", "front", "move", "connect", "energy", "humour", "scene", "intro", "dance", "ending", "brass", "drummer", "punch"};
   struct Set { double at; std::string name; double v; };
   std::vector<Set> sets;
   double at = 0, seed = 1, start = 0;
@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     if (s.name == "end") return sw_end(int(s.v)), true;
     if (s.name == "mute") return sw_level(int(s.v), 0), true;
     if (s.name == "solo") { for (int k = 0; k < 23; ++k) sw_level(k, k == int(s.v)); return true; }
-    for (int k = 0; k < 22; ++k) if (s.name == kNames[k]) return sw_set(k, float(s.v)), true;
+    for (int k = 0; k < 23; ++k) if (s.name == kNames[k]) return sw_set(k, float(s.v)), true;
     return false;
   };
   size_t next = 0;

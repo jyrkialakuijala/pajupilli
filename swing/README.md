@@ -31,6 +31,7 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 - `traps.h`: the drummer's table: more than seventy small physical models, struck, blown, turned, rushing, of birds, beasts, talk and rain, and the
   dances' hand percussion.
 - `Intros.md`: how the bands of the time began their pieces, and the plan the openings came from.
+- `COMPRESSION.md`: the drums' compressors (`Punch` in `engine.cc`), how they were chosen, and the plan for the brass's.
 - `engine.cc`: the band, the room, the record. Three copies run in the page, for the reeds and voices, the rhythm section, and the brass, each on its own core.
 - `reednotes.cc`: writes `reednotes_data.h`, the reeds', the trumpet's and the trombone's calibrations from pajupilli's stored ones (it takes a minute an instrument to find them). To
   be written anew when a saxophone, the clarinet or the trumpet is calibrated anew.
