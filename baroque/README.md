@@ -35,6 +35,14 @@ sharps, FF to f3, and its keys go down with the music. Each player has a candle 
 and faders are ivory stop knobs. The pieces are title pages printed in black and red, the chosen movement is sealed with wax, and Delft tiles
 run along the foot. All of it but the two paintings is CSS and SVG in `page.html`.
 
+## Unequal notes
+
+`inequality()` in `players.js`: notes written equal are played in pairs, long and short, by everybody alike, singers and continuo too, on the tempo map the friends
+share. Which notes depends on the metre (semiquavers in common time, quavers in 3/4 and alla breve, crotchets in 3/2); how much, on the steps (none in leaps and repeated
+notes) and the speed. The page's Manner sets the most: English about 60:40 where somebody sings (the owner, 2026-12-31: "more interesting")
+and 55:45 where nobody does ("B is better", in the Rondeau from Abdelazer; Purcell, but not his sonatas, which imitate the Italians), French about 60:40, Italian and
+German none. Where the friends are off, French is the director's own, quavers only.
+
 ## The continuo
 
 The scores hold only the bass line. `realise()` in `music.js` guesses a chord at each beat from the bass, the other parts and the key around it, and

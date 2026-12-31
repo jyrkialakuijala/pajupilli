@@ -102,7 +102,7 @@ details{margin-top:18px;color:var(--soft)}summary{cursor:pointer;min-height:44px
 <label for="bass">It reads the bass of<select id="bass"></select></label>
 <label for="room">Room<select id="room"><option value="studio">Close, a small studio</option><option value="smallhall">Chamber hall</option><option value="hall">Concert hall</option><option value="church">Church</option></select></label>
 <label for="pitch">Pitch<select id="pitch"><option value="392">A = 392 Hz, French</option><option value="415">A = 415 Hz, Baroque</option><option value="440">A = 440 Hz, modern</option></select></label>
-<label for="style">Manner<select id="style"><option value="baroque">Italian and German</option><option value="french">French, unequal quavers</option></select></label>
+<label for="style">Manner<select id="style"><option value="baroque">Italian and German</option><option value="english">English, unequal, most in songs</option><option value="french">French, unequal notes</option></select></label>
 <label for="speed">Tempo <span id="speedsays"></span><input type="range" id="speed" min="0.6" max="1.5" step="0.01" value="1"></label>
 <label for="volume">Volume <span id="volumesays"></span><input type="range" id="volume" min="0" max="1.5" step="0.01" value="0.8"></label>
 <label class="check" for="chords"><input type="checkbox" id="chords" checked>Continuo plays chords over the bass</label>
@@ -148,7 +148,7 @@ function choose(next, style, keyboard, bass) {
 const middle = p => p.notes.reduce((s, n) => s + n.key, 0) / p.notes.length;
 function decorated() {  // (players.js: before the continuo player, who hears the added notes)
   const say = $("learnedsays"); say.textContent = $("friendsays").textContent = ""; if (!$("learned").checked) return written;
-  try { const s = Players.perform(written, { seed: 1, friends: $("friends").checked ? 1 : 0 }), cadenza = s.added.some(a => a.kind === "cadenza"); say.textContent = `${s.added.length - cadenza} ornaments, ${s.slurs} slurs${cadenza ? ", a cadenza" : ""}`;
+  try { const s = Players.perform(written, { seed: 1, friends: $("friends").checked ? 1 : 0, manner: $("style").value }), cadenza = s.added.some(a => a.kind === "cadenza"); say.textContent = `${s.added.length - cadenza} ornaments, ${s.slurs} slurs${cadenza ? ", a cadenza" : ""}`;
     if (s.plan) { const { bars, starts, phrases, shared, answered } = s.plan, most = ["storm", "dance", "hearth"].filter(n => bars.reduce((a, b) => a + b[n], 0) > 0.4 * bars.length).map(n => ({ storm: "a storm", dance: "a dance", hearth: "by the fire" })[n]); if (phrases.some(p => p.swing)) most.push("some swing");
       $("friendsays").textContent = [...most, `${starts.length} beginnings together`, ...(shared + answered ? [`${shared + answered} ornaments shared`] : [])].join(", "); } return s; }
   catch (e) { $("learned").checked = false; say.textContent = "They cannot play this piece: " + e.message; return written; }
@@ -199,7 +199,7 @@ function restart(from = at) {
       if (m.done) { share.done = true; w.terminate(); if (now.shares.every(x => x.done)) finished(now); }
       feed();
     };
-    w.postMessage({ module: engine, calibrations, song: midi, channels: share.channels, rules: rules(share.plays.map(i => i.key)), room: $("room").value, style: $("style").value, start, pitch: +$("pitch").value, knobs: { ...KNOBS, ...($("learned").checked ? { PJ_ORNAMENTS: "0" } : {}) } });  // (one set of ornaments: theirs or the director's)
+    w.postMessage({ module: engine, calibrations, song: midi, channels: share.channels, rules: rules(share.plays.map(i => i.key)), room: $("room").value, style: $("style").value === "french" ? "french" : "baroque", start, pitch: +$("pitch").value, knobs: { ...KNOBS, ...($("learned").checked ? { PJ_ORNAMENTS: "0" } : {}), ...($("learned").checked && $("friends").checked ? { PJ_INEGALES_RATIO: "0.5" } : {}) } });  // (one set of ornaments: theirs or the director's)
   });
   progress();
 }
@@ -252,7 +252,7 @@ function seek(t) {
   at = t; run.sent.clear(); run.ready = false; node?.port.postMessage({ at: frame, play: false }); feed(); progress();
 }
 const again = () => { const share = at / length; arrange(); restart(share * length); };
-for (const id of ["keyboard", "bass", "chords", "learned", "friends", "speed"]) $(id).onchange = again; for (const id of ["room", "pitch", "style"]) $(id).onchange = () => restart();
+for (const id of ["keyboard", "bass", "chords", "learned", "friends", "speed", "style"]) $(id).onchange = again; for (const id of ["room", "pitch"]) $(id).onchange = () => restart();
 $("speed").oninput = $("volume").oninput = faders;
 $("save").onclick = async () => {  // (all parts through their faders, as loud as a file may be)
   if (!run || run.end === Infinity) return; $("save").disabled = true; note("Mixing"); const now = run, n = now.end, out = new Float32Array(2 * n);

@@ -287,6 +287,20 @@ function company(song, parts, o) {  // what they agree on before they play: bars
   bars.forEach(b => { b.dance *= 1 - b.storm; b.hearth *= 1 - b.storm; });
   return { bars, barOf, phrases, starts, end };
 }
+// Notes inegales (the owner's paste of 2026-12-31; Hotteterre 1719, Couperin 1717): pairs of written-equal notes played long and short, everybody alike, so in the time they share.
+// Which notes: semiquavers in common time, quavers in 3/4 and alla breve, crotchets in 3/2; where a movement has hardly any of those, the next longer ones, less. How much: most in
+// running steps, less in thirds, none in leaps and repeated notes, none where it goes too fast to be heard; it comes and goes over a bar or so. Returns [on, half, end, share of the first].
+const UNEVEN = { french: 0.14, english: 0.08, sung: 0.14 };  // (sung: English with a singer; the owner, 2026-12-31: 60:40 "is more interesting for 'song'" than 55:45 or equal; without one 55:45 "is better" than equal, in the Rondeau from Abdelazer)
+function inequality(song, o) {
+  const most = UNEVEN[o.manner === "english" && song.parts.some(p => VOICES.includes(p.instrument)) ? "sung" : o.manner] || 0, lines = song.parts.filter(p => !p.continuo && !KEYS.includes(p.instrument)).map(p => p.notes.slice().sort((a, b) => a.on - b.on)); if (!most || !lines.length) return [];
+  const meter = metersOf(song), quarterAt = secondsAt(song), usual = (beats, unit) => unit === 2 ? beats % 3 ? Q / 2 : Q : unit === 4 && beats % 3 === 0 ? Q / 2 : Q / 4;
+  const all = lines.flat(), some = new Map(), levelAt = tick => { const [bar0, beats, unit] = meter(tick / Q), key = bar0 + ":" + beats + "/" + unit; if (!some.has(key)) { const u = usual(beats, unit), here = all.filter(n => { const m = meter(n.on / Q); return m[1] === beats && m[2] === unit; }), few = here.filter(n => Math.abs(n.length - u) < u / 8).length < 0.06 * here.length; some.set(key, few && !(unit === 8) ? [2 * u, 0.6] : [u, 1]); } return some.get(key); };
+  const slots = new Map(), bent = new Set();
+  for (const line of lines) line.forEach((n, i) => { const [u, less] = levelAt(n.on), bar0 = meter(n.on / Q)[0] * Q, x = (n.on - bar0) % (2 * u), a = n.on - x, next = line[i + 1]; if (x % (u / 2)) bent.add(a);  // (a triplet, a small run: they stay as they are)
+    if (x || !next || next.on !== n.on + u || n.length < 0.6 * u || n.length > 1.1 * u || next.length > 1.1 * u) return; const s = slots.get(a) || { on: a, u, less, sum: 0, count: 0 }, leap = Math.abs(next.key - n.key); s.sum += leap === 0 ? 0 : leap <= 2 ? 1 : leap <= 4 ? 0.5 : 0; ++s.count; slots.set(a, s); });
+  const order = [...slots.values()].filter(s => !bent.has(s.on)).sort((a, b) => a.on - b.on), near = way => { let sum = 0, count = 0, at = null; const out = new Map(); for (const s of way) { const keep = at === null ? 0 : Math.exp(-Math.abs(s.on - at) / (3 * Q)); sum = keep * sum + s.sum; count = keep * count + s.count; at = s.on; out.set(s, [sum, count]); } return out; }, fore = near(order), back = near(order.slice().reverse());
+  return order.map(s => { const [a, b] = fore.get(s), [c, d] = back.get(s), steps = (a + c - s.sum) / (b + d - s.count + 0.5), sec = s.u / Q * quarterAt(s.on), pace = clip((sec - 0.08) / 0.07, 0, 1) * (1 - 0.5 * clip((sec - 0.35) / 0.35, 0, 1)); return [s.on, s.on + s.u, s.on + 2 * s.u, 0.5 + most * s.less * pace * clip(1.3 * steps - 0.15, 0, 1)]; }).filter(s => s[3] > 0.505);
+}
 function befriend(song, parts, o, added) {
   const plan = company(song, parts, o), { bars, barOf, phrases, starts, end } = plan, much = o.friends, quarterAt = secondsAt(song), cadenza = added.find(a => a.kind === "cadenza"), alone = t => cadenza && t >= cadenza.on - 1 && t < cadenza.on + cadenza.ticks;
   const phraseAt = t => { let a = 0, b = phrases.length - 1; while (a < b) { const m = a + b + 1 >> 1; if (phrases[m].on <= t) a = m; else b = m - 1; } return phrases[a]; };
@@ -328,16 +342,18 @@ function befriend(song, parts, o, added) {
   // --- The time they share. Factors on a quarter's length: over the phrase (into its middle a little quicker, slower as it closes), the breath before a beginning,
   // the piece's end, and within a beat the swing. The dance and the storm bend the least; at home there is time.
   const marks = new Set([0]), swung = []; for (const b of bars) for (let t = b.on; t < b.on + b.length; t += b.beat) marks.add(t);
-  for (const f of phrases) if (f.swing) for (const b of bars) for (let t = b.on; t < b.on + b.length; t += b.beat) if (t >= f.on && t < f.end && b.beat === Q && !alone(t)) { const h = t + b.beat / 2; marks.add(h); swung.push([t, h, t + b.beat]); }
+  for (const f of phrases) if (f.swing) for (const b of bars) for (let t = b.on; t < b.on + b.length; t += b.beat) if (!o.uneven.length && t >= f.on && t < f.end && b.beat === Q && !alone(t)) { const h = t + b.beat / 2; marks.add(h); swung.push([t, h, t + b.beat]); }
   for (const s of starts) if (s.on > 0) { const b = bars[barOf(s.on - 1)]; marks.add(s.on - b.beat / 2); }
+  const uneven = o.uneven.filter(s => !alone(s[0])); for (const s of uneven) for (const t of s.slice(0, 3)) marks.add(t);
   for (const t of song.tempo) marks.add(Math.round(t[0] * Q)); const order = [...marks].filter(t => t >= 0 && t < Math.max(1, end)).sort((a, b) => a - b), swing = new Map(); for (const [a, h] of swung) swing.set(a, 1 + 0.10 * much), swing.set(h, 1 - 0.10 * much);
+  for (const [a, h, , share] of uneven) { const r = 0.5 + (share - 0.5) * Math.min(1, much) * (1 - bars[barOf(a)].storm); swing.set(a, 2 * r); swing.set(h, 2 * (1 - r)); }
   const closing = bars.length > 3 ? bars[Math.max(0, bars.length - 2)] : null, tempo = order.map(t => { const v = 60 / quarterAt(t); if (alone(t) || cadenza && t >= cadenza.on && t < cadenza.on + cadenza.ticks + 4 * Q) return [t / Q, v];
     const b = bars[barOf(t)], f = phraseAt(t), x = clip((t - f.on) / (f.end - f.on), 0, 1), calm = (1 - 0.85 * b.storm) * (1 - 0.5 * b.dance), warm = 0.7 + 0.6 * b.hearth; let slow = -0.03 * Math.sin(Math.PI * x) + 0.02 * (1 - Math.min(1, 4 * x)) + (f.rests ? 0.05 : 0.025) * Math.max(0, (x - 0.75) / 0.25);
     slow *= calm * warm; slow -= 0.02 * b.storm; const s = starts.find(s => s.on > t && s.on - t <= b.beat / 2); if (s && s.on < end) slow += 0.14 * s.weight * (1 - 0.8 * b.storm) * (0.6 + 0.5 * b.hearth);  // (a breath)
     if (closing && t >= closing.on) { const y = clip((t - closing.on) / (end - closing.on), 0, 1); slow += (0.06 + 0.26 * (0.5 + 0.5 * b.hearth) * (1 - 0.5 * b.storm)) * y * y; }
     return [t / Q, v / (1 + much * slow) / (swing.get(t) || 1)]; });
   const kept = tempo.map(([q, v]) => [q, Math.round(v * 100) / 100]).filter((t, i, all) => !i || t[1] !== all[i - 1][1]);
-  plan.shared = added.shared || 0; plan.answered = added.answered || 0; return { song: { ...song, tempo: kept, support }, plan };
+  plan.shared = added.shared || 0; plan.answered = added.answered || 0; plan.uneven = uneven.length; return { song: { ...song, tempo: kept, support }, plan };
 }
 
 // A suspension is one gesture of two friends: the held note grows into the clash (a line on the part's volume, about 2 dB up and back again), the other strikes against it and
@@ -352,8 +368,9 @@ function suspend(parts, kept, o) {
 }
 
 function perform(song, options = {}) {
-  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, friends: 1, ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
+  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, friends: 1, manner: "baroque", ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
   for (const p of parts) p.notes = p.notes.map(n => ({ velocity: 80, ...n }));
+  o.uneven = o.friends > 0 ? inequality(song, o) : [];  // (from the written notes, before the ornaments)
   // (the cadenza first: its place is read from the written notes, and its notes take no more ornaments)
   if (o.cadenza) now = playCadenza(song, parts, o, added);
   if (o.friends > 0) o.held = HEARD({ ...now, parts: parts.map(p => ({ ...p, continuo: song.parts[p.k].continuo })) });
@@ -374,6 +391,6 @@ function perform(song, options = {}) {
 function drawBand(group, rng) {
   const s = DATA.instruments.groups[group].scorings, total = s.reduce((a, x) => a + x[1], 0); let u = rng.unit() * total; for (const [parts, n] of s) if ((u -= n) <= 0) return { ...parts }; return { ...s[0][0] };
 }
-return { perform, drawBand, makeRng, streamRng, features, findKey, metersOf, strength, run, softmax, read };
+return { perform, inequality, drawBand, makeRng, streamRng, features, findKey, metersOf, strength, run, softmax, read };
 })();
 if (typeof module !== "undefined") module.exports = Players;

@@ -310,7 +310,7 @@ if __name__ == "__main__":
     pieces = []
     for w in WORKS:
         q = {"by": w.get("by", "Henry Purcell"), "title": w["title"], "number": w["number"], "typeset": w["typeset"], "licence": w["licence"], "keyboard": w.get("keyboard", "harpsichord"),
-             "bass": None, "for": w["for_"], "style": "baroque", "group": w["group"], "movements": []}
+             "bass": None, "for": w["for_"], "style": "baroque" if "sonata" in w else "english", "group": w["group"], "movements": []}
         if "sonata" in w:
             q["movements"] = sonata(w["sonata"])
             q["bass"] = "Continuo bass"
