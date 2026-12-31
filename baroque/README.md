@@ -51,6 +51,8 @@ lines, only the cadence's trill is added (the Largo of BWV 1043: 171 ornaments b
   through the phrase and rests at its end; one who has the word and others who make room; ornaments given together in thirds and sixths and answered
   from part to part; a thing said again is an echo or said with more joy. Its characters come and go bar by bar: a *storm* (Vivaldi), a *dance*, *swing* in some
   phrases over a walking bass, and the *hearth* of Handel and Bach. The page has a switch for it.
+  In a dance each part has accents of its own: the bass comes down on the first beat, the inner parts lift the light ones, the melody leans on the bar's highest
+  note with a little air before it; at a phrase's end all come down together (the owner, 2026-12-31: "better").
   A suspension (`suspensions()` in `music.js`, `suspend()` in `players.js`) is one gesture: the held note grows into the clash, the other leans against it, the
   resolution is soft; the continuo player leaves the resolution's tone out until it comes (104 of 231 were given away before).
 - `painting/`: the two oil paintings of the page. `scene.cc` is a still life (violin, lute, recorder, books, candle) as distance fields, traced;
@@ -64,6 +66,7 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
 
     node music_test.cjs                    # the pieces, MIDI out and in, the continuo's chords; a second
     node players_test.cjs [-all]           # the learned ornaments
+    node marching.cjs [-windows]           # do the parts talk, or step together? by movement and by eight bars, from the velocities
     node check.mjs [instrument ...]        # each instrument sounds, is finite, and is faster than it is heard
     node browser.mjs FOLDER [playing|own|large]    # the page in Chrome, with pictures in FOLDER
 
