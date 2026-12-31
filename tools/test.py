@@ -7221,6 +7221,22 @@ def band_level():
     flat, own = congas(0), congas(4)
     check('congas written all alike get their slap and accents, a part with its own 0.4 of it', flat[1] > 9 and flat[0] < -7 and flat[4] > 3 and max(map(abs, own)) <= 0.5 * 12,
           ' '.join(f'{x:+.0f}' for x in flat) + ' on 1, 2, 3, 4, 4-and; with its own ' + ' '.join(f'{x:+.0f}' for x in own))
+    # A slow piece's thin phrases, which the director mutes: the drums and the bass play softer there with the strings, and not in the full ones.
+    def slow(**env):
+        notes = []
+        for bar in range(16):
+            thin, h, low = bar // 4 & 1, [(48, 55, 60, 64), (45, 52, 60, 64), (41, 53, 57, 60), (43, 53, 59, 62)][bar & 3], [36, 45, 41, 43][bar & 3]
+            notes += [(0, k, 76, 4 * bar, 3.9) for k in (h[-1:] if thin else h)] + [(3, k + 12, 70, 4 * bar + q, 1.8) for q in (0, 2) for k in h[2 if thin else 1:]]
+            notes += [(2, [76, 74, 72, 79, 76, 72, 74, 71][2 * bar + q & 7], 84, 4 * bar + 2 * q, 1.9) for q in range(2)] + [(1, low, 84, 4 * bar + q, 0.9) for q in range(4)]
+            notes += [(9, 42, 84, 4 * bar + q / 2, 0.1) for q in range(8)] + [(9, 38 if q & 1 else 36, 84, 4 * bar + q, 0.1) for q in range(4)]
+        got = played([(0, 48), (1, 33), (2, 71), (3, 0), (9, 0)], notes, 70, **env)[0]
+        t0 = min(n[0] for n in got)
+        return [[mid([n[4] for n in got if n[2] == ch and n[3] in keys and 60 / 70 * (16 * p + 2) < n[0] - t0 < 60 / 70 * (16 * p + 14)]) for p in (0, 1)]
+                for ch, keys in ((10, (36, 38)), (10, (42,)), (2, range(128)))]
+    on, off = slow(), slow(PJ_HUSH='0')
+    fall = [[a - b for a, b in zip(x, y)] for x, y in zip(on, off)]
+    check('the drums and the bass are hushed with the mutes of a slow piece, not before them', all(abs(f[0]) <= 1 for f in fall) and fall[0][1] <= -9 and fall[1][1] <= -9 and fall[2][1] <= -6,
+          '; '.join(' '.join(f'{x:+.0f}' for x in f) for f in fall) + ' (kick and snare, hi-hat, bass; a full phrase, a thin one)')
     # An odd bar: a flat ride in 4/4 with one bar of 3/4 in it, the lean on 2 and 4 before it and after it.
     def leans(odd):
         notes, b = [], 0

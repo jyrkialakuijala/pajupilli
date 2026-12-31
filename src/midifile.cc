@@ -2393,6 +2393,20 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (Event& e : song.ev) e.shout = (e.status & 0xf0) == 0x90 && (e.status & 15) != 9 && e.b >= 100;
   };
   tellShouts();
+  bool wroteAlike[16] = {};  // (a channel all but written at one velocity: the three commonest cover 80 % of its notes)
+  {
+    std::map<int, int> vel[16];
+    for (const Event& e : song.ev)
+      if ((e.status & 0xf0) == 0x90 && e.b > 0) ++vel[e.status & 15][e.b];
+    for (int ch = 0; ch < 16; ++ch) {
+      std::vector<int> c;
+      int all = 0, top = 0;
+      for (const auto& [v, k] : vel[ch]) { c.push_back(k); all += k; }
+      std::sort(c.rbegin(), c.rend());
+      for (size_t i = 0; i < c.size() && i < 3; ++i) top += c[i];
+      wroteAlike[ch] = all > 0 && top >= 0.8 * all;
+    }
+  }
   if (kPerCh && kMedian > 0) {
     std::vector<int> vc[16];
     for (const Event& e : song.ev)
@@ -7755,6 +7769,48 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       song.ev.insert(song.ev.end(), in.begin(), in.end());
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     }
+  }
+  // The rhythm section answers the director's mutes too: in a hushed phrase the drums (x 0.85, the ride's strokes between the beats
+  // x 0.75) and the plucked bass (x 0.9) play softer, over a beat in and a beat out, and the bass drum and the toms are half damped.
+  // Only parts written all at one velocity; half as much in jazz, whose drummer already plays with the band's level. PJ_HUSH: how much (1).
+  if (static const double kHush = std::clamp(knob("PJ_HUSH", 1), 0.0, 2.0); kHush > 0 && dir.acts && !dir.mutes.empty()) {
+    std::vector<std::pair<double, double>> spans;  // (beats)
+    for (size_t i = 0; i < dir.mutes.size(); ++i)
+      if (dir.mutes[i].second) spans.push_back({double(dir.mutes[i].first) / song.div, i + 1 < dir.mutes.size() ? double(dir.mutes[i + 1].first) / song.div : 1e9});
+    auto hushAt = [&](double q) {
+      double h = 0;
+      for (const auto& [a, z] : spans) h = std::max(h, std::min(std::clamp(q - a + 0.25, 0.0, 1.0), std::clamp(z - q, 0.0, 1.0)));
+      return h;
+    };
+    const double share = kHush * (jazzTime ? 0.5 : 1.0);
+    int pg[16] = {}, hushed = 0;
+    bool own67 = false;
+    for (Event& e : song.ev) {
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0xc0) pg[ch] = e.a;
+      own67 |= e.status == 0xb9 && e.a == 67;
+      if (kind != 0x90 || e.b == 0 || e.skip || !wroteAlike[ch] || !(ch == 9 || (pg[ch] >= 32 && pg[ch] <= 37))) continue;
+      const double q = double(e.tick) / song.div, h = hushAt(q);
+      if (h <= 0) continue;
+      const bool skip = ch == 9 && (e.a == 51 || e.a == 59) && std::fabs(q - std::round(q)) > 0.15;
+      e.b = uint8_t(std::clamp(int(std::lround(e.b * (1 - share * h * (ch != 9 ? 0.10 : skip ? 0.25 : 0.15)))), 1, 127));
+      ++hushed;
+    }
+    if (hushed > 0 && !own67) {
+      for (const auto& [a, z] : spans)
+        for (int on = 1; on >= 0; --on) {
+          const double q = on ? a : z;
+          if (q > 1e8) continue;
+          const uint64_t tk = uint64_t(std::max(0.0, q * song.div));
+          const auto at = std::find_if(song.ev.begin(), song.ev.end(), [&](const Event& e) { return e.tick >= tk && (e.status & 0xf0) == 0x90 && e.b > 0; });
+          if (at == song.ev.end()) continue;
+          Event x{std::max(0.0, at->t - 0.02), 0, uint8_t(0xb9), uint8_t(67), uint8_t(on ? std::min(127.0, 64 * kHush) : 0)};
+          x.tick = tk;
+          song.ev.push_back(x);
+          std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& u, const Event& v) { return u.t < v.t; });
+        }
+    }
+    if (hushed > 0) std::fprintf(stderr, "  (the drums and the bass hushed with the mutes: %d strokes in %d stretches)\n", hushed, int(spans.size()));
   }
   // The pianist's soft pedal (planSoftPedal; on since the owner heard it "ok") and breath (planBreath; off till heard).
   if (static const double kUna = knob("PJ_UNACORDA", 1), kBr = knob("PJ_PIANO_BREATH", 0); kUna > 0 || kBr > 0) {
