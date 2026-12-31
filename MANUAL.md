@@ -3234,7 +3234,12 @@ frets pulled, played by a fretless player who tunes by ear to the band.
   from the board), draws it 0.5 mm × 18^(velocity/127) aside (a string shorter than 17.6 cm less),
   mostly in the strings' plane (the thumb 17° off it, the fingers 20–26°, each pluck its own),
   and lets it slip in 2–3.5 ms, carrying it 0.3–1.5 mm further: it leaves with both displacement
-  and speed. A finger landing on a sounding string stops it first. The brightness control from
+  and speed. A finger holds a gut or nylon string with 14 N at most (`PJ_HARP_FORCE`, neared softly; 0: no limit), so a
+  short string is drawn less far and a loud treble note starts some 25 cents sharp, not 50 to 140. The discs' prongs
+  do not graze a loud string (`PJ_HARP_DISC_GRAZE`, 0; 1: as before 2026-12-31, a badly regulated harp's buzz, which
+  took 10–17 dB of a fortissimo's fundamental away); a moving pedal's buzz stays (`PJ_HARP_DISC_BUZZ`). The E4 and F4
+  strings, whose fundamentals fall between two of the board's resonances and came out 10–14 dB weak, drive it 8 and 6 dB
+  more with those (`PJ_HARP_EVEN`, 1; 0: not). A finger landing on a sounding string stops it first. The brightness control from
   1.6 plucks près de la table (0.06–0.12 of the length: brittle, guitar-like).
 - **The harpist:** each pitch on the string that already gives it, else on the letter whose
   pedal moving disturbs least (not one whose strings ring or were just played): E sharp or F, B
@@ -3274,8 +3279,7 @@ frets pulled, played by a fretless player who tunes by ear to the band.
   register (C4–G5: the second to fourth partials 8–37 dB under the fundamental, FluidR3's 21–64);
   longer in the bass and middle (A2 10 s, C4 8 s against 5 and 3.4: the research has 10–15 and
   7–9) and shorter at the top (C7 0.9 s against 3.4: the research has 0.5–1).
-  Not yet: pedal glissandi, xylophonic sounds, nails, bisbigliando as a written tremolo, disc
-  buzz, the box's standing air waves above 250 Hz, measured directivity. About 17 % of a core with
+  Not yet: xylophonic sounds, nails, bisbigliando as a written tremolo, the box's standing air waves above 250 Hz, measured directivity. About 17 % of a core with
   every string ringing (the strings are always computed while the harp sounds: the halo).
 
       ./pajupilli -inst harp -seq "on 36 80 on 48 80 on 55 80 on 64 80 on 72 80 wait 2 on 72 15 wait 1.5"

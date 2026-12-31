@@ -247,7 +247,13 @@ void Harp::tune(int s) {
     // cleanly within 8 dB of C2; 0 restores prior.
     static const bool kBassBoard = knob("PJ_HARP_BASS_BOARD", 1) > 0;
     const double bassLift = kBassBoard && s < 7 ? fastPow(10.0, 3.0 * (7 - s) / 7.0 / 20.0) : 1.0;
-    st.out[i] = float(st.mu * L / (k * kPi) * bassLift);
+    // The E4 and F4 strings (E flat to F sharp by their pedals) sound their fundamentals, 311-370 Hz, in the gap between two
+    // of the board's resonances (285 and 425 Hz), whose sounds cancel there: 10-14 dB under the strings beside them, and a
+    // harder pluck cannot give that back (the finger is at its limit, PJ_HARP_FORCE). A maker places the strings off such dead spots.
+    // PJ_HARP_EVEN, 1: these two fundamentals drive the board 8 and 6 dB more; 0: as before 2026-12-31.
+    static const double kEven = knob("PJ_HARP_EVEN", 1);
+    const double fill = i == 0 && (s == 23 || s == 24) ? std::pow(10.0, kEven * (s == 23 ? 8.0 : 6.0) / 20.0) : 1.0;
+    st.out[i] = float(st.mu * L / (k * kPi) * bassLift * fill);
     st.stretch[i] = float(st.EA * kPi * kPi * k * k / (4 * st.T * L * L * w * w));
   }
   hands(s);
@@ -293,6 +299,13 @@ void Harp::pluck(int s, const Pluck& p) {
   st.off = std::clamp(std::min(p.off, 0.2 / st.f1), 0.00005, 0.01);
   st.carry = std::max(p.carry, 0.0) / std::max(p.depth, 1e-5);
   st.force = st.T * p.depth * st.len / (z * (st.len - z));
+  // (A finger holds a string by friction, and lets it slip at 1-10 N (Chadefaux 2013), so a short string is drawn less far
+  // than a long one: PJ_HARP_FORCE, N, neared softly; 0: no limit, as before 2026-12-31, when A5 at velocity 127 took 20 N
+  // and began 63 c sharp, G6 141 c. Not the wires, which the whole hand pulls and which are tuned for it, PJ_HARP_BASSTUNE.)
+  static const double kForce = knob("PJ_HARP_FORCE", 14);
+  if (kForce > 0 && harpboard::kMaterial[s] != 0) {
+    st.force /= std::hypot(1.0, st.force / kForce);
+  }
   // (the pad stops what the string sounded: about critically for its fundamental)
   st.holdRate = p.stop * std::clamp(1.5 * 2 * kPi * st.f1, 100.0, 1500.0);
   st.harmonic = std::max(p.harmonic, 0.0);
@@ -383,6 +396,14 @@ void Harp::reset() {
   asleep_ = true;
 }
 
+namespace {
+// (the discs' prongs grazed by a loud string: how much, 0 .. 1)
+float discGraze() {
+  static const float k = float(std::clamp(knob("PJ_HARP_DISC_GRAZE", 0), 0.0, 1.0));
+  return k;
+}
+}  // namespace
+
 float Harp::sample() {
   PJ_KERNEL_TIME("Harp::sample");
   if (asleep_) return 0;
@@ -471,11 +492,13 @@ float Harp::sample() {
       }
     }
     st.eps = eps;
-    // Physical brass fork-disc graze at ff amplitudes or during pedal glissando (PJ_HARP_DISC_BUZZ=1):
+    // Physical brass fork-disc graze during a pedal glissando (PJ_HARP_DISC_BUZZ=1):
     // passive energy transfer from fundamental into near-neck upper modes (zero DC, energy bounded).
+    // At ff amplitudes too with PJ_HARP_DISC_GRAZE (0; 1: as before 2026-12-31): a badly regulated harp's buzz. It took
+    // the fundamental away within 0.05 s, 10-17 dB of it, so the harder the pluck the thinner the note.
     static const bool kDiscBuzz = knob("PJ_HARP_DISC_BUZZ", 1) > 0;
-    if (kDiscBuzz && hasDiscs(s) && (st.pos >= 0 || st.buzzT > 0) && (eps > 0.0045f || st.buzzT > 0)) {
-      const float ex = std::max(0.0f, eps - 0.0045f) + (st.buzzT > 0 ? 0.004f * (st.buzzT / 0.025f) : 0.0f);
+    if (kDiscBuzz && hasDiscs(s) && (st.pos >= 0 || st.buzzT > 0) && ((discGraze() > 0 && eps > 0.0045f) || st.buzzT > 0)) {
+      const float ex = discGraze() * std::max(0.0f, eps - 0.0045f) + (st.buzzT > 0 ? 0.004f * (st.buzzT / 0.025f) : 0.0f);
       const float xfer = std::min(0.0018f, 0.03f * std::sqrt(ex));
       const float v0 = st.v[0][0];
       if (xfer > 0 && std::fabs(v0) > 1e-9f) {
@@ -579,7 +602,8 @@ float Harp::sample() {
   }
   // Concert-harp ff disc-pin buzz harmonic edge (PJ_HARP_DISC_BUZZ=1, OrchestraReview Cello/Bass #10):
   // odd-symmetric zero-DC shimmer strictly gated above high ff excursion (|out| > 0.22), 0 at pp..mf.
-  static const bool kDiscBuzz = knob("PJ_HARP_DISC_BUZZ", 1) > 0;
+  // (with PJ_HARP_DISC_GRAZE only, since 2026-12-31: it bends all the strings' sum, so a loud chord's notes beat.)
+  static const bool kDiscBuzz = knob("PJ_HARP_DISC_BUZZ", 1) > 0 && discGraze() > 0;
   if (kDiscBuzz && std::fabs(out) > 0.22f) {
     const float ex = std::fabs(out) - 0.22f;
     const float sgn = out >= 0 ? 1.0f : -1.0f;

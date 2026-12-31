@@ -14770,6 +14770,44 @@ def pluck_brightness():
         hi.append((S * np.fft.rfftfreq(8192, 1 / fs)).sum() / max(S.sum(), 1e-30))
     check('plucks: the kalimba\'s C6 brighter at 127 than at 40', hi[1] >= 1.08 * hi[0], f'{hi[1] / hi[0]:.2f}')
 
+def harp_loud():
+    """A harp's fortissimo is fuller than its mezzo-forte, not thinner, and starts nearly in tune (PJ_HARP_DISC_GRAZE 0,
+    PJ_HARP_FORCE; 2026-12-31): the fundamental at velocity 127 against 80, and its pitch 0.05 s after the pluck."""
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        def measure(k, env):
+            wav, f0 = os.path.join(d, 'h.wav'), 440 * 2 ** ((k - 69) / 12)
+            run(['-inst', 'harp', '-room', 'dry', '-seq', f'on {k} 80 wait 0.5 off {k} wait 2 on {k} 127 wait 0.5 off {k}', '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            def top(t, secs):
+                s = x[int(t * fs):int((t + secs) * fs)]
+                X, f = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 18)), np.fft.rfftfreq(1 << 18, 1 / fs)
+                m = (f > f0 * 2 ** (-1 / 12)) & (f < f0 * 2 ** (2 / 12))
+                j = np.argmax(X * m)
+                return 20 * np.log10(X[j] + 1e-12), 1200 * np.log2(f[j] / f0)
+            return top(2.62, 0.3)[0] - top(0.12, 0.3)[0], top(2.55, 0.08)[1]
+        keys = (62, 69, 81, 86)
+        now = [measure(k, {}) for k in keys]
+        old = [measure(k, {'PJ_HARP_DISC_GRAZE': '1', 'PJ_HARP_FORCE': '0'}) for k in keys]
+        check('harp: a fortissimo keeps its fundamental (D4 A4 A5 D6, velocity 127 against 80)', min(n[0] for n in now) > -3 and np.mean([n[0] for n in now]) > 1,
+              ' '.join(f'{n[0]:+.0f}' for n in now) + ' dB (its discs grazed: ' + ' '.join(f'{o[0]:+.0f}' for o in old) + ')')
+        free = [measure(k, {'PJ_HARP_FORCE': '0'})[1] for k in keys]
+        check('harp: a fortissimo starts nearly in tune (0.05 s on)', max(n[1] for n in now) < 45 and np.mean([n[1] for n in now]) < 0.75 * np.mean(free),
+              ' '.join(f'{n[1]:+.0f}' for n in now) + ' c (no limit to the finger: ' + ' '.join(f'{c:+.0f}' for c in free) + ')')
+        # (the E4 and F4 strings' fundamentals fell between two of the board's resonances, PJ_HARP_EVEN)
+        def under(env):
+            wav, ks, lv = os.path.join(d, 'e.wav'), (60, 62, 64, 65, 67, 69), {}
+            run(['-inst', 'harp', '-room', 'dry', '-seq', ' '.join(f'on {k} 80 wait 0.5 off {k} wait 0.7' for k in ks), '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            for i, k in enumerate(ks):
+                lv[k] = 10 * np.log10(np.mean(x[int(i * 1.2 * fs):int((i * 1.2 + 0.4) * fs)] ** 2) + 1e-12)
+            return (lv[64] + lv[65]) / 2 - (lv[60] + lv[62] + lv[67] + lv[69]) / 4
+        e, o = under({}), under({'PJ_HARP_EVEN': '0'})
+        check('harp: E4 and F4 sound with their neighbours (C4 D4 G4 A4, one stroke)', e > -3 and e > o + 4, f'{e:+.1f} dB (without PJ_HARP_EVEN {o:+.1f})')
+
 def ocarina_starts():
     """An ocarina's breath is its pitch: quick notes are in tune from their start (PJ_OCARINA_SURE, PJ_OCARINA_RISE,
     PJ_OCARINA_LETGO, PJ_OCARINA_PUSH; 2026-12-31): a loud scale at 62 ms a note, and leaps over the whole compass at 125 ms."""
@@ -15089,7 +15127,7 @@ def no_clicks():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, ocarina_starts, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+    GROUPS = (vectorised, ocarina_starts, harp_loud, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
