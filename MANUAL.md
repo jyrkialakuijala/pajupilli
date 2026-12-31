@@ -617,7 +617,12 @@ or half-holes, a hole), key clicks, the radiation and the room. New:
   fifth over the English horn's note: its starts in a wrong state for 20 ms or more fell from
   64 to 18 of 294).
 - **A duct** (recorder, ocarina): the windway and window fixed, the breath alone sets the pitch,
-  so louder is sharper; the calibration learns each note's breath. **End-blown** (shakuhachi,
+  so louder is sharper; the calibration learns each note's breath. An ocarina player knows how much: each note
+  starts on the breath that is in tune at its loudness (`PJ_OCARINA_SURE`, 1; 0: found by ear, quick notes 20–30 c
+  sharp). A tongued one begins up to a quarter short of it and rises into the note in ~0.1 s, less when notes follow
+  quickly and towards the top, where a note speaks only on its full breath (`PJ_OCARINA_RISE`, 0.25); a note joined on
+  a held breath has a push of ~0.03 s instead, the more the higher (`PJ_OCARINA_PUSH`, 0.2: without it the top notes drop
+  out at the join). On a leap down the breath is let go in 20 ms (`PJ_OCARINA_LETGO`). **End-blown** (shakuhachi,
   pan flute): the flute's lips on the open top, the coverage bending the pitch. The shakuhachi's
   own notes, the open fingerings Ro Tsu Re Chi Ri (D4 F4 G4 A4 C5), their kan octave (the same
   fingerings overblown, D5..C6) and Ro's dai-kan (D6), are played with the lips at rest at the

@@ -141,6 +141,12 @@ Player::Player(Flute& f) : WindPlayer(f), flute_(f) {
     kAttackKick_ *= 0.20;
     breath_ *= 0.55;
   }
+  if (std::strcmp(inst_.family, "ocarina") == 0) {
+    ocarinaSure_ = knob("PJ_OCARINA_SURE", 1);
+    kOcarinaPush_ = knob("PJ_OCARINA_PUSH", 0.2);
+    kOcarinaLetGo_ = knob("PJ_OCARINA_LETGO", 0.02);
+    kOcarinaRise_ = knob("PJ_OCARINA_RISE", 0.25);  // (a tongued note's breath begins this share short, "du", and rises into it in ~0.1 s)
+  }
   kKickW_ = knob("PJ_KICKW", 0.2);
   kSlurKick_ = knob("PJ_SLURKICK", 1.9);
   kVentKickT_ = knob("PJ_VENTKICKT", 0.04);
@@ -689,10 +695,19 @@ void Player::applyNote(Attack a) {
   }
   const bool soft = practised_ && gesture_.tongue > 0;
   practised_ = false;
+  // (An ocarina's tongued note rises into its breath: the less, the quicker the notes follow, 0.14 s apart and under,
+  // and the higher the note: the top ones speak only on their full breath. A note joined on a held breath has a push
+  // instead, the more the higher, over in ~0.03 s, before the note is heard: without it the top notes drop out there.)
+  const double ocarinaUp = std::clamp(double(note_ - inst_.lo) / std::max(1, inst_.hi - inst_.lo), 0.0, 1.0);
+  ocarinaRise_ = a != kSlur && !blowing_ ? kOcarinaRise_ * (1 - ocarinaUp * ocarinaUp) * std::clamp((noteClock_ - 0.04) / 0.1, 0.0, 1.0) : 0;
+  ocarinaPush_ = blowing_ ? kOcarinaPush_ * ocarinaUp : 0;
   blowing_ = true;
   noteClock_ = 0;
   // A new note: the lips start from its calibrated place; the ear takes over.
-  if (!gliding()) earCorr_ = 0;
+  // (An ocarina's breath is its pitch: louder is sharper. A practised player knows by how much, and starts each note on
+  // the breath that is in tune at its loudness; found by ear only, every loud note began 50-90 c sharp, and a quick one
+  // was over before the ear had it. PJ_OCARINA_SURE: the share known, 0: found by ear, as before 2026-12-31.)
+  if (!gliding()) earCorr_ = ear_ && ocarinaSure_ > 0 ? -ocarinaSure_ * kDuctDynP_ * (std::clamp(dyn_ + breathCtl_ + velDynTarget_, 0.0, 1.0) - 0.5) : 0;
   earClock_ = 0;
   heardAge_ = 1e9;  // (nothing heard of this note yet)
   if (!onTrillKey_) lastCross_ = -1;
@@ -1223,6 +1238,8 @@ void Player::render(float* out, int n) {
                                     pressScale_ * (1 + 0.5 * kKickP_ * (kOcarinaCalm && isOcarina ? 0.35 : 1.0) * regKick_) *
                                     (sinceSlur_ < 2 ? std::max(0.1, 1 + slurAir_ * std::exp(-sinceSlur_ / slurAirT_)) : 1.0)
                               : 0;
+        if (ocarinaRise_ > 0) lungTarget *= 1 - ocarinaRise_ * std::exp(-noteClock_ / 0.035);
+        if (ocarinaPush_ > 0) lungTarget *= 1 + ocarinaPush_ * std::exp(-(noteClock_ / 0.025) * (noteClock_ / 0.025));
       }
     }
     regKick_ *= std::exp(-bdt / kickT_);
@@ -1232,7 +1249,12 @@ void Player::render(float* out, int n) {
     }
     followVelocity(bdt);
     // Lungs: fast push (5 ms), slower release (30 ms).
+    // (An ocarina's leap down needs far less breath at once: the belly lets go as quickly as it pushes, or the low note
+    // is blown with the high one's breath, 100-190 c sharp.)
+    const double letGo = release_;
+    if (ocarinaSure_ > 0 && blowing_ && noteClock_ < 0.1) release_ = std::min(release_, kOcarinaLetGo_);
     fillLungs(bdt, lungTarget);
+    release_ = letGo;
     if (blowing_) lungHeld_ = lung_;  // (the breath the note was held with: its release measured against it)
     // Tongue: closed for 4 ms while the mouth fills, then opens.
     tongueClock_ += bdt;

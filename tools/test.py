@@ -14770,6 +14770,46 @@ def pluck_brightness():
         hi.append((S * np.fft.rfftfreq(8192, 1 / fs)).sum() / max(S.sum(), 1e-30))
     check('plucks: the kalimba\'s C6 brighter at 127 than at 40', hi[1] >= 1.08 * hi[0], f'{hi[1] / hi[0]:.2f}')
 
+def ocarina_starts():
+    """An ocarina's breath is its pitch: quick notes are in tune from their start (PJ_OCARINA_SURE, PJ_OCARINA_RISE,
+    PJ_OCARINA_LETGO, PJ_OCARINA_PUSH; 2026-12-31): a loud scale at 62 ms a note, and leaps over the whole compass at 125 ms."""
+    import struct
+    import numpy as np
+    from scipy.io import wavfile
+    def vlq(n):
+        out = [n & 127]
+        while n := n >> 7:
+            out.append(n & 127 | 128)
+        return bytes(reversed(out))
+    with tempfile.TemporaryDirectory() as d:
+        def off(name, keys, dt, held, env):
+            mid, wav = os.path.join(d, name + '.mid'), os.path.join(d, name + '.wav')
+            tick, on = round(dt * 960), round(dt * held * 960)
+            tr, gap = bytearray(b'\x00\xff\x51\x03\x07\xa1\x20\x00\xc0\x4f'), 480
+            for k in keys:
+                tr += vlq(gap) + bytes([0x90, k, 100]) + vlq(on) + bytes([0x80, k, 0])
+                gap = tick - on
+            tr += b'\x00\xff\x2f\x00'
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(tr)) + tr)
+            subprocess.run([FLUTE, '-play', mid, '-director', 'off', '-room', 'dry', '-o', wav], capture_output=True, env={**os.environ, **env}, cwd=ROOT)
+            fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            err = []
+            for i, k in enumerate(keys):
+                t0 = 0.5 + i * tick / 960
+                a, b, f0 = int((t0 + 0.012) * fs), int((t0 + tick / 960) * fs), 440 * 2 ** ((k - 69) / 12)
+                n = np.arange(a - int(0.01 * fs), b + int(0.01 * fs))
+                w = np.hanning(int(0.02 * fs))
+                z = np.convolve(x[n] * np.exp(-2j * np.pi * f0 * n / fs), w / w.sum(), 'valid')
+                f = f0 + (np.angle(np.sum(z[48:] * np.conj(z[:-48]))) * fs / 48 / (2 * np.pi))  # (weighted by the energy)
+                err.append(1200 * np.log2(f / f0))
+            return float(np.sqrt(np.mean(np.square(err))))
+        scale = [69 + s for s in (0, 2, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19, 20, 19, 17, 15, 14, 12, 10, 8, 7, 5, 3, 2)]
+        was = {'PJ_OCARINA_SURE': '0', 'PJ_OCARINA_RISE': '0', 'PJ_OCARINA_LETGO': '1', 'PJ_OCARINA_PUSH': '0'}
+        for name, keys, dt, held, most in (('a tongued scale, 62 ms a note', scale, 0.0625, 0.6, 18), ('leaps A4-F6, 125 ms a note', [69, 89] * 6, 0.125, 1.0, 30)):
+            now, old = off('n', keys, dt, held, {}), off('o', keys, dt, held, was)
+            check(f'ocarina: quick loud notes in tune: {name}', now < most and now < 0.6 * old, f'{now:.0f} c rms (its breath found by ear only: {old:.0f} c)')
+
 def west_african():
     """West African singing (src/lyrics_westafrican.h, src/sing_westafrican.h; 2026-12-08): Bambara and Yoruba words are
     guessed by their letters and words and read to their sounds and tones (PJ_LYRICS_TRACE), a Yoruba text without
@@ -15049,7 +15089,7 @@ def no_clicks():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+    GROUPS = (vectorised, ocarina_starts, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)

@@ -171,6 +171,7 @@ class Player : public WindPlayer {
          kVentKickT_ = 0.04, kickT_ = 0.06;
   double slurKick(int to);  // the register kick for a slur up to `to` (sets its duration)
   double kDynH_;
+  double ocarinaSure_ = 0, kOcarinaRise_ = 0, ocarinaRise_ = 0, kOcarinaLetGo_ = 1, kOcarinaPush_ = 0, ocarinaPush_ = 0;  // (an ocarina's breath at a note's start: player.cc)
   double kDuctDynP_ = 0.35;  // (a duct flute's breath from pp to ff: player.cc)
   double kAttackKick_;
   // The flutist's third slow wander, the lips' opening (~3 Hz), beside the breath support's and
