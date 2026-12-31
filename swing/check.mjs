@@ -17,7 +17,7 @@ if (wants("halves")) {
   const out = x => new Float32Array(x.memory.buffer, x.sw_out(), 8192);
   for (const x of all) x.sw_set(17, 0), x.sw_set(11, 0), x.sw_play(1), x.sw_from(24);
   for (; n < secs * 48000; n += N) {
-    if (n === 30 * N) for (const x of all) x.sw_set(0, 120), x.sw_set(8, 1);
+    if (n === 30 * N) for (const x of all) x.sw_set(0, 120), x.sw_set(8, 1), x.sw_set(23, 0.6), x.sw_set(24, 1), x.sw_from(30);  // (and into a shout, which is all three's)
     all.forEach((x, k) => { const t = process.cpuUsage().user; x.sw_render(N); if (n >= from * 48000) took[k] += process.cpuUsage().user - t; });
     const into = new Float32Array(all[1].memory.buffer, all[1].sw_in(), 8192);
     for (const x of all.slice(2)) out(x).forEach((v, k) => { if (k % 4096 < N) into[k] += v; });
@@ -36,8 +36,8 @@ for (const v of [1, 2]) { e.sw_set(11, v); play(1.5); const r = play(3); say([""
 }
 e.sw_set(11, 0);
 if (wants("settings")) {
-const usual = Array.from({ length: 24 }, (_, p) => e.sw_get(p));
-for (let p = 0; p < 24; ++p) if (p !== 8 && p !== 11 && (p < 16 || p > 19)) for (const v of [-1e9, 1e9]) { e.sw_set(p, v); play(1); const r = play(2); say(`setting ${p} at ${e.sw_get(p).toFixed(3)}`, r, r.peak < 1.2 && r.db > -45); usual.forEach((v, q) => e.sw_set(q, v)); }
+const usual = Array.from({ length: 25 }, (_, p) => e.sw_get(p));
+for (let p = 0; p < 25; ++p) if (p !== 8 && p !== 11 && (p < 16 || p > 19)) for (const v of [-1e9, 1e9]) { e.sw_set(p, v); play(1); const r = play(2); say(`setting ${p} at ${e.sw_get(p).toFixed(3)}`, r, r.peak < 1.2 && r.db > -45); usual.forEach((v, q) => e.sw_set(q, v)); }
 }
 // Every scene's opening and its return after a chorus, slow and serious, and fast and joking.
 if (wants("scenes")) for (let k = from; k < 27; k += step) for (const [energy, humour] of [[0.1, 0.1], [0.95, 1]]) {
