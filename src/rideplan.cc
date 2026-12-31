@@ -143,6 +143,11 @@ double BandLevel::level(double from, double to) const {
   return db > -25 ? db : -99;
 }
 
+double BandLevel::turn(double border, double bpb) const {
+  const double before = level(border - 4 * bpb, border), next = level(border, border + 4 * bpb);
+  return border > 0 && before > -99 && next > -99 ? std::clamp((next - before) / 5, -1.0, 1.0) : 0.0;
+}
+
 double BandLevel::follow(double beat) const {
   if (go.empty() || !std::isfinite(beat)) return 0;
   beat = std::clamp(beat, 0.0, double(go.size() - 1));
@@ -189,7 +194,13 @@ BandLevel bandLevel(const std::vector<BandSound>& sounds, double bpb) {
   double P = first > -99 ? usualPower * std::pow(10.0, first / 10) : usualPower;
   std::vector<double> x;
   for (size_t k = 0; k <= beats; ++k) {  // (at beat k: what was heard up to it)
-    if (k > 0) P += in * ((out.level(double(k) - 1, double(k)) > -99 ? p[k - 1] : usualPower) - P);
+    // (they have read the chart: where the next 8 bars are plainly louder or softer, they are there with the first of them, from
+    // two beats before it on, and not a bar late)
+    static const double kAhead = knob("PJ_BAND_AHEAD", 2);
+    const double b8 = 8 * bpb, border = b8 * std::floor((double(k) + kAhead) / b8 + 1e-9);
+    const double to = kAhead > 0 && double(k) < border + bpb && std::fabs(out.turn(border, bpb)) > 0.5 ? out.level(border, border + bpb) : -99;
+    if (to > -99) P += (1 - std::exp(-1 / 0.7)) * (usualPower * std::pow(10.0, to / 10) - P);
+    else if (k > 0) P += in * ((out.level(double(k) - 1, double(k)) > -99 ? p[k - 1] : usualPower) - P);
     x.push_back(10 * std::log10(P + 1e-12) - out.usual);
   }
   const double own = middle(x);
@@ -645,8 +656,11 @@ std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const s
       // The stroke's place: 1 and 3 half a lean down, 2 and 4 half up, the skip under 1 and 3.
       const double base = c.at(std::min(median, 118));
       db = base + (p.on ? (p.beat % 2 ? 0.5 : -0.5) * lean : -0.5 * std::fabs(lean) - kSkip);
-      if (p.on && p.beat == 0) db += p.bar % 8 == 0 ? 1.5 : p.bar % 4 == 0 ? 1.0 : 0.0;
-      if (p.bar % 8 == 7) db += 1.0 * (p.beat + 1) / beatsPerBar;  // (growing into the 8 bars' top)
+      // (into the 8 bars' top: growing as what comes is louder, 0.5 dB into the same, up to 2; easing off by up to 1.5 into a
+      // quiet entry, whose first beat is then no top)
+      const double turn = loud.turn(8 * beatsPerBar * ((p.bar + 4) / 8), beatsPerBar);
+      if (p.on && p.beat == 0) db += p.bar % 8 == 0 ? (turn < -0.3 ? 0.0 : 1.5) : p.bar % 4 == 0 ? 1.0 : 0.0;
+      if (p.bar % 8 == 7) db += (0.5 + (turn > 0 ? 1.5 : 2.0) * turn) * (p.beat + 1) / beatsPerBar;
       db += follow;
       db += 0.5 * gauss();  // (the hand)
       // The skip before 1 or 3 (in beats 2 and 4, counted 1, 3 from 0) left out in a bar of ten (ride only, not hi-hat).

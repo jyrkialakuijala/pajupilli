@@ -1713,7 +1713,8 @@ added (33.3 dB a decade of velocity, their parts' volumes and the director's lev
 bass, over the last bar, against the piece's usual. The ride and the hi-hat follow it by 0.4 dB a dB (`PJ_BAND_FOLLOW`), at
 most 4 dB (`PJ_RIDE_FOLLOW`), the snare and the toms with them, the bass drum, the crashes and the bass half as far
 (`PJ_BASS_FOLLOW` 0.5, the bass at most 2.5 dB); a played-in part goes less. The grooves, the swing's width and the pocket's
-drive read the same level. `PJ_BAND_DUMP=FILE` writes it: beat, dB over the usual, dB followed.
+drive read the same level. Where the next 8 bars are plainly louder or softer they are there with its first beat, from two beats
+before it (`PJ_BAND_AHEAD` 2, 0: a bar late), and the ride's last bar grows into the louder or eases off into the quieter. `PJ_BAND_DUMP=FILE` writes it: beat, dB over the usual, dB followed.
 
 **A doubled piano.** A file that writes one piano part twice, on the bright piano and the grand (or on two grands), did so
 for a richer sound than a poorer piano had: with `-play` the grand alone plays it (`PJ_PLAY_PIANODOUBLE` 1; 0: as written).

@@ -6980,6 +6980,13 @@ def band_level():
     check('band level: a pianist soft, then loud: the snare and the bass drum too', snare > 2 and kick > 1, f'snare {snare:+.1f}, bass drum {kick:+.1f} velocity')
     _, lv = played(trio, time + comp(75, 75))
     check('band level: nobody louder or softer: nothing to go with', max(abs(x[2]) for x in lv[8:120]) < 0.5, f'{max(abs(x[2]) for x in lv[8:120]):.2f} dB at most')
+    # The next phrase is read ahead: soft and loud by 8 bars, the drummer there with its first beat, not a bar late.
+    chords = [(c, k + (b & 3), 108 if b & 8 else 62, 4 * b + q, 1.2) for b in range(32) for q in (0, 5 / 3) for c, k in ((2, 72), (3, 64), (4, 55), (0, 67))]
+    got, lv = played(band, time + chords)
+    ride = {round(n[0] * 140 / 60): n[4] for n in got if n[2] == 10 and n[3] == 51 and abs(n[0] * 140 / 60 - round(n[0] * 140 / 60)) < 0.1}
+    up, down = ([ride.get(b + d, 0) for d in (-8, -7, -2, -1)] for b in (32, 64))
+    check('band level: a loud phrase is grown into, a quiet entry eased into', lv[32][2] > lv[24][2] + 1 and lv[64][2] < lv[56][2] - 1 and
+          sum(up[2:]) > sum(up[:2]) + 8 and sum(down[2:]) < sum(down[:2]) - 8, f'the ride {up} into the loud, {down} into the quiet')
     # The hits: a pianist's stab with crash, bass drum and snare, and the bass under it, struck as one; comping keeps its lean.
     notes = [x for x in time if not (x[1] == 36 and x[0] == 9 and x[3] % 16 == 0)]
     for b in range(0, 128, 16):

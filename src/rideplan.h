@@ -82,6 +82,7 @@ struct BandLevel {
   std::vector<double> go;   // (dB, by beat: how far the players go with it, -kFollow .. kFollow; the last bar's, through a leaky integrator)
   double level(double from, double to) const;  // dB against the usual, the mean power between two beats; -99: nobody plays
   double follow(double beat) const;            // dB (0: none)
+  double turn(double border, double beatsPerBar) const;  // -1 .. 1: the four bars after a border against the four before, 5 dB the whole
 };
 BandLevel bandLevel(const std::vector<BandSound>& sounds, double beatsPerBar);
 int drumVelocity(int key, int velocity, double db);  // (a drum stroke's velocity for db more, by the kit's own levels)

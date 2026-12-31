@@ -20,7 +20,8 @@ A study and a plan. **Built (2026-11-28, `src/rideplan.{h,cc}`, wired in src/mid
   - **The default way**, "slight accent on 2 and 4" (the owner): 2 and 4 1 dB over 1 and 3, and the
     skip 6 dB under them (`PJ_RIDE_LEAN`, `PJ_RIDE_SKIP`), on a flat ride.
   - **The level follows the band**, ±4 dB (`PJ_RIDE_FOLLOW`). The form: +1 dB on every fourth
-    bar's 1, +1.5 on every eighth's, the bar before it growing into it.
+    bar's 1, +1.5 on every eighth's (none on a quiet entry's), the bar before it growing into it by what
+    comes: 2 dB into a louder phrase, 0.5 into the same, 1.5 down into a quiet one.
   - **Variation:** the skip before 1 or 3 left out in a bar of ten, each stroke ±0.5 dB, and on a
     quantized file the time loosened (2 and 4 sd 3 ms, the rest 6 ms).
   - **The hi-hat:** the foot on 2 and 4 12 ms ahead on a quantized file and following the band; a
