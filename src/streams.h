@@ -330,7 +330,9 @@ enum class Stream : uint16_t {
   kSitarRaga = 316,  // sing_hindustani.cc sitarStrokes (a raga's sitar: which notes are pulled into, touched, swung or turned, and their sizes; by the channel)
   kLeadDrift = 317,  // lead.cc Lead::driftRng_ (a synth voice's two cores' slow drift and what the autotune left, by the voice)
   kLeadSpread = 318,  // lead.cc LeadPlayer::seed (a synth voice's own filter trim and envelope times, by the voice)
-  kLastStream = kLeadSpread,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kDrumSetup = 319,  // rideplan.cc planSetups (how a drummer leads into the brass's figures, one plan a render)
+  kStraightTime = 320,  // rideplan.cc planStraight (the drift and the chances of a drummer and a bassist in straight time, one plan a render)
+  kLastStream = kStraightTime,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");

@@ -214,7 +214,7 @@ slope (~0.3 dB a unit at mezzo forte).
   last two beats. The tempo taken 0.35 s ahead.
 - **Straight inside the swing**: a part's even runs (found from their spacing; heads x 1.08), ensemble
   breaks, the drummer's float before a chorus top; a breath (up to 140 ms) as the band comes back.
-- **Grooves by 8 bars** (`planGrooves`): grounded on 1 and 3 (straighter), the pocket, shout (hard 2 and
+- **Grooves by the phrase** (`planGrooves`; 8 bars, a blues 12, from where the form begins: `findForm`): grounded on 1 and 3 (straighter), the pocket, shout (hard 2 and
   4), from the level, the bass's two-feel and the runs against the piece's own norm.
 - Not built: stutters and hemiolas, the cues for them, quintuplet / septuplet grooves (3:2, 4:3).
 - **The hi-hat's foot 12 ms ahead of the ride on 2 and 4 [C]** (the measured 9-28 ms). The ride

@@ -71,7 +71,25 @@ struct GroovePhrase {
   double level = -99;     // the band's level, dB against its usual (BandLevel; -99: nobody plays)
   double bassPerBar = 0;  // the bass's notes a bar
   double runShare = 0;    // the beats with sixteenth runs (0 .. 1)
+  double bright = 0;      // -1 dark .. 1 bright (brightness)
+  double bpm = 120;
 };
+// The tune's form: where its phrases begin (after a count-off, an intro) and how long its chorus is. All that the rhythm section does by
+// "8 bars" (the grooves, the ride's growth into a top and its accents, the pocket, the floats) is counted from here. A blues' phrase is
+// its chorus, 12 bars. PJ_FORM 0: eights from the file's first bar.
+struct SongForm {
+  double bar = 4;   // beats
+  int phrase = 8;   // bars
+  int first = 0;    // the first chorus's first bar (what is before it: phrases counted back from there, the first one cut short)
+  int chorus = 0;   // bars (0: no form that comes round)
+  int lead() const { return (phrase - first % phrase) % phrase; }  // (bars missing from the first phrase)
+  long at(double beat) const { return std::max(0L, long(std::floor((beat / bar + lead()) / phrase + 1e-9))); }  // which phrase
+  double top(long k) const { return std::max(0.0, (double(k) * phrase - lead()) * bar); }                       // where it begins, beats
+  int in(long b) const { return int((b + lead()) % phrase); }                                                    // a bar's place in its phrase
+};
+// Found from the bass (beat, key: the chorus is the distance at which its notes on 1 and 3 come back; the first chorus begins where they
+// begin to) and from the cues, each a beat and a weight: the tune's phrases, the crashes, the players' entries.
+SongForm findForm(const std::vector<std::pair<double, int>>& bass, const std::vector<std::pair<double, double>>& cues, double beatsPerBar);
 // How loud the band is, by the beat: what the drummer and the bassist hear and go with. The powers of all notes sounding (33.3 dB a
 // decade of velocity, with their parts' volumes and level lines) added, so that players entering raise it (a mean velocity fell when
 // a softer part joined the lead); without the drums and the bass, who follow it and not themselves.
@@ -84,11 +102,29 @@ struct BandLevel {
   double follow(double beat) const;            // dB (0: none)
   double turn(double border, double beatsPerBar) const;  // -1 .. 1: the four bars after a border against the four before, 5 dB the whole
 };
-BandLevel bandLevel(const std::vector<BandSound>& sounds, double beatsPerBar);
+BandLevel bandLevel(const std::vector<BandSound>& sounds, const SongForm& form);
 int drumVelocity(int key, int velocity, double db);  // (a drum stroke's velocity for db more, by the kit's own levels)
+// What the band feels, for all three players of the rhythm section alike: energy alone would accompany a lament as a lullaby and
+// menace as joy. Two values by phrase, dark to bright (the mode its notes fit, `brightness`, a sixth by the tempo) and low to high energy (the
+// tempo, the band's level), gliding from the middle of one phrase to the next's; each of the four feelings is the product of its two. What each player does
+// with it: PJ_FEEL (1; 0: nothing). PJ_FEEL_BRIGHT, PJ_FEEL_ENERGY (-1 .. 1): that one throughout, for trying.
+//   - sorrow (dark, low): the ride's skips 2 dB softer, the swing 15 % shallower, all 3 ms behind, no added ghosts, the bass's quarters longer, the comping
+//     chords 1.5 dB softer and held on;
+//   - tenderness (bright, low): the skips 1 dB softer, half the ghosts, the comping 0.7 dB softer;
+//   - menace (dark, high): the players' spread halved, the bass's quarters a tenth shorter, the comping short and, with the bass drum, 1 dB up, fewer ghosts;
+//   - joy (bright, high): the skips 1 dB up, the swing a little wider, more ghosts.
+struct Feel { double sorrow = 0, tender = 0, menace = 0, joy = 0; };
+Feel feelOf(double bright, double energy);
+double brightness(const double (&pitchClasses)[12]);  // (-1 .. 1, by how long each sounds: how much better a major key fits them than a minor one)
 struct Groove {
   double lean = 1, swing = 1;
   char kind = 'p';
+  double bright = 0, energy = 0;
+};
+struct Grooves : std::vector<Groove> {
+  SongForm form;  // (a groove a phrase of it)
+  Feel feelAt(double beat) const;
+  char kindAt(double beat) const { const size_t k = size_t(form.at(beat)); return k < size() ? (*this)[k].kind : 'p'; }
 };
 // The brushes' swirl, how long a turn is (the owner's notes, 2026-11-29; JazzDrumming.md): 0.3 to 0.8 s whatever the tempo (sluggish
 // past 1 s, jerky under 0.2), so the note value changes with it: a quarter note to 160, a half note to 380, then a bar. A ballad, under
@@ -97,7 +133,7 @@ struct Groove {
 // 150 and the quarter from 60. A waltz has no half notes: quarters to 205, then a bar. By 8 bars, each kept unless 10 % past its border.
 struct SwirlPhrase { double bpm = 120, onsets = 2; bool twoFeel = false; double beatsPerBar = 4; };  // (onsets: the band's, not the drums', a beat)
 double swirlTurn(const SwirlPhrase& p, double before);  // (before: the phrase before's; 0: none)
-std::vector<Groove> planGrooves(const std::vector<GroovePhrase>& phrases, std::string* summary);
+Grooves planGrooves(const std::vector<GroovePhrase>& phrases, const SongForm& form, std::string* summary);
 
 // The swirl's lag (the owner's notes, 2026-11-29): the hand starts behind the beat, trails through the round and catches up into the
 // next, and how far differs through the song: y, 0 tight .. 1 deep, by the beat, dy/dt = (T - y) / 4 beats,
@@ -105,7 +141,7 @@ std::vector<Groove> planGrooves(const std::vector<GroovePhrase>& phrases, std::s
 // the last eight bars up to 1; the bass silent for one to four bars, and back (a break), 1; a tension over the four bars before a
 // section (an eight of another groove, or louder) + 0.3, let go at its first beat. Its landing: the drummer's own place + 2 + 16 y ms, at most 4 % of a beat.
 struct SwirlLagBeat { double melody = 0, level = -1; int bass = 0; bool others = false; };
-std::vector<double> planSwirlLag(const std::vector<SwirlLagBeat>& beats, double beatsPerBar, const std::vector<Groove>& grooves, std::string* summary);
+std::vector<double> planSwirlLag(const std::vector<SwirlLagBeat>& beats, double beatsPerBar, const Grooves& grooves, std::string* summary);
 
 // The director's swing course (the owner, 2026-11-28: "the director needs [to] work out the
 // swung ratio using the differential equation for designing the performance in the beginning").
@@ -162,6 +198,18 @@ struct BassPlayed { double t, off; int key, velocity; };  // (a line's note)
 // (0.4 D, not late); the snare's comping 4 ms behind the ride, its accents and hits with the band on
 // the beat or 2 ms ahead; the feathered bass drum with the bassist, its bombs (and their crash) 5 ahead;
 // the toms' fills free: rushing to their middle when the band drives, dragging when not.
+// The drummer and the bassist outside jazz, where the file has them on the grid (a pop, rock, funk or soul backbeat, 4/4; a drum machine
+// stays one). Sizes: research/pop_drums.md M.6. PJ_STRAIGHT (1) scales it, 0: as written.
+//   - the bass drum: 1 +0.5 dB, 3 +0.3, an off-beat eighth -1, a sixteenth -1.5; the backbeat 0.5 dB SD, half of its power slow; both only for
+//     a drum of three velocities at the most (nine tenths of its strokes). The whole kit 0.4 of the phrase's level, 1.5 dB at most, eased over the bar before a change;
+//   - the time: a drift shared by the kit and the bass, 3 ms SD, a leaky integrator's of 5 s and one's of 20, none at each phrase's first
+//     beat; a stroke's own chance 2 ms SD (a clap has its snare's). Three quarters of both from 150 a minute, less in a full phrase;
+//   - the bass (PJ_BASS_AIR, 1): a note that would sound up to the snare on 2 and 4 (or 3, in half time), or at most half a beat past it, let go a
+//     tenth of a beat before it (30 .. 60 ms), but in a quiet phrase, under 80 a minute, into a slur, or held for a bar.
+struct StraightNote { double t, off; int key, velocity; bool bass; };
+struct StraightMove { double dt = 0, off = 0; int velocity = 0; };  // (s, s: when it is let go, before dt)
+std::vector<StraightMove> planStraight(const std::vector<StraightNote>& notes, const std::vector<DrumTempo>& tempo, const SongForm& form,
+                                       const BandLevel& loud, std::string* summary);
 struct PocketNote {
   double t;
   int key, velocity;
@@ -191,9 +239,9 @@ struct BassManner {
   std::string why = "none";
 };
 BassManner chooseBassManner(const std::vector<PocketNote>& notes, const std::vector<DrumTempo>& tempo, double beatsPerBar,
-                            const std::vector<Groove>& grooves, bool latin);
+                            const Grooves& grooves, bool latin);
 PocketPlan planPocket(const std::vector<PocketNote>& notes, const std::vector<DrumTempo>& tempo, double beatsPerBar,
-                      const std::vector<Groove>& grooves, const std::vector<double>& depth, bool latin,
+                      const Grooves& grooves, const std::vector<double>& depth, bool latin,
                       const BandLevel& loud, std::string* summary, const BassManner* manner = nullptr);
 
 // The horns' and the voices' weight in swung eighths (the owner, 2026-11-29: "off-beats accented, downbeats
@@ -233,7 +281,7 @@ struct BassChoice {
   int velocity;  // (kAdd)
 };
 std::vector<BassChoice> planBassChoices(const std::vector<BassPlayed>& bass, const std::vector<double>& ride, double activity, bool onGrid, const std::vector<DrumTempo>& tempo,
-                                        double beatsPerBar, const std::vector<Groove>& grooves, const std::vector<double>& depth,
+                                        double beatsPerBar, const Grooves& grooves, const std::vector<double>& depth,
                                         std::string* summary);
 
 // The snare's ghosts on the beat's middle partial, the chatter felt rather than heard (the owner, 2026-11-29: "add
@@ -244,8 +292,20 @@ std::vector<BassChoice> planBassChoices(const std::vector<BassPlayed>& bass, con
 // another snare stroke, under three onsets of the band, in a straight passage or the last two bars.
 struct SnareGhost { double t; long beat; int velocity; };
 std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, const std::vector<std::pair<double, double>>& sung,
-                                        const std::vector<DrumTempo>& tempo, double beatsPerBar, const std::vector<Groove>& grooves,
+                                        const std::vector<DrumTempo>& tempo, double beatsPerBar, const Grooves& grooves,
                                         const std::vector<double>& depth, std::string* summary);
+
+// The set-ups: a big band's drummer leads into the brass's loud figures and lands under them. A figure: the horns' loud onsets
+// (`HornNote::loud`) less than a beat apart, after two beats or more in which no horn or other lead plays (never under a soloist); one in
+// four bars at most, and only where the file's drummer has no snare, tom or off-beat bass drum in the 1.5 beats before it (one who fills has
+// done it). A figure on the beat: two or three snare strokes in the beat before, on the swung triplet, growing by 9 of velocity a
+// stroke; one off the beat: a single stroke, the snare's or the bass drum's, on the beat before it. Under its first and last onsets the bass drum, 15 under
+// the brass; where the file has a bass drum or a snare within 40 ms of one, that 2.5 dB up instead (velocity 0: raise what is there).
+// PJ_SETUPS: the share of the figures (1; 0: as written).
+struct HornNote { double t, off; int velocity; bool loud; };  // (the horns' and the other leads', by time)
+struct SetupStroke { double t, beat; int key, velocity; };
+std::vector<SetupStroke> planSetups(const std::vector<HornNote>& horns, const std::vector<DrumPlanNote>& drums, const std::vector<DrumTempo>& tempo,
+                                    double beatsPerBar, const std::vector<double>& depth, std::string* summary);
 
 // The arcs of a decoration (a run, a tremolo): how its notes are spread over its time, the start and the goal kept (the owner, 2026-11-29:
 // "other arcs are possible and interesting, not just exponential slow down -- depends on intent and context set by the director";
@@ -277,7 +337,7 @@ Intent readIntent(const ArcContext& c, Rng& rng);
 // arc chosen from its place. The moved times and velocities of their notes. The arch's chord first and a wait, away by 7 dB; the rumble's
 // first note 3 ms behind and heavier; a quickening's top note longer than its rebound (60 : 40).
 struct Tremolo { char kind; std::vector<size_t> note; std::vector<double> t, off; std::vector<int> velocity; };
-struct DirectorSays { bool ballad = false, romantic = false; const std::vector<Groove>* grooves = nullptr; double beatsPerBar = 4; };
+struct DirectorSays { bool ballad = false, romantic = false; const Grooves* grooves = nullptr; double beatsPerBar = 4; };
 std::vector<Tremolo> planTremolos(const std::vector<BassPlayed>& piano, const std::vector<DrumTempo>& tempo, const DirectorSays& says, std::string* summary);
 
 // A pianist's parallel movements (planing: one shape slid, quartal, rootless or block) and the way out of them (the owner's notes,
@@ -316,7 +376,7 @@ struct ParallelPlan {
   std::vector<double> clear;  // (when the pedal is lifted clean, s: a landing held by its keys)
 };
 ParallelPlan planParallels(const std::vector<BassPlayed>& piano, const std::vector<BassPlayed>& bassLine, const std::vector<DrumTempo>& tempo, double beatsPerBar, bool ballad,
-                           const std::vector<Groove>& grooves, const std::vector<double>& ride, const std::vector<double>& bass,
+                           const Grooves& grooves, const std::vector<double>& ride, const std::vector<double>& bass,
                            const std::vector<double>& own, std::string* summary);
 
 // The pianist's soft pedal (research/una_corda.md; PJ_UNACORDA 1; 0: none). The director's word for it is the mute (con sordino: the
@@ -393,7 +453,7 @@ struct RideStroke {
 // `grooves`: a phrase's (8 bars') groove (planGrooves; empty: the pocket); `summary`: what the
 // drummer read and chose.
 std::vector<RideStroke> planRide(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo,
-                                 double beatsPerBar, bool quantized, const std::vector<Groove>& grooves,
+                                 double beatsPerBar, bool quantized, const Grooves& grooves,
                                  std::string* summary, const BandLevel& loud, const BandBeat* band = nullptr);
 
 }  // namespace pajupilli

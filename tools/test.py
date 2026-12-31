@@ -6935,10 +6935,11 @@ def drums_and_director():
 def band_level():
     """The drummer and the bassist go with how loud the band is: the powers of all who play added (src/rideplan.h bandLevel)."""
     import struct
-    def played(progs, notes, bpm=140, hear=None, **env):  # (hear: the channel to hear alone; its sound then, and what was said)
+    def played(progs, notes, bpm=140, hear=None, meters=(), **env):  # (hear: the channel to hear alone; its sound then, and what was said)
         ev = []
         for c, k, v, t, d in notes:
             ev += [(round(t * 480), 1, bytes([0x90 | c, k, v])), (round((t + d) * 480), 0, bytes([0x80 | c, k, 64]))]
+        ev += [(round(t * 480), -1, bytes([0xff, 0x58, 4, n, 2, 24, 8])) for t, n in meters]
         ev.sort(key=lambda e: e[:2])
         data, t = b'\0\xff\x51\x03' + int(6e7 / bpm).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs) + b''.join(bytes([0, 0xb0 | c, 7, 0]) for c, _ in progs if hear not in (None, c)), 0
         for x, _, m in ev:
@@ -6956,9 +6957,9 @@ def band_level():
                 r = run(['-play', mid, '-v', '-room', 'dry', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', **env})
                 gain = re.search(r'the whole song (-[\d.]+) dB', r.stderr)
                 return wavfile.read(os.path.join(d, 'd.wav'))[1].astype(float) * 10 ** (-float(gain.group(1)) / 20 if gain else 0), r.stderr
-            run(['-play', mid, '-v', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.1', 'PJ_PLAY_DUMP': dump, 'PJ_BAND_DUMP': band})
+            run(['-play', mid, '-v', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.1', 'PJ_PLAY_DUMP': dump, 'PJ_BAND_DUMP': band, **env})
             got = [[float(x) for x in l.split()[:5]] for l in open(dump) if len(l.split()) >= 5 and l[0].isdigit()]
-            return got, [[float(x) for x in l.split()] for l in open(band)]
+            return got, [[float(x) for x in l.split()] for l in open(band)] if os.path.exists(band) else []
     def mean(got, ch, keys, half):  # (the mean velocity in bars 3-14 or 19-30)
         a, z = (8 + 64 * half) * 60 / 140, (56 + 64 * half) * 60 / 140
         v = [n[4] for n in got if n[2] == ch and n[3] in keys and a <= n[0] < z]
@@ -7006,6 +7007,141 @@ def band_level():
     check('the pocket: a hit is struck as one (drums, piano, bass)', all(len(h) >= 8 for h in hits) and wide < 0.0015, f'{1000 * wide:.1f} ms wide')
     check('the pocket: ... the comping between keeps its lean', all(comp) and max(max(c) for c in comp) > 0.0005 and
           max(max(c) for c in comp) - min(min(c) for c in comp) > 0.0005, f'{1000 * min(min(c) for c in comp):.1f} .. {1000 * max(max(c) for c in comp):.1f} ms')
+    # The tune's form (findForm): an AABA with and without four bars in front, a blues; the ride's accents and the floats on its tops.
+    def walked(chords, choruses, vamp, skip):  # (chords: a root a half bar; the walk between them changes)
+        n, bars = [], len(chords) // 2
+        for h, r in enumerate([7, 7, 0, 0] * (vamp // 2) + chords * choruses):
+            lo, bar, b = 36 + r if r < 8 else 24 + r, h // 2 - vamp, 2 * h
+            n += [(1, lo, 80, b, 0.9), (1, lo + (4 if (7 * h + bar // bars) % 3 else 7), 80, b + 1, 0.9)]
+            n += [(9, 51, 80, b, 0.2), (9, 51, 80, b + 1, 0.2), (9, 51, 80, b + 1 + skip, 0.2), (9, 44, 70, b + 1, 0.2)]
+            n += [(5, k, 72, b, 1) for k in (48 + (r + 4) % 12, 48 + (r + 10) % 12, 60 + (r + 2) % 12)]
+            n += [(0, 72 + (r + (0, 4, 7, 11, 9, 7, 4, 2)[(3 * i + 5 * bar + h) & 7]) % 12, 90, b + i, 0.8) for i in (0, 1) if bar >= 0 and bar % 4 < 3]
+            n += [(c, k + (r & 3), 100, b, 1.2) for c, k in ((2, 67), (3, 64), (4, 60)) if bar >= 0 and bar % 32 >= 24]
+        return n
+    a = [0, 9, 2, 7, 4, 9, 2, 7, 0, 0, 5, 5, 0, 7, 0, 0]
+    aaba = a + a + [4] * 4 + [9] * 4 + [2] * 4 + [7] * 4 + a
+    blues = [0, 0, 5, 5, 0, 0, 0, 0, 5, 5, 5, 6, 0, 0, 9, 9, 2, 2, 7, 7, 0, 9, 2, 7]
+    for vamp in (0, 4):  # (the last eight of 32 loud: the bar before it grown into, its own last bar eased out of)
+        got, _ = played(band, walked(aaba, 3, vamp, 2 / 3))
+        bar = {}
+        for n in got:
+            if n[2] == 10 and n[3] == 51 and abs(n[0] * 140 / 60 - round(n[0] * 140 / 60)) < 0.1:
+                bar.setdefault(round(n[0] * 140 / 60) // 4 - vamp, []).append(n[4])
+        level = lambda k: sum(sum(bar[32 * c + k]) / len(bar[32 * c + k]) for c in (0, 1)) / 2
+        up, down = level(23) - level(22), level(31) - level(30)
+        check(f"the tune's form: the drummer grows into its last eight and eases out of it{', four bars in front' if vamp else ''}", up > 4 and down < -4, f'{up:+.1f} and {down:+.1f} velocity in the bar before')
+    for vamp in (0, 4):
+        got, _ = played(band, walked(blues, 14, vamp, 0.5), PJ_SWING_FLOAT='1')
+        ride, even = sorted(n[0] * 140 / 60 for n in got if n[2] == 10 and n[3] == 51), set()
+        for p, q in zip(ride, ride[1:]):
+            if 0.45 < q - p < 0.55 and abs(p - round(p)) < 0.1:  # (straight: the skip half a beat after its beat)
+                even.add(int((p + 0.35) // 4) - vamp)
+        ends = sorted(b + 1 for b in even if b + 1 not in even and b < 160)
+        check(f"the tune's form: every float of a blues ends on a chorus's first bar{', four bars in front' if vamp else ''}", len(ends) >= 3 and all(e % 12 == 0 for e in ends), f'bars {ends}')
+    # What the band feels: a trio in major and in minor, slow and fast; the bass, the piano and the drums each go with it.
+    def felt(third, bpm, **env):
+        roots, notes = [(0, (0, third, 7)), (5, (5, 5 + third, 12)), (7, (7, 11, 14)), (0, (0, third, 7))], []
+        scale = [0, 2, third, 5, 7, 5 + third, 12, 7]
+        for b in range(256):
+            r, c = roots[(b >> 2) & 3]
+            notes += [(1, 36 + r + (0, 4 if r == 7 else third, 7, 5)[b & 3], 80, b, 0.95), (9, 51, 80, b, 0.2), (0, 72 + scale[(5 * b + (b >> 3)) & 7], 80, b, 0.8)]
+            notes += [(9, 51, 80, b + 2 / 3, 0.2)] if b & 1 else []
+            notes += [(5, 48 + k, 70, b + p, n) for k in c for p, n in ((0, 1.3), (5 / 3, 2))] if b & 3 == 0 else []
+        got, _ = played([(0, 66), (1, 32), (5, 0), (9, 0)], notes, bpm, **env)
+        beat, mean_of = 60 / bpm, lambda v: sum(v) / max(1, len(v))
+        bass, chords = [n for n in got if n[2] == 2], [n for n in got if n[2] == 6]
+        return (mean_of([n[4] for n in got if n[2] == 10 and n[3] == 51 and 0.3 < n[0] / beat % 1 < 0.85]), mean_of([1000 * (n[0] - beat * round(n[0] / beat)) for n in bass]),
+                mean_of([(n[1] - n[0]) / beat for n in bass]), mean_of([n[4] for n in chords]), mean_of([(n[1] - n[0]) / beat for n in chords]))
+    said = lambda x, y: 'skips %+.1f, bass %+.1f ms and %+.2f beats long, chords %+.1f and %+.2f beats' % tuple(p - q for p, q in zip(x, y))
+    x, y = felt(3, 76), felt(3, 76, PJ_FEEL='0')
+    check('what the band feels: a slow tune in minor: the skips softer, the bass later, the chords softer and longer', x[0] < y[0] - 2 and x[1] > y[1] + 1 and x[3] < y[3] - 2 and x[4] > y[4] + 0.1, said(x, y))
+    x, y = felt(3, 190), felt(3, 190, PJ_FEEL='0')
+    check('what the band feels: a fast one: the bass and the chords shorter, the chords firmer', x[2] < y[2] - 0.02 and x[3] > y[3] + 1 and x[4] < y[4] - 0.03, said(x, y))
+    x, y = felt(4, 190), felt(4, 190, PJ_FEEL='0')
+    check('what the band feels: a fast one in major: the skips lifted, the bass as it was', x[0] > y[0] + 0.7 and abs(x[2] - y[2]) < 0.02, said(x, y))
+    # The drummer and the bassist outside jazz: a backbeat of one velocity, on the grid, a quiet verse and a full chorus in turn; against
+    # the same without the plan (the director has a hand in both).
+    import numpy as np
+    def pop(back=(1, 3), kit=0, **env):
+        notes = []
+        for b in range(256):
+            loud = (b >> 5) & 1
+            notes += [(9, 42, 80, b + k / 2, 0.1) for k in (0, 1)]
+            notes += [(1, 36 + (0, 5, 7, 0)[(b >> 2) & 3], 90, b, 1.25)] if (b + 1) & 3 in back or 2 in back and b & 3 == 3 else []
+            notes += [(9, 38, 100, b, 0.1)] if b & 3 in back else []
+            notes += [(9, 36, 100, b + k, 0.1) for k in {0: (0,), 2: (0, 0.5)}.get(b & 3, ())]
+            notes += [(0, 60 + (0, 4, 7, 4)[b & 3], 105 if loud else 70, b, 1)]
+            notes += [(2, k, 105, b, 4) for k in (55, 60, 64, 67)] if loud and b & 3 == 0 else []
+        got = played([(0, 0), (1, 33), (2, 48), (9, kit)], notes, 100, **env)[0]
+        order = {}
+        for n in sorted(n for n in got if n[2] in (2, 10)):
+            order.setdefault((n[2], n[3]), []).append(n)
+        return order
+    def moves(**kw):  # (by channel and key: the file's beat, ms later, dB louder, ms earlier let go)
+        w, g = pop(PJ_STRAIGHT='0', **kw), pop(**kw)
+        return {k: [(round(x[0] / 0.3) / 2, 1000 * (y[0] - x[0]), 33.3 * np.log10(y[4] / x[4]), 1000 * (x[1] - y[1])) for x, y in zip(w[k], g[k])] for k in w}, all(len(w[k]) == len(g[k]) for k in w)
+    m, same = moves()
+    mid = lambda v: float(np.median(v)) if len(v) else 0.0
+    snare, kick = m[10, 38], m[10, 36]
+    up = mid([x[2] for x in snare if int(x[0]) >> 5 & 1]) - mid([x[2] for x in snare if not int(x[0]) >> 5 & 1])
+    check('straight time: the backbeat follows the phrase, 1 to 3 dB between a verse and a chorus', same and 0.7 <= up <= 3.6, f'{up:+.1f} dB')  # (3 at the most by the snare's own curve, a little more by the general one)
+    first, pick = mid([x[2] for x in kick if x[0] % 4 == 0]), mid([x[2] for x in kick if x[0] % 1])
+    check('straight time: the bass drum on 1 heavier than off the beat', 0.8 < first - pick < 2.5, f'{first - pick:+.1f} dB')
+    late = [x[1] for x in snare + kick]
+    bass = {round(x[0]): x[1] for k in m if k[0] == 2 for x in m[k]}
+    apart = [bass[round(x[0])] - x[1] for x in kick if x[0] % 1 == 0 and round(x[0]) in bass]
+    check('straight time: the drums moved 2 to 4 ms SD, never over 12, the bass with the bass drum', 1.8 <= np.std(late) <= 4 and max(map(abs, late)) < 12 and (not apart or np.std(apart) < 3),
+          f'{np.std(late):.1f} ms, {max(map(abs, late)):.1f} at the most; between the two {np.std(apart) if apart else 0:.1f} of {len(apart)}')
+    air = lambda m, loud: mid([x[3] for k in m if k[0] == 2 for x in m[k] if int(x[0]) >> 5 & 1 == loud and x[0] % 4 in (0, 2, 1)])
+    half = moves(back=(2,))[0]
+    check('straight time: the bass written over the snare is let go before it (a quarter of a beat and 30 to 60 ms earlier) in the chorus, not in the verse; before 3 where the snare is on 3',
+          air(m, 1) > 60 and abs(air(m, 0)) < 12 and mid([x[3] for k in half if k[0] == 2 for x in half[k] if int(x[0]) >> 5 & 1 and x[0] % 4 == 1]) > 60 and
+          abs(mid([x[3] for k in half if k[0] == 2 for x in half[k] if x[0] % 4 == 3])) < 12, f'{air(m, 1):.0f}, {air(m, 0):.0f} ms')
+    box = [abs(x[1]) + abs(x[2]) for k, v in moves(kit=25)[0].items() for x in v]
+    check('straight time: a drum machine and its bass stay as written', max(box) < 0.5, f'{max(box):.2f}')
+    # The breath before a jazz ending's last chord: the pianist and the bassist let go with the drummer, the director leads on.
+    def ends(**env):
+        notes = [(1, walk[b & 7], 80, b, 0.98) for b in range(92)] + [(0, tune[(5 * b) & 15], 85, b, 0.6) for b in range(92)]
+        for b in range(96):
+            notes += [(9, 51, 80, b, 0.2)] + ([(9, 51, 80, b + 2 / 3, 0.2), (9, 44, 75, b, 0.2)] if b & 1 else [])
+        notes += [(0, k, 82, 92, 4) for k in (53, 59, 64)] + [(1, 43, 85, 92, 4), (1, 36, 86, 96, 5)] + [(0, k, 86, 96, 5) for k in (52, 57, 62)]
+        got, _ = played([(0, 0), (1, 32), (9, 0)], notes, 132, **env)
+        last = max(n[0] for n in got if n[2] == 1)
+        return [(last - n[1]) / (60 / 132) for n in got if n[2] in (1, 2) and 3.5 < (last - n[0]) / (60 / 132) < 4.5], [n[:2] for n in got if n[0] < last - 5]
+    (let, before), (held, was) = ends(), ends(PJ_END_BREATH='0')
+    check('the breath before the last chord: the piano and the bass let go a third of a beat before it', len(let) == 4 and all(0.2 < x < 0.6 for x in let) and all(x < 0.15 for x in held),
+          ' '.join(f'{x:.2f}' for x in let) + '; as written ' + ' '.join(f'{x:.2f}' for x in held))
+    apart = max((abs(x[0] - y[0]) for x, y in zip(before, was)), default=9)
+    check('the breath before the last chord: all before it as without it (the director leads on)', len(before) == len(was) and apart < 0.002, f'{1000 * apart:.1f} ms at the most')
+    # An odd bar: a flat ride in 4/4 with one bar of 3/4 in it, the lean on 2 and 4 before it and after it.
+    def leans(odd):
+        notes, b = [], 0
+        for bar in range(48):
+            for q in range(3 if bar == odd else 4):
+                notes += [(9, 51, 80, b + q, 0.2), (1, walk[(b + q) & 7], 80, b + q, 0.9), (0, tune[(5 * b + q) & 15], 80, b + q, 0.6)] + ([(9, 51, 80, b + q + 2 / 3, 0.2), (9, 44, 70, b + q, 0.2)] if q & 1 else [])
+            b += 3 if bar == odd else 4
+        got, _ = played([(0, 65), (1, 32), (9, 0)], notes, 140, meters=[(0, 4), (4 * odd, 3), (4 * odd + 3, 4)] if odd >= 0 else [(0, 4)], PJ_GROOVES='0')
+        def lean(a, z, off):
+            v = [[n[4] for n in got if n[2] == 10 and n[3] == 51 and a * 4 - off - 0.2 < n[0] * 140 / 60 < z * 4 - off - 0.2 and abs(n[0] * 140 / 60 - round(n[0] * 140 / 60)) < 0.2 and
+                  (round(n[0] * 140 / 60) + off) & 1 == p] for p in (0, 1)]
+            return sum(v[1]) / max(1, len(v[1])) - sum(v[0]) / max(1, len(v[0]))
+        return lean(1, 15, 0), lean(18, 46, 1 if odd >= 0 else 0)
+    (a, z), (c, d) = leans(16), leans(-1)
+    check('an odd bar: the ride leans on 2 and 4 after a bar of 3/4 as before it', a > 1 and z > 1 and abs(z - a) < 3, f'{a:+.1f} and {z:+.1f} velocity; without one {c:+.1f} and {d:+.1f}')
+    # The set-ups: the brass on a downbeat or the 'and' of 4 after two bars' rest; the drummer leads in and lands with them. One who fills is left alone.
+    at = [16 * k + (0 if k & 1 else -1 / 3) for k in range(1, 8)]
+    comp = [(5, k, 70, b + q, 1) for b in range(0, 128, 4) for q in (0, 5 / 3) for k in (52, 55, 60)]
+    chart = [x for x in time if x[1] not in (36, 38)] + comp + [(0, k, 110, b, 0.4) for b in at for k in (60, 64, 67, 72)]
+    fill = [(9, 38, 85, math.ceil(b) - 1 + q / 3, 0.1) for b in at for q in (0, 1)]
+    for own in (False, True):
+        got, _ = played([(0, 61), (1, 32), (5, 0), (9, 0)], chart + (fill if own else []))
+        def drum(b, z, keys):
+            return [n for n in got if n[2] == 10 and n[3] in keys and n[4] > 32 and b <= n[0] * 140 / 60 <= z]
+        into, under = [len(drum(b - 1.5, b - 0.1, (36, 38))) for b in at], [len(drum(b - 0.1, b + 0.1, (36,))) for b in at]
+        if own:
+            check('the set-ups: a drummer who fills in the file is left as written', into == [len([x for x in fill if b - 1.5 < x[3] < b - 0.1]) for b in at] and not any(under), f'{into}, {under} under')
+        else:
+            check('the set-ups: a stroke or three before each figure of the brass, the bass drum under it', all(1 <= n <= 3 for n in into) and all(n == 1 for n in under), f'{into}, {under} under')
     # A big band's shout, told by the velocities written: on one brass section's part, or a part to a horn; not a quintet's.
     import numpy as np
     def chart(split, voices=4, loud=112):

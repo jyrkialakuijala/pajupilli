@@ -77,8 +77,8 @@ by each player, repeated with small deliberate changes.
 
 - A machine-made file is loosened: each stroke 2 to 3 ms of its own chance, and a slow drift.
   **[built]**
-- The loosening follows the activity: tightest where the band is full. **[plan]**
-- What is locked to the kick, the bass, must take the same drift. **[plan]**
+- The loosening follows the activity: tightest where the band is full. **[built]**
+- What is locked to the kick, the bass, must take the same drift. **[built]**
 - The bass is not placed behind the kick. The research preferred the bass on the grid, and here
   the bass already starts early because it speaks late.
 

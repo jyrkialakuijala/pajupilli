@@ -1713,8 +1713,44 @@ added (33.3 dB a decade of velocity, their parts' volumes and the director's lev
 bass, over the last bar, against the piece's usual. The ride and the hi-hat follow it by 0.4 dB a dB (`PJ_BAND_FOLLOW`), at
 most 4 dB (`PJ_RIDE_FOLLOW`), the snare and the toms with them, the bass drum, the crashes and the bass half as far
 (`PJ_BASS_FOLLOW` 0.5, the bass at most 2.5 dB); a played-in part goes less. The grooves, the swing's width and the pocket's
-drive read the same level. Where the next 8 bars are plainly louder or softer they are there with its first beat, from two beats
+drive read the same level. Where the next phrase is plainly louder or softer they are there with its first beat, from two beats
 before it (`PJ_BAND_AHEAD` 2, 0: a bar late), and the ride's last bar grows into the louder or eases off into the quieter. `PJ_BAND_DUMP=FILE` writes it: beat, dB over the usual, dB followed.
+
+**The tune's form** (jazz). What the rhythm section does by the phrase (the grooves, the ride's growth into a top and its accents, the
+pocket, the brushes' turns, the bassist's and the snare's additions) is counted from where the tune begins, not from the file's first bar, which
+is most often a count-off or an intro. The chorus is 12, 16 or 32 bars, by which distance the bass's notes on 1 and 3 come back at (a
+fifth clearer than at the others: a vamp comes back at every one and has none); its first bar is where they begin to, and where the melody's
+phrases, the crashes and the players' entries fall on the tops. Bar 1 is kept unless another is plainly better. The phrases are of 8 bars; a blues' of
+its 12. The drummer's float before a chorus top (`PJ_SWING_FLOAT`) needs a chorus found. The log says it: "the grooves by 12 bars from bar 5, the
+chorus 12". `PJ_FORM` 0: eights from bar 1.
+
+**What the band feels** (jazz). Bass, piano and drums share two values by the phrase, dark to bright (whether a major or a minor key fits the
+phrase's notes better, a little by the tempo) and low to high energy (the tempo and the band's level), gliding from phrase to phrase. Dark and low is sorrow:
+the ride's skips softer, a shallower swing, the band 3 ms further behind, no added ghosts, long bass notes, soft chords held on. Bright and low is
+tenderness: light skips, few ghosts. Dark and high is menace: the players closer together, shorter bass notes and chords, the bass drum and the chords
+1 dB up. Bright and high is joy: livelier skips, a little more swing, more ghosts. Music between them has little of each. `PJ_FEEL` 1 scales it (0:
+none); `PJ_FEEL_BRIGHT` and `PJ_FEEL_ENERGY` (-1 .. 1) force one throughout. The log has a letter a phrase.
+
+**The drummer and the bassist in straight time** (a pop, rock, funk or soul backbeat in 4/4 that was put on a grid; not a drum machine's kit,
+Latin or Arabic music, or a part played in). The bass drum weighs 1 most, then 3, the strokes off the beat least; the backbeat varies a little; the
+whole kit follows the phrase's level by up to 1.5 dB. The kit and the bass share a slow drift of about 3 ms, gone at each phrase's first beat, and
+each stroke has 2 ms of its own chance. The bassist lets a note that would ring up to the snare go 30 to 60 ms before it, except in a quiet phrase,
+a slow piece or a slur. `PJ_STRAIGHT` 1 scales it (0: as written), `PJ_BASS_AIR` 1 the bassist's part of it.
+
+**A breath before the last chord** (a jazz band's ending). The pianist and the bassist let go 0.35 of a beat before the final note, the pedal too,
+with the drummer who leaves that beat open; not where one of them plays a line into it. `PJ_END_BREATH` 0: as written.
+
+**Bars of other lengths** (jazz and straight time). The rhythm section counts bars of the length most of the piece has; after an odd bar the count
+goes on from the next 1. `PJ_BAR_MAP` 0: bars of the first signature from the start to the end.
+
+**A jazz band's bass and piano.** The upright bass stands near the bass drum and plays in the band's room (`PJ_COMBO_SEATS`, `PJ_JAZZ_BASS_ROOM`
+0: at the orchestra's contrabasses' place, in a small room); its sound goes into the room 4 dB less than the others' (`PJ_JAZZ_BASS_REVERB`, dB).
+
+**The drummer sets up the brass** (a big band that shouts; not Latin). Before a loud figure of the horns that comes after two beats or more without
+any horn or other lead, two or three snare strokes in the beat before it, on the swung triplet and growing; before one off the beat a single stroke on
+the beat ahead of it. The bass drum lands under its first and last onsets, or the file's own bass drum or snare there is 2.5 dB up. One in four bars at
+most, none where the file's drummer fills there already, none under a soloist. `PJ_SETUPS` 1: the share of the figures; 0: as written. The log
+lists the bars.
 
 **A doubled piano.** A file that writes one piano part twice, on the bright piano and the grand (or on two grands), did so
 for a richer sound than a poorer piano had: with `-play` the grand alone plays it (`PJ_PLAY_PIANODOUBLE` 1; 0: as written).

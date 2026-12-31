@@ -8,7 +8,7 @@ and swing: `Hihat.md`. The drummer's notes: `JazzDrumming.md`. State: 2026-11-29
 ## 1. The idea
 
 A pocket is not a delay. It is an agreement: one leans, another answers, so that the beat becomes wide or tight without
-the tempo moving. Five states (the letters are printed, one per 8 bars):
+the tempo moving. Five states (the letters are printed, one per phrase: 8 bars, a blues 12):
 
 | | Bassist | Drummer | Feeling |
 |---|---|---|---|
@@ -377,7 +377,7 @@ stays free. Played in: kept, and the drummer answers.
 1. **The bassist's smaller share is nearly lost.** T_B has 0.35 of the spread and T_D 0.65, but kappa holds the mean, so they end at 0.47 and
    0.53. To give the bassist less, the coupled quantity must be weighted too: kappa (0.65 B + 0.35 D - m) holds at the targets.
 2. **At a lean's start** the kept player's old added offset takes about four beats to die, on top of the lean: up to 8 ms over.
-3. **Phrases are 8 bars from the file's first beat.** A pickup, an intro of 4 bars or a 12-bar blues shifts them against the form.
+3. **Phrases follow the form found from the bass** (`findForm`); where no chorus comes round, only the cues say where the eights begin.
 4. **Leans against the tempo map** fail where the map is not the performance's (one tempo for a rubato piece).
 5. **The played-in pianist is not heard** except by loudness: the pianist's own lean does not enter the equations.
 6. **Bombs are many** in some files (61 of 123 strokes in *Easy does it*): the off-beat rule is generous.

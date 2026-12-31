@@ -1,5 +1,6 @@
 #include "drumkit.h"
 #include "ensemble.h"
+#include "band.h"
 #include "intervaltrim.h"
 
 #include "heard.h"
@@ -324,10 +325,15 @@ void Ensemble::init(const std::vector<Member>& members, const RoomSpec* room) {
 // room (their low end stays clear); the synth toms and drums the gated
 // reverb (a big live room, its ambience compressed and gated: Phil Collins);
 // the rest, the acoustic drums with them (the brushed kit: in the room with
-// the band, its ambience open), the main one.
+// the band, its ambience open), the main one. A jazz band's upright bass stands in the band's room, beside
+// the bass drum (PJ_JAZZ_BASS_ROOM 0: in the small one), its sound sent into it 4 dB less (PJ_JAZZ_BASS_REVERB).
+static bool bandBass(const Instrument& in) {
+  static const bool kOn = knob("PJ_JAZZ_BASS_ROOM", 1) > 0;
+  return kOn && jazzBandFile() && std::strcmp(in.name, "double-bass") == 0;
+}
 int Ensemble::reverbChannel(const Instrument& in) {
   if ((std::strcmp(in.family, "drum") == 0 || std::strcmp(in.family, "tom") == 0) && in.circuit()) return 2;  // gated
-  if (std::strcmp(in.family, "bass") == 0) return 0;
+  if (std::strcmp(in.family, "bass") == 0) return bandBass(in) ? 1 : 0;
   return 1;
 }
 
@@ -1445,8 +1451,9 @@ void Ensemble::block(float* left, float* right, int n) {
       // dry, out of the room. Its sound sent into the room PJ_BAROQUE_FLUTE_REVERB dB more (6).)
       static const float kGrand = float(fastPow(10.0, knob("PJ_PIANO_REVERB", 1.0) / 20));
       static const float kTraverso = float(fastPow(10.0, knob("PJ_BAROQUE_FLUTE_REVERB", 6.0) / 20));
+      static const float kBandBass = float(fastPow(10.0, knob("PJ_JAZZ_BASS_REVERB", -4.0) / 20));
       const char* nm = f_[i].v->instrument().name;
-      const float send = std::strcmp(nm, "grand-piano") == 0 ? kGrand : std::strcmp(nm, "baroque-flute") == 0 ? kTraverso : cymbalSend(f_[i].v->instrument());
+      const float send = bandBass(f_[i].v->instrument()) ? kBandBass : std::strcmp(nm, "grand-piano") == 0 ? kGrand : std::strcmp(nm, "baroque-flute") == 0 ? kTraverso : cymbalSend(f_[i].v->instrument());
       float make = 1;
       const int rc = reverbChannel(f_[i].v->instrument());
       const float gTrim = float(f_[i].v->outputGain());
