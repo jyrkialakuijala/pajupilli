@@ -2427,7 +2427,8 @@ pipes faster or slower to reach it; with both set the first one counts.
   two lowest modes' decays in the research note's order, 2.5 and 1.35 s, off); its stick, the bachi, a heavy oak one
   (`PJ_TAIKO_BACHI`, 0.32 kg; `PJ_TAIKO_K`, 2.7e7, its hardness on the hide), heard in the skin's upper modes
   (`PJ_TAIKO_SLAP`, 1.35) and in the wood itself (`PJ_TAIKO_STICK`, 25; twice as much is 6 dB more), the level
-  `PJ_TAIKO_DB` (-5.5: as loud as without the stick; 0.17, 3e6, 0 and 0: no stick). **Reverse cymbal** (allowed
+  `PJ_TAIKO_DB` (-5.5: as loud as without the stick; 0.17, 3e6, 0 and 0: no stick). Strokes on one key fall
+  on one skin, moving or not (`PJ_TAIKO_SAME` 0: each on a drum of its own). **Reverse cymbal** (allowed
   to be non-physical): the kit's own 16 in crash (src/cymbal.h) struck with the shoulder on its edge at
   three stick speeds (velocities 40, 88, 127), rendered once (kept in ~/.cache/pajupilli) and played
   backwards in stereo, its swell faster for higher keys; velocity blends the strokes (a harder one swells

@@ -2640,9 +2640,10 @@ void ModalPlayer::noteOn(int midi, int velocity) {
     case ModalModel::kTaiko: {
       // (GM 113's bells: a key whose bell still hangs tuned to it strikes that bell again, ringing
       // or not, not another bell at the same pitch; PJ_TINKLE_SAME 0: another, as before)
-      static const bool kSameBell = knob("PJ_TINKLE_SAME", 1) > 0;
+      // (The taiko's too: a roll meets the skin it left moving; PJ_TAIKO_SAME 0: another drum for each stroke, as before)
+      static const bool kSameBell = knob("PJ_TINKLE_SAME", 1) > 0, kSameSkin = knob("PJ_TAIKO_SAME", 1) > 0;
       int own = -1;
-      if (t == ModalModel::kTinkle && kSameBell)
+      if ((t == ModalModel::kTinkle && kSameBell) || (t == ModalModel::kTaiko && kSameSkin))
         for (int i = 0; i < m_.pool; ++i)
           if (tunedTo_[i] == midi) own = i;
       if (own >= 0) {

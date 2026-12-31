@@ -13549,6 +13549,25 @@ def whole_sides():
         x = x.astype(float) if x.ndim == 1 else x.astype(float).mean(1)
         jump = np.abs(np.diff(x, 2)).max() / np.abs(x).max()
         check(f'taiko: no single-sample jumps in the stroke (velocity {vel})', jump < 0.02, f'the sharpest {jump:.4f} of the peak')
+    # A roll on one key meets the skin it left moving (PJ_TAIKO_SAME): not the sum of its strokes alone; on a drum for each stroke it is.
+    def low(seq, same):
+        with tempfile.TemporaryDirectory() as d:
+            wav = os.path.join(d, 't.wav')
+            run(['-inst', 'taiko', '-room', 'dry', '-seq', seq + ' wait 1.5', '-o', wav], env={'PJ_NOCAL': '1', 'PJ_TAIKO_SAME': str(same)})
+            fs, x = wavfile.read(wav)
+        x = x.astype(float) if x.ndim == 1 else x.astype(float).mean(1)
+        return sosfiltfilt(butter(4, 300, 'low', fs=fs, output='sos'), x)[:2 * fs]
+    one, off = {}, {}
+    for same in (0, 1):
+        one[same] = low('on 45 100 wait 0.6 off 45', same)
+        roll = low(' '.join('on 45 100 wait 0.1 off 45 wait 0.025' for _ in range(4)), same)
+        n = min(len(roll), len(one[same]))
+        total = sum(np.concatenate([np.zeros(6000 * k), one[same]])[:n] for k in range(4))
+        off[same] = 10 * np.log10(np.mean((roll[:n] - total) ** 2) / np.mean(total ** 2))
+    n = min(map(len, one.values()))
+    first = 10 * np.log10(np.mean((one[0][:n] - one[1][:n]) ** 2) / np.mean(one[0][:n] ** 2) + 1e-12)
+    check('taiko: a roll meets the skin it left moving', off[1] > off[0] + 6 and first < -60,
+          f'against the sum of its strokes {off[1]:.0f} dB, on separate drums {off[0]:.0f}; a stroke from rest the same to {first:.0f} dB')
 
 
 def singer_steps():
