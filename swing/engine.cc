@@ -39,6 +39,7 @@
 #include "song.h"
 #include "traps.h"
 #include "snap.h"
+#include "sayings.h"
 #include "shout.h"
 #include "tune.h"
 #include "voices.h"
@@ -478,6 +479,18 @@ class Band {
     bar_ = bar % kBars, passage_ = Passage{}, passageAt_ = 0, fresh_ = false;
   }
   int barNow() const { return heard_; }
+  // The lines the band would like to shout next (shout, below): what: serial, saying, the beat in millionths of a second, a seed in two halves. The sound of one of its voices goes to where
+  // cry says (null: another part's voice, or no longer wanted); after the last of them, cried.
+  void ask(int slot, int32_t* what) const {
+    const Asked& a = asked_[size_t(slot & 1)];
+    what[0] = a.there ? 0 : a.serial, what[1] = a.saying, what[2] = int32_t(std::lround(a.beat * 1e6)), what[3] = int32_t(uint32_t(a.seed >> 32)), what[4] = int32_t(uint32_t(a.seed));
+  }
+  float* cry(int serial, int who, int length) {
+    for (Asked& a : asked_)
+      if (serial > 0 && a.serial == serial && who >= 0 && who < 8 && heardBy(kCrierSeats[who]) && length > 0 && length < 10 * kFs) return (a.said[size_t(who)] = std::make_shared<std::vector<float>>(size_t(length)))->data();
+    return nullptr;
+  }
+  void cried(int serial) { for (Asked& a : asked_) if (serial > 0 && a.serial == serial) a.there = true; }
   // The song comes to its end (endings.h): after the next A part, or the one it is in. Then the band rests. off: it goes on after all.
   void end(bool on) { if (!passage_.closes) ends_ = on && !over_; }
 
@@ -609,6 +622,7 @@ class Band {
       if (returns) passage_ = compose(character(), gParam[kTempo], chorus_ % 3 + 1, false), passageAt_ = 0;
       lo_ = 4 * bar_, hi_ = lo_ + (returns ? 2 : 4);
       const bool breaks = shoutsIn(bar_);
+      if (!breaks) askAhead(beat);
       if (breaks) shout(time, beat), lo_ = 4 * bar_ + 2;  // (nobody holds a chord under it)
       const bool looks = !breaks && scenes() && (bar_ & 7) == 7 && bar_ != 23 && glimpsed(character(), bar_ >> 3);
       if (looks) {
@@ -643,6 +657,20 @@ class Band {
     // are next, who need their breath: then it is the short one again.
     if (bar_ == 7) hook_ = hook_ < 0 ? int(2 * shout_.unit()) : 1 - hook_;
     const int line = bar_ == 7 ? hook_ : beat / 3 > 0.13 && frontAt(4 * bar_ + 2) != kDuet ? int(kTakeItAway) : int(kOhYeah);
+    const int slot = bar_ == 7 ? 0 : 1;
+    if (ready(slot, beat)) {
+      Asked& a = asked_[size_t(slot)];
+      for (size_t k = 0; k < a.said.size(); ++k) {
+        const int s = kCrierSeats[k];
+        const double off = 0.012 + (0.4 + gParam[kLoose]) * (0.010 * band_[s].shouter->habit() + 0.006 * shout_.sym());
+        Shape shape;
+        shape.weight = float(1 + 0.15 * shout_.sym());
+        put(time(0) + off - 0.1 + band_[s].speaks, s, kShout, 100 + slot, {}, 0, shape);  // (0.1: crier.h kLead)
+        said_[size_t(slot)][k] = a.said[k];
+      }
+      a = Asked{};
+      return;
+    }
     for (int s = 0; s < kTrapSeat; ++s) {
       if (!band_[s].shouter) continue;
       const double off = 0.012 + (0.4 + gParam[kLoose]) * (0.016 * band_[s].shouter->habit() + 0.010 * shout_.sym());
@@ -652,6 +680,34 @@ class Band {
     }
   }
   int hook_ = -1;
+  // The next saying for the first A's end and for the last's, asked for as soon as the one before it is over: a chorus ahead, or nearly. Someone (cry.cc, in a worker of the
+  // page's; render.cc itself) gets it ready and gives it back (cry, cried). Not there in time, or the tempo or who is next has changed since: then the band has
+  // the short words of shout.h. All the parts decide alike: they write the same bars, and are given the lines at the same moment.
+  struct Asked { int serial = 0, saying = -1; double beat = 0; uint64_t seed = 0; bool there = false; std::array<std::shared_ptr<std::vector<float>>, 8> said; };
+  std::array<Asked, 2> asked_;
+  std::vector<int> bag_;  // (the sayings, those longest unheard first)
+  int serial_ = 0;
+  static bool fits(int saying, double beat, bool sung) { return beat >= leastBeat(kSayings[saying]) && !(sung && kSayings[saying].ends > 2.2); }  // (sung: the singers have the pickup)
+  bool sungAfter(int slot) const { return slot == 0 ? frontAt(30, chorus_) == kDuet : frontAt(4 * kBars - 2, chorus_) == kDuet; }
+  bool ready(int slot, double beat) const { const Asked& a = asked_[size_t(slot)]; return a.there && std::fabs(a.beat / beat - 1) < 0.04 && fits(a.saying, beat, sungAfter(slot)); }
+  void askAhead(double beat) {
+    if (gParam[kShouts] <= 0 || character().dance != kSwingDance || isBallad(character())) return;
+    if (bag_.empty()) {
+      for (int k = 0; k < kSaid; ++k) bag_.push_back(k);
+      for (int k = kSaid - 1; k > 0; --k) std::swap(bag_[size_t(k)], bag_[size_t(shout_.unit() * (k + 1))]);
+    }
+    for (int slot = 0; slot < 2; ++slot) {
+      Asked& a = asked_[size_t(slot)];
+      if (a.serial && std::fabs(a.beat / beat - 1) < 0.04 && fits(a.saying, beat, sungAfter(slot))) continue;
+      const auto next = std::find_if(bag_.begin(), bag_.end(), [&](int k) { return fits(k, beat, sungAfter(slot)); });
+      if (next == bag_.end()) continue;
+      const int saying = *next;
+      bag_.erase(next);
+      bag_.insert(bag_.end() - long(shout_.unit() * 5), saying);  // (round again, in another order)
+      a = Asked{}, a.serial = ++serial_, a.saying = saying, a.beat = beat, a.seed = shout_.next();
+    }
+  }
+  static constexpr int kCrierSeats[8] = {kMezzo, kTenorMan, kMainMan, kBaritoneMan, kBassMan, kGuitar, kKick, kTrumpet + kTromboneOne};  // (crier.h kThroats)
   static constexpr int kShout = -3;  // (a key that is no note: a line, which is the velocity)
 
   // The last A's seventh bar when the song is to end after it: the reeds arrive alone, and what has grown goes down.
@@ -1150,6 +1206,7 @@ class Band {
   double bassLean_ = 0, drumLean_ = 0;  // (s: brass.h leanOf, through a leaky integrator)
   int patternAt_ = 0, softer_ = 0;  // (softer_: how much less the rhythm section plays, in steps of the velocity)
 
+  std::array<std::array<std::shared_ptr<const std::vector<float>>, 8>, 2> said_;
   bool heardBy(int seat) const { return part_ & (seat < kReeds || (seat >= kWhistle && seat < kTrumpet) ? 1 : seat < kWhistle ? 2 : 4); }  // (whose seat it is)
   void tell(const Event& e) {
     if (e.seat == kTrapSeat) {  // (the key: which of them, for the page; both halves know it, one plays it)
@@ -1165,7 +1222,10 @@ class Band {
     }
     if (e.key == kShout) {
       p.shouts = e.shape.weight;
-      if (heardBy(e.seat)) p.shouter->start(e.vel, e.shape.len);
+      if (e.vel >= 100) {
+        const auto k = size_t(std::find(std::begin(kCrierSeats), std::end(kCrierSeats), e.seat) - std::begin(kCrierSeats));
+        if (auto& said = said_[size_t(e.vel - 100)][k]) p.shouter->start(std::move(said)), said = nullptr;
+      } else if (heardBy(e.seat)) p.shouter->start(e.vel, e.shape.len);
       return;
     }
     if (e.vel == 0) {
@@ -1289,6 +1349,9 @@ API void sw_level(int seat, float g) { if (seat >= 0 && seat < kSeats && std::is
 API void sw_play(int on) { gBand->play(on != 0); }
 API void sw_from(int bar) { gBand->from(bar); }  // (the next bar written is this one; -1: the song from its opening)
 API void sw_end(int on) { gBand->end(on != 0); }  // (the song ends after its next A part)
+API int32_t* sw_ask(int slot) { static int32_t what[5]; gBand->ask(slot, what); return what; }  // (what[0] 0: nothing)
+API float* sw_cry(int serial, int who, int length) { return gBand->cry(serial, who, length); }
+API void sw_cried(int serial) { gBand->cried(serial); }
 API int sw_bar() { return gBand->barNow(); }  // (0 .. 31; from 32 on: in the opening; from 64 on: in a return; from 96 on: in the ending; 128: the song is over)
 API float sw_manner(int p, float energy, float humour) {  // (what they would make of a setting; needs no sw_init)
   const std::array<float, kParams> had = [] { std::array<float, kParams> a; std::copy(gParam, gParam + kParams, a.begin()); return a; }();

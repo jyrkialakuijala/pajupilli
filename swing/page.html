@@ -71,6 +71,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--brass);margin:0}
 <script>
 {
 const wasm = "@ENGINE@";
+const crier = "@CRIER@";  // (the shouters' speech: only decoded when the band is asked to shout)
 const $ = id => document.getElementById(id), make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const NAMES = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"], keyName = k => NAMES[k % 12] + (Math.floor(k / 12) - 1);
 // The engine's seats (engine.cc: ReedSeat, Seat), and its settings (Param): name, least, most, step, at first, what to show.
@@ -147,13 +148,29 @@ const off = SEATS.map(() => false); let alone = -1;
 // processor core of its own) for the same piece after the same settings, adds them, and cuts the record. A piece is N samples.
 const common = `const N = 2048, any = new Proxy({}, { get: () => () => 0 });
 let e; const wake = async (bytes, seed, part) => { e = (await WebAssembly.instantiate(bytes, { env: any, wasi_snapshot_preview1: any })).instance.exports; if (e._initialize) e._initialize(); e.sw_init(seed[0], seed[1], part); };
-const put = m => { if (m.set) e.sw_set(m.set[0], m.set[1]); if (m.level) e.sw_level(m.level[0], m.level[1]); if ("from" in m) e.sw_from(m.from); if ("end" in m) e.sw_end(m.end ? 1 : 0); if ("play" in m) e.sw_play(m.play ? 1 : 0); };
+const put = m => { if (m.set) e.sw_set(m.set[0], m.set[1]); if (m.level) e.sw_level(m.level[0], m.level[1]); if ("from" in m) e.sw_from(m.from); if ("end" in m) e.sw_end(m.end ? 1 : 0); if ("play" in m) e.sw_play(m.play ? 1 : 0);
+  if (m.cried) { m.voices.forEach((v, who) => { const p = e.sw_cry(m.cried, who, v.length); if (p) new Float32Array(e.memory.buffer, p, v.length).set(v); }); e.sw_cried(m.cried); } };
 const sound = k => new Float32Array(e.memory.buffer, e.sw_out() + 4 * 4096 * k, N);
 `;
 const otherCode = common + `let port; onmessage = async m => { port = m.data.port; try { await wake(m.data.bytes, m.data.seed, m.data.part); } catch (x) { return port.postMessage({ failed: String(x) }); }
   port.onmessage = q => { q.data.forEach(put); const t = performance.now(); e.sw_render(N); const l = sound(0).slice(), r = sound(1).slice(); port.postMessage({ l, r, spent: performance.now() - t }, [l.buffer, r.buffer]); };
   port.postMessage({ ready: true }); };`;
-const workerCode = common + `let port, others = [], sent = 0, taken = 0, wait = [], left = 0, up = 0, mine = 0, spent = [0, 0, 0], made = 0;
+// What the band wants to shout next is said by a fourth, in its own time: a second or two for each voice. The band has short words of its own until then.
+const crierCode = `const any = new Proxy({}, { get: () => () => 0 }), wants = []; let e, busy = false;
+async function work() {
+  if (busy || !e) return; busy = true;
+  while (wants.some(w => w)) {
+    const slot = wants[0] ? 0 : 1, w = wants[slot], voices = [];
+    for (let who = 0; who < e.cry_criers() && wants[slot] === w; ++who) {
+      const n = e.cry_say(who, w[1], w[2] * 1e-6, w[3], w[4]); voices.push(new Float32Array(e.memory.buffer, e.cry_out(), n).slice());
+      await new Promise(r => setTimeout(r, 0));  // (something newer may have been asked for)
+    }
+    if (wants[slot] === w) wants[slot] = null, postMessage({ cried: w[0], voices }, voices.map(v => v.buffer));
+  }
+  busy = false;
+}
+onmessage = async m => { if (m.data.bytes) { e = (await WebAssembly.instantiate(m.data.bytes, { env: any, wasi_snapshot_preview1: any })).instance.exports; if (e._initialize) e._initialize(); } else wants[m.data.slot] = m.data.ask; work(); };`;
+const workerCode = common + `const asked = [0, 0]; let port, others = [], sent = 0, taken = 0, wait = [], left = 0, up = 0, mine = 0, spent = [0, 0, 0], made = 0;
 const AHEAD = 48000 * 0.5;
 function turn() {
   if (left || up < 3 || sent - taken >= AHEAD) return;
@@ -167,6 +184,7 @@ function add(d, who) {
   e.sw_finish(N);
   const l = sound(0).slice(), r = sound(1).slice(), keys = Array.from(new Int32Array(e.memory.buffer, e.sw_keys(), 23)), poses = Array.from(new Float32Array(e.memory.buffer, e.sw_poses(), 18));
   port.postMessage({ l, r, keys, poses, bar: e.sw_bar() }, [l.buffer, r.buffer]); sent += N; made += N;
+  for (const slot of [0, 1]) { const ask = Array.from(new Int32Array(e.memory.buffer, e.sw_ask(slot), 5)); if (ask[0] && ask[0] !== asked[slot]) asked[slot] = ask[0], postMessage({ slot, ask }); }
   spent[0] += mine + performance.now() - t;
   if (made >= 96000) { postMessage({ share: spent.map(s => s / 1000 / (made / 48000)) }); spent = [0, 0, 0]; made = 0; }
   turn();
@@ -191,6 +209,7 @@ const workletCode = `registerProcessor("swing", class extends AudioWorkletProces
     return true; }
 });`;
 let context, worker, playing = false;
+let said = 0;  // (the shouts that got ready)
 const waiting = [], tell = m => worker ? worker.postMessage(m) : waiting.push(m);
 const say = t => { $("note").textContent = t; };
 async function begin() {
@@ -202,7 +221,15 @@ async function begin() {
   node.port.postMessage({ port: line.port1 }, [line.port1]); node.connect(context.destination);
   node.port.onmessage = m => { if (m.data.gap) say("The sound broke off: this computer does not keep up with the band."); else show(m.data); };
   const w = new Worker(url(workerCode)), parts = [2, 4].map(part => ({ part, worker: new Worker(url(otherCode)), line: new MessageChannel() }));
+  let speaker;
   w.onmessage = m => { const d = m.data;
+    if (d.ask) {
+      if (!speaker) {
+        speaker = new Worker(url(crierCode)), speaker.onmessage = c => { tell(c.data); $("knob24").title = ++said + " shouts got ready"; };
+        speaker.postMessage({ bytes: Uint8Array.from(atob(crier), c => c.charCodeAt(0)) });
+      }
+      speaker.postMessage(d);
+    }
     if (d.failed) say("The engine did not start: " + d.failed);
     if (d.ready) say("Changes of voicing and time are heard from the next bar, a new place when the song comes back to it. Opening starts it over.");
     if (d.share) $("play").title = "The reeds and voices take " + Math.round(100 * d.share[0]) + " % of a processor core, the rhythm section " + Math.round(100 * d.share[1]) + " % of another, the brass " + Math.round(100 * d.share[2]) + " % of a third"; };

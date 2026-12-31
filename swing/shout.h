@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include "../src/rng.h"
@@ -36,14 +37,21 @@ class Shouter {
   }
   double habit() const { return habit_; }  // (-1 .. 1: early or late among the others)
   // How far the shouter has leant in to the microphone (0 .. 1): there before the first word, and back in half a second.
-  double leans(double dt) { return lean_ += (1 - std::exp(-dt / (line_ ? 0.06 : 0.15))) * ((line_ ? 1 : 0) - lean_); }
-  bool heard() const { return line_ || idle_ <= 0.1; }
+  double leans(double dt) { const bool on = line_ || at_ >= 0; return lean_ += (1 - std::exp(-dt / (on ? 0.06 : 0.15))) * ((on ? 1 : 0) - lean_); }
+  bool heard() const { return line_ || idle_ <= 0.1 || at_ >= 0; }
+  // A line said for this shouter beforehand (crier.h): played, in place of one's own words.
+  void start(std::shared_ptr<const std::vector<float>> said) { said_ = std::move(said), at_ = 0; }
   void start(int line, double beat) {  // (at the bar's first beat; beat: s)
     if (!line_ && idle_ > 0.1) s_.reset(), vowel_ = 2, lung_ = 0;
     line_ = &lineOf(line), beat_ = beat, t_ = 0, idle_ = 0, bend_ = 1 + 0.25 * rng_.sym();
   }
-  void stop() { line_ = nullptr; }
+  void stop() { line_ = nullptr; if (at_ >= 0) at_ = std::max(at_, long(said_->size()) - kFade); }
   void add(float* x, int n, float gain) {
+    for (int k = 0; k < n && at_ >= 0; ++k, ++at_) {
+      const long left = long(said_->size()) - at_;
+      if (left <= 0) { at_ = -1, said_.reset(); break; }
+      x[k] += gain * kAlike * (*said_)[size_t(at_)] * float(std::min(1.0, double(left) / kFade));
+    }
     if (!line_ && lung_ < 2) {
       lung_ = 0, idle_ += n / kFs;
       if (idle_ > 0.1) return;
@@ -53,6 +61,10 @@ class Shouter {
 
  private:
   static constexpr double kFs = 48000;
+  static constexpr long kFade = 960;
+  static constexpr float kAlike = 4.4f;  // (a line said beforehand has an rms of 0.85: this much louder it is as loud as one's own words)
+  std::shared_ptr<const std::vector<float>> said_;
+  long at_ = -1;
   void block(float* x, int n, float gain) {
     const double dt = n / kFs;
     double breath = 0, open = 0, place = 0.85, area = 0, high = pitchTo_;

@@ -31,6 +31,11 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
   of the first A and of the last everybody hits the first beat and stops, the line is alone, and the rhythm and the snaps are back on three and four (`shoutsIn`, `shout` in `engine.cc`).
   The five singers lean in to the microphone; the rhythm section and the trombonists shout from where they are. Judged with Whisper: the words are understood
   near the band, and in the middle of the room mostly. `shout_test.cc` checks every line and voice.
+- `sayings.h`: what is shouted: sayings of someone who loves artificial intelligence ("Attention's all you need!", "We need more compute!"), as sounds and rhythm. The rhythm and the
+  pronunciation of the least clear ones were chosen by how sure Whisper is of the words, eight voices in noise; in the full band some are still hard to follow. `crier.h`: one shouter saying one of them, by pajupilli's copy of puhuja (`../src/puhuja`), every vowel on its beat. That takes too long
+  to do while the band plays, so the page has a fourth worker for it (`cry.cc`, `build/crier.wasm`): the band asks for its next two lines a chorus ahead (`sw_ask`) and is
+  handed them (`sw_cry`, `sw_cried`), all its parts at the same moment. None comes again before the others that fit the tempo. Not ready in time, the band has `shout.h`'s short words.
+  `crier_test.cc` checks every saying's beats.
 - `bassfigures.h`: what the bass has in an opening instead of walking: each place's one-bar figure, its one release bar, and whether the bass then walks, rests or stays.
 - `dances.h`: swing, tango, samba, rumba, paso doble, cha-cha-cha: each a speed and two bars of bass, guitar, hand percussion and steps. Any place goes with any dance.
 - `song.h`: energy and humour, and what they make of the band's manner (tempo, swing, bounce, vibrato ..). `scenes.h`: the places (27: train, station,

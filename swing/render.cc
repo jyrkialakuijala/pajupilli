@@ -9,6 +9,7 @@
 // brass (0 none .. 1, as amplitude; 0.6 as it starts), drummer (0 the same bar round and round .. 1 listening: brass.h; 0.6), punch (0 the drums and the brass as they are .. 1 a studio's), snaps (0 none .. 1: the singers' fingers on two and four), shouts (0 none .. 1: the band's, at the ends of the first A and the last). ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
 // start=T: the band begins T seconds in; the record turns before it.
 // keys=FILE: "time seat key" there whenever a key changes. It says the peak, the level, and the share of real time it took.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -17,7 +18,9 @@
 #include <string>
 #include <vector>
 
-extern "C" { void sw_init(uint32_t, uint32_t, int); void sw_set(int, float); void sw_level(int, float); void sw_play(int); void sw_from(int); void sw_end(int); float* sw_out(); void sw_render(int); void sw_finish(int); int* sw_keys(); }
+#include "sayings.h"
+
+extern "C" { void sw_init(uint32_t, uint32_t, int); void sw_set(int, float); void sw_level(int, float); void sw_play(int); void sw_from(int); void sw_end(int); float* sw_out(); void sw_render(int); void sw_finish(int); int* sw_keys(); int32_t* sw_ask(int); float* sw_cry(int, int, int); void sw_cried(int); int cry_say(int, int, float, uint32_t, uint32_t); float* cry_out(); int cry_criers(); }
 
 int main(int argc, char** argv) {
   if (argc < 3) return std::fprintf(stderr, "render OUT.wav SECONDS [name=value ...] [at=T name=value ...]\n"), 1;
@@ -26,6 +29,7 @@ int main(int argc, char** argv) {
   std::vector<Set> sets;
   double at = 0, seed = 1, start = 0;
   FILE* keys = nullptr;
+  int32_t had_[2] = {0, 0};
   int had[22];
   for (int& k : had) k = -1;
   for (int a = 3; a < argc; ++a) {
@@ -60,6 +64,17 @@ int main(int argc, char** argv) {
       if (!apply(sets[next])) return std::fprintf(stderr, "%s: no such name\n", sets[next].name.c_str()), 1;
     if (!begun && double(n) >= start * 48000) sw_play(1), begun = true;
     sw_render(256), sw_finish(256);
+    for (int slot = 0; slot < 2; ++slot) {  // (the page's worker does this beside the band)
+      int32_t a[5];
+      std::copy(sw_ask(slot), sw_ask(slot) + 5, a);
+      if (!a[0] || had_[slot] == a[0]) continue;
+      had_[slot] = a[0], std::printf("%.1f s: gets ready: %s\n", double(n) / 48000, swing::kSayings[a[1]].text);
+      for (int who = 0; who < cry_criers(); ++who) {
+        const int length = cry_say(who, a[1], float(a[2] * 1e-6), uint32_t(a[3]), uint32_t(a[4]));
+        if (float* to = sw_cry(a[0], who, length)) std::copy(cry_out(), cry_out() + length, to);
+      }
+      sw_cried(a[0]);
+    }
     for (int k = 0; keys && k < 22; ++k) if (sw_keys()[k] != had[k]) std::fprintf(keys, "%.4f %d %d\n", double(n) / 48000, k, had[k] = sw_keys()[k]);
     for (int k = 0; k < 256; ++k)
       for (int c = 0; c < 2; ++c) {

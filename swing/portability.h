@@ -17,6 +17,22 @@ inline double cyl_bessel_i(double n, double x) {
 }
 }
 #endif
+#if defined(__clang__)
+// (src/puhuja/string.cc: gcc's shuffle of one vector's lanes by another's numbers; those are constants there, so it becomes one instruction)
+template <class V, class M> inline V __builtin_shuffle(V x, M from) {
+  constexpr int kLanes = int(sizeof(V) / sizeof(x[0]));
+  V y = x;
+  for (int l = 0; l < kLanes; ++l) y[l] = x[from[l] & (kLanes - 1)];
+  return y;
+}
+template <class V, class M> inline V __builtin_shuffle(V a, V b, M from) {  // (of two vectors' lanes, the second's numbered on from the first's)
+  constexpr int kLanes = int(sizeof(V) / sizeof(a[0]));
+  V y = a;
+  for (int l = 0; l < kLanes; ++l) y[l] = from[l] & kLanes ? b[from[l] & (kLanes - 1)] : a[from[l] & (kLanes - 1)];
+  return y;
+}
+#endif
 #ifdef __EMSCRIPTEN__
+#define target_clones(...)  // (src/puhuja's folds: one version for each x86 processor; here there is one processor)
 #define asm(...) ((void)0)  // (src/brush.cc: an empty barrier in x86's terms, against another rounding of the last bit)
 #endif

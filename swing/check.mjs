@@ -13,19 +13,22 @@ const say = (what, r, ok) => { bad += !ok; console.log(`${ok ? "ok  " : "BAD "} 
 // The page's three parts (the reeds and voices, the rhythm section, the brass), added, are the whole band; and what each takes, in the last A, where everyone plays.
 if (wants("halves")) {
   const all = []; for (const part of [7, 1, 2, 4]) all.push(await wake(part));
-  const took = [0, 0, 0, 0], secs = 6, from = 2; let off = 0, most = 0, n = 0;
+  const took = [0, 0, 0, 0], secs = 6, from = 2; let off = 0, most = 0, n = 0, apart = 0, lines = 0;
   const out = x => new Float32Array(x.memory.buffer, x.sw_out(), 8192);
   for (const x of all) x.sw_set(17, 0), x.sw_set(11, 0), x.sw_play(1), x.sw_from(24);
   for (; n < secs * 48000; n += N) {
     if (n === 30 * N) for (const x of all) x.sw_set(0, 120), x.sw_set(8, 1), x.sw_set(23, 0.6), x.sw_set(24, 1), x.sw_from(30);  // (and into a shout, which is all three's)
     all.forEach((x, k) => { const t = process.cpuUsage().user; x.sw_render(N); if (n >= from * 48000) took[k] += process.cpuUsage().user - t; });
+    // (the lines the band asks for, here only tones: all the parts must ask for the same ones, and play their own voices of them)
+    for (const slot of [0, 1]) { const asks = all.map(x => Array.from(new Int32Array(x.memory.buffer, x.sw_ask(slot), 5))); if (asks.some(a => a.join() !== asks[0].join())) apart++; const a = asks[0]; if (!a[0]) continue; lines++;
+      for (const x of all) { for (let who = 0; who < 8; ++who) { const p = x.sw_cry(a[0], who, 48000); if (p) new Float32Array(x.memory.buffer, p, 48000).forEach((_, k, v) => v[k] = Math.sin(k * (0.02 + 0.003 * who))); } x.sw_cried(a[0]); } }
     const into = new Float32Array(all[1].memory.buffer, all[1].sw_in(), 8192);
     for (const x of all.slice(2)) out(x).forEach((v, k) => { if (k % 4096 < N) into[k] += v; });
     all[0].sw_finish(N); all[1].sw_finish(N);
     const p = out(all[0]), q = out(all[1]); for (let k = 0; k < N; ++k) off = Math.max(off, Math.abs(p[k] - q[k])), most = Math.max(most, Math.abs(p[k]));
   }
-  const ok = off < 1e-3 * most; bad += !ok;
-  console.log(`${ok ? "ok  " : "BAD "} three parts against the whole: apart by ${off.toExponential(1)} of ${most.toFixed(3)}; of real time: ` + ["whole", "reeds", "rhythm", "brass"].map((w, k) => `${w} ${(took[k] / 1e4 / (n / 48000 - from)).toFixed(0)} %`).join(", "));
+  const ok = off < 1e-3 * most && !apart && lines > 0; bad += !ok;
+  console.log(`${ok ? "ok  " : "BAD "} three parts against the whole, ${lines} lines asked for alike: apart by ${off.toExponential(1)} of ${most.toFixed(3)}; of real time: ` + ["whole", "reeds", "rhythm", "brass"].map((w, k) => `${w} ${(took[k] / 1e4 / (n / 48000 - from)).toFixed(0)} %`).join(", "));
 }
 e.sw_play(1);
 const [from, step] = (asked.find(a => /^\d+\/\d+$/.test(a)) || "0/1").split("/").map(Number);  // (scenes 1/3: every third from the second, to share the work)
