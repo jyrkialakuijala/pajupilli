@@ -2982,7 +2982,15 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           // (as loud as the band's last notes ask: a little over them, the crash under them)
           const int lv = int(bandVel(final - 1, final));
           const int hit[3][2] = {{36, std::clamp(lv + 14, 40, 110)}, {38, std::clamp(lv + 8, 36, 104)}, {49, std::clamp(lv - 6, 28, 92)}};
+          // (two hands in all: a ride or a hi-hat struck there becomes the crash, a tom stays and the snare is left out)
+          int busy = 0;
+          for (Event& e : song.ev) {
+            if (e.status != 0x99 || e.b == 0 || e.skip || std::fabs(e.t - final) > 0.03) continue;
+            if (e.a == 51 || e.a == 59 || e.a == 53 || e.a == 42 || e.a == 46) e.skip = true;
+            else if (e.a > 36 && e.a != 44) ++busy;
+          }
           for (const auto& h : hit) {
+            if ((h[0] == 38 && busy > 0) || (h[0] == 49 && busy > 1)) continue;
             stroke(final, 0x99, h[0], h[1]);
             stroke(final + 0.25, 0x89, h[0], 0);
           }
@@ -4819,6 +4827,28 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       grooves.form = SongForm{};  // (the phrases and the level by the beat are the jazz players': nobody else reads them)
       grooves.form.bar = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
       bandLoud = BandLevel{};
+    }
+    if (jazzTime && !latinPiece) {  // (the foot the file left out: planFeet; here, before the ride goes to the snare in the quiet phrases)
+      int pr9 = 0;
+      std::vector<DrumPlanNote> dn;
+      for (const Event& e : song.ev) {
+        if (e.status == 0xc9) pr9 = e.a;
+        if ((e.status & 0xf0) == 0x90 && e.b > 0 && !e.skip) dn.push_back({e.t, e.a, e.b, (e.status & 15) == 9, brushKitWanted() ? Kit::kBrush : kitFor(pr9)});
+      }
+      std::vector<DrumTempo> tm;
+      for (const Song::Tempo& x : song.tempo) tm.push_back({x.t, x.beat, x.len});
+      const std::vector<AddedFoot> ft = planFeet(dn, tm, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0);
+      for (const AddedFoot& f : ft) {
+        Event e{f.t, 0, uint8_t(0x99), uint8_t(44), uint8_t(f.velocity)};
+        e.tick = uint64_t(std::max(0.0, fileBeat(f.beat) * song.div));
+        song.ev.push_back(e);
+        e.t = f.t + 0.06; e.status = 0x89; e.b = 0;
+        song.ev.push_back(e);
+      }
+      if (!ft.empty()) {
+        std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+        std::fprintf(stderr, "  (the hi-hat's foot, none in the file: %d strokes on 2 and 4 under the ride)\n", int(ft.size()));
+      }
     }
     if (jazzTime) {  // (the grooves by phrase: the band's level, the bass's notes a bar, the sixteenth runs)
       const double bpb = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
@@ -13399,6 +13429,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (auto* bp = dynamic_cast<BassPlayer*>(&it->second.ens->player(0))) bp->thumpNext();
           if (e.dead && it->second.ens->size() > 0)
             if (auto* bp = dynamic_cast<BassPlayer*>(&it->second.ens->player(0))) bp->deadNext();
+          static const bool kHatWritten = knob("PJ_HIHAT_WRITTEN", 1) > 0;
+          if (kHatWritten && ch == 9 && (e.a == 42 || e.a == 46) && it->second.ens->size() > 0)
+            if (auto* hp = dynamic_cast<HiHatPlayer*>(&it->second.ens->player(0))) hp->writtenNext(e.b);
           if (e.hat >= 0 && ch == 9 && it->second.ens->size() > 0)
             if (auto* hp = dynamic_cast<HiHatPlayer*>(&it->second.ens->player(0))) hp->footNext(e.hat);
           if (e.tight > 0 && it->second.ens->size() > 0)

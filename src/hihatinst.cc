@@ -96,6 +96,9 @@ void HiHatPlayer::stroke(int velocity) {
     int k = std::min(velN_, 16), b[16];
     std::copy(velHist_, velHist_ + k, b);
     std::nth_element(b, b + k / 2, b + k);
+    // (as written: 2.5 dB over the usual, 90 to 107 or 64 to 76. By the calibrated velocities, 12 more were over 20 written in a loud
+    // pattern and under 8 in a soft one: accents missed there, chance ones here; until 2026-12-31. PJ_HIHAT_WRITTEN 0: so again)
+    if (written_ > 0) return 33.3 * std::log10(double(written_) / std::max(1, b[k / 2])) >= 2.5;
     return velocity >= b[k / 2] + margin;
   }()) {
     if (hatAccentShoulder()) h.stick(0.8 * speed, 0.85 * R, th, true);  // (the shoulder near the edge)
@@ -225,7 +228,7 @@ void HiHatPlayer::noteOn(int midi, int velocity) {
   // Only track stick strokes (42/46) in the running accent median so soft pedal chicks (44)
   // do not pull the median down and trigger false accented shoulder hits (PJ_HH_VELHIST_STICK=1).
   static const bool kStickHist = knob("PJ_HH_VELHIST_STICK", 1) > 0;
-  if (!kStickHist || midi == 42 || midi == 46) velHist_[velN_++ % 16] = velocity;
+  if (!kStickHist || midi == 42 || midi == 46) velHist_[velN_++ % 16] = written_ > 0 ? written_ : velocity;
   hadStroke_ = true;
   next_ = -1;
 }

@@ -7113,6 +7113,70 @@ def band_level():
           ' '.join(f'{x:.2f}' for x in let) + '; as written ' + ' '.join(f'{x:.2f}' for x in held))
     apart = max((abs(x[0] - y[0]) for x, y in zip(before, was)), default=9)
     check('the breath before the last chord: all before it as without it (the director leads on)', len(before) == len(was) and apart < 0.002, f'{1000 * apart:.1f} ms at the most')
+    # The ride by the tempo; the foot where the file has no hi-hat; a build played in; the hi-hat's accents as written.
+    def ride(bpm, foot=False, vel=lambda b: 80, off=lambda b: 0.0, bars=32, **env):
+        notes = []
+        for b in range(4 * bars):
+            notes += [(9, 51, vel(b), b + off(b), 0.2), (1, walk[b & 7], 80, b, 0.9), (0, tune[(5 * b + (b >> 4)) & 15], 80, b, 0.6)]
+            notes += [(9, 51, max(1, vel(b) - 15), b + 2 / 3 + off(b + 0.5), 0.2)] if b & 1 else []
+            notes += [(9, 44, 70, b, 0.2)] if b & 1 and foot else []
+        return played([(0, 65), (1, 32), (9, 0)], notes, bpm, PJ_FEEL='0', PJ_GROOVES='0', PJ_BASS_SKIPS='0', **env)[0], 60 / bpm
+    def touch(bpm, **env):
+        got, beat = ride(bpm, foot=True, **env)
+        r = [n for n in got if n[2] == 10 and n[3] == 51]
+        on, sk = ([n[4] for n in r if (0.25 < n[0] / beat % 1 < 0.85) == w] for w in (False, True))
+        return 33.3 * np.log10(mid(on) / mid(sk)), len(sk) / 32
+    slow, up, fast, was = touch(120), touch(220), touch(280), touch(280, PJ_RIDE_TOUCH='0')
+    check('the ride by the tempo: the skip nearer the beats the faster, and left out more', slow[0] > 1.5 * up[0] > 1.5 * fast[0] and fast[0] < 0.55 * was[0] and slow[1] > 1.6 and 0.5 < fast[1] < 1.3,
+          f'{slow[0]:.1f}, {up[0]:.1f} and {fast[0]:.1f} dB at 120, 220 and 280 ({was[0]:.1f} before); {slow[1]:.1f}, {up[1]:.1f} and {fast[1]:.1f} a bar')
+    got, beat = ride(140)
+    foot = [n for n in got if n[2] == 10 and n[3] == 44]
+    ahead = mid([1000 * (min((m[0] for m in got if m[2] == 10 and m[3] == 51 and abs(m[0] - n[0]) < 0.06), default=n[0]) - n[0]) for n in foot])
+    own = [n for n in ride(140, foot=True)[0] if n[2] == 10 and n[3] == 44]
+    check("the hi-hat's foot on 2 and 4 where the file has none, ahead of the ride; the file's own left alone", 56 <= len(foot) <= 64 and all(round(n[0] / beat) & 1 for n in foot) and 5 < ahead < 20 and len(own) == 64,
+          f'{len(foot)} strokes in 32 bars, {ahead:.0f} ms ahead; {len(own)} of the file\'s 64')
+    loose = lambda b: 0.02 * np.sin(12.9898 * b)
+    got, beat = ride(130, vel=lambda b: int(50 + 60 * min(1, max(0, b - 32) / 32)), off=loose, bars=24)
+    r = [(n[0] / beat, n[4]) for n in got if n[2] == 10 and n[3] == 51 and not 0.25 < n[0] / beat % 1 < 0.85]
+    level = lambda a, z: 33.3 * np.log10(mid([v for b, v in r if a - 0.3 <= b < z - 0.3]))
+    rise, step = level(60, 64) - level(32, 36), level(64, 68) - level(60, 64)
+    file = 33.3 * np.log10(np.median([50 + 60 * k / 32 for k in range(28, 32)]) / np.median([50 + 60 * k / 32 for k in range(4)]))
+    check('a build played in on the ride within eight bars is kept, with no step after it', rise > 0.75 * file and step < 1.6, f'{rise:.1f} dB of {file:.1f}, then {step:+.1f}')
+    def rock(tap, accent, **env):
+        notes = [(9, 42, accent if b & 3 == 0 else tap, b / 4, 0.1) for b in range(64)] + [(9, 38, 100, b, 0.1) for b in range(1, 16, 2)] + [(9, 36, 100, b, 0.1) for b in range(0, 16, 2)]
+        notes += [(0, k, 100, b, 0.9) for b in range(16) for k in (40, 47, 52)] + [(1, 28, 100, b / 2, 0.45) for b in range(32)]
+        return played([(0, 30), (1, 34), (9, 0)], notes, 116, hear=9, **env)[0]
+    def apart(tap, accent):
+        x, y = rock(tap, accent), rock(tap, accent, PJ_HIHAT_WRITTEN='0')
+        n = min(len(x), len(y))
+        return 10 * np.log10(((x[:n] - y[:n]) ** 2).mean() / (y[:n] ** 2).mean() + 1e-12)
+    loud, even = apart(90, 110), apart(90, 96)
+    check("the hi-hat's accent by the velocities written: 90 to 110 is one, 90 to 96 none", loud > -40 and even < -60, f'against the rule before {loud:.0f} and {even:.0f} dB')
+    # What a drummer's two hands can do: at the marked last note, and the added ghosts beside a tom; the limbs' own places at a fast tempo.
+    def hands(last=(51,), tom=False, bpm=140, kit=0):
+        notes = [(1, walk[b & 7], 80, b, 0.9) for b in range(128)] + [(0, tune[(5 * b) & 15], 80, b, 0.6) for b in range(128)]
+        for b in range(128):
+            notes += [(9, 51, 80, b, 0.2)] + ([(9, 51, 80, b + 2 / 3, 0.2), (9, 44, 70, b, 0.2)] if b & 1 else []) + ([(9, 47, 85, b + 1 / 3, 0.2)] if tom and b & 3 == 2 else [])
+        notes += [(0, k, 86, 128, 6) for k in (52, 57, 62)] + [(1, 36, 86, 128, 6)] + [(9, k, 86, 128, 0.2) for k in last]
+        got = played([(0, 0), (1, 32), (9, kit)], notes, bpm)[0]
+        return [n for n in got if n[2] == 10], max(n[0] for n in got if n[2] == 1), 60 / bpm
+    said, good = [], True
+    for last in ((51,), (47,), (42,), ()):
+        drums, end, _ = hands(last)
+        held = sorted(int(n[3]) for n in drums if abs(n[0] - end) < 0.03 and n[3] not in (35, 36, 44))
+        good &= 1 <= len(held) <= 2
+        said.append(f'{last} {held}')
+    check("a jazz ending's last note: no more than the drummer's two hands", good, '; '.join(said))
+    drums, _, beat = hands(tom=True)
+    toms, ghosts = [n[0] for n in drums if n[3] == 47], [n[0] for n in drums if n[3] == 38 and n[4] < 40]
+    close = [g for g in ghosts if min(abs(g - t) for t in toms) < 0.29 * beat]
+    check("the added ghosts keep off the drummer's toms", len(ghosts) > 4 and not close, f'{len(ghosts)} ghosts, {len(close)} on a tom')
+    def feet(bpm):
+        drums, _, beat = hands(bpm=bpm)
+        rides = [n[0] for n in drums if n[3] == 51]
+        return mid([1000 * (min(rides, key=lambda t: abs(t - n[0])) - n[0]) for n in drums if n[3] == 44 and min(abs(t - n[0]) for t in rides) < 0.06])
+    a, z = feet(130), feet(270)
+    check("the hi-hat's foot ahead of the ride by the tempo: less at a fast one", 8 < a < 20 and 3 < z < 0.75 * a, f'{a:.0f} ms at 130, {z:.0f} at 270')
     # An odd bar: a flat ride in 4/4 with one bar of 3/4 in it, the lean on 2 and 4 before it and after it.
     def leans(odd):
         notes, b = [], 0
@@ -7616,7 +7680,7 @@ def brush_swirl():
         import numpy as np
         from scipy.io import wavfile
         from scipy.signal import butter, sosfilt
-        run(['-play', mid, '-room', 'dry', '-o', wav], env=dict({'PJ_NOCAL': '1', 'PJ_SWIRL': '0'}, **env))
+        run(['-play', mid, '-room', 'dry', '-o', wav], env=dict({'PJ_NOCAL': '1', 'PJ_SWIRL': '0', 'PJ_HAT_FEET': '0'}, **env))
         fs, x = wavfile.read(wav)
         x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
         y = sosfilt(butter(4, 2000, 'highpass', fs=fs, output='sos'), x)

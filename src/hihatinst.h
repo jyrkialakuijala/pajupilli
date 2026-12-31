@@ -73,6 +73,9 @@ class HiHatPlayer : public Performer {
   // The drummer's plan for the next stroke (src/hatplan.h), 0 .. 1: a 42, how loosely it is held
   // closed (0 pressed .. 1 the upper plate just resting); a 46, the foot's height (1 all the way).
   void footNext(double h) { next_ = std::clamp(h, 0.0, 1.0); }
+  // The next stroke's velocity as the player means it (the file's or the plan's, not yet the drum's own by its level's calibration):
+  // what an accent is told by. (Not called, live: the velocity played.)
+  void writtenNext(int velocity) { written_ = velocity; }
   // K1: the closed hat's looseness (0 pressed, as written .. 1 the upper plate just resting on the
   // lower: washy); K2: how far a 46 opens at most (1 all the way .. 0 barely). -seq: knob 1 X.
   bool setKnob(int k, double x) override;
@@ -92,6 +95,7 @@ class HiHatPlayer : public Performer {
   bool hadStroke_ = false;
   int velHist_[16] = {};
   int velN_ = 0;
+  int written_ = -1;
   double next_ = -1;      // the plan's height for the next stroke (-1: none)
   double loose_ = 0, openCap_ = 1;
   long traced_ = 0;

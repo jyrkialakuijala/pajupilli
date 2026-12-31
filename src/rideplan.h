@@ -198,6 +198,10 @@ struct BassPlayed { double t, off; int key, velocity; };  // (a line's note)
 // (0.4 D, not late); the snare's comping 4 ms behind the ride, its accents and hits with the band on
 // the beat or 2 ms ahead; the feathered bass drum with the bassist, its bombs (and their crash) 5 ahead;
 // the toms' fills free: rushing to their middle when the band drives, dragging when not.
+// The hi-hat's foot on 2 and 4 for a jazz drummer whose file has a ride and no hi-hat at all, in the bars the ride keeps (three strokes or more), not the
+// last: 4 dB under the ride (9 with brushes, whose strokes have a softer attack); planRide then puts it ahead of the ride and with the groove and the band. PJ_HAT_FEET (1; 0: none).
+struct AddedFoot { double t, beat; int velocity; };
+std::vector<AddedFoot> planFeet(const std::vector<DrumPlanNote>& notes, const std::vector<DrumTempo>& tempo, double beatsPerBar);
 // The drummer and the bassist outside jazz, where the file has them on the grid (a pop, rock, funk or soul backbeat, 4/4; a drum machine
 // stays one). Sizes: research/pop_drums.md M.6. PJ_STRAIGHT (1) scales it, 0: as written.
 //   - the bass drum: 1 +0.5 dB, 3 +0.3, an off-beat eighth -1, a sixteenth -1.5; the backbeat 0.5 dB SD, half of its power slow; both only for

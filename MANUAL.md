@@ -1731,6 +1731,11 @@ tenderness: light skips, few ghosts. Dark and high is menace: the players closer
 1 dB up. Bright and high is joy: livelier skips, a little more swing, more ghosts. Music between them has little of each. `PJ_FEEL` 1 scales it (0:
 none); `PJ_FEEL_BRIGHT` and `PJ_FEEL_ENERGY` (-1 .. 1) force one throughout. The log has a letter a phrase.
 
+**The ride by the tempo** (jazz, a ride at one velocity in the file). Up to 140 a minute the skip is 6 dB under the beats; faster, the line flattens
+(3 dB at 220, 2 at 280), its lean on 2 and 4 with it, and thins: over 200 more and more bars are quarters. `PJ_RIDE_TOUCH` 0: one touch for all tempos.
+Where a jazz file has a ride and no hi-hat at all, the foot plays 2 and 4 under it (`PJ_HAT_FEET` 0: not). A ride played in keeps its own builds and
+fades. The limbs' own places against the ride shrink with the beat over 130 a minute and vanish at the end (`PJ_POCKET_LIMBS` 0: fixed). The hi-hat's accent stroke is told by the velocities written (`PJ_HIHAT_WRITTEN` 0: by the calibrated ones).
+
 **The drummer and the bassist in straight time** (a pop, rock, funk or soul backbeat in 4/4 that was put on a grid; not a drum machine's kit,
 Latin or Arabic music, or a part played in). The bass drum weighs 1 most, then 3, the strokes off the beat least; the backbeat varies a little; the
 whole kit follows the phrase's level by up to 1.5 dB. The kit and the bass share a slow drift of about 3 ms, gone at each phrase's first beat, and
