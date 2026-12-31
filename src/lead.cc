@@ -276,13 +276,13 @@ static double pipeTopRatio(int key) {
 // them each its own sound circuit (research/synth_leads.md section 4).
 const LeadPatch kPatches[] = {
     // 82 Sawtooth: the ramp alone.
-    [] { LeadPatch p{"lead-saw"}; p.velCut = 12; p.velBal = true; return p; }(),
+    [] { LeadPatch p{"lead-saw"}; p.velCut = 22; p.velBal = true; return p; }(),
     // 81 Square: a comparator on the ramp; its threshold swept slowly by its
     // own triangle: hollow, odd harmonics, moving. Under PJ_LEAD_SQ_SYM=1
     // (OrchestraReview Electric #10), centred tightly about 50 % (49.3..50.7 %)
     // so even harmonic h2 stays well below -25 dB at C4 (0: prior +-1.5 %).
     [] { LeadPatch p{"lead-square"}; p.saw = 0; p.pulse = 1; p.pwm = knob("PJ_LEAD_SQ_SYM", 1) > 0 ? 0.007 : 0.015;
-         p.cutoff = 6; p.fltEnv = 0.7; p.velCut = 12; p.velBal = true; p.ampD = 0.4; p.ampS = 0.8; return p; }(),
+         p.cutoff = 6; p.fltEnv = 0.7; p.velCut = 22; p.velBal = true; p.ampD = 0.4; p.ampS = 0.8; return p; }(),
     // 83 Calliope: the ramp rectified into a triangle, a differential pair
     // rounds it into a near-sine; breath from a junction's noise, its band
     // through a delay-line comb at the note's period (pitched breath, as a
@@ -299,7 +299,7 @@ const LeadPatch kPatches[] = {
     // overdrive (compressed, sustaining), a mid scoop after it.
     [] { LeadPatch p{"lead-charang"}; p.second = 1; p.detune = 0.07; p.drive = 1; p.notch = 1;
          p.ampA = 0.003; p.ampD = 0.8; p.ampS = 0.85; p.cutoff = 3; p.fltEnv = 0.6; p.resScale = 0.6;
-         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 10; p.velBal = true; } return p; }(),
     // 86 Voice: a narrow (glottal) pulse and the ramp into four formant
     // band-passes, "oo" for a soft key to "ah" for a hard one; breath through
     // them too; a bucket-brigade chorus after the amplifier.
@@ -310,7 +310,7 @@ const LeadPatch kPatches[] = {
     // by soft sync from the first core's reset (every second reset finds it
     // near its top); a sine wavefolder on the pair.
     [] { LeadPatch p{"lead-fifths"}; p.second = 0.8; p.secondSemis = 12 * std::log2(1.5) - 0.03; p.syncWin = 0.04;
-         p.fold = 1; if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
+         p.fold = 1; if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 14; p.velBal = true; } return p; }(),
     // 88 Bass + Lead: the 1985 Italian DCO synth's way (research/bass_lead.md 5, 6): two staircase
     // oscillators on two clocks the voices share, 4 c apart; the lead, 8', a saw and a pulse switched
     // together (35 % under a soft key, 15 % under a hard one); the bass, 16', a saw and the folded triangle,
@@ -321,7 +321,7 @@ const LeadPatch kPatches[] = {
          p.osc[1].triWarp = 0.5;  // (the triangle's 62 steps each wandering in length: the owner, "organic, analog")
          p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.85; p.cutoff = 10; p.fltEnv = 1.3; p.fltA = 0.002; p.fltD = 0.35;
          p.fltS = 0.3; p.resScale = 0.6; p.relMul = 0.4;
-         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 22; p.velBal = true; } return p; }(),
     // ... the same, its triangle still (the owner, 2026-11-29: "like I remember crumar bit 01 sound").
     [] { LeadPatch p{"lead-bass+lead-nolfo"}; p.saw = 0; p.fusion = 0.25; p.makeup = 4;
          p.osc[0] = {0, -2, 1.0, 0, -1.2, true, 0.35, 0.15}; p.osc[1] = {-12, 2, 1.0, 1.24, 0, true};
@@ -335,7 +335,7 @@ const LeadPatch kPatches[] = {
     [] { LeadPatch p{"synth-bass-1"}; p.saw = 0; p.fusion = 0.5; p.makeup = 7.2;
          p.osc[0] = {0, 4, 0.14, 0, 0}; p.osc[1] = {0, 0, 0.6, 1.0, 0, true};
          p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0;
-         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.velCut = 12; p.velBal = true; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
+         p.ampA = 0.001; p.ampD = 0.7; p.ampS = 0.15; p.cutoff = -13; p.velCut = 22; p.velBal = true; p.fltEnv = 1.9; p.fltA = 0.0015; p.fltD = 0.18;
          p.fltS = 0.08; p.resScale = 0.8; p.relMul = 0.4; return p; }(),
     // 40 Synth Bass 2, the rubbery one: a pulse, narrower under a harder key, its edge wandering (32 LFOs), and the folded
     // triangle (62, left and right) on one clock, begun with the key; a resonant filter that opens a little later than the
@@ -344,15 +344,15 @@ const LeadPatch kPatches[] = {
          p.osc[0] = {0, 0, 0, 0, -0.8, true, 0.42, 0.2}; p.osc[1] = {0, 0, 0, 0.8, 0, true};
          p.osc[0].warp = 0.06; p.osc[0].atKey = 0.5;
          p.osc[1].twin = true; p.osc[1].triWarp = 0.5; p.osc[1].atKey = 0.5;
-         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.velCut = 12; p.velBal = true; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
+         p.ampA = 0.001; p.ampD = 0.5; p.ampS = 0.35; p.cutoff = -13; p.velCut = 22; p.velBal = true; p.fltEnv = 1.6; p.fltA = 0.003; p.fltD = 0.22;
          p.fltS = 0.08; p.resScale = 1.25; p.relMul = 0.4; return p; }(),
     // The clean ones, as both were until 2026-11-30: steady, no LFOs, the same from note to note, for a line that is busy itself
     // (the director's choice, bassLine; research/synth_bass.md 8). 1: the ramp and its octave below (/2), a low
     // cutoff that a fast filter envelope snaps open, resonant. 2: a narrow pulse ring-modulated by its octave square, a sine.
     [] { LeadPatch p{"synth-bass-1-clean"}; p.sub = 0.7; p.ampA = 0.002; p.ampD = 0.6; p.ampS = 0.7; p.cutoff = -12;
-         p.velBal = true; p.fltEnv = 1.6; p.fltA = 0.002; p.fltD = 0.12; p.fltS = 0.05; p.resScale = 1.2; p.relMul = 0.4; return p; }(),
+         p.velCut = 22; p.velBal = true; p.fltEnv = 1.6; p.fltA = 0.002; p.fltD = 0.12; p.fltS = 0.05; p.resScale = 1.2; p.relMul = 0.4; return p; }(),
     [] { LeadPatch p{"synth-bass-2-clean"}; p.saw = 0; p.pulse = 0.8; p.pw = 0.3; p.sine = 0.6; p.ring = 0.5;
-         p.drive = 0.25; p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.6; p.cutoff = -6; p.velBal = true; p.fltEnv = 1.2; p.fltA = 0.003;
+         p.drive = 0.25; p.ampA = 0.002; p.ampD = 0.4; p.ampS = 0.6; p.cutoff = -6; p.velCut = 22; p.velBal = true; p.fltEnv = 1.2; p.fltA = 0.003;
          p.fltD = 0.2; p.fltS = 0.1; p.relMul = 0.4; return p; }(),
     // 51 Synth Strings 1: two cores 12 c apart and a swept pulse, a slow bow
     // (attack), a long release, the bucket-brigade ensemble (chorus).
@@ -373,11 +373,11 @@ const LeadPatch kPatches[] = {
     // amplifier speaks, overshoots and settles (the "bwah").
     [] { LeadPatch p{"synth-brass-1"}; p.second = 1; p.detune = 0.06; p.ampA = 0.012; p.ampD = 0.5; p.ampS = 0.85;
          p.cutoff = -8; p.tap = 1; p.tapDb = -0.9; p.fltEnv = 1.6; p.fltA = 0.06; p.fltD = 0.35; p.fltS = 0.45; p.resScale = 0.5;
-         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 20; p.velBal = true; } return p; }(),
     // 64 Synth Brass 2: the ramp and a wide pulse, softer and slower.
     [] { LeadPatch p{"synth-brass-2"}; p.pulse = 0.6; p.pw = 0.4; p.ampA = 0.025; p.ampD = 0.6; p.ampS = 0.85;
          p.cutoff = -10; p.fltEnv = 1.3; p.fltA = 0.11; p.fltD = 0.5; p.fltS = 0.5; p.resScale = 0.4;
-         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 16; p.velBal = true; } return p; }(),
     // 118 Melodic Tom, as it was until 2026-12-04 (-inst melodic-tom-circuit; now a set of
     // concert toms, src/tom.cc): the sine, its pitch falling from a few semitones above; the
     // stick's noise; it dies away held.
@@ -408,7 +408,7 @@ const LeadPatch kPatches[] = {
     [] { LeadPatch p{"pad-polysynth"}; p.pulse = 0.6; p.pwm = 0.18; p.sub = 0.4; p.hpf = 140; p.chorus = 1; p.chorusHz = 0.85;
          p.ampA = 0.015; p.ampD = 0.9; p.ampS = 0.75; p.cutoff = 2; p.tap = 1; p.tapDb = -0.8; p.fltEnv = 1.0; p.fltA = 0.01; p.fltD = 0.6;
          p.fltS = 0.35; p.resScale = 0.5; p.relMul = 1.6;
-         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 12; p.velBal = true; } return p; }(),
+         if (knob("PJ_SYNTH_CUTBAL", 1) > 0) { p.velCut = 8; p.velBal = true; } return p; }(),
     // 92 Choir: not a circuit: three singers per key, each a vocal tract as
     // puhuja's (src/singer.h) on a glottis at the note's pitch, singing aah,
     // eeh, iih, ooh or uuh (the brightness knob: dark u .. bright i); the air
@@ -479,7 +479,7 @@ const LeadPatch kPatches[] = {
          p.drive = 0.35; p.diode = knob("PJ_SYNTH_303", 1) > 0 ? 1.0 : 0.0;
          p.glide = 0.055; p.accent = 2.0; p.velBal = true;
          p.ampA = 0.001; p.ampD = 0.45; p.ampS = 0.30; p.relMul = 0.22;
-         p.cutoff = -15; p.velCut = 16; p.fltEnv = 2.2; p.fltA = 0.0015; p.fltD = 0.22; p.fltS = 0.04;
+         p.cutoff = -15; p.velCut = 22; p.fltEnv = 2.2; p.fltA = 0.0015; p.fltD = 0.22; p.fltS = 0.04;
          p.resScale = 1.55; return p; }(),
     // The swept hard sync of the late 1970s' two-oscillator polysynths (-inst lead-sync, or a track named for it): the
     // second core restarted by the first, its pitch thrown up by the key and falling back.
@@ -2957,7 +2957,9 @@ void LeadPlayer::render(float* out, int n) {
       const double velCutScale = P.velShape > 0 ? kVelCut : 1.0;  // PJ_CALLIOPE_VEL applies only to calliope
       static const bool kVelBal = knob("PJ_SYNTH_VELBAL", 1) > 0;
       static const double kTap = std::clamp(knob("PJ_LADDER_TAP", 1), 0.0, 1.0);
-      const double velCut = kVelBal && P.velBal ? std::max(P.velCut, 22.0) : P.velCut;
+      // (each patch's own slope; PJ_SYNTH_VELCUT=0: 22 semitones for all of them, as before 2026-12-31)
+      static const bool kOwnCut = knob("PJ_SYNTH_VELCUT", 1) > 0;
+      const double velCut = kVelBal && P.velBal && !kOwnCut ? 22.0 : P.velCut;
       static const bool kSynthMute = knob("PJ_SYNTH_MUTE", 1) > 0;
       const double muteCut = kSynthMute ? -8.0 * mute_ : 0.0;
       c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff + velCutScale * velCut * (velAmt_ - 0.6) +

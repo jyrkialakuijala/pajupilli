@@ -5037,6 +5037,9 @@ portamento begun mid-glide goes on from the pitch sounding (`PJ_PORTA_HOLD`). Th
 -4.8 dB; 0: evened by 1/sqrt(n)). From a file: CC 75 the filter envelope's decay (x 1/4 .. 4), CC 91 the part's room about General MIDI's 40, half its dB
 (`PJ_CC91`, 1). `PJ_LADDER_TAP` (1; 0: the fourth): synth brass 1, the polysynth and, half, synth strings 2 from the ladder's second pole, 12 dB an octave.
 
+How far a hard key opens the filter is each patch's own (`PJ_SYNTH_VELCUT`, 1; 0: 22 semitones for all): the brasses 20 and 16, fifths 14, charang 10, the
+polysynth 8, the others 22; the loudness follows one curve on all of these but the saw, the square and the basses, whose span is narrower on purpose.
+
 `-inst lead-sync` (`-reinstrument lead-saw=lead-sync`, or a track named "Sync Lead", "Hard Sync" and the like): the swept hard sync: the second core
 restarted by the first at each period, its pitch thrown up to two octaves by the key (a soft key 0.3 of it) and falling back, and moved by the
 file's volume line; the note itself stands. `PJ_CHORUS_STEREO` (2: two lines swept against each other by one triangle,

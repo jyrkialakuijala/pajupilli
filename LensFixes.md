@@ -3529,5 +3529,9 @@ two-pole filter on the brass and the polysynth: kept as defaults; synth bass 2 a
 A held C4 on the polysynth: the left ear's 100 ms levels swing 4.9 dB (8.5 before), mono 1.6 (0.2: no chorus in it).
 **Tdc3eff74**, CC 93: `PJ_CC93=1`, past the amplifier; the level within 0.1 dB, left against right correlated 0.42 at 127 (0.86 dry). 102 of 250 sampled files with synths send it.
 
-**Banked:** **Tec584374** (the velocity rows to be refitted with it), **Ta7a84bef** (new brass patches by bank select: General MIDI 2 is CC 0 = 121, CC 32 = 1 Synth Brass 3, 2 Analog 1, 3 Jump on 63; 1 Synth Brass 4, 2 Analog 2 on 64;
+- **Tec584374**, **T5d0d762f**, **Te117e902** (2026-12-31; not asked of the ear: in a piece, where the director reads the velocities, Zimtohrli 0.0001-0.0002 from before): each patch its own velocity-to-cutoff slope (`PJ_SYNTH_VELCUT`): synth brass 1 20
+  semitones, 2 16, fifths 14, charang 10, polysynth 8, all of them 22 before; saw, square, bass + lead and the basses keep 22. The velocity gains refitted, the
+  velocity counted once: synth brass 1 at velocity 24 was 10 dB under the curve, now 0.8; the voicing's rows (`velresponse_data.h`) too.
+
+**Banked:** **Ta7a84bef** (new brass patches by bank select: General MIDI 2 is CC 0 = 121, CC 32 = 1 Synth Brass 3, 2 Analog 1, 3 Jump on 63; 1 Synth Brass 4, 2 Analog 2 on 64;
 the GS numbers not confirmed; 1 of 82 sampled files with synth brass asks for one). The others are not yet looked at.
