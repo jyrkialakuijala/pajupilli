@@ -896,6 +896,10 @@ void Guitar::bend(int s, double cents) {
   tune(st, s, false);
 }
 
+// The nylon guitar's fingers (GuitarSpec::follow). PJ_NYLON_SMOOTH: each slip off the finger as three leaky integrators, each this
+// part of the slip's length (0: a half cosine, whose spectrum has nulls: a few high partials stood out, others at every stroke).
+// PJ_NYLON_LAND: how hard the landing fingertip brakes a string that still sounds (0: only the even 13 dB of its hold).
+static const double kSmooth = knob("PJ_NYLON_SMOOTH", 0.14), kLand = knob("PJ_NYLON_LAND", 1.0);
 void Guitar::pluck(int s, double depth, double fromBridge, double angle, double nail, int strum, double clack, const Touch* touch) {
   depth *= s_.give[s];  // (a slacker string than the spec's: wider for the same hand, gtrtune.h)
   Str& st = str_[s];
@@ -921,6 +925,7 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   // (And off the nail's edge within a quarter of it: 0.5 ms at a mezzo-piano was half of A5's. PJ_NYLON_NAILFOLLOW, 0: not.)
   static const double kNailFollow = knob("PJ_NYLON_NAILFOLLOW", 0.25);
   if (s_.follow > 0 && kNailFollow > 0) st.nailSlip = std::min(st.nailSlip, kNailFollow / st.f1);
+  st.landing = s_.follow > 0 && !strum;
   st.fromBridge = std::clamp(fromBridge, 0.02, 0.5 * st.len);
   // The force that holds the string that far aside there.
   st.force = s_.str[s].tension * depth * st.len / (st.fromBridge * (st.len - st.fromBridge));
@@ -954,6 +959,7 @@ void Guitar::pick(int s, double depth, double fromBridge, double angle, double r
   // The pick's push: one narrow edge (0.8 mm) from first touch to the slip, no flesh; it hardly
   // stops the string as it passes (research/steel_guitar.md 4.1).
   st.plant = std::clamp(rise, 0.0003, 0.004);
+  st.landing = false;
   st.flesh = 0;
   st.nailSlip = slip;
   st.hold = hold;
@@ -1486,6 +1492,14 @@ float Guitar::run() {
         hold = float(std::exp(-st.hold * dt_));
         // The nail's knock as it meets the string: against the pull, 0.6 ms.
         if (st.clack > 0 && t < 0.0006) fN = float(-1.6 * st.clack * st.force * std::sin(kPi * t / 0.0006));
+      } else if (kSmooth > 0 && s_.follow > 0 && st.flesh > 0) {
+        // Three leaky integrators in a row for each slip, as long (10 to 90 %) as the half cosine: no nulls in its spectrum.
+        auto gone = [](double x) { return x <= 0 ? 0.0 : 1 - std::exp(-x) * (1 + x * (1 + 0.5 * x)); };
+        const double a = gone((t - st.plant) / (kSmooth * (fleshEnd - st.plant))), b = gone((t - fleshEnd) / (kSmooth * st.nailSlip));
+        fF = float(st.force * (1 - a));
+        fN = float(st.force * st.nail * a * (1 - b));
+        hold = float(std::exp(-0.4 * st.hold * (1 - a) * dt_));
+        if (t > nailEnd && (t - st.plant) > 16 * kSmooth * (fleshEnd - st.plant) && (t - fleshEnd) > 16 * kSmooth * st.nailSlip) st.clock = 1e9;
       } else if (t < fleshEnd) {
         // The flesh gives way: the string comes to lie on the nail's edge alone.
         const double u = 0.5 - 0.5 * std::cos(kPi * (t - st.plant) / (fleshEnd - st.plant));
@@ -1546,6 +1560,16 @@ float Guitar::run() {
       const float f = im * rubForce(st);
       if (f != 0)
         for (int i = 0; i < st.n; ++i) { st.v[0][i] += f * st.pushR[0][i]; st.v[1][i] += f * st.pushR[1][i]; }
+    }
+    if (st.landing && st.clock < st.plant && kLand > 0) {
+      // The fingertip lands on a string that may still sound: it brakes its motion (not the bend it pulls it into), the high
+      // partials the most, in within half a millisecond.
+      const float g = float(kLand * dt_ * std::min(1.0, st.clock / 0.0005));
+      for (int i = 0; i < st.n; ++i) {
+        const float k = 1 / (1 + g * (600 + 0.25f * st.w[0][i]));
+        st.v[0][i] *= k;
+        st.v[1][i] *= k;
+      }
     }
     if (s_.fretContact) fretStep(st, int(&st - str_), y0, y1);
     if (s_.board) boardStep(st, int(&st - str_));

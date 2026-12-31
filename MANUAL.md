@@ -2451,6 +2451,9 @@ flat; the wheel's down half is not followed), as on the steel-string; open strin
   A string swings itself off the soft pad within half its own period (`PJ_NYLON_FOLLOW`, 0.5; 0: 2.2 ms whatever the note,
   as before 2026-12-31): so a soft high note keeps its fundamental (E5 at velocity 20: 20 dB more of it) and a tremolo's
   notes come out alike. Off the nail's edge within a quarter of it (`PJ_NYLON_NAILFOLLOW`, 0.25; 0: not).
+  Landing on a string that still sounds, the fingertip brakes its motion, the high partials the most (`PJ_NYLON_LAND`, 1; 0: an
+  even 13 dB), and each slip off the finger is three leaky integrators in a row, without the spectral nulls of a half cosine
+  (`PJ_NYLON_SMOOTH`, their time over the slip's, 0.14; 0: the half cosine): so no stray high tones, others at every stroke.
 - **A tremolo** (the same note on one string again within 0.17 s, or 0.32 s round the thumb's bass) is played by the ring
   finger, the middle and the index in turn, each its own: the index round, on the flesh, further from the bridge and a few
   milliseconds late; the middle the strongest; the ring finger nail first, nearer the bridge, bright. Each finger's strength

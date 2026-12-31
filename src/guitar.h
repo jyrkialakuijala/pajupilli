@@ -338,6 +338,7 @@ class Guitar {
     double flux[2] = {}, side[2] = {};  // the pickups' last flux and sideways swing
     float invMass = 0;
     // The finger: planted, pulling, then letting go off the flesh and off the nail.
+    bool landing = false;  // (pluck(): a fingertip that brakes what the string still sounds)
     double clock = 1e9, force = 0, nail = 0.5, fromBridge = 0.12;
     // This stroke's rise, its slips off the flesh and off the nail (s), the
     // finger's damping while it lies on (1/s), the flesh's and the nail's width on the string (m).
