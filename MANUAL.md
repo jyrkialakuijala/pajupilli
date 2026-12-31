@@ -2447,6 +2447,9 @@ flat; the wheel's down half is not followed), as on the steel-string; open strin
   voice, and velocity is its colour as much as its loudness: soft, the flesh alone (dark, round,
   intimate); from the middle up a little nail and then more (crisp, woody); at the hardest the
   nail knocks on the string as it takes it (the clack: more upper middle, never metallic).
+  A string swings itself off the soft pad within half its own period (`PJ_NYLON_FOLLOW`, 0.5; 0: 2.2 ms whatever the note,
+  as before 2026-12-31): so a soft high note keeps its fundamental (E5 at velocity 20: 20 dB more of it) and a tremolo's
+  notes come out alike.
 - **The guitarist:** chooses a string and a fret for every note (near the left hand, low on the
   neck, open where it can be, a chord's notes on different strings); notes that come together are
   one gesture, the thumb on the bass (a rest stroke) and the fingers after it a few milliseconds

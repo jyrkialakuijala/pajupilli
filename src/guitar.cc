@@ -83,6 +83,7 @@ GuitarSpec classicalGuitar() {
   g.ringOvertones = knob("PJ_GUITAR_RING23", 0.55);
   g.ringOvertones45 = knob("PJ_GUITAR_RING45", 0.78);
   g.radiate = 9.6e-3 * knob("PJ_GUITAR_OUT", 1.0);
+  g.follow = knob("PJ_NYLON_FOLLOW", 0.5);
   // (Nylon, E ~4.5 GPa: the trebles whole, 0.71-1.02 mm; the basses' multifilament floss ~0.55-0.65 mm and softer, ~3 GPa,
   // taken as nylon's at a smaller core.)
   setStretch(g, {0.52e-3, 0.48e-3, 0.44e-3, 1.02e-3, 0.82e-3, 0.71e-3}, 4.5e9, 0.5e-3);
@@ -914,6 +915,9 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
     st.wFlesh *= touch->pad;
     st.wNail *= touch->nail;
   }
+  // (The string's own swing takes it off the soft pad: a release longer than the note's period has next to nothing at its
+  // fundamental, a smooth 2.2 ms a null at 680 Hz, so a soft E5 was all body and no string, and six alike strokes 20 dB apart.)
+  if (s_.follow > 0) st.flesh = std::min(st.flesh, s_.follow / st.f1);
   st.fromBridge = std::clamp(fromBridge, 0.02, 0.5 * st.len);
   // The force that holds the string that far aside there.
   st.force = s_.str[s].tension * depth * st.len / (st.fromBridge * (st.len - st.fromBridge));

@@ -79,6 +79,8 @@ struct GuitarSpec {
   // The strings' own losses: all (x); the 2nd and 3rd partial's (x again); the 4th and 5th's (x again, less).
   double ring = 0.8, ringOvertones = 0.55, ringOvertones45 = 0.78;
   double alongDetune = 0.0015; // along the top a string sounds this much sharper (its ends give less)
+  // The flesh lets the string go within this many of the note's periods at most (0: in the finger's own time, whatever the note).
+  double follow = 0;
   double radiate = 4.8e-3;     // Pa at the microphones per m/s^2 of the top's first resonance
   // How many modes a string has (at most Guitar::kMaxModes), and none above topHz (0: the
   // sample rate's limit).

@@ -14808,6 +14808,30 @@ def harp_loud():
         e, o = under({}), under({'PJ_HARP_EVEN': '0'})
         check('harp: E4 and F4 sound with their neighbours (C4 D4 G4 A4, one stroke)', e > -3 and e > o + 4, f'{e:+.1f} dB (without PJ_HARP_EVEN {o:+.1f})')
 
+def nylon_release():
+    """A nylon string leaves the soft finger within half its own period (PJ_NYLON_FOLLOW; 2026-12-31): a high note played
+    softly keeps its fundamental, and the same stroke again sounds alike, as a tremolo needs (E5 soft, B4 and E5 repeated)."""
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        def strokes(k, v, env):
+            wav, f0 = os.path.join(d, 'n.wav'), 440 * 2 ** ((k - 69) / 12)
+            run(['-inst', 'nylon-guitar', '-room', 'dry', '-seq', ' '.join(f'on {k} {v} wait 0.4 off {k} wait 0.4' for _ in range(6)), '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            out = []
+            for i in range(6):
+                s = x[int((i * 0.8 + 0.01) * fs):int((i * 0.8 + 0.3) * fs)]
+                X, f = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 16)) ** 2, np.fft.rfftfreq(1 << 16, 1 / fs)
+                out.append((10 * np.log10(X[(f > 0.95 * f0) & (f < 1.05 * f0)].sum() + 1e-12), 10 * np.log10(X[f < 250].sum() + 1e-12)))
+            return np.array(out)
+        now, old = strokes(76, 20, {}), strokes(76, 20, {'PJ_NYLON_FOLLOW': '0'})
+        n, o = np.mean(now[:, 0] - now[:, 1]), np.mean(old[:, 0] - old[:, 1])
+        check('nylon guitar: a soft E5 is string more than body', n > 8 and n > o + 8, f'its fundamental {n:+.0f} dB on the body below 250 Hz (without PJ_NYLON_FOLLOW {o:+.0f})')
+        for k, name in ((71, 'B4'), (76, 'E5')):
+            a, b = (np.std(strokes(k, 45, e)[:, 0]) for e in ({}, {'PJ_NYLON_FOLLOW': '0'}))
+            check(f'nylon guitar: {name} again and again at one level', a < 4 and a < b, f'its fundamental sd {a:.1f} dB (without PJ_NYLON_FOLLOW {b:.1f})')
+
 def ocarina_starts():
     """An ocarina's breath is its pitch: quick notes are in tune from their start (PJ_OCARINA_SURE, PJ_OCARINA_RISE,
     PJ_OCARINA_LETGO, PJ_OCARINA_PUSH; 2026-12-31): a loud scale at 62 ms a note, and leaps over the whole compass at 125 ms."""
@@ -15127,7 +15151,7 @@ def no_clicks():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, ocarina_starts, harp_loud, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+    GROUPS = (vectorised, ocarina_starts, harp_loud, nylon_release, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
