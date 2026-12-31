@@ -323,6 +323,8 @@ class GuitarPlayer : public Performer, public PluckingHands {
   size_t handsAt_ = 0;
   double fingerAgo_[5] = {10, 10, 10, 10, 10}, hands1_ = 1, fingers_ = 1;
   int lastFinger_ = 0;
+  int tremFinger_[Guitar::kStrings] = {};  // the finger that plucked each string last (a tremolo's turn)
+  double tremDrift_[4] = {};               // (dB: each finger's strength as it drifts in a tremolo)
   // The joins (the plan's): the strings that sound on past their keys (s yet), the fingers sliding.
   const JazzStroke* planned(int key);
   std::vector<JazzStroke> plan_;

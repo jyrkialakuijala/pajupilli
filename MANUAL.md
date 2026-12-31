@@ -2449,7 +2449,11 @@ flat; the wheel's down half is not followed), as on the steel-string; open strin
   nail knocks on the string as it takes it (the clack: more upper middle, never metallic).
   A string swings itself off the soft pad within half its own period (`PJ_NYLON_FOLLOW`, 0.5; 0: 2.2 ms whatever the note,
   as before 2026-12-31): so a soft high note keeps its fundamental (E5 at velocity 20: 20 dB more of it) and a tremolo's
-  notes come out alike.
+  notes come out alike. Off the nail's edge within a quarter of it (`PJ_NYLON_NAILFOLLOW`, 0.25; 0: not).
+- **A tremolo** (the same note on one string again within 0.17 s, or 0.32 s round the thumb's bass) is played by the ring
+  finger, the middle and the index in turn, each its own: the index round, on the flesh, further from the bridge and a few
+  milliseconds late; the middle the strongest; the ring finger nail first, nearer the bridge, bright. Each finger's strength
+  drifts slowly by itself. `PJ_GUITAR_TREMOLO` (x their differences, 1; 0: the ring and the middle alone, as before).
 - **The guitarist:** chooses a string and a fret for every note (near the left hand, low on the
   neck, open where it can be, a chord's notes on different strings); notes that come together are
   one gesture, the thumb on the bass (a rest stroke) and the fingers after it a few milliseconds

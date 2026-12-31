@@ -918,6 +918,9 @@ void Guitar::pluck(int s, double depth, double fromBridge, double angle, double 
   // (The string's own swing takes it off the soft pad: a release longer than the note's period has next to nothing at its
   // fundamental, a smooth 2.2 ms a null at 680 Hz, so a soft E5 was all body and no string, and six alike strokes 20 dB apart.)
   if (s_.follow > 0) st.flesh = std::min(st.flesh, s_.follow / st.f1);
+  // (And off the nail's edge within a quarter of it: 0.5 ms at a mezzo-piano was half of A5's. PJ_NYLON_NAILFOLLOW, 0: not.)
+  static const double kNailFollow = knob("PJ_NYLON_NAILFOLLOW", 0.25);
+  if (s_.follow > 0 && kNailFollow > 0) st.nailSlip = std::min(st.nailSlip, kNailFollow / st.f1);
   st.fromBridge = std::clamp(fromBridge, 0.02, 0.5 * st.len);
   // The force that holds the string that far aside there.
   st.force = s_.str[s].tension * depth * st.len / (st.fromBridge * (st.len - st.fromBridge));

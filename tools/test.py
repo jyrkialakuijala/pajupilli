@@ -14846,6 +14846,39 @@ def nylon_release():
             a, b = (np.std(strokes(k, 45, e)[:, 0]) for e in ({}, {'PJ_NYLON_FOLLOW': '0'}))
             check(f'nylon guitar: {name} again and again at one level', a < 4 and a < b, f'its fundamental sd {a:.1f} dB (without PJ_NYLON_FOLLOW {b:.1f})')
 
+def nylon_tremolo():
+    """A nylon tremolo is played by three fingers that differ (PJ_GUITAR_TREMOLO; 2026-12-31): E5 three times after each of the
+    thumb's basses, the index's notes rounder than the ring finger's, and no finger standing out in loudness."""
+    import numpy as np
+    from scipy.io import wavfile
+    with tempfile.TemporaryDirectory() as d:
+        def rounds(env):
+            mid, wav = os.path.join(d, 't.mid'), os.path.join(d, 't.wav')
+            tr, gap, n = bytearray(b'\x00\xff\x51\x03\x07\xa1\x20\x00\xc0\x18'), 48, 24  # (0.1 s: 96 ticks at 480 a quarter of 0.5 s)
+            for i in range(n):
+                for j, k in enumerate(((45, 57, 52, 57)[i & 3], 76, 76, 76)):
+                    tr += bytes([gap, 0x90, k, 64, 90, 0x80, k, 0])
+                    gap = 6
+            tr += b'\x00\xff\x2f\x00'
+            with open(mid, 'wb') as f:
+                f.write(b'MThd\x00\x00\x00\x06\x00\x00\x00\x01\x01\xe0MTrk' + len(tr).to_bytes(4, 'big') + tr)
+            run(['-director', 'off', '-room', 'dry', '-play', mid, '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+            x, out = x.astype(float).mean(1), np.zeros((3, n - 2, 2))
+            for i in range(2, n):
+                for j in (1, 2, 3):
+                    t = 0.05 + (4 * i + j) * 0.1
+                    s = x[int((t + 0.012) * fs):int((t + 0.09) * fs)]
+                    X, f = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 15)) ** 2, np.fft.rfftfreq(1 << 15, 1 / fs)
+                    low, high = X[(f > 600) & (f < 720)].sum(), X[f > 1100].sum()
+                    out[j - 1, i - 2] = 10 * np.log10(low + high + 1e-12), 10 * np.log10(high / (low + 1e-12) + 1e-12)
+            return out.mean(1)
+        now, old = rounds({}), rounds({'PJ_GUITAR_TREMOLO': '0'})
+        c, o = now[0, 1] - now[2, 1], old[0, 1] - old[2, 1]
+        check("nylon guitar: a tremolo's fingers differ, the ring finger bright and the index round", c > 3.5 and c > o + 2,
+              f'overtones {c:+.1f} dB apart (PJ_GUITAR_TREMOLO=0 {o:+.1f})')
+        check("nylon guitar: none of a tremolo's fingers stands out", np.ptp(now[:, 0]) < 5, 'ring, middle, index ' + ' '.join(f'{z:+.1f}' for z in now[:, 0] - now[:, 0].mean()) + ' dB')
+
 def ocarina_starts():
     """An ocarina's breath is its pitch: quick notes are in tune from their start (PJ_OCARINA_SURE, PJ_OCARINA_RISE,
     PJ_OCARINA_LETGO, PJ_OCARINA_PUSH; 2026-12-31): a loud scale at 62 ms a note, and leaps over the whole compass at 125 ms."""
@@ -15165,7 +15198,7 @@ def no_clicks():
 
 
 if __name__ == '__main__':
-    GROUPS = (vectorised, ocarina_starts, harp_loud, nylon_release, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
+    GROUPS = (vectorised, ocarina_starts, harp_loud, nylon_release, nylon_tremolo, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
               realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
