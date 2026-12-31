@@ -5213,8 +5213,9 @@ The kits in a file (`-play`, `src/drumkit.cc`). The drum channel's program is th
 
 - Brush (40..47): brushes. Jazz (32..39): the jazz drummer (the brushed snare, the jazz kick),
   as for a piano with an upright bass (`PJ_KIT_JAZZ=0`: by the band alone, as before).
-  A big band that shouts (a brass section with a tenth or more of its notes at velocity 100 or over), with no Brush or Jazz
-  kit asked for, has sticks instead, and its drums 1.3 dB up (`PJ_SHOUT_DRUMS_DB`), and 2 dB
+  A big band that shouts (a brass section with a tenth or more of its notes written at velocity 100 or over; or four horns'
+  parts or more, where three or more strike together so in a tenth of their chords), with no Brush or Jazz
+  kit asked for, has sticks instead, and its drums 1.3 dB up (`PJ_SHOUT_DRUMS_DB`; over single horns' parts 0.3, `PJ_SHOUT_DRUMS_HORNS_DB`), and 2 dB
   more where the brass shouts (`PJ_SHOUT_DRUMS_LIFT`): from a little before the shout, and easing back after it.
 - Orchestra (48; GS and General MIDI 2, not XG's 48): timpani on 41..53 (F2..F3, at their
   pitch), the concert bass drum (the gran cassa, below), the concert snare under sticks, castanets

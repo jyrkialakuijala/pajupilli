@@ -6935,12 +6935,12 @@ def drums_and_director():
 def band_level():
     """The drummer and the bassist go with how loud the band is: the powers of all who play added (src/rideplan.h bandLevel)."""
     import struct
-    def played(progs, notes):
+    def played(progs, notes, bpm=140, hear=None, **env):  # (hear: the channel to hear alone; its sound then, and what was said)
         ev = []
         for c, k, v, t, d in notes:
             ev += [(round(t * 480), 1, bytes([0x90 | c, k, v])), (round((t + d) * 480), 0, bytes([0x80 | c, k, 64]))]
         ev.sort(key=lambda e: e[:2])
-        data, t = b'\0\xff\x51\x03' + int(6e7 / 140).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs), 0
+        data, t = b'\0\xff\x51\x03' + int(6e7 / bpm).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs) + b''.join(bytes([0, 0xb0 | c, 7, 0]) for c, _ in progs if hear not in (None, c)), 0
         for x, _, m in ev:
             n, d = x - t, [(x - t) & 127]
             while n > 127:
@@ -6951,6 +6951,11 @@ def band_level():
         with tempfile.TemporaryDirectory() as d:
             mid, dump, band = (os.path.join(d, f) for f in ('d.mid', 'notes', 'band'))
             open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(data)) + data)
+            if hear is not None:
+                from scipy.io import wavfile
+                r = run(['-play', mid, '-v', '-room', 'dry', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', **env})
+                gain = re.search(r'the whole song (-[\d.]+) dB', r.stderr)
+                return wavfile.read(os.path.join(d, 'd.wav'))[1].astype(float) * 10 ** (-float(gain.group(1)) / 20 if gain else 0), r.stderr
             run(['-play', mid, '-v', '-o', os.path.join(d, 'd.wav')], env={'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.1', 'PJ_PLAY_DUMP': dump, 'PJ_BAND_DUMP': band})
             got = [[float(x) for x in l.split()[:5]] for l in open(dump) if len(l.split()) >= 5 and l[0].isdigit()]
             return got, [[float(x) for x in l.split()] for l in open(band)]
@@ -7001,6 +7006,27 @@ def band_level():
     check('the pocket: a hit is struck as one (drums, piano, bass)', all(len(h) >= 8 for h in hits) and wide < 0.0015, f'{1000 * wide:.1f} ms wide')
     check('the pocket: ... the comping between keeps its lean', all(comp) and max(max(c) for c in comp) > 0.0005 and
           max(max(c) for c in comp) - min(min(c) for c in comp) > 0.0005, f'{1000 * min(min(c) for c in comp):.1f} .. {1000 * max(max(c) for c in comp):.1f} ms')
+    # A big band's shout, told by the velocities written: on one brass section's part, or a part to a horn; not a quintet's.
+    import numpy as np
+    def chart(split, voices=4, loud=112):
+        n = []
+        for x in range(32):
+            n += [(9, 51, 80, x, 0.2), (6, walk[x & 7], 85, x, 0.9)] + ([(9, 38, 85, x, 0.2)] if x & 1 else []) + ([(5, 60, 70, x + 2 / 3, 0.3)] if x % 4 == 1 else [])
+        for t, d in ((12, 0.4), (13 + 2 / 3, 0.3), (16, 3.5), (20, 3.5), (24, 0.4), (25 + 2 / 3, 0.4)):
+            n += [(c if split else 0, k, loud, t, d) for c, k in ((0, 77), (1, 72), (2, 69), (3, 65))[:voices]]
+        return n
+    rhythm, horns = [(5, 0), (6, 32), (9, 0)], [(0, 56), (1, 56), (2, 57), (3, 66)]
+    said = [played(p + rhythm, chart(s, v, w), 132, hear=9, PJ_PLAY_UNTIL='0.1')[1] for p, s, v, w in
+            (([(0, 61)], 0, 4, 112), (horns, 1, 4, 112), (horns[:2], 1, 2, 112), (horns, 1, 4, 84))]
+    check('a big band that shouts, on one part or a part to a horn: sticks; a quintet and a soft band: brushes',
+          ['with sticks' in x for x in said] == [True, True, False, False], ' '.join('sticks' if 'with sticks' in x else 'brushes' for x in said))
+    lift = []
+    for p, s in (([(0, 61)], 0), (horns, 1)):
+        a, z = (played(p + rhythm, chart(s), 132, hear=9, PJ_SHOUT_DRUMS_LIFT=x)[0] for x in ('0', '2'))
+        cut = [slice(int(48000 * (q * 60 / 132)), int(48000 * (q + n) * 60 / 132)) for q, n in ((4, 6), (17, 5))]
+        lift.append([20 * np.log10(np.sqrt((z[c] ** 2).mean()) / np.sqrt((a[c] ** 2).mean())) for c in cut])
+    check('... and the drummer leans in under it alike, at rest before', all(abs(q) < 0.3 and 1 < u < 2.3 for q, u in lift) and abs(lift[0][1] - lift[1][1]) < 0.7,
+          ', '.join(f'{q:+.1f} then {u:+.1f}' for q, u in lift) + ' dB')
 
 
 def drum_kits():

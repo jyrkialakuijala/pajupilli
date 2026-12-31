@@ -269,7 +269,7 @@ struct Event {
   bool dead = false;   // (a bass's dead note: planBassChoices)
   bool thump = false;  // (a bass's dead note that is a thump on its body)
   bool addedDead = false;  // (a dead note the bassist put in)
-  bool shout = false;  // (a brass section's note written at velocity 100 or over, before the director's hand on its keys)
+  bool shout = false;  // (a brass section's note, or one of three horns' together, written at velocity 100 or over, before the director's hand on its keys)
   float ahead = 0;     // (a note-on: s it was moved early to be heard on the beat: noteAhead)
   float hat = -1;      // (a hi-hat stroke: the drummer's foot for it, src/hatplan.h; -1: as written)
   bool stop = false;   // (a tubular bell's note-off: the felt fully down, a clashing harmony comes)
@@ -2334,6 +2334,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // (PJ_PLAY_VELMEDIAN_PERCH, 1: compute the median per channel (>= 4 notes) so a hot accompaniment
   // or drum channel does not pull down a dynamic solo channel; OrchestraReview Percussion #12. 0: global.)
   static const bool kPerCh = knob("PJ_PLAY_VELMEDIAN_PERCH", 1) > 0;
+  // (a big band's shouts are told by the velocities written: horns that play little else are a hot channel, and scaled first they
+  // never shouted. In a file hot throughout loud says nothing, and the scaled ones tell.)
+  const auto tellShouts = [&] {
+    for (Event& e : song.ev) e.shout = (e.status & 0xf0) == 0x90 && (e.status & 15) != 9 && e.b >= 100;
+  };
+  tellShouts();
   if (kPerCh && kMedian > 0) {
     std::vector<int> vc[16];
     for (const Event& e : song.ev)
@@ -2410,13 +2416,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // has a piano and an upright bass (General MIDI programs 1 .. 4, and 33 or
   // the fretless 36, with notes on them) is a jazz group: the brushed snare. A file that selects a
   // Brush kit gets the brushes whatever its band. A big band that shouts (a brass section, a tenth or more of its notes
-  // at velocity 100 or over) gets sticks: under eight brass the brushes were not heard, and the band had no drummer.
+  // at velocity 100 or over) gets sticks: under eight brass the brushes were not heard, and the band had no drummer. So does one
+  // written a part to a horn: four horns' channels or more (56 .. 71), where three or more strike together, by the same rule.
   ScopedJazzBandFile scopedJazz(false, false);
-  bool jazzBand = false, shouts = false;
+  bool jazzBand = false, shouts = false, hornsShout = false;  // (hornsShout: told by single horns' parts, not a brass section's)
+  if (med > kMedian && kMedian > 0) tellShouts();
   float drumsGain = 1;  // the drums' fader: up in a big band that shouts
   {
     int pr[16] = {}, brass = 0, loud = 0;
     bool piano = false, upright = false, drums = false, other = false;
+    std::vector<Event*> horns;  // (the single horns' notes, by time)
+    std::set<int> hornParts;
     for (Event& e : song.ev) {
       const int ch = e.status & 15, kind = e.status & 0xf0;
       if (kind == 0xc0) pr[ch] = e.a;
@@ -2424,13 +2434,39 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         piano |= pr[ch] <= 3;
         upright |= pr[ch] == 32 || pr[ch] == 35;  // (acoustic; fretless too: what a sequenced upright is often set to)
         other |= pr[ch] > 3 && pr[ch] != 32 && pr[ch] != 35;
-        if (pr[ch] == 61) ++brass, loud += e.shout = e.b >= 100;
+        if (pr[ch] == 61) ++brass, loud += e.shout;
+        else if (pr[ch] >= 56 && pr[ch] <= 71) horns.push_back(&e), hornParts.insert(ch);
+        else e.shout = false;
       } else if (kind == 0x90 && e.b > 0) {
         drums = true;
       }
     }
     jazzBand = piano && upright;
     shouts = loud >= 4 && 10 * loud >= brass;
+    std::vector<Event*> up;
+    if (hornParts.size() >= 4) {
+      int tutti = 0, high = 0;
+      for (size_t a = 0, z; a < horns.size(); a = z) {
+        std::set<int> who, up3;
+        for (z = a; z < horns.size() && horns[z]->t - horns[a]->t < 0.03; ++z) {
+          who.insert(horns[z]->status & 15);
+          if (horns[z]->shout) up3.insert(horns[z]->status & 15);
+        }
+        if (who.size() < 3) continue;
+        ++tutti;
+        if (up3.size() < 3) continue;
+        ++high;
+        up.insert(up.end(), horns.begin() + long(a), horns.begin() + long(z));
+      }
+      if (high >= 4 && 10 * high >= tutti) {
+        hornsShout = !shouts;
+        shouts = true;
+      } else {
+        up.clear();
+      }
+    }
+    for (Event* e : horns) e->shout = false;
+    for (Event* e : up) e->shout = true;
     gJazzTrio = jazzBand && drums && !other;  // (the piano, the upright bass and the drums alone: PJ_TRIO_BASS_DB)
     // Is it pop (src/popmode.h; PopDrums.md 8a)? Then a piano and an upright or fretless bass somewhere
     // in the band do not make it a jazz group.
@@ -2524,8 +2560,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     setDrumKitNow(kitOf(pr9));
     // (the owner 2026-12-29, of a shouting band's sticks: "the drums are still quiet in B, could be 1.3 db higher";
-    // PJ_SHOUT_DRUMS_DB)
-    if (jazzBand && shouts && kitOf(pr9) == Kit::kStandard) drumsGain = float(fastPow(10.0, knob("PJ_SHOUT_DRUMS_DB", 1.3) / 20));
+    // PJ_SHOUT_DRUMS_DB; over single horns' parts "perhaps 1 db too loud", 2026-12-31: PJ_SHOUT_DRUMS_HORNS_DB)
+    if (jazzBand && shouts && kitOf(pr9) == Kit::kStandard) drumsGain = float(fastPow(10.0, (hornsShout ? knob("PJ_SHOUT_DRUMS_HORNS_DB", 0.3) : knob("PJ_SHOUT_DRUMS_DB", 1.3)) / 20));
     if (kJazzKit && !jazzBand && kitFor(pr9) == Kit::kJazz && !brushKitWanted())
       std::fprintf(stderr, "  (drums: the file's Jazz kit: the jazz drummer, the brushed snare)\n");
     if (orchestraKit(kitProg(pr9))) std::fprintf(stderr, "  (drums: the file's Orchestra kit: timpani on 41 .. 53, the concert drums)\n");
@@ -12576,6 +12612,22 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     double winE = 0, lastWinE = -1;
     bool rungOut = false;
     double shoutLift = 0;  // (0 .. 1: how far the drummer has leaned in)
+    std::vector<std::pair<double, double>> hornShouts;  // (s: where single horns shout together)
+    if (drumsGain != 1) {
+      int prog[16] = {};
+      std::map<int, double> open;
+      for (const Event& e : song.ev) {
+        const int ch = e.status & 15, kind = e.status & 0xf0, id = ch * 128 + e.a;
+        if (kind == 0xc0) prog[ch] = e.a;
+        if (kind == 0x90 && e.b > 0 && e.shout && prog[ch] != 61) open[id] = e.t;
+        else if (kind == 0x80 || (kind == 0x90 && e.b == 0))
+          if (auto o = open.find(id); o != open.end()) {
+            if (!hornShouts.empty() && o->second < hornShouts.back().second + 0.1) hornShouts.back().second = std::max(hornShouts.back().second, e.t);
+            else hornShouts.push_back({o->second, e.t});
+            open.erase(o);
+          }
+      }
+    }
     for (size_t n = 0; n < framesMax; n += kBlock) {
       if (n >= frames && rungOut) {
         total.store(n, std::memory_order_release);
@@ -13533,6 +13585,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         for (auto& [id, p] : parts)
           if (p.bplan)
             for (const auto& [a, b] : p.bplan->shouts) on |= now > a - 0.3 && now < b;
+        for (const auto& [a, b] : hornShouts) on |= now > a - 0.3 && now < b;
         shoutLift += (1 - std::exp(-double(kBlock) / kRate / (on ? 0.12 : 0.6))) * ((on ? 1.0 : 0.0) - shoutLift);
         // (what the drummer already plays louder with the band counts: the lift is the whole of it)
         double gone = 0;
