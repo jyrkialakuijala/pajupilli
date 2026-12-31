@@ -6868,7 +6868,26 @@ def cymbals():
         ns = cpu_time(['-inst', inst, '-fuzz', '10', '1'], env=dict({'PJ_NOCAL': '1'}, **(env or {}))) / (10 * 48000) * 1e9
         check(f'real-time margin ({inst}{", brushes" if env else ""}, random playing)', ns < 2500,
               f'{ns:.0f} ns/sample ({ns / 20833 * 100:.1f} % of a core)')
-
+    # A swell written out as fast strokes on a crash: two mallets, dark and brightening to the stick's crash; hard even strokes stay the sticks'.
+    def swell(vel, **env):
+        ev = []
+        for i in range(16):
+            ev += [(2 + i / 8, 0x99, 49, vel(i)), (2 + i / 8 + 0.05, 0x89, 49, 0)]
+        with tempfile.TemporaryDirectory() as d:
+            mid = os.path.join(d, 's.mid')
+            _smf(mid, ev + [(4, 0x99, 49, 112), (4.2, 0x89, 49, 0)], bpm=70)
+            fs, x, r = _render(['-play', mid, '-room', 'dry'], env=dict(PJ_NOCAL='1', **env))
+        x = x if x.ndim == 1 else x.mean(1)
+        out = []
+        for q in (2, 2.5, 3, 3.5):
+            w = x[int(q * 6 / 7 * fs):int((q + 0.5) * 6 / 7 * fs)]
+            p = np.abs(np.fft.rfft(w * np.hanning(len(w)))) ** 2
+            out.append((float((p * np.fft.rfftfreq(len(w), 1 / fs)).sum() / p.sum()), 10 * math.log10(np.mean(w ** 2) + 1e-20)))
+        return out, 'with two mallets' in r.stderr
+    (new, rolled), (old, _), (_, hard) = swell(lambda i: 20 + 6 * i), swell(lambda i: 20 + 6 * i, PJ_CYM_ROLLS='0'), swell(lambda i: 112)
+    check("a cymbal's written-out swell is two mallets', brightening all the way; hard even strokes the sticks'",
+          rolled and not hard and new[0][0] < 0.5 * old[0][0] and all(b[0] > a[0] for a, b in zip(new, new[1:])) and abs(new[3][1] - old[3][1]) < 3,
+          ' '.join(f'{c:.0f}' for c, _ in new) + f' Hz by the half beat (the sticks\' {old[0][0]:.0f} at first), its end {new[3][1] - old[3][1]:+.1f} dB')
 
 def drums_and_director():
     """What the drum channel tells the director: a drummer keeps the time, a stroke of colour does not (src/director.cc timeKeeping)."""

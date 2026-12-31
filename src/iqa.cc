@@ -173,6 +173,10 @@ Iqa readIqa(const std::vector<std::pair<long, int>>& drums, int div, std::string
   } else {
     std::snprintf(buf, sizeof buf, "the iqa': %s, %s (%.2f), a slot %.2g of a quarter%s", q.name, q.role, best, q.slot,
                   q.shift > 0 ? ", begun off the bar line" : "");
+    int on62 = 0, others = 0;
+    for (const auto& [t, k] : drums)
+      if ((k == 60 || k == 62 || k == 63) && q.at(double(t) / div) == Iqa::kTek) ++(k == 62 ? on62 : others);
+    q.tek62 = on62 >= 8 && others < 0.25 * on62;
   }
   *why = buf;
   return q;

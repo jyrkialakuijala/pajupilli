@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cmath>
+#include <utility>
 #include <complex>
 #include <cstring>
 #include <cstdio>
@@ -1053,7 +1054,13 @@ void CymbalPlayer::noteOn(int midi, int velocity) {
     }
   } else {
     if (k == 53) c.stick(speed, 0.5 * s.bellR, th, false);
-    else if (velocity < 48) c.stick(speed, (0.9 + 0.04 * (ur() - 0.5)) * R, th, false);  // soft: the tip near the edge
+    else if (std::exchange(rollStroke_, false)) {
+      // (a yarn mallet each side of the plate in turn: light and firm, so the swell brightens all the way, 0.6 to 7 kHz; the suspended
+      // cymbal's soft one left this plate a thud at 0.3 kHz until it burst open. PJ_CYM_ROLLV: its speed against the stick's)
+      static const double kRollV = knob("PJ_CYM_ROLLV", 1.2), kRollM = knob("PJ_CYM_ROLLM", 0.020), kRollK = knob("PJ_CYM_ROLLK", 3.0e7);
+      rollHand_ ^= 1;
+      c.mallet(kRollV * speed, (0.80 + 0.04 * (ur() - 0.5)) * R, th + (rollHand_ ? kPi : 0.0), kRollM, kRollK);
+    } else if (velocity < 48) c.stick(speed, (0.9 + 0.04 * (ur() - 0.5)) * R, th, false);  // soft: the tip near the edge
     else c.stick(speed, (kEdge + 0.02 * (ur() - 0.5)) * R, th, kShoulder);               // the shoulder on the edge
   }
 }

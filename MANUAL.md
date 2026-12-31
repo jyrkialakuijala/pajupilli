@@ -1734,7 +1734,7 @@ none); `PJ_FEEL_BRIGHT` and `PJ_FEEL_ENERGY` (-1 .. 1) force one throughout. The
 **The ride by the tempo** (jazz, a ride at one velocity in the file). Up to 140 a minute the skip is 6 dB under the beats; faster, the line flattens
 (3 dB at 220, 2 at 280), its lean on 2 and 4 with it, and thins: over 200 more and more bars are quarters. `PJ_RIDE_TOUCH` 0: one touch for all tempos.
 Where a jazz file has a ride and no hi-hat at all, the foot plays 2 and 4 under it (`PJ_HAT_FEET` 0: not). A ride played in keeps its own builds and
-fades. In the phrases the director mutes in a slow piece the drums and the plucked bass, where written all at one velocity, play softer too and the
+fades. A swell written out as fast strokes on a crash (six or more, rising or soft) is rolled with two yarn mallets (`PJ_CYM_ROLLS` 0: the sticks). In the phrases the director mutes in a slow piece the drums and the plucked bass, where written all at one velocity, play softer too and the
 bass drum and toms are half damped (`PJ_HUSH`, 1). A samba by a word in its name has its sixteenths squeezed as the singer's are, a bossa by half (`PJ_SAMBA`, 1; only what is written in
 sixteenths and on the grid); congas and bongos written all at one velocity get the slap on 2 and the bar's accents (`PJ_HAND_ACCENTS`, 1).
 Outside jazz a clap written with the snare gathers into it, its last hands on the stroke (`PJ_CLAP_GATHER`, 0.010 s; 0: after it). The limbs' own places against the ride shrink with the beat over 130 a minute and vanish at the end (`PJ_POCKET_LIMBS` 0: fixed). The hi-hat's accent stroke is told by the velocities written (`PJ_HIHAT_WRITTEN` 0: by the calibrated ones).

@@ -268,6 +268,7 @@ struct Event {
   uint8_t air = 0, airLitres = 0;  // (a trumpet's note-on: the breath before it, / 100 s (128: the nose), / 25 l: src/breathplan.h)
   float tight = 0;     // (a hand drum's stroke held tighter: the second closing dum)
   bool dead = false;   // (a bass's dead note: planBassChoices)
+  bool cymRoll = false;  // (a crash's stroke in a written-out swell: a mallet's)
   int8_t slap = 0;     // (a conga's stroke: 1 the tumbao's slap, -1 no slap: planHandAccents)
   bool thump = false;  // (a bass's dead note that is a thump on its body)
   bool addedDead = false;  // (a dead note the bassist put in)
@@ -7296,6 +7297,44 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::fprintf(stderr, "  (the closing dums: %d pairs, the second softer, early and tighter; %d stops, both full, the second choked)\n", pairs, stops);
     }
   }
+  // A cymbal's swell written out as fast strokes on a crash: six or more under 0.13 s apart, rising or soft, are a roll with two yarn
+  // mallets, its level a line (each stroke the mean of five). Hard and even they stay the sticks'. PJ_CYM_ROLLS 0: always the sticks'.
+  if (static const bool kRolls = knob("PJ_CYM_ROLLS", 1) > 0; kRolls && kitOf(0) != Kit::kBrush) {
+    int swells = 0;
+    for (int key : {49, 55, 57}) {
+      std::vector<size_t> run;
+      const auto close = [&] {
+        const size_t n = run.size();
+        if (n >= 6) {
+          std::vector<int> v;
+          double mean = 0;
+          for (size_t i : run) v.push_back(song.ev[i].b), mean += double(song.ev[i].b) / n;
+          const double from = (v[0] + v[1]) / 2.0, to = (v[n - 2] + v[n - 1]) / 2.0;
+          if (to >= from + 10 || mean < 80) {
+            for (size_t j = 0; j < n; ++j) {
+              const size_t w = std::min({size_t(2), j, n - 1 - j});
+              double sum = 0;
+              for (size_t k = j - w; k <= j + w; ++k) sum += v[k];
+              song.ev[run[j]].b = uint8_t(std::clamp(int(std::lround(sum / double(2 * w + 1))), 1, 127));
+              song.ev[run[j]].cymRoll = true;
+            }
+            ++swells;
+          }
+        }
+        run.clear();
+      };
+      for (size_t i = 0; i < song.ev.size(); ++i) {
+        const Event& e = song.ev[i];
+        if (e.status != 0x99 || e.b == 0 || e.skip || e.a != key) continue;
+        if (!run.empty() && e.t - song.ev[run.back()].t > 0.13) close();
+        // (the crash the swell leads to is the stick's: far over the stroke before it)
+        if (run.size() >= 6 && e.b >= song.ev[run.back()].b + 12) { close(); continue; }
+        run.push_back(i);
+      }
+      close();
+    }
+    if (swells > 0) std::fprintf(stderr, "  (%d swell%s on the cymbals with two mallets)\n", swells, swells == 1 ? "" : "s");
+  }
   // The hi-hat's foot (src/hatplan.h, Hihat.md 7): the file's open strokes opened as far as the foot has time
   // for, less under a quiet band; the closed ones looser in a rock or pop piece's loud bars. A file that
   // moves the foot itself (CC 4 on the drum channel) as it says. PJ_HH_HALF=0: as written.
@@ -13577,6 +13616,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (auto* hp = dynamic_cast<HiHatPlayer*>(&it->second.ens->player(0))) hp->footNext(e.hat);
           if (e.gather > 0 && it->second.ens->size() > 0)
             if (auto* cp = dynamic_cast<ClapPlayer*>(&it->second.ens->player(0))) cp->gatherNext(e.tight, e.gather);
+          if (e.cymRoll && it->second.ens->size() > 0)
+            if (auto* cp = dynamic_cast<CymbalPlayer*>(&it->second.ens->player(0))) cp->rollNext();
           if (e.slap != 0 && it->second.ens->size() > 0)
             if (auto* hp = dynamic_cast<HandDrumPlayer*>(&it->second.ens->player(0))) hp->slapNext(e.slap);
           if (e.tight > 0 && it->second.ens->size() > 0)

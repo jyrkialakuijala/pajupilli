@@ -276,6 +276,8 @@ class CymbalPlayer : public Performer {
   void setHold(bool h) override { hold_ = h; }
   void seed(unsigned s) override { rng_.reseed(streamSeed(Stream::kCymbalPlayer, s)); }
   static double stickSpeed(int velocity, double dynamics);  // m/s
+  // The next stroke is one of a written-out roll (midifile.cc, PJ_CYM_ROLLS): a yarn mallet's, the two in turn, not a stick's.
+  void rollNext() { rollStroke_ = true; }
 
  private:
   double ur();
@@ -309,6 +311,7 @@ class CymbalPlayer : public Performer {
   bool rolling_ = false, swelled_ = false;  // (swelled_: the pressure is still the last roll's swell)
   int rollVel_ = 80, rollHand_ = 0;
   double rollNext_ = 0, rollTh_ = 0.6;
+  bool rollStroke_ = false;
   struct PendingHit { double left, speed, r, th, mass, K; Cymbal* on; };
   std::vector<PendingHit> pending_;
 };

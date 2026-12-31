@@ -1000,7 +1000,8 @@ void HandDrumPlayer::darbukaStroke(int midi, int velocity) {
   lastHand_[side] = hand;
   lastVel_[side] = velocity;
   enum { kDum, kTek, kKa, kSakka } stroke = side ? kDum : kTek;
-  if (midi == 62) stroke = kKa;
+  const bool strong = role == Iqa::kTek || velocity >= mean + 12;
+  if (midi == 62 && !(iq.tek62 && strong)) stroke = kKa;
   else if (midi == 65) stroke = kSakka;
   else if (!side && hand) stroke = kKa;
   else if (!side && role == Iqa::kBetween && !(velocity >= 105 && velocity >= mean + 12)) stroke = kKa;

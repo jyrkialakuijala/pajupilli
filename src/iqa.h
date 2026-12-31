@@ -22,6 +22,7 @@ namespace pajupilli {
 struct Iqa {
   enum Role { kNone, kDum, kTek, kBetween };
   bool on = false;       // a Middle Eastern piece
+  bool tek62 = false;    // (the file writes its strong teks on key 62, hardly any on 60 or 63: there it is no ka)
   bool congas = false;   // (the file has congas: they, not its bongos, are the darbuka)
   const char* name = ""; // the cycle (n 0: none made out)
   int n = 0;             // its slots ...
