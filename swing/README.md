@@ -19,6 +19,8 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
   `songAt` in `brass.h`: everyone follows it. Who accompanies gives way where the tune moves and comes forward where it rests (`roomIn`), and the
   rhythm section is softer behind one voice (`kForVoice` in `engine.cc`). `moves.h`: the section's bells swinging in time, its
   standing up and sitting down (the trombones' figures wait there for the brass).
+- `solo.h`: the clarinet's own sixteen bars in place of the first two A's, every second time the reeds have a chorus: improvised as they come, planned from the
+  breaths to the rhythm to the notes. `solo_test.cc` holds a thousand of them against the rules; `render OUT.wav 36 front=0 bar=32` plays one, `seed=` another.
 - `barbershop.h`: four men's notes, in pure tuning. `voices.h`: the whistler (a mouth's resonance driven by its jet) and the singers (`../src/singer.h`'s
   tract and folds, with syllables, lungs and vibrato of their own here).
 - `snap.h`: the singers' finger snaps, off as the page starts: the finger thrown at the palm, and the hollow it shuts. `snap_test.cc` checks each hand. Who snaps when is

@@ -3,7 +3,7 @@
 // 1 whistler, 2 singers, 3 in turn) move connect, energy humour (0 .. 1; they set the tempo and the other manners anew, so name these after them),
 // scene (0 the band only, 1 train, 2 station, 3 telephone, 4 morning, 5 office, 6 old car, 7 rain, 8 laundry, 9 crossing,
 // 10 birds, 11 fire, 12 farm, 13 wolves, 14 footsteps, 15 skating, 16 dance floor, 17 announcement, 18 big engine, 19 chaos, 20 own tempos, 21 clock, 22 church bells,
-// 23 harbour, 24 cafe, 25 summer night, 26 old record), dance (0 swing, 1 tango, 2 samba, 3 rumba, 4 paso doble, 5 cha-cha-cha), intro (1 with the scene's music, 0 the tune alone), bar (the first bar; without its opening), seed,
+// 23 harbour, 24 cafe, 25 summer night, 26 old record), dance (0 swing, 1 tango, 2 samba, 3 rumba, 4 paso doble, 5 cha-cha-cha), intro (1 with the scene's music, 0 the tune alone), bar (the first bar, from 32 on: of the second chorus, and so on; without its opening), seed,
 // solo (a seat's number alone: 0 clarinet, 1 2 altos, 3 4 tenors, 5 baritone, 6 bass, 7 guitar, 8 hi-hat, 9 kick, 10 whistler, 11 mezzo, 12 tenor, 13 lead, 14 baritone,
 // 15 bass, 16 17 18 trumpets, 19 20 21 trombones, 22 the drummer's traps), mute (one seat). After at=T: from T seconds on.
 // brass (0 none .. 1, as amplitude; 0.6 as it starts), drummer (0 the same bar round and round .. 1 listening: brass.h; 0.6), punch (0 the drums and the brass as they are .. 1 a studio's), snaps (0 none .. 1: the singers' fingers on two and four). ending (0 as suits the song, 1 .. 20: endings.h), end=1: it ends after the next A part.
