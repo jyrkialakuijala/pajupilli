@@ -37,6 +37,7 @@
 #include "scenes.h"
 #include "song.h"
 #include "traps.h"
+#include "snap.h"
 #include "tune.h"
 #include "voices.h"
 
@@ -60,7 +61,7 @@ constexpr int kPlayers = kWhistle;  // (the seats from here on have mouths, not 
 constexpr double kRings = 0.45;  // s: so long a horn is computed after its note (0.3 s after it is 88 dB under the note, 0.4 s 110)
 enum Front { kReedsLead, kWhistled, kDuet, kInTurn, kFronts };  // (who has the tune; in turn: a chorus each, the reeds the whistler's bridge)
 
-enum Param { kTempo, kSwing, kLate, kLoose, kVibrato, kSwell, kRecord, kRoom, kVoicing, kPhrasing, kBounce, kFront, kMove, kConnect, kEnergy, kHumour, kScene, kIntro, kDance, kHowEnds, kBrassPlays, kDrummer, kPunch, kParams };
+enum Param { kTempo, kSwing, kLate, kLoose, kVibrato, kSwell, kRecord, kRoom, kVoicing, kPhrasing, kBounce, kFront, kMove, kConnect, kEnergy, kHumour, kScene, kIntro, kDance, kHowEnds, kBrassPlays, kDrummer, kPunch, kSnaps, kParams };
 // Quarter notes a minute; the first eighth's share of a beat; s the reeds are behind the rhythm; 0 .. 1 how far the section is from
 // one player; x the vibrato; 0 .. 1; 0 the ballroom .. 1 the record; 0 near the band .. 1 far in the room; reeds.h Voicing; phrasing.h: 0 every note alike
 // and held, as an organ's .. 1 as written there .. 1.5 more; 0 the notes' full length .. 1 .. 1.5 short; Front;
@@ -69,9 +70,10 @@ enum Param { kTempo, kSwing, kLate, kLoose, kVibrato, kSwell, kRecord, kRoom, kV
 // the scene; 1 with its opening, its returns between the choruses and its glimpses in the tune, 0 the tune alone; the dance (dances.h), which sets the manners anew too;
 // how it ends when it is told to (sw_end): endings.h, 0 as suits the song;
 // the brass, 0 none .. 1 (brass.h); the drummer, 0 the same bar round and round .. 1 listening, with set-ups, fills and a lean (brass.h);
-// the drums' and the brass's compressors, 0 none, a village band .. 1 a studio's (Punch, Evener, below; COMPRESSION.md).
-constexpr float kLow[kParams] = {50, 0.5f, -0.02f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, kHigh[kParams] = {240, 0.75f, 0.06f, 1, 2, 1, 1, 1, kVoicings - 1, 1.5f, 1.5f, kFronts - 1, 1.5f, 1, 1, 1, kScenes - 1, 1, kDances - 1, kEndings - 1, 1, 1, 1};
-float gParam[kParams] = {92, 0.64f, 0.012f, 0.35f, 1, 0.5f, 0.8f, 0.5f, kMiller, 1, 1, kInTurn, 1, 1, 0.34f, 0.5f, kTrainRide, 1, kSwingDance, kBySong, 0.6f, 0.6f, 0.5f};
+// the drums' and the brass's compressors, 0 none, a village band .. 1 a studio's (Punch, Evener, below; COMPRESSION.md);
+// the singers' finger snaps on two and four, 0 none .. 1 (snap.h, snapping).
+constexpr float kLow[kParams] = {50, 0.5f, -0.02f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, kHigh[kParams] = {240, 0.75f, 0.06f, 1, 2, 1, 1, 1, kVoicings - 1, 1.5f, 1.5f, kFronts - 1, 1.5f, 1, 1, 1, kScenes - 1, 1, kDances - 1, kEndings - 1, 1, 1, 1, 1};
+float gParam[kParams] = {92, 0.64f, 0.012f, 0.35f, 1, 0.5f, 0.8f, 0.5f, kMiller, 1, 1, kInTurn, 1, 1, 0.34f, 0.5f, kTrainRide, 1, kSwingDance, kBySong, 0.6f, 0.6f, 0.5f, 0};
 float gLevel[kSeats] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 Character character() { return {gParam[kEnergy], gParam[kHumour], Scene(std::clamp(int(std::lround(gParam[kScene])), 0, int(kScenes) - 1)), Dance(std::clamp(int(std::lround(gParam[kDance])), 0, int(kDances) - 1))}; }
 
@@ -121,11 +123,14 @@ class Upsampler {
   std::vector<float> h_, past_;
 };
 
+constexpr float kSnapGain = 0.45f;  // (a firm snap a metre away, Pa, to the band's level)
 struct Player {
   std::unique_ptr<Tube> model;
   std::unique_ptr<Performer> hands;
   std::unique_ptr<Upsampler> up;
   std::unique_ptr<Mouth> mouth;
+  std::unique_ptr<Fingers> fingers;  // (a singer's, whose mouth and hand are two places in the room)
+  float said[kBlock], snapped[kBlock];
   float gain = 1;
   double speaks = 0;  // s from being told to being heard
   bool reed = false, blown = false;  // (blown: a reed or a brass player)
@@ -348,8 +353,9 @@ class Limiter {
 };
 
 RoomSpec ballroom() { return {"ballroom", 5200, 1.35, 6.5}; }  // (m^3, s, m)
-// Where they sit (m, left to right, from the middle): the reeds in the front row, the rhythm section to the left behind it.
-std::vector<double> places() { return {0.0, 0.0, 0.9, -0.95, 1.85, -1.9, -2.7, -3.4, 2.6, 2.95, 0.3, 0.75, -1.15, -0.4, -0.75, -1.5, 1.3, 0.7, 1.9, -0.2, 0.4, -0.8}; }
+// Where they sit (m, left to right, from the middle): the reeds in the front row, the rhythm section to the left behind it; the singers a metre
+// apart, the two who have solos in the middle: bass, tenor, lead, mezzo, baritone.
+std::vector<double> places() { return {0.0, 0.0, 0.9, -0.95, 1.85, -1.9, -2.7, -3.4, 2.6, 2.95, 0.3, 1.0, -1.0, 0.0, 2.0, -2.0, 1.3, 0.7, 1.9, -0.2, 0.4, -0.8}; }
 
 struct Shape { float weight = 0, taper = 0, len = 0; bool stab = false; float grow = 0; };  // (dB, dB, s: phrasing.h; stopped by the tongue)
 struct Event { long long at; int seat, key, vel; Cue cue; double cents; Shape shape; Sung sung; Sound sound; };  // (vel 0: let go)
@@ -424,6 +430,13 @@ class Band {
       p.model->seed(unsigned(s + 1)), p.hands->seed(unsigned(s + 1));
       if (s != kTrumpet) p.model->vary(unsigned(s + 1)), p.hands->vary(unsigned(s + 1));  // (each an instrument and lips of their own)
     }
+    snap_.reseed(root.next());
+    static constexpr double kSmallHand[] = {1, 0.45, 0.35, 0.3, 0};  // (the mezzo's, the tenor's, the lead's, the baritone's, the bass's)
+    for (int s = kMezzo; s < kTrumpet; ++s) {
+      band_[s].fingers = std::make_unique<Fingers>(root.next(), kSmallHand[s - kMezzo]);
+      if (part_ & 1) placeHand(s, true);
+    }
+    parts_.assign(size_t(room_.partCount()), nullptr);
   }
 
   void play(bool on) {
@@ -475,6 +488,7 @@ class Band {
   Evener trumpets_{-10, 1.16f}, trombones_{-5.5f, 1.09f};
   std::unique_ptr<Record> record_;
   Limiter limiter_;
+  Rng snap_;  // (the snaps' timing and touch)
   Rng feel_, walk_, mind_, luck_, brass_, drum_;  // (the last two the brass's timing and touch, and the drummer's choices; the players' timing and touch; the bass's line; the singers' timing; what the trumpet thinks of)
   std::vector<Event> due_;
   bool playing_ = false;
@@ -507,6 +521,13 @@ class Band {
     p.key = gKeys[s] = -1;
   }
   std::vector<int> chord_;  // (the guitar's keys down)
+  void placeHand(int s, bool first) {
+    const auto& a = band_[s].fingers->at();
+    const auto& f = band_[s].fingers->faces();
+    const float places[6] = {0, 0, 0, a[0], a[1], a[2]}, lobes[8] = {0, 1, 0, 0, f[0], f[1], f[2], f[3]};
+    if (first) room_.setParts(s, 2, places, lobes);
+    else room_.moveParts(s, places, lobes);
+  }
 
   void put(double t, int seat, int key, int vel, const Cue& cue = {}, double cents = 0, Shape shape = {}, const Sung& sung = {}) {
     const long long at = std::max(now_, (long long)((t + kAhead - band_[seat].speaks) * kFs));
@@ -978,6 +999,7 @@ class Band {
         const int soft = b & 1 ? 40 + int(5 * feel_.sym()) : 34;
         if (skip && !ballad && !accented(b + 0.5)) put(time(b + 0.5) + wider + drumLean_, kHat, 46, std::max(20, soft + int(listens * (6 * touch + 0.5 * (harder - usual)))));
       }
+      if (now && (b & 1)) snapping(on + drumLean_, b, bar, g, beat);
       if (now && (g.who & kKickPlays)) put(on + drumLean_, kKick, 36, 30 + int(3 * feel_.sym()));  // (felt more than heard)
     }
     for (const Hit& h : hits) {
@@ -988,6 +1010,35 @@ class Band {
       if (h.kick > 0) put(at, kKick, 36, int(34 + 45 * listens * h.kick));
     }
   }
+
+  // The singers snap their fingers with the hi-hat's closing on two and four (at: when it does), as one sound, not five: within a few thousandths of a second,
+  // a little behind it in a slow song and before it in a fast one. An arrangement, not a habit: behind one singer's solo everyone but the soloist; else all of
+  // them in the first A and the last, and one, another each time, in the second and the bridge; nobody in the bar before the last A, so that the brass comes
+  // in out of nothing. In an opening or a return only where the bass is without the drummer; none once the song is on its way home, nor in the other dances.
+  // Their hands sway, all or none for eight bars at a time: nearly always in a slow song, seldom in a fast one, where they snap in place.
+  void snapping(double at, int b, int bar, const Groove& g, double beat) {
+    if (gParam[kSnaps] <= 0) return;
+    const int eight = bar >> 3, part = bar < 0 ? -1 : 4 * chorus_ + eight;
+    if (bar < 0 ? passage_.closes || !(g.who & kBassPlays) || (g.who & kHatPlays) : bar == 23 || (ends_ && bar >= kBars - 2)) return;
+    if (part != snapPart_) {
+      snapPart_ = part, sways_ = snap_.unit() < 0.95 - 0.85 * std::clamp((60 / beat - 100) / 80, 0.0, 1.0);
+      const int other = int(4 * snap_.unit());  // (never the same one twice in a row)
+      snapper_ = kMezzo + other + (kMezzo + other >= snapper_);
+    }
+    const bool everyone = bar < 0 || eight == 0 || eight == 3, solo = bar >= 0 && eight < 3 && frontAt(4 * bar + b) == kDuet;
+    const int soloist = int((4 * bar + b + 2) / 16) & 1 ? kMezzo : kMainMan;  // (as sing has them)
+    const double pocket = std::clamp(0.008 * (140 - 60 / beat) / 50, -0.004, 0.008), apart = 0.0015 + 0.005 * gParam[kLoose];
+    const double firm = (eight == 3 && bar >= 0 ? 1.15 : bar >= 0 && eight == 2 ? 0.8 : 1) * (b == 1 ? 1 : 1.1);  // (four a little more than two)
+    for (int s = kMezzo; s < kTrumpet; ++s) {
+      const double off = apart * (0.6 * band_[s].fingers->habit() + 0.4 * snap_.sym()), touch = 1 + 0.12 * snap_.sym();
+      Shape shape;  // (weight: how firm; grow: 1 the hand sways, 0 it stays)
+      shape.weight = float(gParam[kSnaps] * firm * touch), shape.grow = sways_;
+      if (solo ? s != soloist : everyone || s == snapper_) put(at + pocket + off + band_[s].speaks - Fingers::kThrown, s, kSnap, b, {}, 0, shape);
+    }
+  }
+  int snapPart_ = -2, snapper_ = kMainMan;
+  bool sways_ = true;
+  static constexpr int kSnap = -2;  // (a key that is no note: the singer's fingers)
 
   // The bass's second and third beats where a chord has the bar, as the chord's notes (0 root, 1 third, 2 fifth, 3 sixth or seventh; 4 the root's octave):
   // never the same twice in a row, and no note twice.
@@ -1035,6 +1086,11 @@ class Band {
       return;
     }
     Player& p = band_[e.seat];
+    if (e.key == kSnap) {  // (vel: its beat. The hand is where it lands while it is still silent)
+      p.fingers->sway(e.vel, e.shape.grow), p.fingers->snap(e.shape.weight);
+      if (part_ & 1) placeHand(e.seat, false);
+      return;
+    }
     if (e.vel == 0) {
       if ((p.blown || p.mouth) && p.key == e.key && e.at - p.since < (long long)(0.03 * kFs)) return;  // (a joined note's late end, and the next has its key)
       if (p.horn && p.stab && p.key == e.key) p.horn->endWithTongue();
@@ -1124,6 +1180,12 @@ class Band {
         }
         p.model->feedBeam(p.x, n);
         for (int j = 0; j < p.model->parts(); ++j) parts_[size_t(room_.partFrom(s) + j)] = p.model->takePart(n, j);
+      }
+      if (p.fingers && (part_ & 1)) {
+        std::copy(p.x, p.x + n, p.said), std::fill(p.snapped, p.snapped + n, 0.0f);
+        p.fingers->add(p.snapped, n, kSnapGain * level_[s]);
+        for (int k = 0; k < n; ++k) p.x[k] += p.snapped[k];
+        parts_[size_t(room_.partFrom(s))] = p.said, parts_[size_t(room_.partFrom(s) + 1)] = p.snapped;
       }
       src[s] = p.x, ears[s] = ear[s], early[s] = direct;
     }

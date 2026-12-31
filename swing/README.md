@@ -21,6 +21,10 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
   standing up and sitting down (the trombones' figures wait there for the brass).
 - `barbershop.h`: four men's notes, in pure tuning. `voices.h`: the whistler (a mouth's resonance driven by its jet) and the singers (`../src/singer.h`'s
   tract and folds, with syllables, lungs and vibrato of their own here).
+- `snap.h`: the singers' finger snaps, off as the page starts: the finger thrown at the palm, and the hollow it shuts. `snap_test.cc` checks each hand. Who snaps when is
+  `snapping` in `engine.cc`: with the hi-hat on two and four, all within a few thousandths of a second, a little behind it in a slow song and before it in a fast one;
+  everyone but the soloist, or all, or one of them; nobody in the bar before the last A, nor at the song's end. The hands sway 0.25 m, left on two and right on four,
+  or, more often the faster the song, stay in place, for eight bars at a time. The singers stand a metre apart.
 - `bassfigures.h`: what the bass has in an opening instead of walking: each place's one-bar figure, its one release bar, and whether the bass then walks, rests or stays.
 - `dances.h`: swing, tango, samba, rumba, paso doble, cha-cha-cha: each a speed and two bars of bass, guitar, hand percussion and steps. Any place goes with any dance.
 - `song.h`: energy and humour, and what they make of the band's manner (tempo, swing, bounce, vibrato ..). `scenes.h`: the places (27: train, station,
@@ -50,7 +54,7 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 
 - The guitar is pajupilli's jazz guitar through its amplifier; a 1940 rhythm guitar was an unamplified archtop.
 - The bass drum's strokes are seven recordings of the model, made when the page starts.
-- The singers have syllables (doo, bah, wah, ooh), no words. The whistler and singers stand still; only the reeds move.
+- The singers have syllables (doo, bah, wah, ooh), no words. The whistler and singers stand still; only the reeds move, and the hands that snap.
 - The brass plays open: cup mutes, plungers, falls and shakes are to come, and it rests in the openings, returns and endings (but for the one trumpet) and in the
   other dances. In a ballad only the bridge's trombones play.
 - The clarinet's vibrato is the mod wheel's.
