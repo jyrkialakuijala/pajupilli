@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
+#include <string>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 
@@ -45,7 +48,7 @@ int iqaSide(int key, bool congas) {
 
 Iqa::Role Iqa::at(double beat, bool* first) const {
   if (first) *first = false;
-  if (!on || n == 0) return kNone;
+  if (!(on || metre) || n == 0) return kNone;
   const double s = (beat - shift) / slot;
   const long k = std::lround(s);
   if (std::fabs(s - double(k)) * slot > 0.09) return kBetween;
@@ -89,6 +92,65 @@ double Iqa::weight(double beat) const {
     case kTek: return 0.4;
     default: return 0.05;
   }
+}
+
+Iqa readMetre(const std::vector<MetreOnset>& onsets, int div, long barTicks, bool compound, std::string* why) {
+  Iqa q;
+  // (the unit: eighths, or sixteenths in a bar too short for them: 7/16)
+  long unit = div / 2;
+  if (unit > 0 && barTicks % unit != 0) unit = div / 4;
+  if (unit <= 0 || barTicks % unit != 0) return q;
+  const int n = int(barTicks / unit);
+  if (n < 5 || n > 15 || !(n & 1)) return q;
+  std::vector<double> at(n, 0.0);
+  long last = 0;
+  for (const MetreOnset& o : onsets) {
+    if (o.tick < 0) continue;
+    last = std::max(last, o.tick);
+    const long g = (o.tick + unit / 4) / unit;
+    if (std::labs(o.tick - g * unit) * 4 <= unit) at[size_t(g % n)] += o.says;
+  }
+  const double top = *std::max_element(at.begin(), at.end());
+  if (last / barTicks < 4 || !(top > 0)) return q;
+  // Every row of twos and threes: how much more the groups' heads say than the places inside them.
+  double best = -1, next = -1;
+  std::vector<int> groups;
+  for (int threes = 0; threes < (1 << (n / 2)); ++threes) {  // (bit k: the group k has three)
+    std::vector<int> g;
+    int sum = 0;
+    for (int k = 0; sum < n; ++k) g.push_back(2 + (threes >> k & 1)), sum += g.back();
+    if (sum != n || (threes >> g.size()) != 0) continue;
+    double head = 0, in = 0;
+    for (int i = 0, k = 0, left = 0; i < n; ++i) {
+      if (left == 0) head += at[size_t(i)], left = g[size_t(k++)];
+      else in += at[size_t(i)];
+      --left;
+    }
+    const double score = (head / double(g.size()) - in / double(n - int(g.size()))) / top;
+    if (score > best) next = best, best = score, groups = g;
+    else next = std::max(next, score);
+  }
+  const bool threes = std::all_of(groups.begin(), groups.end(), [](int g) { return g == 3; });
+  if (threes || best < 0.25 || best - next < (compound ? 0.10 : 0.04)) return q;
+  q.metre = true;
+  q.n = n;
+  q.slot = double(unit) / div;
+  q.score = best;
+  q.name = "the bar";
+  std::string row;
+  const bool oneLong = std::count(groups.begin(), groups.end(), 3) == 1;
+  int i = 0;
+  for (size_t k = 0; k < groups.size(); ++k) {
+    q.role[i] = k == 0 || (oneLong && groups[k] == 3) ? 'D' : 'T';
+    for (int j = 1; j < groups[k]; ++j) q.role[i + j] = '-';
+    i += groups[k];
+    row += (k ? "+" : "") + std::to_string(groups[k]);
+  }
+  std::memset(q.row, '-', size_t(2 * n));
+  char buf[160];
+  std::snprintf(buf, sizeof buf, "an additive bar: %s %s (%.2f, the next %.2f)", row.c_str(), unit == div / 2 ? "eighths" : "sixteenths", best, next);
+  *why = buf;
+  return q;
 }
 
 Iqa readIqa(const std::vector<std::pair<long, int>>& drums, int div, std::string* why) {

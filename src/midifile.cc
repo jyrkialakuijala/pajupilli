@@ -7199,7 +7199,19 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       e.b = uint8_t(std::clamp(int(std::lround(e.b * std::pow(10.0, kLean * own * db / 33.3))), 1, 127));
       ++leaned;
     }
-    std::fprintf(stderr, "  (%s's dums and teks brought out on %d strokes)\n", dir.iqa.name, leaned);
+    // (an additive bar's bassist agrees with the drummer where the groups begin: 1.5 dB up on the first, 1 on the others, 1.5 down between)
+    int pgB[16] = {};
+    for (Event& e : song.ev) {
+      const int ch = e.status & 15;
+      if ((e.status & 0xf0) == 0xc0) pgB[ch] = e.a;
+      if (!dir.iqa.metre || (e.status & 0xf0) != 0x90 || e.b == 0 || e.skip || ch == 9 || pgB[ch] < 32 || pgB[ch] > 39) continue;
+      bool first = false;
+      const Iqa::Role role = dir.iqa.at(double(e.tick) / song.div, &first);
+      const double db = (role == Iqa::kBetween ? -1.5 : first ? 1.5 : 1.0) * (wroteAlike[ch] ? 1.0 : 0.4);
+      e.b = uint8_t(std::clamp(int(std::lround(e.b * std::pow(10.0, kLean * db / 33.3))), 1, 127));
+      ++leaned;
+    }
+    std::fprintf(stderr, dir.iqa.metre ? "  (%s's groups brought out on %d strokes)\n" : "  (%s's dums and teks brought out on %d strokes)\n", dir.iqa.name, leaned);
   }
   // A conga's or a bongo's part written all at one velocity: the bar's accents and the tumbao's slap (planHandAccents; PJ_HAND_ACCENTS).
   if (static const double kHands = std::clamp(knob("PJ_HAND_ACCENTS", 1), 0.0, 1.5); kHands > 0 && dir.iqa.n <= 0 && !dir.iqa.on) {
@@ -7700,7 +7712,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       return std::any_of(ws.begin(), ws.end(), [&](const char* w) { return words.find(std::string(" ") + w) != std::string::npos; });
     };
     const bool samba = word({"samba", "batucada", "pagode", "choro"}), bossa = word({"bossa", "jobim", "ipanema", "gilberto", "brazil", "brasil"});
-    const double sambaDepth = cubanPiece() || word({"baiao", "forro", "xote", "xaxado"}) ? 0 : samba ? kSamba : bossa ? 0.5 * kSamba : 0;
+    const double sambaDepth = cubanPiece() || word({"baiao", "forro", "xote", "xaxado", "disco"}) ? 0 : samba ? kSamba : bossa ? 0.5 * kSamba : 0;
     if (cubanPiece() || sambaDepth > 0) {
       std::string said;
       const std::vector<SonMove> mv = cubanPiece() ? planSon(notes, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, kSon, &said) : planSamba(notes, sambaDepth, &said);

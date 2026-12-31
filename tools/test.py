@@ -6958,7 +6958,7 @@ def band_level():
         ev = []
         for c, k, v, t, d in notes:
             ev += [(round(t * 480), 1, bytes([0x90 | c, k, v])), (round((t + d) * 480), 0, bytes([0x80 | c, k, 64]))]
-        ev += [(round(t * 480), -1, bytes([0xff, 0x58, 4, n, 2, 24, 8])) for t, n in meters]
+        ev += [(round(t * 480), -1, bytes([0xff, 0x58, 4, n, p[0] if p else 2, 24, 8])) for t, n, *p in meters]
         ev.sort(key=lambda e: e[:2])
         data, t = b'\0\xff\x51\x03' + int(6e7 / bpm).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs) + b''.join(bytes([0, 0xb0 | c, 7, 0]) for c, _ in progs if hear not in (None, c)), 0
         if title:
@@ -7256,6 +7256,23 @@ def band_level():
     fall = [[a - b for a, b in zip(x, y)] for x, y in zip(on, off)]
     check('the drums and the bass are hushed with the mutes of a slow piece, not before them', all(abs(f[0]) <= 1 for f in fall) and fall[0][1] <= -9 and fall[1][1] <= -9 and fall[2][1] <= -6,
           '; '.join(' '.join(f'{x:+.0f}' for x in f) for f in fall) + ' (kick and snare, hi-hat, bass; a full phrase, a thin one)')
+    # An additive bar's groups found and leaned on, the drum and the bass alike; the instruments and the tuning as they are.
+    def seven(groups, **env):
+        heads, notes = [sum(groups[:i]) / 2 for i in range(3)], []
+        for bar in range(32):
+            t, tri = 3.5 * bar, [(60, 64, 67), (57, 60, 65), (59, 62, 67), (60, 64, 67)][bar & 3]
+            notes += [(9, 36 if h == 0 else 38, 90, t + h, 0.2) for h in heads] + [(0, k, 80, t + h, 0.4) for h in heads for k in tri]
+            notes += [(9, 42, 90, t + e / 2, 0.1) for e in range(7)] + [(1, [36, 41, 43, 36][bar & 3], 90, t + e / 2, 0.4) for e in range(7)]
+            notes += [(2, [72, 74, 76, 77, 79, 77, 76][(e + bar) % 7], 90, t + e / 2, 0.45) for e in range(7)]
+        got, *_ = played([(0, 0), (1, 32), (2, 71), (9, 0)], notes, 130, meters=[(0, 7, 3)], **env)
+        def over(ch, key):
+            by = [[n[4] for n in got if n[2] == ch and (key is None or n[3] == key) and abs((n[0] * 130 / 60 * 2 - e + 3.5) % 7 - 3.5) < 0.3] for e in range(7)]
+            on = [int(2 * h) for h in heads]
+            return mid([v for e in on for v in by[e]]) - mid([v for e in range(7) if e not in on for v in by[e]])
+        return over(10, 42), over(2, None), over(3, None)
+    a, b, was = seven((3, 2, 2)), seven((2, 2, 3)), seven((2, 2, 3), PJ_METRE='0')
+    check("a bar of seven's groups are leaned on, 3+2+2 and 2+2+3 each in its own place", min(a[0], b[0]) >= 12 and min(a[1], b[1]) >= 12 and min(a[2], b[2]) >= 0 and b[0] > was[0] + 8,
+          f'heads over the rest, in velocity: hi-hat {a[0]:+.0f} and {b[0]:+.0f} (counted in quarters {was[0]:+.0f}), bass {a[1]:+.0f} and {b[1]:+.0f}, clarinet {a[2]:+.0f} and {b[2]:+.0f}')
     # An odd bar: a flat ride in 4/4 with one bar of 3/4 in it, the lean on 2 and 4 before it and after it.
     def leans(odd):
         notes, b = [], 0

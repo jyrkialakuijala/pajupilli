@@ -501,6 +501,24 @@ static Direction directOwn(const DirInput& in) {
     mi.iqa = readIqa(in.drums, std::max(1, in.div), &iqaWhy);
     d.maqam = readMaqam(mi);
     if (d.maqam.eastern && knob("PJ_DIRECTOR_IQA", 1.0) > 0) { d.iqa = mi.iqa; d.iqaWhy = iqaWhy; }
+    // A bar of sevens or the like outside that music: where its twos and threes begin (PJ_METRE 0: counted in quarters, as before).
+    static const bool kMetre = knob("PJ_METRE", 1) > 0;
+    const bool oneBar = std::all_of(in.meters.begin(), in.meters.end(), [&](const auto& m) { return m.second == in.barTicks; });
+    if (kMetre && !d.maqam.eastern && in.barTicks > 0 && oneBar) {
+      std::vector<MetreOnset> on;
+      for (const auto& [t, k] : in.drums)
+        if (k == 35 || k == 36 || k == 41 || k == 43 || k == 38 || k == 40) on.push_back({t, k == 38 || k == 40 ? 1.0 : 2.0});
+      for (size_t i = 0; i < in.notes.size();) {
+        size_t j = i;
+        int low = 127, chord[16] = {}, most = 0;
+        for (; j < in.notes.size() && in.notes[j].tick == in.notes[i].tick; ++j) low = std::min(low, in.notes[j].key), most = std::max(most, ++chord[in.notes[j].ch & 15]);
+        if (low < 52) on.push_back({in.notes[i].tick, 1.5});
+        if (most >= 3) on.push_back({in.notes[i].tick, 1.0});
+        i = j;
+      }
+      std::string why;
+      if (const Iqa m = readMetre(on, std::max(1, in.div), in.barTicks, in.compoundSig == 1, &why); m.n > 0) d.iqa = m, d.iqaWhy = why;
+    }
   }
   const bool strummed = readIdiom(in, d);
   const TimeKeeping keeps = timeKeeping(in);

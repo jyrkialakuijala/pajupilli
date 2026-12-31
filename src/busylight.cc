@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "iqa.h"
 #include "knob.h"
 
 namespace pajupilli {
@@ -113,6 +114,10 @@ double meterWeightAt(uint64_t tick, int div, const std::vector<std::pair<uint64_
     static const double k2[] = {1, 0.45}, k3[] = {1, 0.4, 0.5}, k4[] = {1, 0.45, 0.75, 0.5}, k6[] = {1, 0.35, 0.4, 0.75, 0.35, 0.45};
     return nb == 2 ? k2[i] : nb == 3 ? k3[i] : nb == 4 ? k4[i] : nb == 6 ? k6[i] : (i == 0 ? 1.0 : 0.45);
   };
+  if (const Iqa& q = iqaPiece(); q.metre) {  // (an additive bar: its groups' heads, not the quarters: iqa.h readMetre)
+    if (upbeat) *upbeat = false;
+    return 0.25 + 0.75 * q.weight(double(tick) / div);
+  }
   if (pos % beat == 0) {
     const int bi = int(pos / beat);
     return bi == 0 ? H : table(std::min(bi, nb - 1)) * (hyper ? 0.75 + 0.25 * H : 1.0);

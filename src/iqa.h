@@ -24,6 +24,7 @@ struct Iqa {
   bool on = false;       // a Middle Eastern piece
   bool tek62 = false;    // (the file writes its strong teks on key 62, hardly any on 60 or 63: there it is no ka)
   bool congas = false;   // (the file has congas: they, not its bongos, are the darbuka)
+  bool metre = false;    // (not Middle Eastern, `on` false: an additive bar's time line alone, readMetre: weights, no strokes or tuning)
   const char* name = ""; // the cycle (n 0: none made out)
   int n = 0;             // its slots ...
   double slot = 0.5;     // ... each so many quarter notes
@@ -48,6 +49,11 @@ struct Iqa {
 Iqa& iqaPiece();
 // drums: (tick, key) of the drum channel.
 Iqa readIqa(const std::vector<std::pair<long, int>>& drums, int div, std::string* why);
+// An additive bar (5, 7, 9, 11, 13 or 15 eighths or sixteenths, a Balkan or a Greek dance's): which twos and threes it is made of, by
+// what falls on each place of it: onsets (tick, how much it says: a low drum, a bass, a chord). `metre` set and the groups' heads in
+// `role`, the first and the long one a dum, the others a tek; n 0 where no grouping stands out, or it is all threes (compound).
+struct MetreOnset { long tick; double says; };
+Iqa readMetre(const std::vector<MetreOnset>& onsets, int div, long barTicks, bool compound, std::string* why);
 // Which side of the dum and tek a drum key is on: 1 low (a dum's), -1 high (a tek's), 0 neither.
 int iqaSide(int key, bool congas);
 
