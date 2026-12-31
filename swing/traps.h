@@ -98,6 +98,8 @@ class TrapTable {
   void start(const Sound& s) {  // (s.len in seconds)
     Playing& p = on_[size_t(s.what)];
     p.left = s.len, p.age = 0, p.now = s, p.live = true, p.quiet = 0;
+    if (p.hold < 1 && isStruck(s.what)) { for (State& m : p.modes) m.re *= p.hold, m.im *= p.hold; p.hold = 1; }  // (what still rang goes on from there)
+    p.hushed = false;
     if (isStruck(s.what) && !rings(s.what)) hit(p, s.level * (1 + 0.12 * rng_.sym()), 0);
     if (s.what == kRailJoint) p.second = 0.085;  // (the bogie's other axle, 2.4 m behind at 100 km/h)
     if (s.what == kShoe) p.second = 0.075 + 0.02 * rng_.sym();  // (the sole follows the heel)
@@ -111,7 +113,8 @@ class TrapTable {
     if (s.what == kAnnouncer) p.clapper = 0, p.count = -1;
     if (turns(s.what)) p.turn = 0, p.count = 0, p.ends = s.what == kCarriage;
   }
-  void stop() { for (auto& p : on_) p.left = 0, p.second = 0; }
+  // All of it ends within a second or two, a bell's ring and the wind's last breath too: only a song's own ending lets them die away in their own time.
+  void stop() { for (auto& p : on_) p.left = 0, p.second = 0, p.hushed = p.live; }
 
   void render(float* out, int n) {  // (n <= 64)
     float far[64] = {};
@@ -135,6 +138,11 @@ class TrapTable {
       else if (k == kBeep) beep(p, x, n);
       else steam(p, Trap(k), x, n);
       if (!turns(Trap(k))) p.age += n / kFs, p.left -= n / kFs;  // (a wheel keeps its own)
+      if (p.hushed || p.hold < 1) {
+        const double to = p.hushed ? 0 : 1, soon = 1 - std::exp(-1 / ((p.hushed ? 0.3 : 0.01) * kFs));
+        for (int i = 0; i < n; ++i) p.hold += soon * (to - p.hold), x[i] *= float(p.hold);
+        if (!p.hushed && p.hold > 0.9999) p.hold = 1;
+      }
       if (k >= kTypeKey)  // (blows that all push one way have a mean; the air has none)
         for (int i = 0; i < n; ++i) p.mean += 0.0026 * (x[i] - p.mean), x[i] -= float(p.mean);
       double most = 0;
@@ -146,6 +154,10 @@ class TrapTable {
         out[i] += float(p.air[1] * close), far[i] += float(p.air[1] * (1 - close));
       }
       p.quiet = p.left <= 0 && p.second <= 0 && most < 1e-5 ? p.quiet + n / kFs : 0;
+      if (p.hushed && p.hold < 1e-5) {
+        for (State& m : p.modes) m.re = m.im = 0;
+        p.z = {}, p.pressure = p.low = p.mean = 0, p.air[0] = p.air[1] = p.band[0] = p.band[1] = 0, p.at = 1e9, p.live = p.hushed = false, p.hold = 1;
+      }
       if (p.quiet > 0.05) p.live = false;
     }
     for (int i = 0; i < n; ++i) {
@@ -177,6 +189,8 @@ class TrapTable {
     double mean = 0;
     int count = 0;
     bool ends = false;
+    bool hushed = false;  // (a hand is laid on it: hold, how much is left, goes to nothing)
+    double hold = 1;
     std::array<double, 3> aim{};
   };
   struct Way { std::vector<float> past; size_t at = 0; explicit Way(double s) : past(size_t(s * kFs)) {} };
