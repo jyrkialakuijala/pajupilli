@@ -5188,7 +5188,8 @@ the old ring, a tine given to another key) leaves the old wave going on from whe
   40 ms + a quarter of the time to the next onset after it (MAESTRO's pianists), changed at the
   bass's and the harmony's changes and at revoiced chords, not at a melody's notes; up through a
   low stepwise run; sparing in counterpoint (Bach: the pedal down 0–4 % of the time); lifted at
-  rests and at the end. It prints the texture it found, the changes and the time pressed
+  rests and at the end; dry over a walking bass, the pianist's own or the band's bassist's (`PJ_PIANIST_BAND` 0: only
+  their own). It prints the texture it found, the changes and the time pressed
   (`PJ_PIANIST_LOG=1`: every decision). On ten performed files it finds 72 % of the pianists'
   own changes within 150 ms (Don't Explain: 80 %), 63 % of its changes theirs.
   The electric grand's short, lossy wound bass strings clear as quickly as its middle, so the pedal

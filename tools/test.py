@@ -14939,6 +14939,33 @@ def pianist_rhythm():
           share['rule'][1] and 0 <= share['rule'][0] <= 10 and share['off'][0] > 40,
           f"pedal down {share['rule'][0]} % ({'rhythmical' if share['rule'][1] else 'not read as rhythmical'}); "
           f"as harmony (PJ_PIANIST_RHYTHM=0) {share['off'][0]} %")
+    # The same where the band's bassist walks: the comping over it, on no low note of its own, dry; alone before he comes in, as before.
+    ev = []
+    for bar in range(16):
+        ch = [(57, 60, 64), (57, 59, 64), (55, 59, 64), (57, 61, 64)][bar & 3]
+        for k in ch:
+            note(4 * bar, 1.3, k, 60)
+            note(4 * bar + 2.5, 1.2, k, 62)
+        if bar >= 8:
+            for q, k in enumerate(walk[bar]):
+                ev += [(4 * bar + q, 0x91, k, 80), (4 * bar + q + 0.85, 0x81, k, 0)]
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 'b.mid'), os.path.join(d, 'b.wav')
+        _smf(mid, ev, bpm=132, progs=((0, 0), (1, 32)))
+        down = {}
+        for on in '10':
+            r = run(['-pianist', '-play', mid, '-room', 'dry', '-o', wav], env={'PJ_NOCAL': '1', 'PJ_PLAY_UNTIL': '0.05', 'PJ_PIANIST_LOG': '2', 'PJ_PIANIST_BAND': on})
+            at, sums = None, [0.0, 0.0]
+            for t, way in re_.findall(r'pedal (\d+\.\d+) (down|up)', r.stderr):
+                t = float(t)
+                if way == 'down':
+                    at = t
+                elif at is not None:
+                    sums[at >= 32 * 60 / 132 - 0.3] += t - at
+                    at = None
+            down[on] = [100 * x / (32 * 60 / 132) for x in sums]
+    check("pianist: dry over the band's walking bass too, pedalled where the piano is alone",
+          down['1'][1] <= 15 and down['0'][1] > 40 and down['1'][0] > 40, f"pedal down {down['1'][1]:.0f} % (deaf to the bass {down['0'][1]:.0f} %), alone {down['1'][0]:.0f} %")
 
 def piano_merged_keys():
     """A damped key's strings computed as one (src/piano.cc dozeMerge, PJ_PIANO_DOZEMERGE 1): a chord struck and let

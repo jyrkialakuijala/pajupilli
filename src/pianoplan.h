@@ -65,8 +65,9 @@ struct PianoPedalPlan {
 // notes: the part's notes (any order); quartersPerBar: a bar's length (4 if unknown); baroque:
 // the director read the piece as Baroque; seed: the human timing's; who: the part's name; bassClear: the
 // least time the pedal is up where a bass under C3 is to be silenced (the grand's 120 ms; the electric grand's
-// short, lossy wound strings clear as quickly as its middle: 60 ms).
+// short, lossy wound strings clear as quickly as its middle: 60 ms); walked: the four-bar sections where the band's bass
+// walks (the pianist over it is as dry as over a walking left hand).
 PianoPedalPlan planPedal(const std::vector<PianoNote>& notes, double quartersPerBar, bool baroque, unsigned seed,
-                         const std::string& who, double bassClear = 0.12);
+                         const std::string& who, double bassClear = 0.12, const std::vector<char>* walked = nullptr);
 
 }  // namespace pajupilli

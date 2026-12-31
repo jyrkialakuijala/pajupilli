@@ -1354,6 +1354,32 @@ void planPianists(Song& song, bool baroque, bool keepMarked) {
     } else ++otherN[ch];
   }
   const double qpb = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
+  // Where the band's bass walks, by the four-bar section: a note on most beats, few between them, moving (planPedal's own test of
+  // a left hand). PJ_PIANIST_BAND 0: the pianist does not hear it, as before.
+  static const bool kBand = knob("PJ_PIANIST_BAND", 1) > 0;
+  std::vector<char> walked;
+  if (kBand) {
+    struct Low { int n = 0, beats = 0, moves = 0; };
+    std::vector<Low> low;
+    int pg[16] = {}, key = -1;
+    long last = -1;
+    for (const Event& e : song.ev) {
+      const int ch = e.status & 15, kind = e.status & 0xf0;
+      if (kind == 0xc0) pg[ch] = e.a;
+      if (kind != 0x90 || e.b == 0 || e.skip || ch == 9 || pg[ch] < 32 || pg[ch] > 39) continue;
+      const double b = double(e.tick) / song.div;
+      const size_t s = size_t(b / (4 * qpb));
+      if (s > 100000) break;
+      if (low.size() <= s) low.resize(s + 1);
+      const long q = long(std::floor(b + 0.2));
+      ++low[s].n;
+      low[s].beats += q != last;
+      low[s].moves += key >= 0 && key != e.a;
+      last = q;
+      key = e.a;
+    }
+    for (const Low& l : low) walked.push_back(l.beats >= 0.6 * 4 * qpb && l.n - l.beats <= 0.4 * l.n && l.moves >= 0.6 * l.n);
+  }
   std::vector<Event> add;
   bool any = false;
   for (int ch = 0; ch < 16; ++ch) {
@@ -1384,7 +1410,7 @@ void planPianists(Song& song, bool baroque, bool keepMarked) {
     // (the electric grand's dampers on its short strings, the wound bass's lossy (src/electricgrand.cc): a bass
     // under C3 cleared in the middle's 60 ms, -13..-20 dB by 120 ms as the middle's, where the grand's needs 120)
     static const double kEgrandClear = knob("PJ_PIANIST_EGRANDCLEAR", 0.06);
-    const PianoPedalPlan plan = planPedal(notes, qpb, baroque, 1 + ch, who, electricGrand(*inst[ch]) ? kEgrandClear : 0.12);
+    const PianoPedalPlan plan = planPedal(notes, qpb, baroque, 1 + ch, who, electricGrand(*inst[ch]) ? kEgrandClear : 0.12, &walked);
     std::fprintf(stderr, "%s", plan.summary.c_str());
     if (own) std::fprintf(stderr, "  (the file's own %d sustain-pedal events on it set aside)\n", own);
     const int logLevel = std::getenv("PJ_PIANIST_LOG") ? std::atoi(std::getenv("PJ_PIANIST_LOG")) : 0;

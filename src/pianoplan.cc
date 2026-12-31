@@ -44,7 +44,7 @@ const char* kModeName[4] = {"by harmony", "linear (finger legato, the long chord
 }  // namespace
 
 PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baroque, unsigned seed, const std::string& who,
-                         double bassClear) {
+                         double bassClear, const std::vector<char>* walked) {
   PianoPedalPlan plan;
   if (in.empty()) return plan;
   std::vector<PianoNote> nt(in);
@@ -185,7 +185,8 @@ PianoPedalPlan planPedal(const std::vector<PianoNote>& in, double qpb, bool baro
       const bool walk = line && lowBeats[s] >= 0.6 * beats && lowMoves[s] >= 0.6 * lowN[s];
       const bool comping = line && lowBeats[s] >= 0.4 * beats && comp[s] >= 4 && compShort[s] >= 0.6 * comp[s] &&
                            compOff[s] >= 0.3 * comp[s];
-      const bool rhythmic = kRhythm && bl < 0.8 && (walk || comping);
+      const bool beside = walked && size_t(s) < walked->size() && (*walked)[size_t(s)];  // (the bassist walks)
+      const bool rhythmic = kRhythm && bl < 0.8 && (walk || comping || beside);
       // (staccato chords are as dry as a staccato line. PJ_PIANIST_DRYCHORDS 0: pedalled by harmony, as before)
       static const bool kDryChords = knobOr("PJ_PIANIST_DRYCHORDS", 1) != 0;
       mode[s] = det > 0.6 && (kDryChords || cs < 0.5) ? kDetached
