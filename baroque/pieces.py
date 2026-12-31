@@ -35,6 +35,8 @@ PIECES = [
          keyboard="none", bass=None, movements=[["Siciliano", "bwv1017.mid", 45, [["Violin", "violin", 2, 0], ["Harpsichord", "harpsichord", 3, 0], ["Harpsichord", "harpsichord", 4, 0]]]]),
     dict(by="Johann Sebastian Bach", title="Aria “Geliebter Jesu”", number="BWV 16", for_="Oboe da caccia, clarinet (for the tenor) and continuo", folder="BachJS_BWV16", typeset="Ben Stewart", licence=BY,
          keyboard="organ", bass="Cello", movements=[["Aria", "score.mid", 66, [["Oboe da caccia", "caccia", 2, 0], ["Clarinet", "clarinet", 3, 0], ["Cello", "cello", 5, 0]]]]),
+    dict(by="Antonio Vivaldi", title="Summer, from The Four Seasons", number="RV 315", for_="Violin and strings", folder="VivaldiA_O8_summer", typeset="Mutopia", licence=SA,
+         keyboard="harpsichord", bass="Cello", movements=[["Presto, the storm", "summer-score-2.mid", 146, [["Solo violin", "violin", 2, 0], ["Violin 1", "violin", 3, 0], ["Violin 2", "violin", 4, 0], ["Viola", "viola", 5, 0], ["Cello", "cello", 6, 0]]]]),
     dict(by="Georg Philipp Telemann", title="Duet for two recorders", number="TWV 40:107", for_="Two recorders", folder="TelemannGP_TWV40", typeset="Juanma Perez", licence=PD,
          keyboard="none", bass=None, movements=[[n, f, q, [["Recorder 1", "recorder", 2, 0], ["Recorder 2", "recorder", 3, 0]]] for n, f, q in
                                                 [["Affettuoso", "Duett-Telemann.mid", 52], ["Allegro", "Duett-Telemann-1.mid", 126], ["Andante", "Duett-Telemann-2.mid", 104], ["Presto", "Duett-Telemann-3.mid", 208]]]),
@@ -109,9 +111,14 @@ def unique(rows):
     return out
 
 
+store = pathlib.Path(__file__).resolve().parent / "scores/pieces.json"
+had = {(p["by"], p["number"]): p for p in json.loads(store.read_text())} if store.exists() else {}
 pieces = []
 for p in PIECES:
     found = [f for f in root.iterdir() if f.is_dir() and f.name.startswith(p["folder"])]
+    if not found and (p["by"], p["number"]) in had:  # (its files are not in the folder: kept as it was)
+        pieces.append(had[p["by"], p["number"]])
+        continue
     if len(found) != 1:
         sys.exit(f"{p['folder']}: {len(found)} folders")
     q = {k: p[k] for k in ("by", "title", "number", "typeset", "licence", "keyboard", "bass")}
@@ -143,6 +150,5 @@ for p in PIECES:
             seconds += (min(last, beats[k + 1][0]) - b if k + 1 < len(beats) else max(0, last - b)) * 60 / v
         print(f"{p['title']}, {name}: {len(out)} parts, {sum(len(o['notes']) // 3 for o in out)} notes, {int(seconds // 60)}:{int(seconds % 60):02d}, {beats[:3]}, {q['movements'][-1]['meters'][:3]}")
     pieces.append(q)
-file = pathlib.Path(__file__).resolve().parent / "scores/pieces.json"
-file.write_text("[\n" + ",\n".join(json.dumps(p, ensure_ascii=False, separators=(",", ":")) for p in pieces) + "\n]\n")
-print(file, file.stat().st_size)
+store.write_text("[\n" + ",\n".join(json.dumps(p, ensure_ascii=False, separators=(",", ":")) for p in pieces) + "\n]\n")
+print(store, store.stat().st_size)

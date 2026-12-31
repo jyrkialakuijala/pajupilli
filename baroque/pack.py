@@ -6,7 +6,10 @@ page = (here / "page.html").read_text()
 packed = lambda data: base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()
 script = lambda text: text.replace("</script", "<\\/script")
 winds = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in sorted((here / "cal").glob("*.bin"))}
+picture = lambda name: "data:image/webp;base64," + base64.b64encode((here / "painting" / name).read_bytes()).decode()
 parts = {
+    "@STILL@": picture("still.webp"),
+    "@CURTAIN@": picture("curtain.webp"),
     "@ENGINE@": packed((here / "build/engine.wasm").read_bytes()),
     "@GLUE@": packed(((here / "build/engine.js").read_text() + "\n" + (here / "worker.js").read_text()).encode()),
     "@WINDS@": packed(json.dumps(winds).encode()),

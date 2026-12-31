@@ -16,6 +16,15 @@ and solo are heard at once, while a new instrument, room, pitch or tempo is play
 
 The music is made faster than it is heard and begins when what is ready will last (`lead()` in `page.html`); if it runs out, it waits until it will.
 
+## The look
+
+A room of about 1700. The header is the block-printed paper inside the lid of a Ruckers harpsichord, with the motto on the virginals in Vermeer's
+"The Music Lesson" (music is the companion of joy, a medicine for sorrows); Play is a gilt soundboard rose. The score is a painting in a gilt frame on damask, with a curtain on a rod before it as Dutch
+painters painted them; the notes come on from behind it, and the painting darkens while they play. The keyboard below has ebony naturals and bone
+sharps, FF to f3, and its keys go down with the music. Each player has a candle that burns as loud as the player and goes out with Mute; the buttons
+and faders are ivory stop knobs. The pieces are title pages printed in black and red, the chosen movement is sealed with wax, and Delft tiles
+run along the foot. All of it but the two paintings is CSS and SVG in `page.html`.
+
 ## The continuo
 
 The scores hold only the bass line. `realise()` in `music.js` guesses a chord at each beat from the bass, the other parts and the key around it, and
@@ -35,6 +44,15 @@ them. The page has a switch for it, on by default (the owner, 2026-12-30: "B is 
   When a wind's model changes in `../src`, run `python3 calibrations.py NAME` again.
 - `scores/pieces.json`, made by `pieces.py` from the Mutopia Project's MIDI files. Tempos are set there: most of the files have their
   typesetting program's default.
+- `players.js`, `befriend()`: the band as close friends (the owner, 2026-12-31): one tempo map that breathes before each beginning they make together, flows
+  through the phrase and rests at its end; one who has the word and others who make room; ornaments given together in thirds and sixths and answered
+  from part to part; a thing said again is an echo or said with more joy. Its characters come and go bar by bar: a *storm* (Vivaldi), a *dance*, *swing* in some
+  phrases over a walking bass, and the *hearth* of Handel and Bach. The page has a switch for it.
+  A suspension (`suspensions()` in `music.js`, `suspend()` in `players.js`) is one gesture: the held note grows into the clash, the other leans against it, the
+  resolution is soft; the continuo player leaves the resolution's tone out until it comes (104 of 231 were given away before).
+- `painting/`: the two oil paintings of the page. `scene.cc` is a still life (violin, lute, recorder, books, candle) as distance fields, traced;
+  `curtain.svg` is a drawing; `paint.sh` has `~/oil-painting` paint them, stroke by stroke, through
+  `oil.py`, which tells the painter what is near and what matters instead of letting it look for a face. `still.webp` and `curtain.webp` are packed into the page.
 - `build.sh` (needs `~/emsdk`; `JOBS=n`; `LINK=-O1` for a quick link), `pack.py`.
 
 Dependencies go only from here to `../src`; nothing there needs this directory.

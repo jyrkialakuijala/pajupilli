@@ -1,6 +1,6 @@
 // Tries the page in a real browser (Chrome without a window): a piece plays, the notes go by, players are silenced and heard alone, the instrument and
 // the continuo change, it goes on from another place, a MIDI file of one's own opens, a phone's width. 
-// node browser.mjs FOLDER [playing|own|large] (a folder for pictures and the browser's own files; one part of it only: they may run at the same time, in folders of their own)
+// node browser.mjs FOLDER [playing|friends|own|large] (a folder for pictures and the browser's own files; one part of it only: they may run at the same time, in folders of their own)
 import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process"; import { createRequire } from "node:module";
 const only = process.argv[3], part = n => !only || only === n, M = createRequire(import.meta.url)("./music.js"), folder = path.resolve(process.argv[2] || "build/browser"); fs.mkdirSync(folder, { recursive: true });
 const chrome = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--disable-gpu", "--mute-audio", "--no-first-run", "--autoplay-policy=no-user-gesture-required", "--remote-debugging-port=0", "--user-data-dir=" + folder + "/profile", "--window-size=1280,1000", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
@@ -24,6 +24,10 @@ try {
   await run(`{ const e = document.querySelector("#plays0"); e.value = "oboe"; e.onchange(); }`); await plays("the oboe takes the recorder's part"); await change("#keyboard", "organ"); check(await run(`document.querySelector("#pick").value`) === "0,0", "the menu shows the piece"); await plays("and the organ the harpsichord's");
   await run(`document.querySelector("#whole").focus(), document.querySelector("#whole").onkeydown({ key: "End", preventDefault() {} })`); check(await until(`document.querySelector("#play").textContent === "Play"`, 60000), "it ends, and is ready to begin again");
   check(/^[1-9]\d* ornaments/.test(await text("#learnedsays")), "learned ornaments: " + await text("#learnedsays")); await run(`{ const e = document.querySelector("#plays0"); e.value = "flute"; e.onchange(); }`); check(await run(`document.querySelector("#plays0").value === "flute" && document.querySelector("#learned").checked`), "and another instrument with them"); await click("#play"); await plays("and they play"); await picture("learned", true); await click("#learned"); check(await text("#learnedsays") === "", "and off");
+  }
+  if (part("friends")) {
+  await click("#m9-0"); await plays("Vivaldi's storm plays"); check(/storm/.test(await text("#friendsays")), "the friends: " + await text("#friendsays")); await wait(8000); { const t = await seconds(); await wait(6000); check(await seconds() - t > 4.5, "without a gap: " + await text("#load")); }
+  await run(`document.querySelector("#friends").click()`); check(await text("#friendsays") === "", "and each for himself"); await plays("it plays without them too");
   }
   if (part("large")) {
   await click("#m2-0"); await plays("the largest piece plays"); await wait(12000); const t = await seconds(); await wait(8000); check(await seconds() - t > 6.5, "without a gap: " + await text("#load")); await run(`scrollTo(0, 0)`); await picture("large", true); await click("#play");

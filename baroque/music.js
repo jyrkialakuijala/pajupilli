@@ -6,21 +6,21 @@ const TICKS = 480;
 // instrument that program has by itself, replaced by `plays`; low, high: its compass; work: processor seconds a second of sound, about, to share
 // the players out among the workers.
 const INSTRUMENTS = [
-  { key: "flute", name: "Baroque flute", plays: "baroque-flute", program: 73, takes: "flute", low: 62, high: 93, work: 0.2, colour: "#f7f4ea" },
-  { key: "recorder", name: "Recorder", plays: "recorder", program: 74, takes: "recorder", low: 41, high: 98, work: 0.35, colour: "#ffd36b" },
-  { key: "oboe", name: "Baroque oboe", plays: "baroque-oboe", program: 68, takes: "oboe", low: 60, high: 86, work: 0.25, colour: "#ff9d6e" },
-  { key: "caccia", name: "Oboe da caccia", plays: "english-horn", program: 69, takes: "english-horn", low: 52, high: 81, work: 0.35, colour: "#f77f5a" },
-  { key: "clarinet", name: "Classical clarinet", plays: "classical-clarinet", program: 71, takes: "clarinet", low: 50, high: 91, work: 0.35, colour: "#d9b3ff" },
-  { key: "bassoon", name: "Bassoon", plays: "bassoon", program: 70, takes: "bassoon", low: 34, high: 72, work: 0.4, colour: "#d39a6a" },
-  { key: "trumpet", name: "Trumpet", plays: "trumpet", program: 56, takes: "trumpet", low: 52, high: 86, work: 0.5, colour: "#ffe95c" },
-  { key: "horn", name: "Horn", plays: "horn", program: 60, takes: "horn", low: 34, high: 79, work: 0.5, colour: "#f0c23c" },
-  { key: "violin", name: "Violin", plays: "violin", program: 40, takes: "violin", low: 55, high: 100, work: 0.6, colour: "#8fd8ff" },
-  { key: "viola", name: "Viola", plays: "viola", program: 41, takes: "viola", low: 48, high: 91, work: 0.6, colour: "#62b8ff" },
-  { key: "cello", name: "Cello", plays: "cello", program: 42, takes: "cello", low: 36, high: 81, work: 0.6, colour: "#5a94ff" },
-  { key: "violone", name: "Violone", plays: "contrabass", program: 43, takes: "contrabass", low: 28, high: 67, work: 0.6, colour: "#7f86ff" },
-  { key: "harpsichord", name: "Harpsichord", plays: "harpsichord-8", program: 6, takes: "harpsichord", low: 29, high: 89, work: 1, colour: "#ff6d5e" },
-  { key: "coupled", name: "Harpsichord, coupled", plays: "harpsichord", program: 6, takes: "harpsichord", low: 29, high: 89, work: 2.2, colour: "#ff6d5e" },
-  { key: "organ", name: "Box organ", plays: "gedackt-8", program: 19, takes: "organ-plan", low: 36, high: 89, work: 0.2, colour: "#a6ecc0" },
+  { key: "flute", name: "Baroque flute", plays: "baroque-flute", program: 73, takes: "flute", low: 62, high: 93, work: 0.2, colour: "#f6f0de" },
+  { key: "recorder", name: "Recorder", plays: "recorder", program: 74, takes: "recorder", low: 41, high: 98, work: 0.35, colour: "#f3e08c" },
+  { key: "oboe", name: "Baroque oboe", plays: "baroque-oboe", program: 68, takes: "oboe", low: 60, high: 86, work: 0.25, colour: "#ea9a72" },
+  { key: "caccia", name: "Oboe da caccia", plays: "english-horn", program: 69, takes: "english-horn", low: 52, high: 81, work: 0.35, colour: "#cf7443" },
+  { key: "clarinet", name: "Classical clarinet", plays: "classical-clarinet", program: 71, takes: "clarinet", low: 50, high: 91, work: 0.35, colour: "#cda6d6" },
+  { key: "bassoon", name: "Bassoon", plays: "bassoon", program: 70, takes: "bassoon", low: 34, high: 72, work: 0.4, colour: "#b98a5c" },
+  { key: "trumpet", name: "Trumpet", plays: "trumpet", program: 56, takes: "trumpet", low: 52, high: 86, work: 0.5, colour: "#f2ac2e" },
+  { key: "horn", name: "Horn", plays: "horn", program: 60, takes: "horn", low: 34, high: 79, work: 0.5, colour: "#d9a02a" },
+  { key: "violin", name: "Violin", plays: "violin", program: 40, takes: "violin", low: 55, high: 100, work: 0.6, colour: "#a3cdea" },
+  { key: "viola", name: "Viola", plays: "viola", program: 41, takes: "viola", low: 48, high: 91, work: 0.6, colour: "#74a6dc" },
+  { key: "cello", name: "Cello", plays: "cello", program: 42, takes: "cello", low: 36, high: 81, work: 0.6, colour: "#5a86d6" },
+  { key: "violone", name: "Violone", plays: "contrabass", program: 43, takes: "contrabass", low: 28, high: 67, work: 0.6, colour: "#8a80d2" },
+  { key: "harpsichord", name: "Harpsichord", plays: "harpsichord-8", program: 6, takes: "harpsichord", low: 29, high: 89, work: 1, colour: "#e4573f" },
+  { key: "coupled", name: "Harpsichord, coupled", plays: "harpsichord", program: 6, takes: "harpsichord", low: 29, high: 89, work: 2.2, colour: "#e4573f" },
+  { key: "organ", name: "Box organ", plays: "gedackt-8", program: 19, takes: "organ-plan", low: 36, high: 89, work: 0.2, colour: "#84c49a" },
 ];
 const instrument = key => INSTRUMENTS.find(i => i.key === key);
 
@@ -35,6 +35,16 @@ function beatsOf(song, end) {  // (every beat's start and length, and whether it
     const until = k + 1 < meters.length ? meters[k + 1][0] * TICKS : end, one = TICKS * 4 / unit, compound = count % 3 === 0 && count > 3 && unit >= 8, step = count === 3 && unit === 8 ? 3 * one : compound ? 3 * one : unit === 2 ? one / 2 : one, bar = one * count;
     for (let at = from * TICKS; at < until; at += step) out.push({ at, length: Math.min(step, until - at), strong: (at - from * TICKS) % bar === 0 });
   });
+  return out;
+}
+// Suspensions: a note held over a beat, against which another part strikes a second, a seventh or a ninth, and which then falls by a step. Each: the part, the held note
+// and the next (their places in the part), the ticks of the clash and of the resolution, the resolution's key, who strikes.
+function suspensions(song) {
+  const parts = song.parts, end = parts.flatMap(p => p.notes).reduce((a, n) => Math.max(a, n.on + n.length), 0), beats = beatsOf(song, end).map(b => b.at), out = [], struck = new Map();
+  parts.forEach((p, part) => p.notes.forEach((n, note) => { if (!p.continuo) struck.set(n.on, [...(struck.get(n.on) || []), { part, note, key: n.key }]); }));
+  parts.forEach((p, part) => { if (p.continuo || instrument(p.instrument).plays.startsWith("harpsichord")) return; let b = 0; p.notes.forEach((n, i) => {
+    while (b < beats.length && beats[b] <= n.on + 59) ++b; const next = p.notes[i + 1]; if (!next || Math.abs(next.on - n.on - n.length) > 30 || n.key - next.key < 1 || n.key - next.key > 2) return;
+    for (let k = b; k < beats.length && beats[k] < next.on - 59; ++k) { const by = (struck.get(beats[k]) || []).filter(m => m.part !== part && [1, 2, 10, 11].includes((n.key - m.key + 120) % 12)); if (by.length) { out.push({ part, note: i, on: n.on, clash: beats[k], resolve: next.on, to: next.key, by }); break; } } }); });
   return out;
 }
 function realise(song, bass) {
@@ -83,12 +93,21 @@ function realise(song, bass) {
   const notes = [];
   out.forEach((c, k) => { let b = c.beat; const next = k + 1 < out.length ? out[k + 1].beat : beats.length; while (b + 1 < next && low[b + 1].key >= 0) ++b;
     const length = Math.round((beats[b].at + beats[b].length - c.at) * 0.94); for (const key of c.hand) notes.push({ on: c.at, length, key, velocity: beats[c.beat].strong ? 62 : 54 }); });
-  return { chords: out, notes: notes.concat(bass.notes.map(n => ({ ...n, velocity: n.velocity || 74 }))).sort((a, b) => a.on - b.on || a.key - b.key) };
+  // The player hears a suspension and does not give its resolution away: that tone waits until the resolution, or is left out where little of the chord is left then.
+  const waits = song.suspensions || suspensions(song);
+  for (const n of notes) for (const s of waits) if (n.key % 12 === s.to % 12 && n.on < s.resolve - 20 && n.on + n.length > s.clash + 20) {
+    if (n.on < s.clash - 20) n.length = s.clash - n.on; else { const left = n.on + n.length - s.resolve; n.on = s.resolve; n.length = left >= TICKS / 2 ? left : 0; n.velocity -= 10; } }
+  return { chords: out, notes: notes.filter(n => n.length > 0).concat(bass.notes.map(n => ({ ...n, velocity: n.velocity || 74 }))).sort((a, b) => a.on - b.on || a.key - b.key) };
+}
+// The continuo player goes with the band (players.js, befriend(): [tick, louder by, how long] for each bar).
+function supported(notes, support) {
+  if (!support) return notes; let k = 0;
+  return notes.map(n => { while (k + 1 < support.length && support[k + 1][0] <= n.on) ++k; return { ...n, length: Math.max(1, Math.round(n.length * Math.min(1.05, support[k][2]))), velocity: Math.max(30, Math.min(118, Math.round(n.velocity + support[k][1]))) }; });
 }
 // The song with its continuo player in it: keyboard is "harpsichord", "organ" or "none".
 function withContinuo(song, bassName, keyboard, chords = true) {
   const bass = song.parts.find(p => p.name === bassName); if (keyboard === "none" || !bass) return song;
-  return { ...song, parts: [...song.parts, { name: "Continuo", instrument: keyboard, continuo: true, notes: chords ? realise(song, bass).notes : bass.notes }] };
+  return { ...song, parts: [...song.parts, { name: "Continuo", instrument: keyboard, continuo: true, notes: chords ? supported(realise(song, bass).notes, song.support) : bass.notes }] };
 }
 
 // --- MIDI files.
@@ -103,7 +122,7 @@ function writeMidi(song, speed = 1) {
     ...song.tempo.map(([q, v]) => { const u = Math.min(0xffffff, Math.round(6e7 / (v * speed))); return [Math.round(q * TICKS), 1, 255, 81, 3, u >> 16, u >> 8 & 255, u & 255]; }),
     ...song.meters.map(([q, n, unit]) => [Math.round(q * TICKS), 0, 255, 88, 4, n, Math.round(Math.log2(unit)), 24, 8])]);
   parts.forEach((p, k) => { const c = channelOf(k), name = text(p.name);
-    track([[0, 0, 255, 3, name.length, ...name], [0, 1, 0xc0 | c, instrument(p.instrument).program], [0, 2, 0xb0 | c, 7, 100],
+    track([[0, 0, 255, 3, name.length, ...name], [0, 1, 0xc0 | c, instrument(p.instrument).program], [0, 2, 0xb0 | c, 7, 100], ...(p.swell || []).map(([at, v]) => [at, 3, 0xb0 | c, 7, v]),
       ...p.notes.flatMap(n => [[n.on, 5, 0x90 | c, n.key, n.velocity || 80], [n.on + n.length, 4, 0x80 | c, n.key, 0]])]); });
   return new Uint8Array(bytes);
 }
@@ -150,4 +169,4 @@ function unpack(piece, k) {
 }
 // Seconds at a tick by the written tempo.
 function clock(tempo, speed = 1) { return tick => { const q = tick / TICKS; let s = 0; for (let k = 0; k < tempo.length && tempo[k][0] < q; ++k) s += (Math.min(q, k + 1 < tempo.length ? tempo[k + 1][0] : q) - tempo[k][0]) * 60 / tempo[k][1] / speed; return s; }; }
-if (typeof module !== "undefined") module.exports = { TICKS, INSTRUMENTS, instrument, realise, withContinuo, writeMidi, readMidi, unpack, clock, rules, channelOf, beatsOf };
+if (typeof module !== "undefined") module.exports = { suspensions, TICKS, INSTRUMENTS, instrument, realise, withContinuo, writeMidi, readMidi, unpack, clock, rules, channelOf, beatsOf };
