@@ -282,8 +282,16 @@ function decorate(note, kind, next, w, quarter, instrument, slow) {  // the note
 const tooHigh = (notes, range) => notes.some(n => n.key < range[0] || n.key > range[1]);
 function rangeOf(notes) { const k = notes.map(n => n.key); return [Math.min(...k), Math.max(...k) + 2]; }  // (what the part asks of the instrument anyway, and a step more)
 
+// How much of its ornament the composer has written out already, 0..1 (Scheibe, 1737, on Bach: every little grace stands there in notes): in slow music, the share of the notes
+// round a place that go in runs of sixteenths or shorter (a lone one belongs to a dotted rhythm). Of all lines the fullest counts: who accompanies a full line leaves it the word.
+function writtenOut(parts, meter, quarterAt) {
+  const lines = parts.filter(p => p.single && p.notes.length).map(({ notes }) => { const quick = notes.map(n => n.length <= Q / 4); return notes.map((n, i) => ({ on: n.on, run: quick[i] && (quick[i - 1] || quick[i + 1]) ? 1 : 0 })); });
+  return tick => { const [, beats, unit] = meter(tick / Q), bar = beats * 4 / unit * Q, slow = clip((quarterAt(tick) - 0.7) / 0.2, 0, 1); if (!slow) return 0;
+    return slow * Math.max(0, ...lines.map(line => { let a = 0, b = line.length, sum = 0, all = 2; while (a < b) { const m = a + b >> 1; if (line[m].on < tick - 2 * bar) a = m + 1; else b = m; }  // (2: a few notes prove little)
+      for (let i = a; i < line.length && line[i].on < tick + 2 * bar; ++i) { const w = Math.exp(-Math.abs(line[i].on - tick) / bar); sum += w * line[i].run; all += w; } return sum / all; })); };
+}
 function ornament(song, parts, o, added) {
-  const meter = metersOf(song), quarterAt = secondsAt(song), all = parts.flatMap(p => p.notes).sort((a, b) => a.on - b.on), around = scaleAround(all, meter), busy = [];  // (busy: where an ornament sounds already)
+  const meter = metersOf(song), quarterAt = secondsAt(song), all = parts.flatMap(p => p.notes).sort((a, b) => a.on - b.on), around = scaleAround(all, meter), full = writtenOut(parts, meter, quarterAt), busy = [];  // (busy: where an ornament sounds already)
   const starts = new Map(); for (const p of parts) for (const n of p.notes) { const s = n.on + ":" + n.key % 12; starts.set(s, (starts.get(s) || new Set()).add(p.k)); }
   const share = 1 / Math.sqrt(Math.max(1, parts.filter(p => p.solo).length)), single = parts.filter(p => p.solo).length <= 2;  // (soloists share the graces; a texture of equal voices is not broken up into divisions)
   // Friends: two who move together in thirds or sixths grace a note both or neither (Quantz, on the trio); a figure that one has graced, another who takes it up within
@@ -294,17 +302,18 @@ function ornament(song, parts, o, added) {
     const kind = [0, 1, 0, 0]; if (!WINDS.includes(p.instrument)) kind[0] = 1, kind[1] = 0; const heard = i => line.slice(i, i + 8).map((n, k) => `${n.key}/${n.length}/${n.on - line[i].on}`).join(" ");
     line.forEach((note, i) => {
       const x = X[i], next = line[i + 1], prev = line[i - 1], quarter = quarterAt(note.on), sec = note.length / Q * quarter, speed = x[42], slow = quarter * Math.pow(2, speed) > 0.42, first = !said.has(heard(i)); said.set(heard(i), true);
-      const overlapped = prev && prev.on + prev.length > note.on + 20 || next && next.on < note.on + note.length - 20, u = rng.unit(), v = rng.unit(), d = more.unit(); let got = null, name = "none"; if (note.tied) { out.push(note); if (friends) spoken.set(note.on + ":" + note.length, [...(spoken.get(note.on + ":" + note.length) || []), { key: note.key, kind: "none" }]); return; }
+      const overlapped = prev && prev.on + prev.length > note.on + 20 || next && next.on < note.on + note.length - 20, u = rng.unit(), v = rng.unit(), d = more.unit(), open = clip((0.45 - full(note.on)) / 0.2, 0, 1); let got = null, name = "none"; if (note.tied) { out.push(note); if (friends) spoken.set(note.on + ":" + note.length, [...(spoken.get(note.on + ":" + note.length) || []), { key: note.key, kind: "none" }]); return; }
       const span = note.on + ":" + note.length, twin = friends && (spoken.get(span) || []).find(a => [3, 4, 8, 9].includes(Math.abs(a.key - note.key) % 12)); let answer = null;
       if (twin) { if (twin.kind !== "none" && twin.kind !== "division" && !overlapped) { got = decorate(note, twin.kind, next, around(note.on), quarter, p.instrument, slow); if (got && tooHigh(got, range)) got = null; if (got) name = twin.kind, added.shared = (added.shared || 0) + 1; } }
       else if (!overlapped && sec >= 0.2) {
-        const prob = softmax(run(DATA.signs, [...x, ...kind])), cadence = x[43] === 1; let any = 1 - prob[0];
-        // Said again: a repeat is where a player varies (x 1.8); the cadence's trill is a duty (Quantz); a tutti in unison is left plain.
-        any = any / (1 - any) * o.ornaments * share * (first ? 1 : 1.8) * (slow ? 1.3 : 1); any = any / (1 + any); if (cadence && x[14] === 1 && o.ornaments > 0) any = Math.max(any, Math.min(0.95, 0.85 * o.ornaments));
+        const prob = softmax(run(DATA.signs, [...x, ...kind])), cadence = x[43] === 1, duty = cadence && x[14] === 1; let any = 1 - prob[0];
+        // Said again: a repeat is where a player varies (x 1.8); the cadence's trill is a duty (Quantz); a tutti in unison is left plain;
+        // where the composer has written the ornaments out (open = 0), only the cadence's trill is added.
+        any = any / (1 - any) * o.ornaments * share * (first ? 1 : 1.8) * (slow ? 1.3 : 1) * (duty ? 1 : open); any = any / (1 + any); if (duty && o.ornaments > 0) any = Math.max(any, Math.min(0.95, 0.85 * o.ornaments));
         const motif = [i ? note.key - prev.key : 99, next ? next.key - note.key : 99, note.length, next ? next.length : 0, x[4] + 2 * x[5]].join(), unison = [...(starts.get(note.on + ":" + note.key % 12) || [])].some(k => k !== p.k && parts[k].single && !parts[k].bass);
         // The same figure takes the same ornament again, mostly: a motif keeps its shape.
         if (friends && note.length >= Q / 2) answer = (told.get(motif) || []).find(a => a.k !== p.k && a.on < note.on && note.on - a.on <= 8 * barAt(note.on));
-        if (answer && u < 0.8) name = answer.kind; else if (same.has(motif) && first && u < 0.8) name = same.get(motif); else if (v < any) { let r = u * (1 - prob[0]); for (let c = 1; c < 6; ++c) { r -= prob[c]; if (r <= 0) { name = KINDS[c]; break; } } if (cadence && x[14] === 1) name = "trill"; }
+        if (answer && u < 0.8 * open) name = answer.kind; else if (same.has(motif) && first && u < 0.8 * open) name = same.get(motif); else if (v < any) { let r = u * (1 - prob[0]); for (let c = 1; c < 6; ++c) { r -= prob[c]; if (r <= 0) { name = KINDS[c]; break; } } if (duty) name = "trill"; }
         const clash = busy.some(b => b[0] < note.on + note.length && b[1] > note.on && !(b[0] === note.on && b[1] === note.on + note.length));
         if (!same.has(motif) && note.length >= Q / 2) same.set(motif, name);
         if (name !== "none" && !clash && !(unison && !cadence) && note.on - last >= Q * 0.9) got = decorate(note, name, next, around(note.on), quarter, p.instrument, slow);
@@ -314,7 +323,7 @@ function ornament(song, parts, o, added) {
       // Divisions: in slow music the way to a leap's goal is filled by steps in the note's last part (Corelli's Adagios as he is said to have graced them), more when said again.
       if (!got && !twin && o.divisions > 0 && single && slow && next && !overlapped && note.length >= Q && sec >= 0.7 && next.on - note.on - note.length < 20) {
         const leap = next.key - note.key, w = around(note.on), way = []; for (let k = note.key; way.length < 7;) { k = neighbour(k, Math.sign(leap) || 1, w); if (leap === 0 || (leap > 0 ? k >= next.key : k <= next.key)) break; way.push(k); }
-        const s = quarter * 0.25 >= 0.13 ? 120 : 240; if (Math.abs(leap) >= 3 && way.length && way.length * s <= note.length / 2 && d < 0.3 * o.divisions * (first ? 1 : 1.8)) { const v0 = note.velocity || 80; let at = note.on + note.length - way.length * s; got = [{ ...note, length: at - note.on, velocity: v0, join: true }, ...way.map((key, j) => ({ on: at + j * s, length: s, key, velocity: v0 - 8, join: j < way.length - 1 }))]; name = "division"; }
+        const s = quarter * 0.25 >= 0.13 ? 120 : 240; if (Math.abs(leap) >= 3 && way.length && way.length * s <= note.length / 2 && d < 0.3 * open * o.divisions * (first ? 1 : 1.8)) { const v0 = note.velocity || 80; let at = note.on + note.length - way.length * s; got = [{ ...note, length: at - note.on, velocity: v0, join: true }, ...way.map((key, j) => ({ on: at + j * s, length: s, key, velocity: v0 - 8, join: j < way.length - 1 }))]; name = "division"; }
       }
       if (friends) spoken.set(span, [...(spoken.get(span) || []), { key: note.key, kind: got ? name : "none" }]);
       if (got) { out.push(...got); last = note.on; busy.push([note.on, note.on + note.length]); added.push({ part: p.name, on: note.on, kind: name, key: note.key }); } else out.push(note);

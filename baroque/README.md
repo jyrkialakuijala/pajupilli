@@ -35,6 +35,9 @@ sets it in three voices for the right hand, with small motions and no parallel f
 `players.js` (with `players_data.js`; made in `learn/`) adds ornaments, slurs, weights and a cadenza to the notes before the continuo player reads
 them. The page has a switch for it, on by default (the owner, 2026-12-30: "B is better in each case", the learned playing against the plain, in three pairs); while it is on, the director's own ornaments are off (`PJ_ORNAMENTS=0`).
 
+Where the composer has written the ornaments out, the players leave them alone (`writtenOut()`): in slow music, where runs of sixteenths or shorter fill the
+lines, only the cadence's trill is added (the Largo of BWV 1043: 171 ornaments before, 17 now; the Adagio of BWV 1046: 41, 4; Handel's HWV 369: as before; the owner, 2026-12-31: "very good").
+
 ## Files
 
 - `page.html`: the page. `music.js`: songs, MIDI in and out, the continuo. `mixer.js`: the audio thread. `worker.js`: one worker.
