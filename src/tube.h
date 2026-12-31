@@ -100,8 +100,8 @@ class Tube {
   // right, y towards the listener, z up; m), or null: it stays (Room::moveSource).
   virtual const float* wentTo() const { return nullptr; }
   // Its parts go farther than a few centimetres (a bird, a helicopter): their paths' lengths exact, not along each path alone.
-  void setFar() { far_ = true; }
-  bool goesFar() const { return far_; }
+  void setFar(bool heard = false) { far_ = heard ? 2 : 1; }  // (heard: Room::setFar's)
+  int goesFar() const { return far_; }
   // A drum lying flat, its whole sound one point (the brushed snare): its highs up and down (Room::setUpDown).
   virtual bool upDown() const { return false; }
   // A swaying instrument's highs, dealt over its parts now (a cymbal's groups, weights about 1; *np of
@@ -183,6 +183,8 @@ class Tube {
   // faces and raise little of the room, the lows fill it (SingerDesign.md 11.5).
   void ringOn(double hz, double q, double order, double up, double airHz = 0, double airOrder = 0);
   bool ringed() const { return ring_; }
+  // The whole of it (after ringChestOn) x m to the listener's right of the player's seat: a singer where no seat is.
+  void ringPlace(double x);
   // The chest a part of its own (after ringOn; SingerDesign.md 11.5): all round, `below` m under the mouth. feedRing's
   // chest then is that part's sound, taken out of the mouth's.
   void ringChestOn(double below);
@@ -397,7 +399,8 @@ class Tube {
   // (beamOn: the bands, their one poles' coefficients and states, orders, gains; the low part's
   // lobe; the foot's radiator when aimed)
   int beamBands_ = 0, beamFoot_ = -1;
-  bool beamOut_ = false, ring_ = false, sideKept_ = false, far_ = false;
+  bool beamOut_ = false, ring_ = false, sideKept_ = false;
+  int far_ = 0;  // (setFar: 1, 2 heard)
   double ringUp_ = 0;  // (ringOn: the ring's beam over the horizontal, radians)
   bool ringChest_ = false;  // (ringChestOn)
   double ringB_ = 0, ringA1_ = 0, ringA2_ = 0, ringX_[2] = {}, ringY_[2] = {}, ringAirA_ = 0, ringAirLp_ = 0;  // (ringOn: the band's filter)

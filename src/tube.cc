@@ -926,6 +926,13 @@ void Tube::ringChestOn(double below) {
   ++aimMoved_;
 }
 
+void Tube::ringPlace(double x) {
+  if (!ring_) return;
+  for (int j = 0; j < parts(); ++j) aimPlace_[3 * j] += float(x);
+  setFar(true);
+  ++aimMoved_;
+}
+
 void Tube::feedRing(const float* x, int n, const float* chest) {
   if (!ring_) return;
   if (aimBuf_[0].size() >= 1 << 15)  // (nobody takes them: played without a room)

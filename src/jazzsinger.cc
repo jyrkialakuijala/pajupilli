@@ -5877,6 +5877,33 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           auto sigOf = [&](size_t i) { return i < syllOf_.size() && syllOf_[i] >= 0 ? lyricVowelSig(lyr_[size_t(syllOf_[i])], newSyl_[i]) : -1; };
           const size_t i = size_t(p.first + j);
           formantFrame(fmt_.get(), kVoices[voice_].name, n.key + n.cents / 100.0, sigOf(i), syl_[i].nucleus, j > 0 ? note_[i - 1].key + note_[i - 1].cents / 100.0 : -1.0, j > 0 ? sigOf(i - 1) : -1, j > 0 ? syl_[i - 1].nucleus : 0, x * len, !scat, &ex.back(), wantNow);
+          // (where the tract's first resonance passes or stays at the sung pitch, its sound pulls the folds off at a soft
+          // breath: a woman's "me" on F#4 and "sing" on F4 began 100 to 400 cents flat and stayed there. It passes as the mouth
+          // opens from a consonant, and stays on "ee" and "oo" about D4 to F#4. The folds shielded there and only there,
+          // PJ_SINGER_NEAR_SHIELD, 0.6 (0: not): from PJ_SINGER_NEAR_LEAD, 0.12 s, before a new syllable's note to
+          // PJ_SINGER_NEAR_HOLD, 0.12, into it, eased off over PJ_SINGER_NEAR_EASE, 0.15, to the vowel's own share: all of it
+          // with the pitch within 0.15 octave of the vowel's practised resonance, none from 0.35. The owner, 2026-12-31, the
+          // mezzo shielded throughout: "better"; that took 3 dB of the ring. The sopranos have theirs
+          // throughout; the men's notes began less in tune with it.)
+          static const float kNear = float(knobD("PJ_SINGER_NEAR_SHIELD", 0.6)), kLead = float(knobD("PJ_SINGER_NEAR_LEAD", 0.12));
+          static const float kCoda = float(knobD("PJ_SINGER_NEAR_CODA", 0.2));  // (s: the mouth closes that much sooner for a coda)
+          static const float kHold = float(knobD("PJ_SINGER_NEAR_HOLD", 0.12)), kOff = float(knobD("PJ_SINGER_NEAR_EASE", 0.15));
+          if (kNear > 0 && kVoices[voice_].woman >= 0.5f && std::strcmp(vname, "soprano") && std::strcmp(vname, "coloratura")) {
+            Synth::Expr& e = ex.back();
+            auto smooth = [](float u) { u = std::clamp(u, 0.0f, 1.0f); return u * u * (3 - 2 * u); };
+            auto stays = [&](size_t q) {
+              const double key = note_[q].key + note_[q].cents / 100.0;
+              const float f1 = firstResonance(vname, key, sigOf(q), syl_[q].nucleus, e.cover > 0 ? -e.cover : e.open);
+              return f1 > 0 ? smooth((0.35f - float(std::fabs(std::log2(440 * std::exp2((key - 69) / 12) / f1)))) / 0.2f) : 0.0f;
+            };
+            auto fresh = [&](size_t q) { return lyr_.empty() ? syl_[q].cons[0] != 0 : bool(newSyl_[q]); };  // (a note with a consonant or a syllable of its own)
+            const float tin = float(x * len), left = float(len) - tin;
+            const float from = j == 0 || fresh(i) ? 1.0f : stays(i - 1), own = stays(i);
+            float sh = from + (own - from) * smooth((tin - (fresh(i) ? kHold : 0.0f)) / kOff);
+            const bool coda = lyr_.empty() ? syl_[i].coda != 0 : i < syllOf_.size() && syllOf_[i] >= 0 && lastOfSyl_[i] && !lyr_[size_t(syllOf_[i])].coda.empty();
+            if (coda || (j + 1 < p.count && fresh(i + 1))) sh += (1 - sh) * smooth(1 + (0.05f + (coda ? kCoda : 0.0f) - left) / kLead);
+            if (sh > 0) e.shield = std::max(e.shield, kNear * sh);
+          }
         }  // (the resonance aims: src/sing_formant.h)
         if (soul_) soulShape(*soul_, p.first + j, x * len, len, n.on + (t - t0), &ex.back());  // (bends, runs, falls: src/sing_soul.h)
         if (reg_) {

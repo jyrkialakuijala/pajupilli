@@ -65,6 +65,7 @@ struct Plan {
   // source darkened by this much (dB of Expr::tilt, the shelf over 1.2 kHz): the breath and the folds' closure
   // eased on that note, as a singer takes the edge off a note that rings out of the line)
   std::map<int, std::vector<float>> dark;
+  std::map<int, std::vector<const float*>> first;  // (each key's first resonance over the shapes: SingerFormantRow::f1)
   std::map<char, int> byCode;
   // The shape for a vowel on a key, given the singer's own at this moment: the plan's outright where it lies well
   // off the singer's practised own; where it is a small step from it, that step from the singer's own now (a short
@@ -126,6 +127,7 @@ Plan makePlan(const std::string& voice) {
     const int n = int(rows.size());
     if (!pl.have) pl.have = true, pl.lo = rows.front()->key, pl.hi = rows.back()->key;
     if (rows.front()->key != pl.lo || rows.back()->key != pl.hi || n != pl.hi - pl.lo + 1) continue;  // (a broken table: this vowel as it is)
+    for (const SingerFormantRow* r : rows) pl.first[sig].push_back(r->f1);
     // (the level the row runs at: the median of the singer's own shape's over the keys)
     std::vector<float> own(size_t(n), 0.0f);
     for (int k = 0; k < n; ++k) own[size_t(k)] = at(rows[size_t(k)]->db, rows[size_t(k)]->open);
@@ -396,6 +398,15 @@ void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nu
   if (cur == own) return;
   const float s = std::clamp(own + kAmount * (cur - own), -1.0f, 1.0f);
   e->open = std::max(s, 0.0f), e->cover = std::max(-s, 0.0f);
+}
+
+float firstResonance(const char* voice, double key, int sig, char nucleus, float s) {
+  const Plan& pl = planOf(voice);
+  auto it = pl.first.find(sig);
+  if (it == pl.first.end() && sig < 0)
+    if (auto c = pl.byCode.find(nucleus); c != pl.byCode.end()) it = pl.first.find(c->second);
+  if (!pl.have || it == pl.first.end()) return 0;
+  return at(it->second[size_t(std::clamp(int(std::lround(key)), pl.lo, pl.hi) - pl.lo)], s);
 }
 
 int tractResonances(const std::vector<float>& areas, double lengthCm, double* hz, int most) {

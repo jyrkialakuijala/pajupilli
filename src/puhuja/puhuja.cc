@@ -15116,7 +15116,8 @@ float Synth::tick() {
     // (PROS agent28, lab knob; 1: as before) the utterance's opening breath x LINE_INHALE_FIRST (0: silent, so a single
     // word or a sentence does not start with a breath noise; the breaths between phrases stay audible).
     static const float kLineInhaleFirst = param("LINE_INHALE_FIRST", 0.0f);
-    cPar = kLineInhaleGain != 0 ? inhale * kLineInhaleGain * (inhaleCount_ <= 1 ? kLineInhaleFirst : 1.0f) : 0.0f;
+    // (pajupilli) A first breath given (setFirstBreath: a singer's, before every phrase) is meant to be heard: not muted.
+    cPar = kLineInhaleGain != 0 ? inhale * kLineInhaleGain * (inhaleCount_ <= 1 && firstBreathMs_ < 0 ? kLineInhaleFirst : 1.0f) : 0.0f;
   }
   float out = lowCut_.process(outHp_.process((gapOutMul_ != 1.0f ? y * gapOutMul_ : y) * kOutGain + cPar));
   if (voice_.treble != 0) out = trebleShelf_.process(out);

@@ -1382,18 +1382,23 @@ void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float 
     for (const ChoirState::Seat& q : choir_->seats) std::fprintf(stderr, " %.2f", q.x);
     std::fprintf(stderr, "\n");
   }
-  // (the stage's very middle has no seat: a singer alone there is heard from the two seats either
-  // side of it, half and half)
-  int slot2 = -1;
-  if (at == 0 && std::fabs(mid->x) > 0.05)
-    for (const ChoirState::Seat& q : choir_->seats)
-      if (q.slot != mid->slot && std::fabs(q.x + mid->x) < 0.02) { slot2 = q.slot; break; }
   // The singer's ring a little upwards into the room (Tube::ringOn; the owner, 2026-12-08: "could the head resonance
   // be projected slightly more upwards into the space than the rest of the sound"): the band where the ring is
   // (PJ_SINGER_RING_HZ, 2800, of quality PJ_SINGER_RING_Q, 1.4: about 1.9 to 3.9 kHz) a beam (PJ_SINGER_RING_ORDER, 2)
   // aimed PJ_SINGER_RING_UP degrees over the horizontal (20; 0: the whole voice all round as before), the rest of the
   // voice as it was. (The owner, of Après un rêve with 12 and with 30 degrees: "let's put it in between at 20 degrees up".)
   static const double kRingUp = knob("PJ_SINGER_RING_UP", 20), kRingOrder = knob("PJ_SINGER_RING_ORDER", 2);
+  // (the stage's very middle has no seat: a singer alone there stands beside the seat nearest it (Tube::ringPlace). Heard
+  // from the seats either side, half and half, as before 2026-12-31 (PJ_SINGER_ONE_PLACE=0, or with no ring), the two
+  // comb the voice: one sound over two paths 0.25 ms apart to each microphone, a notch at 2 kHz. PJ_SINGER_ONE_DB, -2.4:
+  // as loud in the mix as from the two)
+  static const bool kOnePlace = knob("PJ_SINGER_ONE_PLACE", 1) > 0;
+  static const double kOneDb = knob("PJ_SINGER_ONE_DB", -2.4);
+  const bool placed = kOnePlace && at == 0 && kRingUp != 0 && kids_[0].ens->mainRoom();
+  int slot2 = -1;
+  if (at == 0 && !placed && std::fabs(mid->x) > 0.05)
+    for (const ChoirState::Seat& q : choir_->seats)
+      if (q.slot != mid->slot && std::fabs(q.x + mid->x) < 0.02) { slot2 = q.slot; break; }
   static const double kRingHz = knob("PJ_SINGER_RING_HZ", 2800), kRingQ = knob("PJ_SINGER_RING_Q", 1.4);
   // The mouth's highs ahead (SingerDesign.md 11.5: "the lows fill the room, the highs go where the singer faces",
   // "dry consonants on wet vowels"): the voice over PJ_SINGER_AIR_HZ (0: all round, the default; 3500 tried) apart
@@ -1414,10 +1419,11 @@ void Ensemble::setLeadFeed(std::function<void(float*, int)> f, double at, float 
       e.model(mid->slot).ringChestOn(kBelow);
       if (slot2 >= 0) e.model(slot2).ringChestOn(kBelow);
     }
+    if (placed) e.model(mid->slot).ringPlace(want - mid->x);
     e.placeParts();
   }
   if (std::getenv("PJ_SINGER_TRACE")) std::fprintf(stderr, "singer seat: slot %d ring %d, slot2 %d ring %d\n", mid->slot, int(kids_[0].ens->model(mid->slot).ringed()), slot2, slot2 >= 0 ? int(kids_[0].ens->model(slot2).ringed()) : -1);
-  kids_[0].ens->setFeed(mid->slot, std::move(f), near, slot2);
+  kids_[0].ens->setFeed(mid->slot, std::move(f), near, slot2, placed ? float(std::pow(10.0, kOneDb / 20)) : 1.0f);
   kids_[0].ens->feedPose_ = std::move(pose);
   kids_[0].ens->feedChest_ = std::move(chest);
 }

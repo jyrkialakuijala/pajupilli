@@ -534,7 +534,7 @@ void Ensemble::placeParts() {
     if (!rooms_[c]) continue;
     for (size_t k = 0; k < roomSlots_[c].size(); ++k)
       if (const int np = f_[roomSlots_[c][k]].v->parts()) {
-        if (f_[roomSlots_[c][k]].v->model().goesFar()) rooms_[c]->setFar(int(k));
+        if (const int far = f_[roomSlots_[c][k]].v->model().goesFar()) rooms_[c]->setFar(int(k), far == 2);
         rooms_[c]->setParts(int(k), np, f_[roomSlots_[c][k]].v->partPlaces(), f_[roomSlots_[c][k]].v->partLobes());
       }
   }
@@ -1396,9 +1396,9 @@ void Ensemble::block(float* left, float* right, int n) {
     }
   }
   if (feedSlot_ >= 0 && feedSlot_ < nf && feed_) feed_(buf_[feedSlot_].data(), n);  // (instead of the player there)
-  if (feedSlot_ >= 0 && feedSlot_ < nf && feed_ && feedSlot2_ >= 0 && feedSlot2_ < nf) {
-    for (int j = 0; j < n; ++j) buf_[feedSlot_][j] *= 0.5f;
-    std::copy(buf_[feedSlot_].begin(), buf_[feedSlot_].begin() + n, buf_[feedSlot2_].begin());
+  if (feedSlot_ >= 0 && feedSlot_ < nf && feed_ && feedShare_ != 1) {
+    for (int j = 0; j < n; ++j) buf_[feedSlot_][j] *= feedShare_;
+    if (feedSlot2_ >= 0 && feedSlot2_ < nf) std::copy(buf_[feedSlot_].begin(), buf_[feedSlot_].begin() + n, buf_[feedSlot2_].begin());
   }
   static const bool kPreKey = knob("PJ_SYNTH_PREKEY", 0) > 0;
   const bool hush = !keyed_ && !kPreKey;  // (a circuit or a tonewheel organ before its part's first key: nothing out, src/ensemble.h)
@@ -1475,7 +1475,7 @@ void Ensemble::block(float* left, float* right, int n) {
         const float* ch = feedChest_ && f_[i].v->model().ringChest() ? feedChest_() : nullptr;
         if (ch) {
           chestBuf_.resize(size_t(n));
-          const float gc = gr * (feedSlot2_ >= 0 ? 0.5f : 1.0f);
+          const float gc = gr * feedShare_;
           for (int j = 0; j < n; ++j) chestBuf_[size_t(j)] = ch[j] * gc;
         }
         f_[i].v->model().feedRing(ringBuf_.data(), n, ch ? chestBuf_.data() : nullptr);

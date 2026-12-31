@@ -492,13 +492,14 @@ class Ensemble {
   // 48 kHz), in order. setFeed: a slot of this ensemble; setLeadFeed: a choir's middle seat.
   // (near: a microphone close to that place, blended in: its direct and early sound x this at the
   // listener, the reverberation it raises in the room as it was)
-  // (slot2: a second place sharing the sound half and half with the first: between two seats, where no seat is)
+  // (slot2: a second place sharing the sound half and half with the first: between two seats, where no seat is. share:
+  // the sound's level, with a slot2 a half)
   // The other parts' sound at this part's pianos (Pa, src/midifile.cc): the next render's n samples, added to the room's
   // pressure each piano hears (PianoModel: on its board). wantsOutside: it has a piano to push.
   void addOutside(const float* p, int n) { outside_.assign(p, p + n); outPos_ = 0; }
   bool wantsOutside() const;
-  void setFeed(int slot, std::function<void(float*, int)> f, float near = 1, int slot2 = -1) {
-    feedSlot_ = slot; feed_ = std::move(f); feedNear_ = near; feedSlot2_ = slot2;
+  void setFeed(int slot, std::function<void(float*, int)> f, float near = 1, int slot2 = -1, float share = 1) {
+    feedSlot_ = slot; feed_ = std::move(f); feedNear_ = near; feedSlot2_ = slot2; feedShare_ = slot2 >= 0 ? 0.5f : share;
   }
   // (at: where on the stage, -1 .. 1 of its half width from the middle: a duet's two a little apart)
   // pose: where the singer faces after the samples last given (down, side, radians: Tube::setRingPose); false: as it was.
@@ -512,6 +513,7 @@ class Ensemble {
   std::vector<float> ringBuf_;  // (the fed singer's sound for its ring's parts: Tube::ringOn)
   float feedNear_ = 1;
   int feedSlot2_ = -1;
+  float feedShare_ = 1;
   std::function<void(float*, int)> feed_;
  private:
   void choirOn(int key, int velocity);

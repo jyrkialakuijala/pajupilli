@@ -1563,6 +1563,13 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   40 singer, choir, lyrics and band groups of tools/test.py: 366 checks, none fails.
 - For puhuja: there already; its speaker keeps one drive for all voices.
 
+### 2026-12-31: a first breath given is heard
+- Motivation: every phrase a singer sings is a Synth of its own, so its breath is an utterance's first, which LINE_INHALE_FIRST (0) mutes: no sung breath
+  was heard. The owner, a mezzo with it and without: with it "better"; then a baritone too, "ok" (2026-12-31).
+- Change: puhuja.cc, the mute only where no first breath was given (setFirstBreath, the singers'). Speech, which gives none: as before, bit for bit.
+- Judged by: eight voices, the breath before a soft phrase 22-38 dB under its first vowel (nothing before). tools/test.py singer_consonants.
+- For puhuja: harmless there; nothing calls setFirstBreath.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

@@ -42,6 +42,9 @@ void formantFrame(FormantAim* a, const char* voice, double key, int sig, char nu
 // mouth's shape moved (rounded, covered, opened) on the keys whose partials meet a resonance; loudDb, the level meant
 // against the voice's mezzo forte: let go over PJ_SINGER_EVEN_FFF.
 bool evenOn();
+// A sung vowel's first resonance (Hz) as practised, at the mouth's shape s (kSingerFormantS's unit: Expr::open, or less
+// Expr::cover); 0: not practised. key, sig, nucleus: formantFrame's.
+float firstResonance(const char* voice, double key, int sig, char nucleus, float s);
 // A tract's resonances (Hz), lowest first, from its areas (cm^2, folds to lips) and length (cm): the peaks of the
 // lips' flow against the folds' (chain matrices, yielding walls, a piston's radiation). Returns how many it found.
 int tractResonances(const std::vector<float>& areas, double lengthCm, double* hz, int most);
