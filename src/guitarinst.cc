@@ -942,6 +942,15 @@ void GuitarPlayer::play() {
     static const double kTrem = std::clamp(knob("PJ_GUITAR_TREMOLO", 1.0), 0.0, 3.0);
     const bool trem = kTrem > 0 && fing > 0 && count == 1 && !electric_ && !steel_ && fretOf_[best] == fret && tremFinger_[best] > 0 && age_[best] < (lastFinger_ == 0 ? 0.32 : 0.17);
     if (trem) fing = lastFinger_ == 0 ? 3 : tremFinger_[best] == 1 ? 3 : tremFinger_[best] - 1;
+    // A quick scale: a step (a third once it runs) from the note before, on the same string or the next, within 0.2 s: the index
+    // and the middle in strict turn, whatever the string, each with its own touch as in a tremolo, milder (PJ_GUITAR_SCALEHAND, x
+    // their differences; 0: the nearest free finger, mostly the ring and the middle, even the ring twice running, as before 2026-12-31).
+    static const double kScale = std::clamp(knob("PJ_GUITAR_SCALEHAND", 0.8), 0.0, 3.0);
+    const int step = lastMidi_ >= 0 ? std::abs(a.midi - lastMidi_) : 99;
+    const bool run = kScale > 0 && fing >= 0 && count == 1 && !electric_ && !steel_ && !slur && !slide && step > 0 && step <= (scaleRun_ ? 4 : 2) && gapBefore_ < 0.2 &&
+                     strokeString_[0] >= 0 && std::abs(best - strokeString_[0]) <= (scaleRun_ ? 2 : 1);
+    if (run) fing = lastFinger_ == 1 ? 2 : 1;
+    scaleRun_ = run || (scaleRun_ && (slur || slide));  // (a slur is the left hand's: the right goes on where it was)
     const bool thumb = fing >= 0 ? fing == 0 : (order == 0 && count > 1) || best < 3;
     const double depth = (0.25e-3 + 2.6e-3 * fastPow(v, 1.4)) * (0.7 + 0.6 * std::clamp(dyn_, 0.0, 1.0)) * (0.9 + 0.2 * ur());
     // Flesh alone when soft; a little nail from the middle; much, and its knock, at the hardest.
@@ -1121,7 +1130,7 @@ void GuitarPlayer::play() {
       hand.nail *= 1 + k * (kNailW[fing] - 1);
       hand.slip *= 1 + k * (kSlip[fing] - 1);
       if (fing >= 3) delay += k * (fing == 3 ? 0.0012 : 0.0022) * (0.5 + ur());
-      if (trem) {
+      if (trem || run) {
         // (The index: the most flesh, further from the bridge, down into the top, a little late. The middle: the longest and
         // strongest, the plain tone. The ring finger: weaker, its nail first, nearer the bridge. Each one's strength drifts
         // slowly by itself, so that no two rounds are alike and yet each finger stays the same finger.)
@@ -1129,7 +1138,7 @@ void GuitarPlayer::play() {
                             kEdge[4] = {1, 1.2, 1.0, 0.75}, kLate[4] = {0, 0.0035, 0.0010, 0}, kFlesh[4] = {1, 1.2, 1.0, 0.85};
         double& drift = tremDrift_[fing];
         drift = 0.85 * drift + 0.5 * rng_.sym();
-        const double t = kTrem * k;
+        const double t = (trem ? kTrem : kScale) * k;
         nailNow = std::clamp(nailNow + t * kNail[fing], 0.0, 1.0);
         where *= 1 + t * (kWhere[fing] - 1);
         depthNow *= std::pow(10.0, t * (kDb[fing] + drift) / 20);
@@ -1152,8 +1161,7 @@ void GuitarPlayer::play() {
         const double vel = 127 * v, w = vel <= 70 ? kEdgeMix * std::clamp((vel - 40) / 30, 0.0, 1.0) : kEdgeMix + (1 - kEdgeMix) * std::clamp((vel - 70) / 30, 0.0, 1.0);
         hand.edge *= 1 - w + w * kNylonSlip * std::clamp(std::pow(v / 0.7, -0.5), 0.75, 1.5);
       }
-      fingerAgo_[fing] = 0;
-      lastFinger_ = fing;
+      if (!(scaleRun_ && (slur || slide))) fingerAgo_[fing] = 0, lastFinger_ = fing;
     } else if (hs && (strum || count > 1) && !a.pinch && !palm31) {
       depthNow *= std::pow(10.0, (hs->weight - (strum && bare && !electric_ && !steel_ ? 0.6 : 0.0)) / 20);
       delay = delay / std::max(0.2, hs->speed) + (together ? hs->late : 0);
