@@ -58,7 +58,7 @@ double ClapModel::un() {  // about normal: the sum of four uniforms
   return (ur() + ur() + ur() + ur() - 2) * 1.7320508;
 }
 
-void ClapModel::clap(double speed, double angle, double tight) {
+void ClapModel::clap(double speed, double angle, double tight, double gather) {
   if (!people_.empty()) {
     static const double kTight = knob("PJ_CLAP_TIGHT", 0.0025), kLoose = knob("PJ_CLAP_LOOSE", 0.012);
     static const double kPair = knob("PJ_CLAP_PAIR", 0.4), kAngle = knob("PJ_CLAP_ANGLE", 0.45), kSecond = knob("PJ_CLAP_SECOND", 0.1);
@@ -73,6 +73,14 @@ void ClapModel::clap(double speed, double angle, double tight) {
     double at[kMaxPeople], first = 1e9;
     const int n = int(people_.size());
     for (int i = 0; i < n; ++i) first = std::min(first, at[i] = sigma * (0.7 * people_[i].habit + 0.7 * un()));
+    int loudest = 0;
+    if (gather > 0) {
+      for (int i = 1; i < n; ++i) loudest = at[i] > at[loudest] ? i : loudest;
+      const double last = at[loudest], reach = std::max(0.0, gather - 0.0015);  // (1.5 ms: the hands' way until they meet)
+      const double fit = std::min(1.0, reach / std::max(1e-6, last - first));    // (spread wider than that: drawn in, not cut off)
+      for (int i = 0; i < n; ++i) at[i] = std::max(0.0, reach - fit * (last - at[i]));
+      first = 0;
+    }
     for (int i = 0; i < n; ++i) {
       Person& h = people_[i];
       const double a = std::clamp(angle + 0.12 * un(), 0.0, 1.0);
@@ -80,7 +88,7 @@ void ClapModel::clap(double speed, double angle, double tight) {
       if (ringing) say(h, true);
       h.wait = int((at[i] - first) * fs_);
       h.t = 0;
-      h.v = -speed * (i == 0 ? 1.0 : 0.8 + 0.2 * ur());
+      h.v = -speed * (i == loudest ? 1.0 : (gather > 0 ? 0.55 : 0.8) + 0.2 * ur());
       // (the last stretch only: the hands are let go a moment before they meet)
       h.x = std::clamp(-h.v * 0.0015, 0.3e-3, 6e-3);
       h.tilt = (0.4e-3 + 4.6e-3 * a) * (0.8 + 0.4 * ur()) * (0.4 + 0.6 * part);
@@ -350,7 +358,8 @@ void ClapPlayer::noteOn(int midi, int velocity) {
   // Struck hard, the group is together; softly, laid back (velocity 40 .. 110). PJ_CLAP_FEEL (0 .. 1) sets it outright.
   static const double kFeel = knob("PJ_CLAP_FEEL", -1);
   const double tight = kFeel >= 0 ? kFeel : std::clamp((velocity - 40) / 70.0, 0.0, 1.0);
-  m_.clap(speed(velocity, dyn_), midi == 38 ? 0.75 : midi == 40 ? 0.08 : -1.0, tight);
+  m_.clap(speed(velocity, dyn_), midi == 38 ? 0.75 : midi == 40 ? 0.08 : -1.0, lead_ > 0 && kFeel < 0 ? tight_ : tight, lead_);
+  lead_ = 0;
 }
 
 void ClapPlayer::render(float* out, int n) {

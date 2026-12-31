@@ -53,6 +53,7 @@
 #include "rideplan.h"
 #include "hatplan.h"
 #include "hihatinst.h"
+#include "clap.h"
 #include "zahfa.h"
 #include "scrapers.h"
 #include "kicklength.h"
@@ -270,6 +271,7 @@ struct Event {
   bool thump = false;  // (a bass's dead note that is a thump on its body)
   bool addedDead = false;  // (a dead note the bassist put in)
   bool shout = false;  // (a brass section's note, or one of three horns' together, written at velocity 100 or over, before the director's hand on its keys)
+  float gather = 0;    // (a hand clap with a snare's stroke: s it comes early, the last hands on the snare; tight: how together)
   float ahead = 0;     // (a note-on: s it was moved early to be heard on the beat: noteAhead)
   float hat = -1;      // (a hi-hat stroke: the drummer's foot for it, src/hatplan.h; -1: as written)
   bool stop = false;   // (a tubular bell's note-off: the felt fully down, a clashing harmony comes)
@@ -2377,10 +2379,17 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       const int m = vc[ch][vc[ch].size() / 2];
       if (m > kMedian) { sc[ch] = kMedian / m; ++nScaled; }
     }
+    // (The drums' median is the hi-hat's: what stands over it, the backbeat, the crashes, keeps its height, from the median's 96 to
+    // 127 at 127. PJ_PLAY_VELMEDIAN_ACCENTS 0: scaled with the hi-hat, as before.)
+    static const bool kAccents = knob("PJ_PLAY_VELMEDIAN_ACCENTS", 1) > 0;
+    const auto bent = [&](int ch, int v) {
+      const double m = kMedian / sc[ch];
+      return ch == 9 && kAccents && v > m && kMedian < 127 ? kMedian + (127 - kMedian) * (v - m) / (127 - m) : v * sc[ch];
+    };
     if (nScaled > 0) {
       for (Event& e : song.ev)
         if ((e.status & 0xf0) == 0x90 && e.b > 0 && sc[e.status & 15] < 1.0)
-          e.b = uint8_t(std::clamp(int(std::lround(e.b * sc[e.status & 15])), 1, 127));
+          e.b = uint8_t(std::clamp(int(std::lround(bent(e.status & 15, e.b))), 1, 127));
       std::fprintf(stderr, "velocities: %d hot channel%s scaled to median %.0f\n", nScaled, nScaled == 1 ? "" : "s", kMedian);
     }
   } else if (med > kMedian && kMedian > 0) {
@@ -4824,6 +4833,27 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
       if (!said.empty()) std::fprintf(stderr, "  (%s)\n", said.c_str());
+      // The clap that doubles the snare gathers into it: the last hands land with the stick, the first up to PJ_CLAP_GATHER s before
+      // it (0.010; 0: the first on its note, the others after the snare), the more together the louder the band plays.
+      static const double kGather = std::clamp(knob("PJ_CLAP_GATHER", 0.010), 0.0, 0.018);
+      std::vector<double> snare;
+      for (const Event& e : song.ev)
+        if (e.status == 0x99 && e.b > 0 && !e.skip && (e.a == 38 || e.a == 40)) snare.push_back(e.t);
+      int gathered = 0;
+      for (Event& e : song.ev) {
+        if (kGather <= 0 || e.status != 0x99 || e.b == 0 || e.skip || e.a != 39) continue;
+        const auto s = std::lower_bound(snare.begin(), snare.end(), e.t - 0.035);
+        if (s == snare.end() || *s > e.t + 0.035 || *s < kGather) continue;
+        const double q = beatAt(e.t);
+        e.tight = float(std::clamp(0.7 + 0.06 * bandLoud.level(q - 4, q), 0.4, 1.0));
+        e.gather = float(kGather);
+        e.t = *s - kGather;
+        ++gathered;
+      }
+      if (gathered > 0) {
+        std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
+        std::fprintf(stderr, "  (%d claps gather into the snare)\n", gathered);
+      }
       grooves.form = SongForm{};  // (the phrases and the level by the beat are the jazz players': nobody else reads them)
       grooves.form.bar = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
       bandLoud = BandLevel{};
@@ -13434,6 +13464,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (auto* hp = dynamic_cast<HiHatPlayer*>(&it->second.ens->player(0))) hp->writtenNext(e.b);
           if (e.hat >= 0 && ch == 9 && it->second.ens->size() > 0)
             if (auto* hp = dynamic_cast<HiHatPlayer*>(&it->second.ens->player(0))) hp->footNext(e.hat);
+          if (e.gather > 0 && it->second.ens->size() > 0)
+            if (auto* cp = dynamic_cast<ClapPlayer*>(&it->second.ens->player(0))) cp->gatherNext(e.tight, e.gather);
           if (e.tight > 0 && it->second.ens->size() > 0)
             if (auto* hp = dynamic_cast<HandDrumPlayer*>(&it->second.ens->player(0))) hp->tightNext(e.tight);
           // (a drum: the stroke that sounds it at the SoundFonts' level: drumkit.h)

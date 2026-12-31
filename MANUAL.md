@@ -1734,7 +1734,7 @@ none); `PJ_FEEL_BRIGHT` and `PJ_FEEL_ENERGY` (-1 .. 1) force one throughout. The
 **The ride by the tempo** (jazz, a ride at one velocity in the file). Up to 140 a minute the skip is 6 dB under the beats; faster, the line flattens
 (3 dB at 220, 2 at 280), its lean on 2 and 4 with it, and thins: over 200 more and more bars are quarters. `PJ_RIDE_TOUCH` 0: one touch for all tempos.
 Where a jazz file has a ride and no hi-hat at all, the foot plays 2 and 4 under it (`PJ_HAT_FEET` 0: not). A ride played in keeps its own builds and
-fades. The limbs' own places against the ride shrink with the beat over 130 a minute and vanish at the end (`PJ_POCKET_LIMBS` 0: fixed). The hi-hat's accent stroke is told by the velocities written (`PJ_HIHAT_WRITTEN` 0: by the calibrated ones).
+fades. Outside jazz a clap written with the snare gathers into it, its last hands on the stroke (`PJ_CLAP_GATHER`, 0.010 s; 0: after it). The limbs' own places against the ride shrink with the beat over 130 a minute and vanish at the end (`PJ_POCKET_LIMBS` 0: fixed). The hi-hat's accent stroke is told by the velocities written (`PJ_HIHAT_WRITTEN` 0: by the calibrated ones).
 
 **The drummer and the bassist in straight time** (a pop, rock, funk or soul backbeat in 4/4 that was put on a grid; not a drum machine's kit,
 Latin or Arabic music, or a part played in). The bass drum weighs 1 most, then 3, the strokes off the beat least; the backbeat varies a little; the
@@ -5899,7 +5899,8 @@ physics already gives, measured per instrument (`tools/velcurve.py -emit`,
 wind or a synth gets it as its voice's gain (a slur moves there in 60 ms); one voice that
 sounds every key (the electric grand, the plucks) gets the stroke that sounds that loud instead. A
 file played hot throughout (its median velocity over 96: a sequencer's default) is scaled
-down together until the median is 96 (`PJ_PLAY_VELMEDIAN`). Playing starts once 10 s are rendered
+down together until the median is 96 (`PJ_PLAY_VELMEDIAN`). On the drums what stands over
+the median keeps its height, up to 127 (`PJ_PLAY_VELMEDIAN_ACCENTS` 0: scaled alike). Playing starts once 10 s are rendered
 (`PJ_PLAY_LEAD`, s), and should the rendering fall behind (a song heavier than real time), it
 waits for 10 s again, never longer. While playing it prints the bar and the time heard every 5 s
 (`bar 3, 0:05`, `bar 5, 0:10` ...; what the audio device still holds taken off), so a muddy or otherwise

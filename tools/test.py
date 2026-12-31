@@ -7177,6 +7177,24 @@ def band_level():
         return mid([1000 * (min(rides, key=lambda t: abs(t - n[0])) - n[0]) for n in drums if n[3] == 44 and min(abs(t - n[0]) for t in rides) < 0.06])
     a, z = feet(130), feet(270)
     check("the hi-hat's foot ahead of the ride by the tempo: less at a fast one", 8 < a < 20 and 3 < z < 0.75 * a, f'{a:.0f} ms at 130, {z:.0f} at 270')
+    # A hot file's backbeat over its hi-hat keeps its height; and a clap written with the snare gathers into it, one alone stays.
+    def pop(hat, snare, clap=0, **env):
+        notes = [(1, 36, 80, b, 0.9) for b in range(64)] + [(0, 60 + (5 * b) % 12, 80, b, 0.9) for b in range(64)]
+        for b in range(64):
+            notes += [(9, 42, hat, b, 0.1), (9, 42, hat, b + 0.5, 0.1), (9, 38 if b & 1 else 36, snare, b, 0.1)]
+            notes += [(9, 39, clap, b, 0.1)] if clap and b & 1 else [(9, 39, clap, b + 0.5, 0.1)] if clap and b & 3 == 2 else []
+        got = [n for n in played([(0, 0), (1, 33), (9, 0)], notes, 116, PJ_STRAIGHT='1', **env)[0] if n[2] == 10]
+        return got, 60 / 116
+    vel = lambda got, key: mid([n[4] for n in got if n[3] == key])
+    hot, was = pop(108, 122)[0], pop(108, 122, PJ_PLAY_VELMEDIAN_ACCENTS='0')[0]
+    check("a hot file's backbeat keeps its height over the hi-hat", vel(hot, 38) > vel(was, 38) + 5 and abs(vel(hot, 42) - vel(was, 42)) <= 1,
+          f'the snare at {vel(hot, 38):.0f} (scaled with the hi-hat {vel(was, 38):.0f}), the hi-hat at {vel(hot, 42):.0f}')
+    got, beat = pop(80, 100, 90)
+    snares, claps = [n[0] for n in got if n[3] == 38], [n[0] for n in got if n[3] == 39]
+    lead = [1000 * (min(snares, key=lambda t: abs(t - c)) - c) for c in claps]
+    with_, alone = [x for x in lead if abs(x) < 60], [x for x in lead if abs(x) >= 60]
+    check('a clap with the snare gathers into it, a clap alone stays', len(with_) == 32 and all(abs(x - 10) < 1 for x in with_) and len(alone) == 16,
+          f'{len(with_)} with it, {min(with_):.1f} .. {max(with_):.1f} ms before; {len(alone)} alone')
     # An odd bar: a flat ride in 4/4 with one bar of 3/4 in it, the lean on 2 and 4 before it and after it.
     def leans(odd):
         notes, b = [], 0

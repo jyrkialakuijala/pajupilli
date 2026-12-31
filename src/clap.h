@@ -55,7 +55,9 @@ class ClapModel : public Tube {
   // clapper; the others a little softer, later, each their own hands.
   // angle: 0 closed and flat-on .. 1 well angled; < 0: as the hands choose (above). tight: 0 laid
   // back .. 1 together.
-  void clap(double speed, double angle = -1, double tight = 0.5);
+  // gather (s, > 0): the clap gathers into a snare's stroke: the last to land lands so long after the call, the loudest, the others
+  // before it; 0: the first lands at once.
+  void clap(double speed, double angle = -1, double tight = 0.5, double gather = 0);
   // Another voice: its claps' draws its own (the people stay whose they were built).
   void seed(unsigned s) override { Tube::seed(s); rng_.reseed(streamSeed(Stream::kHandClapVoice, s)); }
   double testResponse() const override { return last_; }
@@ -120,8 +122,12 @@ class ClapPlayer : public Performer {
   void seed(unsigned) override {}  // (the model's: ClapModel::seed)
   static double speed(int velocity, double dynamics);  // m/s
 
+  // The next clap doubles a snare's stroke, `lead` s after its note-on: how together the hands are (0 .. 1) is the band's, not the key's.
+  void gatherNext(double tight, double lead) { tight_ = tight; lead_ = lead; }
+
  private:
   ClapModel& m_;
+  double tight_ = -1, lead_ = 0;
 };
 
 }  // namespace pajupilli
