@@ -190,6 +190,8 @@ class HandDrumPlayer : public Performer {
   void noteOff(int) override {}
   // The next stroke held tighter, 0 .. 1 (an Arabic phrase's second closing dum; 1: the stop's, choked).
   void tightNext(double how) { tight_ = how; }
+  // The next stroke of a conga: 1 the tumbao's slap (a closed stroke's), -1 no slap (sonplan.h planHandAccents).
+  void slapNext(int how) { slapNext_ = how; }
   void render(float* out, int n) override;
   void setHold(bool h) override { hold_ = h; }
   void setMute(double x) override;
@@ -234,6 +236,7 @@ class HandDrumPlayer : public Performer {
  private:
   double lastAny_ = -1e9;
   double tight_ = 0;
+  int slapNext_ = 0;
   double velMean_[2] = {80, 80};  // (each drum's recent velocity: what is an accent here)
   double mute62Mean_ = -1;        // (key 62's own recent velocity, the muted strokes' and the slaps': -1 none yet)
   double bendRatio_ = 1.0;        // (current elbow/palm pitch-bend ratio on conga/bongo/darbuka; PJ_HD_BEND)

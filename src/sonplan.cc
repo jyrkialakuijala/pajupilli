@@ -198,4 +198,119 @@ std::vector<SonMove> planSon(const std::vector<SonNote>& notes, double barBeats,
   return out;
 }
 
+double sambaPlace(int sixteenth) {
+  static const double kPlace[4] = {0, 0.03, -0.025, -0.035};
+  return kPlace[sixteenth & 3];
+}
+
+namespace {
+
+// All but written alike: the three commonest velocities cover 80 % of the strokes.
+bool writtenAlike(const std::map<int, int>& count) {
+  std::vector<int> c;
+  int all = 0, top = 0;
+  for (const auto& [v, k] : count) { c.push_back(k); all += k; }
+  std::sort(c.rbegin(), c.rend());
+  for (size_t i = 0; i < c.size() && i < 3; ++i) top += c[i];
+  return top >= 0.8 * all;
+}
+
+}  // namespace
+
+std::vector<SonMove> planSamba(const std::vector<SonNote>& notes, double depth, std::string* said) {
+  // (a part: a drum's key, the bass, a comping channel. How deep: 0 not moved)
+  auto partOf = [](const SonNote& x) { return x.drum ? x.key : x.bass ? 128 : x.comp >= 0 ? 129 + x.comp : -1; };
+  auto deep = [](int part) {
+    if (part >= 128) return 0.6;
+    const bool low = part == 35 || part == 36 || part == 41 || part == 43 || part == 86 || part == 87, crash = part == 49 || part == 52 || part == 55 || part == 57;
+    return low || crash ? 0.0 : 1.0;
+  };
+  auto shaken = [](int part) { return part == 42 || part == 44 || part == 69 || part == 70 || part == 82; };
+  struct Seen { int n = 0, on = 0, off = 0; std::map<int, int> vel; };
+  std::map<int, Seen> parts;
+  for (const SonNote& x : notes) {
+    if (!std::isfinite(x.beat) || !(std::fabs(x.beat) < kMaxPlanBeats) || !std::isfinite(x.len) || !(x.len > 0)) return {};
+    const int p = partOf(x);
+    if (p < 0) continue;
+    Seen& s = parts[p];
+    const double q = std::round(x.beat * 4);
+    ++s.n;
+    ++s.vel[x.velocity];
+    if (std::fabs(x.beat - q / 4) * x.len < 0.009) ++s.on, s.off += int(q - 4 * std::floor(q / 4)) & 1;
+  }
+  std::map<int, double> own;  // (a moving part: how much of the weights is wanted)
+  int hands = 0;
+  for (const auto& [p, s] : parts)
+    if (s.n >= 16 && s.on >= 0.85 * s.n && deep(p) > 0) {
+      own[p] = writtenAlike(s.vel) ? 1.0 : 0.4;
+      hands += p < 128 && s.off >= 8;
+    }
+  if (hands == 0) return {};  // (nobody plays sixteenths)
+  std::vector<SonMove> out(notes.size());
+  int moved = 0;
+  for (size_t i = 0; i < notes.size(); ++i) {
+    const SonNote& x = notes[i];
+    const int p = partOf(x);
+    const auto o = own.find(p);
+    if (o == own.end()) continue;
+    const double q = std::round(x.beat * 4);
+    if (std::fabs(x.beat - q / 4) * x.len >= 0.009) continue;
+    const int six = int(q - 4 * std::floor(q / 4));
+    if (p == 128 && !(six & 1)) continue;
+    out[i].dt = depth * deep(p) * sambaPlace(six) * x.len;
+    if (shaken(p) && (six == 1 || six == 2)) out[i].weight = 1 - 0.25 * o->second * std::min(1.0, 2 * depth);
+    moved += out[i].dt != 0;
+  }
+  if (said) {
+    char b[160];
+    std::snprintf(b, sizeof b, "the samba's sixteenths, %.0f %%: %d notes of %d parts", 100 * depth, moved, int(own.size()));
+    *said = b;
+  }
+  return out;
+}
+
+std::vector<CongaAccent> planHandAccents(const std::vector<CongaStroke>& strokes, double barBeats, double depth, std::string* said) {
+  if (strokes.size() < 32 || std::fabs(barBeats - 4) > 1e-6) return {};
+  std::map<int, int> vel;
+  std::map<long, int> bars;  // (a bar with congas: 1; with the closed stroke on 2: 3)
+  int on = 0;
+  auto inBar = [](double b) { return b - 4 * std::floor(b / 4); };
+  auto near = [](double b, double x) { return std::fabs(b - x) < 0.04; };
+  for (const CongaStroke& s : strokes) {
+    if (!std::isfinite(s.beat) || !(std::fabs(s.beat) < kMaxPlanBeats) || !(s.bpm > 0)) return {};
+    ++vel[s.velocity];
+    on += std::fabs(s.beat * 4 - std::round(s.beat * 4)) < 0.08;
+    if (s.key >= 62) bars[long(std::floor(s.beat / 4 + 0.01))] |= s.key == 62 && near(inBar(s.beat), 1) ? 3 : 1;
+  }
+  if (on < 0.85 * strokes.size()) return {};
+  const bool alike = writtenAlike(vel);
+  const double own = depth * (alike ? 1.0 : 0.4);
+  int with = 0;
+  for (const auto& [b, w] : bars) with += w == 3;
+  const bool tumbao = !bars.empty() && 2 * with >= int(bars.size());
+  std::vector<CongaAccent> out;
+  int slaps = 0;
+  for (const CongaStroke& s : strokes) {
+    const double b = inBar(s.beat), quiet = std::clamp((s.bpm - 60) / 40, 0.4, 1.0);  // (a ballad's slap: less over the rest)
+    double by = 0;
+    int slap = alike && s.key >= 62 ? -1 : 0;
+    if (s.key == 62) {
+      if (tumbao && near(b, 1)) by = 12 * quiet, slap = alike;
+      else if (tumbao) by = -10;
+    } else if (s.key == 63 || s.key == 64) {
+      by = near(b, 3) ? 4 : near(b, 3.5) ? 6 : -2;
+    } else {
+      by = s.key == 60 && (near(b, 0) || near(b, 2)) ? 6 : s.key == 61 && near(b, 3) ? 4 : -4;
+    }
+    slaps += slap > 0;
+    out.push_back({std::clamp(int(std::lround(s.velocity + own * by)), 1, 127), slap});
+  }
+  if (said) {
+    char b[160];
+    std::snprintf(b, sizeof b, "the congas and bongos, %s: %d strokes leaned by their place in the bar, %d slaps on 2", alike ? "all written alike" : "their own accents kept", int(out.size()), slaps);
+    *said = b;
+  }
+  return out;
+}
+
 }  // namespace pajupilli

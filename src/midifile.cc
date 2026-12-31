@@ -268,6 +268,7 @@ struct Event {
   uint8_t air = 0, airLitres = 0;  // (a trumpet's note-on: the breath before it, / 100 s (128: the nose), / 25 l: src/breathplan.h)
   float tight = 0;     // (a hand drum's stroke held tighter: the second closing dum)
   bool dead = false;   // (a bass's dead note: planBassChoices)
+  int8_t slap = 0;     // (a conga's stroke: 1 the tumbao's slap, -1 no slap: planHandAccents)
   bool thump = false;  // (a bass's dead note that is a thump on its body)
   bool addedDead = false;  // (a dead note the bassist put in)
   bool shout = false;  // (a brass section's note, or one of three horns' together, written at velocity 100 or over, before the director's hand on its keys)
@@ -7159,6 +7160,24 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     std::fprintf(stderr, "  (%s's dums and teks brought out on %d strokes)\n", dir.iqa.name, leaned);
   }
+  // A conga's or a bongo's part written all at one velocity: the bar's accents and the tumbao's slap (planHandAccents; PJ_HAND_ACCENTS).
+  if (static const double kHands = std::clamp(knob("PJ_HAND_ACCENTS", 1), 0.0, 1.5); kHands > 0 && dir.iqa.n <= 0 && !dir.iqa.on) {
+    std::vector<CongaStroke> st;
+    std::vector<size_t> at;
+    for (size_t i = 0; i < song.ev.size(); ++i) {
+      const Event& e = song.ev[i];
+      if (e.status != 0x99 || e.b == 0 || e.skip || e.a < 60 || e.a > 64) continue;
+      double len = 0.5;
+      for (const Song::Tempo& x : song.tempo)
+        if (x.t <= e.t || &x == &song.tempo.front()) len = x.len;
+      st.push_back({double(e.tick) / song.div, 60 / std::max(len, 1e-3), e.a, e.b});
+      at.push_back(i);
+    }
+    std::string said;
+    const std::vector<CongaAccent> ac = planHandAccents(st, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, kHands, &said);
+    for (size_t j = 0; j < ac.size(); ++j) song.ev[at[j]].b = uint8_t(ac[j].velocity), song.ev[at[j]].slap = int8_t(ac[j].slap);
+    if (!ac.empty()) std::fprintf(stderr, "  (%s)\n", said.c_str());
+  }
   // The two dums that close a cycle or a phrase (the owner's notes, 2026-11-29; research/maqam.md): the first the anchor, open, 3 ms
   // behind; the second the pickup into the next first beat, 22 % softer (PJ_IQA_PICKUP, 0.78), 2 % of a quarter early
   // (5 .. 15 ms; PJ_IQA_PUSH), held tighter. Before a stop (nothing for a bar after) both full and in
@@ -7587,7 +7606,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       double len = 0.5;
       for (const Song::Tempo& x : song.tempo)
         if (x.t <= e.t || &x == &song.tempo.front()) len = x.len;
-      notes.push_back({double(e.tick) / song.div, e.t, len, k, e.b, ch == 9, ch != 9 && pg[ch] >= 32 && pg[ch] <= 39 && !e.dead && !e.thump});
+      notes.push_back({double(e.tick) / song.div, e.t, len, k, e.b, ch == 9, ch != 9 && pg[ch] >= 32 && pg[ch] <= 39 && !e.dead && !e.thump,
+                       ch != 9 && (pg[ch] <= 7 || (pg[ch] >= 24 && pg[ch] <= 28)) ? ch : -1});
       at.push_back(i);
       if (ch == 9) {
         const int q = k >= 60 && k <= 64 ? 0 : k == 65 || k == 66 ? 1 : k == 75 ? 2 : k == 73 || k == 74 ? 3 : k == 56 || (k >= 88 && k < 120) ? 4 : k == 69 || k == 70 ? 5 : -1;
@@ -7595,11 +7615,19 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
     }
     cubanPiece() = cuban || std::count_if(kinds, kinds + 6, [](int c) { return c >= 16; }) == 6;  // (the timbalero's cascara: handdrum.h)
-    if (cubanPiece()) {
+    // (or a samba or a bossa by a word in its name, not the northeast's: its sixteenths. PJ_SAMBA: the depth, 1; 0: as written)
+    static const double kSamba = std::clamp(knob("PJ_SAMBA", 1), 0.0, 2.0);
+    auto word = [&](std::initializer_list<const char*> ws) {
+      return std::any_of(ws.begin(), ws.end(), [&](const char* w) { return words.find(std::string(" ") + w) != std::string::npos; });
+    };
+    const bool samba = word({"samba", "batucada", "pagode", "choro"}), bossa = word({"bossa", "jobim", "ipanema", "gilberto", "brazil", "brasil"});
+    const double sambaDepth = cubanPiece() || word({"baiao", "forro", "xote", "xaxado"}) ? 0 : samba ? kSamba : bossa ? 0.5 * kSamba : 0;
+    if (cubanPiece() || sambaDepth > 0) {
       std::string said;
-      const std::vector<SonMove> mv = planSon(notes, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, kSon, &said);
+      const std::vector<SonMove> mv = cubanPiece() ? planSon(notes, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, kSon, &said) : planSamba(notes, sambaDepth, &said);
       if (!mv.empty()) {
-        std::map<int, double> own;  // (a release goes with its note)
+        std::map<int, double> own;   // (a release goes with its note)
+        std::map<int, size_t> gone;  // (... and comes before its key's next stroke)
         size_t j = 0;
         for (size_t i = 0; i < song.ev.size(); ++i) {
           Event& e = song.ev[i];
@@ -7607,6 +7635,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (j < at.size() && at[j] == i) {
             own[id] = mv[j].dt;
             e.t = std::max(0.0, e.t + mv[j].dt);
+            if (auto g = gone.find(id); g != gone.end() && song.ev[g->second].t >= e.t) song.ev[g->second].t = std::max(0.0, e.t - 0.001);
             if (mv[j].weight != 1) {
               // (a cabasa's and a maraca's velocity also chooses the stroke, src/shaker.cc (the plan is of the knobs'
               // defaults): the weight stays within the stroke written)
@@ -7620,7 +7649,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             }
             ++j;
           } else if (kind == 0x80 || (kind == 0x90 && e.b == 0)) {
-            if (auto o = own.find(id); o != own.end()) { e.t = std::max(0.0, e.t + o->second); own.erase(o); }
+            if (auto o = own.find(id); o != own.end()) { e.t = std::max(0.0, e.t + o->second); own.erase(o); gone[id] = i; }
           }
         }
         std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& x, const Event& y) { return x.t < y.t; });
@@ -13466,6 +13495,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
             if (auto* hp = dynamic_cast<HiHatPlayer*>(&it->second.ens->player(0))) hp->footNext(e.hat);
           if (e.gather > 0 && it->second.ens->size() > 0)
             if (auto* cp = dynamic_cast<ClapPlayer*>(&it->second.ens->player(0))) cp->gatherNext(e.tight, e.gather);
+          if (e.slap != 0 && it->second.ens->size() > 0)
+            if (auto* hp = dynamic_cast<HandDrumPlayer*>(&it->second.ens->player(0))) hp->slapNext(e.slap);
           if (e.tight > 0 && it->second.ens->size() > 0)
             if (auto* hp = dynamic_cast<HandDrumPlayer*>(&it->second.ens->player(0))) hp->tightNext(e.tight);
           // (a drum: the stroke that sounds it at the SoundFonts' level: drumkit.h)

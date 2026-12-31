@@ -6935,13 +6935,15 @@ def drums_and_director():
 def band_level():
     """The drummer and the bassist go with how loud the band is: the powers of all who play added (src/rideplan.h bandLevel)."""
     import struct
-    def played(progs, notes, bpm=140, hear=None, meters=(), **env):  # (hear: the channel to hear alone; its sound then, and what was said)
+    def played(progs, notes, bpm=140, hear=None, meters=(), title='', **env):  # (hear: the channel to hear alone; its sound then, and what was said)
         ev = []
         for c, k, v, t, d in notes:
             ev += [(round(t * 480), 1, bytes([0x90 | c, k, v])), (round((t + d) * 480), 0, bytes([0x80 | c, k, 64]))]
         ev += [(round(t * 480), -1, bytes([0xff, 0x58, 4, n, 2, 24, 8])) for t, n in meters]
         ev.sort(key=lambda e: e[:2])
         data, t = b'\0\xff\x51\x03' + int(6e7 / bpm).to_bytes(3, 'big') + b''.join(bytes([0, 0xc0 | c, p]) for c, p in progs) + b''.join(bytes([0, 0xb0 | c, 7, 0]) for c, _ in progs if hear not in (None, c)), 0
+        if title:
+            data = b'\0\xff\x03' + bytes([len(title)]) + title.encode() + data
         for x, _, m in ev:
             n, d = x - t, [(x - t) & 127]
             while n > 127:
@@ -7195,6 +7197,30 @@ def band_level():
     with_, alone = [x for x in lead if abs(x) < 60], [x for x in lead if abs(x) >= 60]
     check('a clap with the snare gathers into it, a clap alone stays', len(with_) == 32 and all(abs(x - 10) < 1 for x in with_) and len(alone) == 16,
           f'{len(with_)} with it, {min(with_):.1f} .. {max(with_):.1f} ms before; {len(alone)} alone')
+    # A samba's sixteenths squeezed as the singer's, the surdo on the beat; the same file under another name as written.
+    def sixteenths(title):
+        notes = [(9, 70, 80, q / 4, 0.1) for q in range(256)] + [(9, 87, 90, b, 0.4) for b in range(64)]
+        notes += [(0, k, 70, b + x, 0.2) for b in range(64) for x in (0, 0.25, 0.75) for k in (60, 64, 69)] + [(1, 40, 80, b, 0.6) for b in range(64)]
+        got = played([(0, 24), (1, 33), (9, 0)], notes, 100, title=title)[0]
+        at = lambda ch, key, six: 1000 * mid([n[0] - 0.6 * round(n[0] / 0.6 - six / 4) - 0.15 * six for n in got if n[2] == ch and n[3] == key and abs((n[0] / 0.15 - six + 2) % 4 - 2) < 0.4])
+        zero = at(10, 87, 0)
+        return [at(10, 70, k) - at(10, 70, 0) for k in range(4)], [at(1, 60, k) - at(1, 60, 0) for k in (1, 3)], zero
+    (sh, gt, _), (no, ng, _) = sixteenths('samba do sol'), sixteenths('a song')
+    check("a samba's sixteenths: the second late, the third and fourth early, the guitar 0.6 of it; no samba, as written",
+          all(abs(a - b) < 4 for a, b in zip(sh, (0, 18, -15, -21))) and abs(gt[0] - 11) < 4 and abs(gt[1] + 13) < 4 and max(map(abs, no + ng)) < 4,
+          f'the shaker {sh[1]:+.0f}, {sh[2]:+.0f}, {sh[3]:+.0f} ms, the guitar {gt[0]:+.0f} and {gt[1]:+.0f}; else at most {max(map(abs, no + ng)):.0f}')
+    # A conga part written all alike: the slap on 2 stands out, the pair into the next bar leans; one with its own accents is changed little.
+    def congas(vary):
+        notes = [(9, k, 90 + (vary * ((7 * b + i) % 9 - 4) if vary else 0), 4 * b + x, 0.2) for b in range(16) for i, (x, k) in enumerate([(0, 62), (1, 62), (2, 62), (3, 63), (3.5, 63)])]
+        notes += [(1, walk[b & 7], 80, b, 0.9) for b in range(64)]
+        out = {}
+        for on in '10':
+            got = [n for n in played([(1, 33), (9, 0)], notes, 110, PJ_HAND_ACCENTS=on)[0] if n[2] == 10 and n[3] in (62, 63)]
+            out[on] = [mid([n[4] for n in got[i::5]]) for i in range(5)]
+        return [a - b for a, b in zip(out['1'], out['0'])]
+    flat, own = congas(0), congas(4)
+    check('congas written all alike get their slap and accents, a part with its own 0.4 of it', flat[1] > 9 and flat[0] < -7 and flat[4] > 3 and max(map(abs, own)) <= 0.5 * 12,
+          ' '.join(f'{x:+.0f}' for x in flat) + ' on 1, 2, 3, 4, 4-and; with its own ' + ' '.join(f'{x:+.0f}' for x in own))
     # An odd bar: a flat ride in 4/4 with one bar of 3/4 in it, the lean on 2 and 4 before it and after it.
     def leans(odd):
         notes, b = [], 0

@@ -9,6 +9,7 @@
 #include <map>
 #include <set>
 
+#include "sonplan.h"
 #include "jazzsinger.h"
 #include "knob.h"
 #include "lyrics_iberian.h"
@@ -318,7 +319,7 @@ void planLatam(LatamPlan* plan, std::vector<SungNote>* notesIn, const std::vecto
           const double fr = s.inBar - std::floor(s.inBar);
           const int six = int(std::lround(fr * 4)) % 4;
           if (std::fabs(fr * 4 - std::lround(fr * 4)) > 0.2) continue;
-          shift[size_t(i)] = (six == 1 ? 0.03 : six == 2 ? -0.025 : six == 3 ? -0.035 : 0.0) * beat;
+          shift[size_t(i)] = sambaPlace(six) * beat;
           hurried += six >= 2;
         }
         break;

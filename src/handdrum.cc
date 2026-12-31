@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <complex>
 #include <cstdio>
 #include <cstring>
@@ -704,6 +705,7 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
   // gives no bass tone (brighter, if anything): not played there. (PJ_HD_STROKE: 1 every stroke a slap, 2 a bass tone, 0 none:
   // for tests.)
   enum { kTone, kSlap, kBass } stroke = kTone;
+  const int slapAsked = std::exchange(slapNext_, 0);
   if (m_.kind() != 2) {
     static const double kForce = knob("PJ_HD_STROKE", -1);
     const double mean = velMean_[drum];
@@ -723,12 +725,12 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
         // 2 over it (a part all at one velocity stays closed tones).
         const double m62 = mute62Mean_ < 0 ? velocity : mute62Mean_;
         mute62Mean_ = m62 + 0.2 * (velocity - m62);
-        if (velocity >= m62 + 8 || (onBeat && (on == 1 || on == 3) && velocity >= m62 + 2)) {
+        if (velocity >= m62 + 8 || (onBeat && (on == 1 || on == 3) && velocity >= m62 + 2) || slapAsked > 0) {
           stroke = kSlap;
           mute = false;
         }
       } else if (!mute) {
-        const bool accent = velocity >= mean + 12 || velocity >= 105;
+        const bool accent = slapAsked >= 0 && (velocity >= mean + 12 || velocity >= 105);
         const bool soft = velocity <= mean - 10;
         const double slapP = (m_.kind() == 0 ? 0.6 : 0.35) * (drum == 0 ? 1.0 : 0.4);
         if (accent && onBeat && (on == 1 || on == 3) && ur() < slapP) stroke = kSlap;
