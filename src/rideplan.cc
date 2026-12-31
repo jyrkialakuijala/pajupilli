@@ -973,7 +973,7 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
     }
   }
   int feathers = 0, bombs = 0, comps = 0, accents = 0, fills = 0;
-  std::vector<size_t> toms;
+  std::vector<size_t> toms, strong;  // (strong: the snare's accents, the bass drum's bombs, the crashes with either or with the band)
   for (size_t i = 0; i < n; ++i) {
     const PocketNote& p = notes[i];
     if (p.who == PocketNote::kOther || p.who == PocketNote::kLead) continue;
@@ -1003,6 +1003,7 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
       const bool accent = p.velocity >= snareMed + 18 || (p.velocity >= snareMed && bandHit(i));
       o = accent ? std::min(d, 0.0) - 2 * kOn : d + 4 * kOn;
       ++(accent ? accents : comps);
+      if (accent) strong.push_back(i);
     } else if (isKick(p)) {
       const double shifted = at[i] - beatPhase0;
       const double f = shifted - std::floor(shifted);
@@ -1011,19 +1012,46 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
       const double bassWin = kFastBomb ? 0.040 : 0.025;
       const bool on = f < 0.15 || f > 0.85 || near(i, bassWin, [](const PocketNote& x) { return x.who == PocketNote::kBass; }) >= 1;
       const bool bomb = p.velocity >= kickMed + 12 || (!on && p.velocity >= kickMed);
-      if (bomb) { o = std::min(d, 0.0) - 5 * kOn; ++bombs; }
+      if (bomb) { o = std::min(d, 0.0) - 5 * kOn; ++bombs; strong.push_back(i); }
       else {  // (feathered: with the bassist, who may lean in the file)
         const size_t ph = size_t(std::max(0.0, at[i] / phraseBeats));
         o = b + (ph < leanB.size() && ph < leanD.size() && leanD[ph] == 0 ? leanB[ph] : 0);
         ++feathers;
       }
     } else if (p.key == 49 || p.key == 57 || p.key == 52 || p.key == 55) {
-      o = near(i, 0.025, isKick) || bandHit(i) ? std::min(d, 0.0) - 5 * kOn : d;
+      const bool hit = near(i, 0.025, isKick) || bandHit(i);
+      o = hit ? std::min(d, 0.0) - 5 * kOn : d;
+      if (hit) strong.push_back(i);
     } else if (isTom(p.key)) {
       toms.push_back(i);
     }
     plan.dt[i] = o / 1000;
   }
+  // The hits are met: where a strong stroke falls with a chord of the band's (three notes or more), or the bass drum's bomb on a beat
+  // with a bass note, the drums, the pianist's chord and the bassist strike as one, at one offset: the drummer's, 2 ms ahead of the
+  // beat; with two horns or more in it (who are not moved) no farther ahead than that. (Each by its own rule they were a flam of up to 17 ms.)
+  static const double kMeet = std::clamp(knob("PJ_POCKET_MEET", 1), 0.0, 1.0);
+  int met = 0;
+  double metUntil = -1;
+  if (kMeet > 0)
+    for (size_t i : strong) {
+      const bool band = bandHit(i);
+      const auto low = [&](const PocketNote& x) { return x.who == PocketNote::kBass && !x.dead; };
+      const double off = std::fabs(at[i] - beatPhase0 - std::round(at[i] - beatPhase0));
+      if (!band && !(isKick(notes[i]) && off < 0.15 && near(i, 0.025, low) > 0)) continue;
+      const bool horns = near(i, 0.025, [](const PocketNote& x) { return x.who == PocketNote::kOther || x.who == PocketNote::kLead; }) >= 2;
+      const bool snare = notes[i].key >= 37 && notes[i].key <= 40;
+      if (snare && !horns && notes[i].velocity < snareMed + 18) continue;  // (a comping stroke with a comping chord: each its own lean)
+      const double to = (horns ? 0.0 : std::max(-6.0, std::min(course(Dq, at[i]), 0.0))) / 1000 - 0.002 * kOn;
+      plan.dt[i] += kMeet * (to - plan.dt[i]);
+      const auto meet = [&](size_t j) {
+        if (fixed[j] || !((band && notes[j].who == PocketNote::kPiano) || low(notes[j]))) return;
+        plan.dt[j] += kMeet * (to - plan.dt[j]);
+      };
+      for (size_t j = i; j-- > 0 && notes[i].t - notes[j].t <= 0.025;) meet(j);
+      for (size_t j = i + 1; j < n && notes[j].t - notes[i].t <= 0.025; ++j) meet(j);
+      if (notes[i].t > metUntil) { ++met; metUntil = notes[i].t + 0.05; }
+    }
   for (size_t a = 0; a < toms.size();) {  // (a fill: three toms or more, under 0.4 s apart)
     size_t z = a;
     while (z + 1 < toms.size() && notes[toms[z + 1]].t - notes[toms[z]].t < 0.4) ++z;
@@ -1044,8 +1072,8 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
     std::snprintf(buf, sizeof buf,
                   "; the bass %+.1f .. %+.1f ms, the ride %+.1f .. %+.1f; "
                   "a lean of the file's own kept: the bass's in %d phrases, the drummer's in %d; the bass drum feathered with the bass %d times, %d bombs; "
-                  "the snare comping behind %d times, %d accents; %d tom fills",
-                  bLo, bHi, dLo, dHi, keptB, keptD, feathers, bombs, comps, accents, fills);
+                  "the snare comping behind %d times, %d accents; %d tom fills; %d hits met",
+                  bLo, bHi, dLo, dHi, keptB, keptD, feathers, bombs, comps, accents, fills, met);
     *summary += buf;
     if (const int hands = int(std::count_if(hand.begin(), hand.end(), [](char x) { return x > 0; }))) {
       std::snprintf(buf, sizeof buf, "; the pianist's left hand is the bass in %d phrases%s", hands,

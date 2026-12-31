@@ -6980,6 +6980,20 @@ def band_level():
     check('band level: a pianist soft, then loud: the snare and the bass drum too', snare > 2 and kick > 1, f'snare {snare:+.1f}, bass drum {kick:+.1f} velocity')
     _, lv = played(trio, time + comp(75, 75))
     check('band level: nobody louder or softer: nothing to go with', max(abs(x[2]) for x in lv[8:120]) < 0.5, f'{max(abs(x[2]) for x in lv[8:120]):.2f} dB at most')
+    # The hits: a pianist's stab with crash, bass drum and snare, and the bass under it, struck as one; comping keeps its lean.
+    notes = [x for x in time if not (x[1] == 36 and x[0] == 9 and x[3] % 16 == 0)]
+    for b in range(0, 128, 16):
+        notes += [(9, 36, 105, b, 0.2), (9, 49, 100, b, 1), (9, 38, 110, b, 0.2)] + [(5, k, 105, b, 0.4) for k in (52, 57, 60, 64, 67)]
+        notes += [(5, k, 70, b + q, 0.5) for q in (4 + 2 / 3, 6 + 2 / 3, 8 + 2 / 3) for k in (52, 57, 60, 64)]
+    got, _ = played(trio, notes)
+    def lean(b, who):  # (s: a moment's strokes against the beat)
+        return [n[0] - b * 60 / 140 for n in got if abs(n[0] - b * 60 / 140) < 0.03 and who(n)]
+    hits = [lean(16 * h, lambda n: n[2] == 6 or n[2] == 2 or (n[2] == 10 and (n[3] in (36, 49) or n[3] == 38 and n[4] > 80))) for h in range(1, 7)]
+    comp = [lean(16 * h + 8 + 2 / 3, lambda n: n[2] == 6) for h in range(1, 7)]
+    wide = max(max(h) - min(h) for h in hits)
+    check('the pocket: a hit is struck as one (drums, piano, bass)', all(len(h) >= 8 for h in hits) and wide < 0.0015, f'{1000 * wide:.1f} ms wide')
+    check('the pocket: ... the comping between keeps its lean', all(comp) and max(max(c) for c in comp) > 0.0005 and
+          max(max(c) for c in comp) - min(min(c) for c in comp) > 0.0005, f'{1000 * min(min(c) for c in comp):.1f} .. {1000 * max(max(c) for c in comp):.1f} ms')
 
 
 def drum_kits():

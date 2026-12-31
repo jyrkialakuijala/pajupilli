@@ -354,6 +354,10 @@ tau = 4, kappa = 0.5. Kappa is the tempo kept: their mean is held near m.
 | tom fill (three toms, under 0.4 s apart) | D -+ 8 ms x sin along the fill: rushing when u >= 0, dragging under |
 | the brushes' held swirl | not moved |
 
+**The hits are met** (`PJ_POCKET_MEET` 1; 0: each by its own rule): where an accent, a bomb or such a crash falls with a chord of
+three notes or more (the pianist's own counts), or a bomb on the beat with a bass note, the drums, the chord and the bass strike at
+one offset: min(D, 0), at most 6 ms, - 2 ms; with two horns or more in it (not moved) - 2 ms. A comping snare with a comping chord is no hit.
+
 ## 5. A player who already leans
 
 Per 8 bars, the median of the bass's notes (or the ride's strokes) on the beat, against the tempo map, from eight
