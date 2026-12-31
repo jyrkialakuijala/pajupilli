@@ -1,6 +1,6 @@
 // Tries the page in a real browser (Chrome without a window): a piece plays, the notes go by, players are silenced and heard alone, the instrument and
 // the continuo change, it goes on from another place, a MIDI file of one's own opens, a phone's width. 
-// node browser.mjs FOLDER [playing|friends|own|large] (a folder for pictures and the browser's own files; one part of it only: they may run at the same time, in folders of their own)
+// node browser.mjs FOLDER [playing|friends|own|large|sung] (a folder for pictures and the browser's own files; one part of it only: they may run at the same time, in folders of their own)
 import fs from "node:fs"; import path from "node:path"; import { spawn } from "node:child_process"; import { createRequire } from "node:module";
 const only = process.argv[3], part = n => !only || only === n, M = createRequire(import.meta.url)("./music.js"), folder = path.resolve(process.argv[2] || "build/browser"); fs.mkdirSync(folder, { recursive: true });
 const chrome = spawn(process.env.CHROME || "google-chrome", ["--headless=new", "--disable-gpu", "--mute-audio", "--no-first-run", "--autoplay-policy=no-user-gesture-required", "--remote-debugging-port=0", "--user-data-dir=" + folder + "/profile", "--window-size=1280,1000", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
@@ -17,7 +17,7 @@ const plays = async (what, ms = 40000) => { const from = Date.now(), t = await s
 try {
   await cmd("Runtime.enable"); await cmd("Page.enable"); await cmd("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
   await cmd("Page.navigate", { url: new URL("index.html", import.meta.url).href });
-  check(await until(`document.querySelector("#play") && !document.querySelector("#play").disabled`, 60000), "the instruments are unpacked"); check(await run(`document.querySelectorAll(".piece").length`) >= 10, "the shelf is full");
+  check(await until(`document.querySelector("#play") && !document.querySelector("#play").disabled`, 60000), "the instruments are unpacked"); check(await run(`document.querySelectorAll(".piece").length`) >= 25, "the shelf is full");
   if (part("playing")) {
   await click("#play"); await plays("the first piece plays"); check(await until(`[...document.querySelectorAll(".player")].every(p => +p.style.getPropertyValue("--loud") > 0)`, 15000), "every player sounds"); await picture("plays", true); console.log("     " + await text("#load"));
   await click("#solo0"); check(await run(`document.querySelectorAll(".player.off").length === document.querySelectorAll(".player").length - 1`), "one alone"); await click("#solo0"); await click("#mute1"); check(await run(`document.querySelectorAll(".player.off").length === 1`), "one silent"); await click("#mute1");
@@ -31,6 +31,12 @@ try {
   }
   if (part("large")) {
   await click("#m2-0"); await plays("the largest piece plays"); await wait(12000); const t = await seconds(); await wait(8000); check(await seconds() - t > 6.5, "without a gap: " + await text("#load")); await run(`scrollTo(0, 0)`); await picture("large", true); await click("#play");
+  }
+  if (part("sung")) {
+  const first = await run(`[...document.querySelectorAll("#purcell .kind:first-child .moves button")].findIndex(b => b.textContent === "When I am laid in earth")`), id = await run(`[...document.querySelectorAll("#purcell .kind:first-child .moves button")][${first}]?.id`);
+  await run(`{ const g = CanvasRenderingContext2D.prototype, was = g.strokeText; window.said = []; g.strokeText = function (t, ...a) { said.push(t); return was.call(this, t, ...a); }; }`);
+  await click("#" + id); await plays("Dido's lament plays", 60000); check(await run(`document.querySelector("#plays3").value === "mezzo"`), "a mezzo sings Dido"); await run(`{ const e = document.querySelector("#whole"); e.onkeydown({ key: "ArrowRight", preventDefault() {} }); e.onkeydown({ key: "ArrowRight", preventDefault() {} }); }`);
+  check(await until(`["laid", "earth,", "wrongs"].every(w => said.includes(w))`, 60000), "her words go by: " + await run(`[...new Set(said)].join(" ")`)); check(await until(`+document.querySelector("#player3").style.getPropertyValue("--loud") > 0.2`, 30000), "and she is heard"); await run(`scrollTo(0, 0)`); await picture("sung", true); console.log("     " + await text("#load")); await click("#play");
   }
   if (part("own")) {
   const own = M.writeMidi({ title: "Own", by: "", tempo: [[0, 90]], meters: [[0, 4, 4]], parts: [["Clarinetto", "clarinet", 62], ["Fagotto", "bassoon", 45]].map(([name, instrument, key]) => ({ name, instrument, notes: Array.from({ length: 32 }, (_, k) => ({ on: k * 480, length: 440, key: key + [0, 4, 7, 5, 2, 7, 4, 0][k & 7] })) })) });

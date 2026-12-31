@@ -21,7 +21,14 @@ const INSTRUMENTS = [
   { key: "harpsichord", name: "Harpsichord", plays: "harpsichord-8", program: 6, takes: "harpsichord", low: 29, high: 89, work: 1, colour: "#e4573f" },
   { key: "coupled", name: "Harpsichord, coupled", plays: "harpsichord", program: 6, takes: "harpsichord", low: 29, high: 89, work: 2.2, colour: "#e4573f" },
   { key: "organ", name: "Box organ", plays: "gedackt-8", program: 19, takes: "organ-plan", low: 36, high: 89, work: 0.2, colour: "#84c49a" },
+  // The singers: one instrument, whose words are the notes' own (word: a syllable, "-" after it when the word goes on; none: the last one is held).
+  { key: "soprano", name: "Soprano", plays: "voice-lead", program: 85, takes: "voice-lead", low: 57, high: 84, work: 1.1, colour: "#f2b8c6", voice: "soprano" },
+  { key: "mezzo", name: "Mezzo-soprano", plays: "voice-lead", program: 85, takes: "voice-lead", low: 53, high: 81, work: 1.1, colour: "#e58fa8", voice: "mezzo" },
+  { key: "alto", name: "High tenor (countertenor)", plays: "voice-lead", program: 85, takes: "voice-lead", low: 50, high: 77, work: 1.1, colour: "#d9a7e0", voice: "countertenor" },
+  { key: "tenor", name: "Tenor", plays: "voice-lead", program: 85, takes: "voice-lead", low: 41, high: 71, work: 1.1, colour: "#c9c46a", voice: "tenor" },
+  { key: "bass", name: "Bass voice", plays: "voice-lead", program: 85, takes: "voice-lead", low: 36, high: 66, work: 1.1, colour: "#c98a6a", voice: "bass" },
 ];
+const KNOBS = { PJ_SINGER_STYLE: "baroque", PJ_SINGER_SHIFT: "0" };  // (the engine's, for them: their manner, and every note at its written pitch)
 const instrument = key => INSTRUMENTS.find(i => i.key === key);
 
 // --- The continuo player.
@@ -97,6 +104,10 @@ function realise(song, bass) {
   const waits = song.suspensions || suspensions(song);
   for (const n of notes) for (const s of waits) if (n.key % 12 === s.to % 12 && n.on < s.resolve - 20 && n.on + n.length > s.clash + 20) {
     if (n.on < s.clash - 20) n.length = s.clash - n.on; else { const left = n.on + n.length - s.resolve; n.on = s.resolve; n.length = left >= TICKS / 2 ? left : 0; n.velocity -= 10; } }
+  // Nor does the player hold a tone against another's long note a semitone away (Purcell's suspensions and false relations): it is let go there, or not played where little of it is left.
+  const long = parts.flatMap(p => p.notes).filter(n => n.length >= TICKS).sort((a, b) => a.on - b.on); let first = 0; const most = long.reduce((a, n) => Math.max(a, n.length), 0);
+  for (const n of notes) { while (first < long.length && long[first].on < n.on - most) ++first;
+    for (let i = first; i < long.length && long[i].on < n.on + n.length; ++i) { const o = long[i], d = Math.abs(o.key - n.key) % 12; if (d !== 1 && d !== 11 || Math.min(o.on + o.length, n.on + n.length) - Math.max(o.on, n.on) < TICKS / 2) continue; const left = o.on - n.on; n.length = left >= TICKS / 2 ? left : 0; if (!n.length) break; } }
   return { chords: out, notes: notes.filter(n => n.length > 0).concat(bass.notes.map(n => ({ ...n, velocity: n.velocity || 74 }))).sort((a, b) => a.on - b.on || a.key - b.key) };
 }
 // The continuo player goes with the band (players.js, befriend(): [tick, louder by, how long] for each bar).
@@ -106,8 +117,8 @@ function supported(notes, support) {
 }
 // The song with its continuo player in it: keyboard is "harpsichord", "organ" or "none".
 function withContinuo(song, bassName, keyboard, chords = true) {
-  const bass = song.parts.find(p => p.name === bassName); if (keyboard === "none" || !bass) return song;
-  return { ...song, parts: [...song.parts, { name: "Continuo", instrument: keyboard, continuo: true, notes: chords ? supported(realise(song, bass).notes, song.support) : bass.notes }] };
+  const bass = song.parts.find(p => p.name === bassName); if (keyboard === "none" || !bass) return { ...song, parts: song.parts.filter(p => !p.reads) };
+  return { ...song, parts: [...song.parts.filter(p => !p.reads), { name: "Continuo", instrument: keyboard, continuo: true, notes: chords ? supported(realise(song, bass).notes, song.support) : bass.notes }] };
 }
 
 // --- MIDI files.
@@ -121,16 +132,19 @@ function writeMidi(song, speed = 1) {
   track([[0, 0, 255, 3, title.length, ...title], [0, 0, 255, 1, by.length, ...by],
     ...song.tempo.map(([q, v]) => { const u = Math.min(0xffffff, Math.round(6e7 / (v * speed))); return [Math.round(q * TICKS), 1, 255, 81, 3, u >> 16, u >> 8 & 255, u & 255]; }),
     ...song.meters.map(([q, n, unit]) => [Math.round(q * TICKS), 0, 255, 88, 4, n, Math.round(Math.log2(unit)), 24, 8])]);
-  parts.forEach((p, k) => { const c = channelOf(k), name = text(p.name);
-    track([[0, 0, 255, 3, name.length, ...name], [0, 1, 0xc0 | c, instrument(p.instrument).program], [0, 2, 0xb0 | c, 7, 100], ...(p.swell || []).map(([at, v]) => [at, 3, 0xb0 | c, 7, v]),
+  parts.forEach((p, k) => { const c = channelOf(k), name = text(p.name), { voice } = instrument(p.instrument), who = voice ? text("pajupilli voice: " + voice) : [], wordless = !p.notes.some(n => n.word); let end = -1e9;
+    const lyrics = !voice ? [] : p.notes.flatMap(n => { const w = wordless ? n.on - end > TICKS / 4 ? "ah" : "" : n.word; end = n.on + n.length; if (!w) return []; const b = text(w); return [[n.on, 4.5, 255, 5, b.length, ...b]]; });
+    track([[0, 0, 255, 3, name.length, ...name], ...(voice ? [[0, 0, 255, 1, who.length, ...who]] : []), ...lyrics, [0, 1, 0xc0 | c, instrument(p.instrument).program], [0, 2, 0xb0 | c, 7, 100], ...(p.swell || []).map(([at, v]) => [at, 3, 0xb0 | c, 7, v]),
       ...p.notes.flatMap(n => [[n.on, 5, 0x90 | c, n.key, n.velocity || 80], [n.on + n.length, 4, 0x80 | c, n.key, 0]])]); });
   return new Uint8Array(bytes);
 }
 // What replaces what, for a worker that plays the parts of these instruments: theirs first, where two take the same place.
 function rules(keys = []) { const out = new Map(); for (const i of [...keys.map(instrument), ...INSTRUMENTS]) if (!out.has(i.takes)) out.set(i.takes, i.plays); return [...out].filter(([a, b]) => a !== b).map(([a, b]) => a + "=" + b).join(","); }
 
-function guess(program, notes, name) {  // (the instrument of a part of somebody's file)
+function guess(program, notes, name, sung, voice) {  // (the instrument of a part of somebody's file; sung: it has words)
   const keys = notes.map(n => n.key).sort((a, b) => a - b), middle = keys[keys.length >> 1], said = name.toLowerCase();
+  const known = INSTRUMENTS.find(i => i.voice && i.voice === voice); if (known) return known.key;
+  if (sung) return (["soprano", "mezzo", "alto", "tenor", "bass"].find(v => said.includes(v)) || (middle >= 67 ? "soprano" : middle >= 61 ? "alto" : middle >= 55 ? "tenor" : "bass"));
   const byName = [["recorder|blockfl|flauto dolce|flûte à bec", "recorder"], ["caccia|d'amore|english|corno inglese", "caccia"], ["ob[oó]e|hautbois", "oboe"], ["flute|flauto|flöte|traver", "flute"], ["fagott|bassoon|basson", "bassoon"], ["clarin?et|chalumeau", "clarinet"],
     ["tromba|trumpet|clarino|trompet", "trumpet"], ["corno|horn", "horn"], ["cembal|harpsi|clavecin", "harpsichord"], ["organ|orgel", "organ"], ["violone|contrab|double ?bass", "violone"], ["cello|gamba", "cello"], ["viola", "viola"], ["violin", "violin"]].find(([w]) => new RegExp(w).test(said));
   if (byName) return byName[1];
@@ -146,27 +160,29 @@ function readMidi(buffer, title) {
   const tick = t => Math.round(t * TICKS / division), found = new Map(), tempo = [], meters = [], program = new Int16Array(16).fill(-1); i += 8 + word(i + 4); let drums = 0;
   for (let tr = 0; tr < tracks && i + 8 <= d.length; ++tr) {
     if (!is(i, "MTrk")) { i += 8 + word(i + 4); --tr; continue; }
-    let j = i + 8, status = 0, t = 0, name = ""; const end = Math.min(d.length, j + word(i + 4)), down = new Map(); i = end;
+    let j = i + 8, status = 0, t = 0, name = "", voice = ""; const words = new Map(); const end = Math.min(d.length, j + word(i + 4)), down = new Map(); i = end;
     const number = () => { let v = 0, b; do { b = d[j++]; v = v << 7 | b & 127; } while (b > 127 && j < end); return v; };
     while (j < end) { t += number(); if (d[j] > 127) status = d[j++];
-      if (status === 255) { const kind = d[j++], n = number(), at = j; j += n; if (kind === 3 && !name) name = new TextDecoder("latin1").decode(d.subarray(at, j)).trim(); if (kind === 81 && n === 3) tempo.push([t / division, 6e7 / (d[at] << 16 | d[at + 1] << 8 | d[at + 2])]); if (kind === 88) meters.push([t / division, d[at], 1 << d[at + 1]]); continue; }
+      if (status === 255) { const kind = d[j++], n = number(), at = j; j += n; if (kind === 3 && !name) name = new TextDecoder("latin1").decode(d.subarray(at, j)).trim(); if (kind === 1) voice ||= (new TextDecoder().decode(d.subarray(at, j)).match(/^pajupilli voice: *([a-z]+)/) || [])[1] || ""; if (kind === 5) { const w = new TextDecoder().decode(d.subarray(at, j)).trim(); if (/\p{L}/u.test(w)) words.set(tick(t), w); } if (kind === 81 && n === 3) tempo.push([t / division, 6e7 / (d[at] << 16 | d[at + 1] << 8 | d[at + 2])]); if (kind === 88) meters.push([t / division, d[at], 1 << d[at + 1]]); continue; }
       if (status >= 240) { j += number(); continue; }
       const c = status & 15, kind = status & 240, a = d[j++], b = kind === 192 || kind === 208 ? 0 : d[j++]; if (kind === 192) program[c] = a; if (kind !== 128 && kind !== 144) continue;
       if (c === 9) { drums += kind === 144 && b > 0; continue; }
       const id = tr * 16 + c, k = c * 128 + a, on = down.get(k); if (on) { on.length = Math.max(1, tick(t) - on.on); down.delete(k); }
       if (kind === 144 && b) { if (!found.has(id)) found.set(id, { name, program: Math.max(0, program[c]), notes: [] }); const n = { on: tick(t), length: 1, key: a, velocity: b }; found.get(id).notes.push(n); down.set(k, n); }
     }
+    for (const [id, p] of found) if (id >> 4 === tr && (words.size || voice)) { p.voice = voice; p.sung = words.size > 0; const given = new Set(); for (const n of p.notes) if (words.has(n.on) && !given.has(n.on)) given.add(n.on), n.word = words.get(n.on); }
   }
   const all = [...found.values()], some = all.length > MOST ? all.slice().sort((a, b) => b.notes.length - a.notes.length).slice(0, MOST) : all, seen = {}; if (!all.length) throw new Error("there are no notes in it");
-  const parts = all.filter(p => some.includes(p)).map(p => { const kind = guess(p.program, p.notes, p.name), plain = p.name && p.name.length < 32 && p.name !== title ? p.name : instrument(kind).name; seen[plain] = (seen[plain] || 0) + 1; return { name: seen[plain] > 1 ? plain + " " + seen[plain] : plain, instrument: kind, notes: p.notes.sort((a, b) => a.on - b.on) }; });
+  const parts = all.filter(p => some.includes(p)).map(p => { const kind = guess(p.program, p.notes, p.name, p.sung, p.voice), plain = p.name && p.name.length < 32 && p.name !== title ? p.name : instrument(kind).name; seen[plain] = (seen[plain] || 0) + 1; return { name: seen[plain] > 1 ? plain + " " + seen[plain] : plain, instrument: kind, notes: p.notes.sort((a, b) => a.on - b.on) }; });
   tempo.sort((a, b) => a[0] - b[0]); meters.sort((a, b) => a[0] - b[0]); if (!tempo.length || tempo[0][0] > 0) tempo.unshift([0, 120]); if (!meters.length || meters[0][0] > 0) meters.unshift([0, 4, 4]);
   return { title, by: "", tempo, meters, parts, left: all.length - parts.length, drums };
 }
-// A movement of scores/pieces.json as a song.
+// A movement of scores/pieces.json or purcell.json as a song, and the part whose bass the continuo player reads and the keyboard (a movement may have its own).
+const continuoOf = (piece, k) => { const m = piece.movements[k]; return { bass: "bass" in m ? m.bass : piece.bass, keyboard: m.keyboard || piece.keyboard }; };
 function unpack(piece, k) {
   const m = piece.movements[k]; return { title: piece.title + (piece.movements.length > 1 ? ", " + m.name : ""), by: piece.by, tempo: m.tempo, meters: m.meters,
-    parts: m.parts.map(p => { const notes = []; let at = 0; for (let i = 0; i < p.notes.length; i += 3) at += p.notes[i], notes.push({ on: at, length: p.notes[i + 1], key: p.notes[i + 2] }); return { name: p.name, instrument: p.instrument, notes }; }) };
+    parts: m.parts.map(p => { const notes = [], words = p.words ? p.words.split("|") : []; let at = 0; for (let i = 0; i < p.notes.length; i += 3) at += p.notes[i], notes.push({ on: at, length: p.notes[i + 1], key: p.notes[i + 2], ...(words[i / 3] ? { word: words[i / 3] } : {}) }); return { name: p.name, instrument: p.instrument, notes, ...(p.reads ? { reads: true } : {}) }; }) };  // (reads: a bass for the continuo player's eyes only; it comes last)
 }
 // Seconds at a tick by the written tempo.
 function clock(tempo, speed = 1) { return tick => { const q = tick / TICKS; let s = 0; for (let k = 0; k < tempo.length && tempo[k][0] < q; ++k) s += (Math.min(q, k + 1 < tempo.length ? tempo[k + 1][0] : q) - tempo[k][0]) * 60 / tempo[k][1] / speed; return s; }; }
-if (typeof module !== "undefined") module.exports = { suspensions, TICKS, INSTRUMENTS, instrument, realise, withContinuo, writeMidi, readMidi, unpack, clock, rules, channelOf, beatsOf };
+if (typeof module !== "undefined") module.exports = { KNOBS, continuoOf, suspensions, TICKS, INSTRUMENTS, instrument, realise, withContinuo, writeMidi, readMidi, unpack, clock, rules, channelOf, beatsOf };

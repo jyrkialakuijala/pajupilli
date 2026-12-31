@@ -13,7 +13,7 @@ parts = {
     "@ENGINE@": packed((here / "build/engine.wasm").read_bytes()),
     "@GLUE@": packed(((here / "build/engine.js").read_text() + "\n" + (here / "worker.js").read_text()).encode()),
     "@WINDS@": packed(json.dumps(winds).encode()),
-    "@PIECES@": script((here / "scores/pieces.json").read_text()),
+    "@PIECES@": script(json.dumps([p for name in ("pieces", "purcell") for p in json.loads((here / f"scores/{name}.json").read_text())], ensure_ascii=False, separators=(",", ":"))),
     "@PLAYERS@": script((here / "players_data.js").read_text() + "\n" + (here / "players.js").read_text()),
     "@MUSIC@": script((here / "music.js").read_text()),
     "@MIXER@": script((here / "mixer.js").read_text()),

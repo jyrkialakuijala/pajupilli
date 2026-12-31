@@ -1236,7 +1236,7 @@ int JazzSinger::together(const std::vector<JazzSinger*>& singers) {
       for (const SungNote& n : s[b]->note_) {
         HeardNote h;
         h.on = n.on, h.off = n.off, h.ch = 32 + int(b), h.pitch = n.key, h.vel = n.vel, h.fam = kBandChoir, h.voice = true;
-        h.cents = b < a ? n.cents : 0.0f;
+        h.cents = b < a ? n.cents - (tunedToMaqam() ? 0.0f : float(concertPitchCents())) : 0.0f;  // (against the piece's own pitch, as the keys are)
         heard.push_back(h);
         if (b < a) under.push_back(h);
       }
@@ -1496,6 +1496,9 @@ void JazzSinger::setScore(std::vector<SungNote> notes, std::vector<double> other
     static const float kBuoy = float(knobD("PJ_SINGER_BUOY_C", 0.5));
     for (SungNote& sn : note_)
       if (sn.cents > -6 || tunedToMaqam()) sn.cents += tunedToMaqam() ? 0.0f : kBuoy;
+    // The concert pitch (-pitch 415: 101 cents down), after the tuning by ear, which is against keys; a maqam's cents have it already.
+    if (!tunedToMaqam() && concertPitch() != 440)
+      for (SungNote& sn : note_) sn.cents += float(concertPitchCents());
   }
   if (soul_) soulAfter(*soul_, &note_, heardKept_, voiceName());  // (the blue notes, the runs, the delivery)
   reg_ = nullptr;

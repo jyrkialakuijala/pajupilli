@@ -60,15 +60,17 @@ function features(line, meter, [tonic, minor]) {  // line: one voice's notes in 
 
 // --- The song as its players see it.
 const secondsAt = song => tick => { const q = tick / Q; let v = song.tempo[0][1]; for (const t of song.tempo) if (t[0] <= q + 1e-6) v = t[1]; return 60 / v; };  // (a quarter's length)
-const WINDS = ["flute", "recorder", "oboe", "caccia", "clarinet", "bassoon", "trumpet", "horn"], BASSES = ["cello", "violone", "bassoon"], KEYS = ["harpsichord", "organ"];
+const WINDS = ["flute", "recorder", "oboe", "caccia", "clarinet", "bassoon", "trumpet", "horn"], BASSES = ["cello", "violone", "bassoon"], KEYS = ["harpsichord", "organ"], VOICES = ["soprano", "mezzo", "alto", "tenor", "bass"];
 function read(song) {
   const parts = song.parts.map((p, k) => {
     const notes = p.notes; let chords = 0; for (let i = 1; i < notes.length; ++i) chords += notes[i].on < notes[i - 1].on + notes[i - 1].length - 30 && notes[i].on - notes[i - 1].on < 30;
-    return { k, name: p.name, instrument: p.instrument, single: !KEYS.includes(p.instrument) && !p.continuo && chords < 0.05 * notes.length, mean: notes.reduce((a, n) => a + n.key, 0) / Math.max(1, notes.length), notes };
+    return { k, name: p.name, instrument: p.instrument, sung: VOICES.includes(p.instrument), single: !KEYS.includes(p.instrument) && !p.continuo && chords < 0.05 * notes.length, mean: notes.reduce((a, n) => a + n.key, 0) / Math.max(1, notes.length), notes };
   });
   const lines = parts.filter(p => p.single && p.notes.length), low = Math.min(...parts.map(p => p.mean)), solos = lines.filter(p => /\bsolo\b/i.test(p.name));
   for (const p of parts) p.bass = parts.length > 1 && (/\bbasso\b|continuo/i.test(p.name) || BASSES.includes(p.instrument) && p.mean < low + 5 && p.mean < 57 && parts.some(q => q.mean > p.mean + 7));
   for (const p of parts) p.solo = p.single && !p.bass && (solos.length ? solos.includes(p) || WINDS.includes(p.instrument) : lines.length <= 4 || WINDS.includes(p.instrument));
+  // (a singer sings the written notes: no added graces, divisions or cadenza, which would tear the words; nor has a player a cadenza where there is singing)
+  for (const p of parts) if (p.sung) p.solo = p.bass = false;
   return parts;
 }
 // The notes in use round a place: a pitch class's weight over all parts, near notes more (within two bars, a leaky weight).
@@ -170,6 +172,7 @@ function cadencePlace(song, solo, bass, meter) {
 }
 const MODE = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
 function playCadenza(song, parts, o, added) {
+  if (parts.some(p => p.sung)) return song;
   const meter = metersOf(song), solos = parts.filter(p => p.solo), named = solos.filter(p => /\bsolo\b/i.test(p.name)), bass = parts.filter(p => p.bass)[0]; if (!bass || !solos.length) return song;
   const solo = named.length === 1 ? named[0] : solos.length === 1 ? solos[0] : null; if (!solo || o.cadenza === "auto" && parts.some(p => KEYS.includes(p.instrument) && !p.bass)) return song;
   const place = cadencePlace(song, solo, bass, meter); if (!place) return song;
@@ -229,7 +232,7 @@ function playCadenza(song, parts, o, added) {
 // --- Slurs (decided on the written line, before the ornaments; in the end a slurred note reaches a little into the next) and the notes' weights, both learned.
 function slur(song, parts, o) {
   const meter = metersOf(song); let count = 0;
-  for (const p of parts.filter(p => p.single && !p.bass)) { const rng = streamRng(o.seed, "slurs", p.k), line = p.notes, X = features(line, meter, findKey(line)), kind = WINDS.includes(p.instrument) ? [0, 1, 0, 0] : [1, 0, 0, 0], same = new Map(); let before = 0, long = 0;
+  for (const p of parts.filter(p => p.single && !p.bass && !p.sung)) { const rng = streamRng(o.seed, "slurs", p.k), line = p.notes, X = features(line, meter, findKey(line)), kind = WINDS.includes(p.instrument) ? [0, 1, 0, 0] : [1, 0, 0, 0], same = new Map(); let before = 0, long = 0;
     // (a motif is bowed the same way again: the draw is by its shape within the beat)
     line.forEach((n, i) => { const next = line[i + 1], u0 = rng.unit(); if (!next || X[i][19] || next.key === n.key || next.on - n.on - n.length > 20) { before = 0; long = 0; return; }
       const shape = [i ? n.key - line[i - 1].key : 99, next.key - n.key, n.length, next.length, n.on % Q, before].join(), u = same.get(shape) ?? u0; same.set(shape, u); let v = run(DATA.slurs, [...X[i], ...kind, X[i][18] ? 0 : before])[0]; const pr = o.slurs * Math.exp(v) / (1 + o.slurs * Math.exp(v)), on = u < pr && long < 7;
@@ -289,7 +292,7 @@ function befriend(song, parts, o, added) {
   const phraseAt = t => { let a = 0, b = phrases.length - 1; while (a < b) { const m = a + b + 1 >> 1; if (phrases[m].on <= t) a = m; else b = m - 1; } return phrases[a]; };
   // Who has the word: in each phrase the one who moves the most, who sings the highest of the soloists, or who has just come in after a rest; the others make room. By 4 at most either way.
   const heard = parts.map(p => ({ from: [], v: [] })), lead = new Map();
-  for (const f of phrases) { const now = parts.map((p, k) => { const n = p.notes.filter(x => x.on >= f.on && x.on < f.end); if (!n.length || !p.single) return -Infinity; const keys = new Set(n.map(x => x.key)).size; return (p.solo ? 0.8 : p.bass ? -0.3 : 0) + Math.min(1.5, keys / 8) + 0.5 * Math.min(1, n.length * Q / (f.end - f.on) / 3) + (p.mean - 60) / 40; }), top = Math.max(...now); lead.set(f, now.map(x => x === -Infinity ? 0 : x > top - 0.25 ? 1 : 0)); }
+  for (const f of phrases) { const now = parts.map((p, k) => { const n = p.notes.filter(x => x.on >= f.on && x.on < f.end); if (!n.length || !p.single) return -Infinity; const keys = new Set(n.map(x => x.key)).size; return (p.sung ? 1.5 : p.solo ? 0.8 : p.bass ? -0.3 : 0) + Math.min(1.5, keys / 8) + 0.5 * Math.min(1, n.length * Q / (f.end - f.on) / 3) + (p.mean - 60) / 40; }), top = Math.max(...now); lead.set(f, now.map(x => x === -Infinity ? 0 : x > top - 0.25 ? 1 : 0)); }
   const crests = new Map(), crest = (b, k) => { if (!crests.has(b)) crests.set(b, b.notes.map(line => line.reduce((a, n) => n.length >= Q / 4 && (!a || n.key > a.key || n.key === a.key && n.length > a.length) ? n : a, null))); return crests.get(b)[k]; };
   const start = new Map(starts.map(s => [s.on, s.weight])), delta = parts.map(p => p.notes.map(() => 0));
   const support = [];  // (for the continuo player: tick, louder by, length of the chords)
@@ -314,7 +317,8 @@ function befriend(song, parts, o, added) {
       delta[k][i] = d;
       // How long: air before a new beginning, for all the same; the storm's short strokes; the dance's lifted last beat; at home long notes are held to their end.
       if (n.join || !next) return; const free = next.on - n.on - n.length < 20, air = s => Math.round(s / quarter * Q); let cut = 0; if (!free) return;
-      if (start.has(next.on)) cut = Math.max(cut, Math.min(air(0.09), n.length * 0.35));
+      if (start.has(next.on)) cut = Math.max(cut, Math.min(air(p.sung ? 0.2 : 0.09), n.length * 0.35));
+      if (p.sung) { if (next.word) n.length = Math.max(1, Math.round(n.length - Math.min(1.3, much) * cut)); return; }  // (a singer takes a breath there, never within a syllable, and otherwise sings on)
       if (b.storm > 0.3 && quick) cut = Math.max(cut, n.length * 0.3 * b.storm); if (b.dance > 0.2 && sec < 0.7 && (word && !home ? next === crest(bars[barOf(next.on)], k) : last)) cut = Math.max(cut, n.length * 0.28 * b.dance);  // (the word: a little air before the highest note, the accent of a recorder or a harpsichord)
       if (f.swing && p.bass) cut = Math.max(cut, n.length * 0.2);
       n.length = Math.max(1, Math.round(n.length - Math.min(1.3, much) * cut)); }); });
@@ -360,8 +364,8 @@ function perform(song, options = {}) {
   if (o.ornaments > 0 || o.divisions > 0) ornament(now, parts, o, added);
   parts.forEach((p, k) => { p.notes = p.notes.concat(kept[k]).sort((a, b) => a.on - b.on); }); let plan = null;
   if (o.friends > 0 && parts.some(p => p.notes.length)) ({ song: now, plan } = befriend(now, parts, o, added));
-  parts.forEach((p, k) => { p.notes.forEach((n, i) => { const next = p.notes[i + 1]; if (n.join && next && next.key !== n.key && next.on > n.on && Math.abs(next.on - n.on - n.length) <= 20) n.length = next.on - n.on + 20; });
-    p.notes = p.notes.map(n => ({ on: Math.round(n.on), length: Math.max(1, Math.round(n.length)), key: n.key, velocity: Math.round(clip(n.velocity, 1, 127)) })).sort((a, b) => a.on - b.on || a.key - b.key || b.length - a.length).filter((n, i, all) => !i || all[i - 1].on !== n.on || all[i - 1].key !== n.key);  // (two hands on one key: one stroke)
+  parts.forEach((p, k) => { p.notes.forEach((n, i) => { const next = p.notes[i + 1]; if (n.join && !parts[k].sung && next && next.key !== n.key && next.on > n.on && Math.abs(next.on - n.on - n.length) <= 20) n.length = next.on - n.on + 20; });
+    p.notes = p.notes.map(n => ({ on: Math.round(n.on), length: Math.max(1, Math.round(n.length)), key: n.key, velocity: Math.round(clip(n.velocity, 1, 127)), ...(n.word ? { word: n.word } : {}) })).sort((a, b) => a.on - b.on || a.key - b.key || b.length - a.length).filter((n, i, all) => !i || all[i - 1].on !== n.on || all[i - 1].key !== n.key);  // (two hands on one key: one stroke)
     const last = new Map(); for (const n of p.notes) { const b = last.get(n.key); if (b && b.on + b.length > n.on) b.length = Math.max(1, n.on - b.on); last.set(n.key, n); } });
   added.sort((a, b) => a.on - b.on); return { ...now, parts: song.parts.map((p, k) => p.continuo ? p : { ...p, notes: parts[k].notes, ...(held && held.swells[k].length ? { swell: held.swells[k] } : {}) }), ...(held ? { suspensions: held.found } : {}), added, slurs, plan };
 }

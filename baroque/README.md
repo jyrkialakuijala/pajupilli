@@ -1,6 +1,6 @@
 # Pajupilli baroque: a chamber orchestra in a web page
 
-`index.html` is the whole of it: one file, 8 MB, that opens from the disk (`google-chrome /home/jyrki/pajupilli/baroque/index.html`) or from any
+`index.html` is the whole of it: one file, 12 MB, that opens from the disk (`google-chrome /home/jyrki/pajupilli/baroque/index.html`) or from any
 server. Choose a piece, press Play. Each player's instrument, level, mute and solo can be changed while it plays; a MIDI file of one's own can be
 opened or dropped on the page.
 
@@ -8,13 +8,23 @@ opened or dropped on the page.
 
 Pajupilli's own file player (`../src/midifile.cc`) with its Baroque director, ornaments, rooms and physical models, compiled to WebAssembly. The page
 has no instruments of its own. The players: baroque flute, recorder (the size chosen from the part's compass), baroque oboe, oboe da caccia, classical
-clarinet, bassoon, trumpet, horn, violin, viola, cello, violone, harpsichord (one 8' stop, or coupled: twice the work) and a box organ (a gedackt 8').
+clarinet, bassoon, trumpet, horn, violin, viola, cello, violone, harpsichord (one 8' stop, or coupled: twice the work), a box organ (a gedackt 8')
+and five singers (soprano, mezzo-soprano, countertenor, tenor, bass).
 
 Every player is one part of the MIDI file made by itself. The page has up to one worker less than the processor has cores, each with an engine of its
 own; each engine reads the whole piece, so the director's plan is the same in all, and plays only its own parts. The page mixes them, so levels, mute
 and solo are heard at once, while a new instrument, room, pitch or tempo is played anew from where the music is.
 
 The music is made faster than it is heard and begins when what is ready will last (`lead()` in `page.html`); if it runs out, it waits until it will.
+
+## The singers
+
+A sung part has its words in the piece (`words`: a syllable for each note, "-" after it when the word goes on, nothing where the last one is held). `music.js`
+writes them into the MIDI file as lyrics, with the voice's name as a text event, and pajupilli's own singer (`../src/jazzsinger.cc`, with the speech
+synthesizer `../src/puhuja`) sings them, in English or Latin, in its Baroque style (`PJ_SINGER_STYLE=baroque`) and at the written pitch
+(`PJ_SINGER_SHIFT=0`). The page shows the words over the singers' notes. The singers get no learned ornaments, slurs or cadenza; the band makes room for them.
+A chorus is one singer to a part. A singer costs about one processor second for a second of music, so a piece with more singers than the page has workers
+(Hear my prayer: eight) is made slower than it is heard: the page waits before it begins, and may pause.
 
 ## The look
 
@@ -29,6 +39,7 @@ run along the foot. All of it but the two paintings is CSS and SVG in `page.html
 
 The scores hold only the bass line. `realise()` in `music.js` guesses a chord at each beat from the bass, the other parts and the key around it, and
 sets it in three voices for the right hand, with small motions and no parallel fifths or octaves with the bass. It does not know the composers' figures.
+It leaves out a tone that would lie a semitone from another part's long note. A part with `reads` is a bass for the keyboard player's eyes only: nobody plays it.
 
 ## Learned ornaments
 
@@ -47,6 +58,8 @@ lines, only the cadence's trill is added (the Largo of BWV 1043: 171 ornaments b
   When a wind's model changes in `../src`, run `python3 calibrations.py NAME` again.
 - `scores/pieces.json`, made by `pieces.py` from the Mutopia Project's MIDI files. Tempos are set there: most of the files have their
   typesetting program's default.
+- `scores/purcell.json`, made by `purcell.py` from the list in `purcell_works.py` (87 pieces, 255 movements, 369 sung parts).
+- `singer_sources.py`: makes the one source of the speech synthesizer that Emscripten's compiler does not take as it is.
 - `players.js`, `befriend()`: the band as close friends (the owner, 2026-12-31): one tempo map that breathes before each beginning they make together, flows
   through the phrase and rests at its end; one who has the word and others who make room; ornaments given together in thirds and sixths and answered
   from part to part; a thing said again is an echo or said with more joy. Its characters come and go bar by bar: a *storm* (Vivaldi), a *dance*, *swing* in some
@@ -58,7 +71,8 @@ lines, only the cadence's trill is added (the Largo of BWV 1043: 171 ornaments b
 - `painting/`: the two oil paintings of the page. `scene.cc` is a still life (violin, lute, recorder, books, candle) as distance fields, traced;
   `curtain.svg` is a drawing; `paint.sh` has `~/oil-painting` paint them, stroke by stroke, through
   `oil.py`, which tells the painter what is near and what matters instead of letting it look for a face. `still.webp` and `curtain.webp` are packed into the page.
-- `build.sh` (needs `~/emsdk`; `JOBS=n`; `LINK=-O1` for a quick link), `pack.py`.
+- `build.sh` (needs `~/emsdk`; `JOBS=n`; `LINK=-O1` for a quick link), `pack.py`. `midifile.cc` is compiled without inlining: with it `playMidiFile()` was so large that Chrome took 1.1 GB to
+  compile it, in each worker at once (7 GB for the page, which could crash; now 1 GB).
 
 Dependencies go only from here to `../src`; nothing there needs this directory.
 
@@ -68,7 +82,7 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
     node players_test.cjs [-all]           # the learned ornaments
     node marching.cjs [-windows]           # do the parts talk, or step together? by movement and by eight bars, from the velocities
     node check.mjs [instrument ...]        # each instrument sounds, is finite, and is faster than it is heard
-    node browser.mjs FOLDER [playing|own|large]    # the page in Chrome, with pictures in FOLDER
+    node browser.mjs FOLDER [playing|friends|large|sung|own]    # the page in Chrome, with pictures in FOLDER
 
 `check.mjs` measures processor time, which doubles when the machine is loaded: look at `uptime` before believing a FAIL for speed.
 
@@ -78,10 +92,15 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
   passed through the program's own master limiter but the page's.
 - One player to a part, also in the concertos.
 - There is no lute, theorbo or viola da gamba, and the bowed strings are pajupilli's usual ones, not gut-strung.
-- A singer's part is not sung.
+- A chorus is single voices. The singers' words are guessed to be English or Latin from their spelling.
 - Notes outside an instrument's compass are shown on its card.
 
 ## Music
 
-The notes are from the Mutopia Project (mutopiaproject.org), typeset by the people named with their licences on the page: public domain, CC BY 3.0
+The notes of the other masters are from the Mutopia Project (mutopiaproject.org), typeset by the people named with their licences on the page: public domain, CC BY 3.0
 (BWV 16, BWV 1046) and CC BY-SA 3.0 (Handel, Marcello, Boismortier). `pieces.py` takes the notes only and gives instruments and tempos.
+
+Purcell's are from the PDMX dataset (doi.org/10.5281/zenodo.15571083: MuseScore users' scores marked public domain or CC0), the sonatas from
+github.com/Zipheir/purcell-12-sonatas and purcell-10-sonatas (CC0), and some from the Mutopia Project; each piece names its typesetter and licence.
+`purcell.py` takes Purcell's notes and words only, and leaves editors' written-out keyboard parts out where it can. The words of nine songs were lost in the
+dataset and are given back from the old texts, but for the catch "The glass was just timed", which is sung on "la". Tempos follow recordings' lengths (MusicBrainz) where they were found.
