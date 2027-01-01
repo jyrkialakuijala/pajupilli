@@ -16,7 +16,10 @@ EXPERTS = 25
 CORE = ["instrument.h", "instruments.cc", "designs.cc", "performer.h", "performer.cc", "voice.h", "voice.cc",
         "levels_data.h", "rng.h", "streams.h", "knob.h"]
 # Score reading, live playing, the room: not the instrument's own model.
-PLUMBING = {"midifile.cc", "midifile.h", "main.cc", "live.cc", "musicxml.cc", "keysvideo.cc", "calibrate.cc",
+PLUMBING = {"midifile.cc", "midifile.h", "playsong.h", "playread.cc", "playdrums.cc", "playdirect.cc", "playswing.cc",
+            "playjazz.cc", "playtiming.cc", "playcolours.cc", "playparts.cc", "playhands.cc", "playensembles.cc",
+            "playplaces.cc", "playmotors.cc",
+            "main.cc", "live.cc", "musicxml.cc", "keysvideo.cc", "calibrate.cc",
             "director.cc", "ensemble.cc", "room.cc", "busylight.cc", "voicing.cc"}
 MAX_LINES = 2500  # a longer .cc outside the core is left out
 

@@ -23,6 +23,7 @@
 #include "calibrate.h"
 #include "controlline.h"
 #include "director.h"
+#include "drumkit.h"
 #include "ensemble.h"
 #include "freeplan.h"
 #include "gtrtune.h"
@@ -247,6 +248,8 @@ struct RiffHeard { int ch; RiffBand n; };
 
 // What playMidiFile's steps share, in the order they come to it (each step writes its own and reads the earlier ones').
 struct PlaySong {
+  std::string path;  // (the file, as it was given)
+  bool verbose = false, roomGiven = false;  // (playMidiFile's: every part told of; -room chose the room)
   Song song;
   int med = 0;
   bool wroteAlike[16] = {};  // (a channel all but written at one velocity: the three commonest cover 80 % of its notes)
@@ -308,7 +311,86 @@ struct PlaySong {
   bool saidBack = false;
   std::map<int, double> fileWet;
   std::map<int, double> fileChorus;
+
+  // The drums' program as the drum kits know it. (An XG file's program 48 is its own Symphony kit, not the timpani's.)
+  int kitProg(int program) const { return song.xg && orchestraKit(program) ? 0 : program; }
+  // The drummer: brushes for a Brush kit; the jazz drummer for a file's Jazz kit (believed, PopDrums.md 8:
+  // PJ_KIT_JAZZ=0 as before, by the band alone) or a jazz group; sticks for the Orchestra kit and the rest.
+  Kit kitOf(int program) const {
+    static const bool kJazzKit = knob("PJ_KIT_JAZZ", 1) > 0;
+    if (orchestraKit(kitProg(program)) || machineKit(program)) return Kit::kStandard;  // (the Orchestra kit, the machines: sticks)
+    if (brushKitWanted() || kitFor(program) == Kit::kBrush) return Kit::kBrush;
+    if (kJazzKit && kitFor(program) == Kit::kJazz) return Kit::kJazz;
+    return jazzBand && !shouts ? Kit::kJazz : Kit::kStandard;
+  }
 };
+
+// The steps, in the order playMidiFile takes them, each in a file of its own. (false: there is nothing to play.)
+void planDrums(PlaySong& play);  // src/playdrums.cc
+void planDirection(PlaySong& play);  // src/playdirect.cc
+void planSwing(PlaySong& play);  // src/playswing.cc
+void planJazz(PlaySong& play);  // src/playjazz.cc
+void planTiming(PlaySong& play);  // src/playtiming.cc
+void planColours(PlaySong& play);  // src/playcolours.cc
+bool planParts(PlaySong& play);  // src/playparts.cc
+void planHands(PlaySong& play);  // src/playhands.cc
+void buildEnsembles(PlaySong& play);  // src/playensembles.cc
+void placeParts(PlaySong& play);  // src/playplaces.cc
+void planMotors(PlaySong& play);  // src/playmotors.cc
+
+int partOf(PlaySong& play, int ch, int key, int* playKey);  // src/playparts.cc
+
+// src/playread.cc:
+constexpr int kRate = 48000, kBlock = 64;
+constexpr int kNoShift = 1000;  // (a reinstrumented singer's transposition: none given, the singer's own choice)
+struct LineMeans { double breath, gainDb; };
+std::string unaccented(const std::string& s);
+bool linesOn();
+bool synthHolds(const Instrument& w);
+bool holdsTone(const Instrument& w);
+bool planJoinsFor(const Instrument& w);
+double lineSlope(const Instrument& w);
+LineMeans lineMeans(const Instrument& w, double lv, int key);
+double windBreathShare(const char* inst);
+bool fallsTogether(const Instrument& in);
+double fallTime(const std::vector<Event>& ev, size_t i, double range, double lead);
+int doitHeight(const Cue& c, uint64_t tick, double secs);
+bool ripsInto(uint64_t tick);
+ControlLine::Manner wheelManner();
+void controlLines(const Song& song, ControlLines* lines);
+bool readSong(const std::string& path, Song* song, std::string* err);
+const Instrument* forProgram(int prog);
+int reinstrumentShift(int prog, std::string* voice);
+bool isTonewheel(const Instrument* in);
+bool reinstrumented(int prog, const Instrument* now);
+bool fileTonewheel(int prog);
+void planPianists(Song& song, bool baroque, bool keepMarked);
+void harpsichordHands(Song& song);
+void pianoHands(Song& song);
+int partMedianKey(const Song& song, int ch, int prog);
+int partMedianVel(const Song& song, int ch, int prog);
+bool partIsLine(const Song& song, int ch, int prog, double most = 1.1);
+bool leadPlaysChords(const Song& song, int ch, int prog);
+double ownReleaseT60(const Instrument& inst);
+void planVibes(Song& song);
+OrganCompany organCompany(const Song& song);
+unsigned foldDoubledPiano(Song* song, double room, unsigned* keptOut);
+void regridSong(Song& song);
+extern const char* const kGm[128][3];
+extern std::vector<std::pair<std::string, const Instrument*>> gReinstrument;
+extern bool gJazzUpright;
+extern bool gOrchestraFile;
+extern bool gOrchestralPiece;
+extern bool gExprRides[16];
+extern bool gJazzTrio;
+extern const Instrument* gBaroqueFlute;
+extern const Instrument* gRecorderSlot[128];
+extern int gPlayTranspose;
+extern std::vector<std::string> gOnly;
+extern bool gOnlySkip;
+extern bool gPianist;
+extern double gPlayVolumeDb;
+extern double gPlayStart;
 
 }  // namespace playsong
 }  // namespace pajupilli
