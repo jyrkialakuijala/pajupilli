@@ -41,7 +41,7 @@ turn_mischief: 0.25   @ drafted
 # an unweighted syllable at its word's end gives this share of its time to a silence before the next word, and no
 # more than word_gap_most_ms of it (0: no limit): the classical school sings legato, the words joined
 word_gap_share: 0.1   @ drafted
-word_gap_most_ms: 0   @ drafted
+word_gap_most_ms: 30   @ heard (soul words, 30 ms against no limit: "all B are better", 2027-01-01)
 # the phrase's own clock: the singer holds back before a phrase's goal note and gives the time back after it
 # (1: sung so, the Lied's rubato; 0: on the band's or the accompanist's time)
 phrase_clock: 0   @ drafted (from the code: the classical and romantic styles alone)

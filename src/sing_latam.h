@@ -93,8 +93,9 @@ LatamManner latamByName(const std::string& name);
 
 // The singer's clock in the manner: the notes' beginnings and ends moved (plan->clock: by how much), then each
 // note's vibrato, level and the pitch gestures planned on the moved times. first: each phrase's first note;
-// weight: each syllable's weight (0 .. 1); singer: which singer of the rendering.
-void planLatam(LatamPlan* plan, std::vector<SungNote>* notes, const std::vector<int>& first, const std::vector<float>& weight, uint32_t singer);
+// weight: each syllable's weight (0 .. 1); singer: which singer of the rendering;
+// woman: a woman's voice, whose pitch line has made its step before the note (a slide is let go earlier).
+void planLatam(LatamPlan* plan, std::vector<SungNote>* notes, const std::vector<int>& first, const std::vector<float>& weight, uint32_t singer, bool woman);
 // What the manner puts on the singer's line before it is solved (the breath in the tone).
 void latamLine(const LatamPlan& plan, const std::vector<SungNote>& notes, const std::vector<int>& first, SingLine* line);
 

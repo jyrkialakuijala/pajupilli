@@ -1632,7 +1632,7 @@ void JazzSinger::leanClock() {
   if (latam_.on() && !lead_ && n > 0) {  // (the manner's own clock, vibrato, levels and pitch gestures: src/sing_latam.h)
     std::vector<int> firsts;
     for (const Phrase& p : phrase_) firsts.push_back(p.first);
-    planLatam(&latam_, &note_, firsts, weight_, salt_);
+    planLatam(&latam_, &note_, firsts, weight_, salt_, voice_ >= 0 && kVoices[voice_].woman >= 0.5f);
     clock_ = latam_.clock;
     return;
   }
@@ -2760,8 +2760,10 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
     js.earOff_ = !probeEar, js.intoneForce_ = force, js.forceIntone_ = cents, js.forceTilt_ = tilt;
     std::vector<double> vowelMs(1, 1600.0), restMs(1, 0.0), at, first;
     double lead = 0;
+    js.dry_ = true;  // (where the vowel comes: planned silently)
     js.take(js.phrase_[0], vowelMs, restMs, {}, &first, &lead);
     if (first.empty() || first[0] < 0) first.assign(1, lead);
+    js.dry_ = false;
     const std::vector<float> pcm = js.take(js.phrase_[0], vowelMs, restMs, first, &at, &lead);
     // (the pitch over the note's steady part, 0.4 .. 1.1 s into its vowel, as the dynamics practice measures it:
     // the lag at which the sound agrees best with itself, to a fraction of a sample; looked for a fourth either way)
@@ -2843,7 +2845,8 @@ int JazzSinger::practiseIntonation(const char* outPath, const std::vector<std::s
         for (int v = 0; v < kV; ++v)
           for (int k = 0; k < kP; ++k) {
             Cell& cell = row.cell[t][v][k];
-            const Cell* from = t == kPlain ? nullptr : &row.cell[t > kPlain ? t - 1 : t + 1][v][k];
+            // (the plain shelf from the next softer breath's tension, a further shelf from its neighbour's)
+            const Cell* from = t == kPlain ? (!probing && k > 0 ? &row.cell[t][v][k - 1] : nullptr) : &row.cell[t > kPlain ? t - 1 : t + 1][v][k];
             float c = from && from->sounds ? from->c : 0.0f, off = 0, cBefore = 0, offBefore = 0, bestOff = 0;
             for (int r = 0; r <= rounds; ++r) {
               if (!sing(row.voice, row.key, kDynVowelCodes[v], ladder[k], probeOneTilt ? probeTilt : kTilts[t], !probing, c, &off)) break;
@@ -5886,11 +5889,15 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
           // opens from a consonant, and stays on "ee" and "oo" about D4 to F#4. The folds shielded there and only there,
           // PJ_SINGER_NEAR_SHIELD, 0.6 (0: not): from PJ_SINGER_NEAR_LEAD, 0.12 s, before a new syllable's note to
           // PJ_SINGER_NEAR_HOLD, 0.12, into it, eased off over PJ_SINGER_NEAR_EASE, 0.15, to the vowel's own share: all of it
-          // with the pitch within 0.15 octave of the vowel's practised resonance, none from 0.35. The owner, 2026-12-31, the
+          // with the pitch within 0.15 octave over the vowel's practised resonance, none from 0.35; under it further, below. The owner, 2026-12-31, the
           // mezzo shielded throughout: "better"; that took 3 dB of the ring. The sopranos have theirs
           // throughout; the men's notes began less in tune with it.)
           static const float kNear = float(knobD("PJ_SINGER_NEAR_SHIELD", 0.6)), kLead = float(knobD("PJ_SINGER_NEAR_LEAD", 0.12));
           static const float kCoda = float(knobD("PJ_SINGER_NEAR_CODA", 0.2));  // (s: the mouth closes that much sooner for a coda)
+          // (under the resonance the pull reaches further than over it: a mezzo's held "ee" with the pitch 0.33 to 0.5 octaves
+          // under it, E4 to B4, let go 0.25 s in, fell 100 to 280 cents and stayed there, very soft and at a mezzo forte.
+          // PJ_SINGER_NEAR_UNDER, 0.9 octaves: none from there; 0.35: as over it, as before)
+          static const float kUnder = float(knobD("PJ_SINGER_NEAR_UNDER", 0.9));
           static const float kHold = float(knobD("PJ_SINGER_NEAR_HOLD", 0.12)), kOff = float(knobD("PJ_SINGER_NEAR_EASE", 0.15));
           if (kNear > 0 && kVoices[voice_].woman >= 0.5f && std::strcmp(vname, "soprano") && std::strcmp(vname, "coloratura")) {
             Synth::Expr& e = ex.back();
@@ -5898,9 +5905,10 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
             auto stays = [&](size_t q) {
               const double key = note_[q].key + note_[q].cents / 100.0;
               const float f1 = firstResonance(vname, key, sigOf(q), syl_[q].nucleus, e.cover > 0 ? -e.cover : e.open);
-              return f1 > 0 ? smooth((0.35f - float(std::fabs(std::log2(440 * std::exp2((key - 69) / 12) / f1)))) / 0.2f) : 0.0f;
+              const float oct = f1 > 0 ? float(std::log2(440 * std::exp2((key - 69) / 12) / f1)) : -9.0f;
+              return smooth((oct > 0 ? 0.35f - oct : kUnder + oct) / 0.2f);
             };
-            auto fresh = [&](size_t q) { return lyr_.empty() ? syl_[q].cons[0] != 0 : bool(newSyl_[q]); };  // (a note with a consonant or a syllable of its own)
+            auto fresh = [&](size_t q) { return lyr_.empty() ? syl_[q].cons[0] != 0 : newSyl_[q] && q < syllOf_.size() && syllOf_[q] >= 0 && !lyr_[size_t(syllOf_[q])].onset.empty(); };  // (a note with a consonant before it: a bare "a" on A4, shielded as it began, broke for 0.1 s)
             const float tin = float(x * len), left = float(len) - tin;
             const float from = j == 0 || fresh(i) ? 1.0f : stays(i - 1), own = stays(i);
             float sh = from + (own - from) * smooth((tin - (fresh(i) ? kHold : 0.0f)) / kOff);
@@ -6578,7 +6586,7 @@ void JazzSinger::sing(Phrase& p) {
         // (an unweighted syllable at its word's end gives a tenth of its time away, to the word
         // that follows: the weighted ones have theirs whole)
         // (the share and its most are the style's, word_gap_share and word_gap_most_ms: a tenth everywhere, and in
-        // the classical school's styles 30 ms at most: legato, the words joined. On a note of 1.5 s the tenth was a
+        // the classical school's styles, jazz and ballad 30 ms at most: legato, the words joined. On a note of 1.5 s the tenth was a
         // hole of 150 ms between two words. PJ_SINGER_WORD_GAP_MOST_MS: that for every style; 0: no limit.)
         if (weight_[p.first + j] < 0.2 && wordStart_[p.first + j + 1] && vowelMs[j] > 150) {
           static const double kMostKnob = knobD("PJ_SINGER_WORD_GAP_MOST_MS", -1);

@@ -2063,6 +2063,10 @@ new [O]: a before and after renders the commit before.
      share and its most are the style's (`word_gap_share`, `word_gap_most_ms`: 30 ms in the baroque, classical and
      romantic files, no limit in the others; `PJ_SINGER_WORD_GAP_MOST_MS`). Gute Nacht: words ending over 100 ms
      before their written end inside a phrase 54 -> 28 of 349. The words heard: unchanged (40 % with and without).
+     Heard 2027-01-01 ("all B are better"): **jazz and ballad join their words too** (30 ms; soul sings by one of
+     the two). Over 60 ms the gap was a true stop, and the voice started again 150 to 350 cents low for about 50 ms:
+     at falling leaps the pitch went back on itself 174 cents (tenor) and 199 (mezzo), now 74 and 72. Bebop and folk
+     have no limit, as before.
    - Built 2026-12-09 (no sound changed): **the phrase's clock by the style file** (`phrase_clock`: 1 in the
      classical and romantic files; the code named the two styles).
    - Built 2026-12-09 (no sound changed: a probe bit for bit): **the vibrato's school values by the style file**

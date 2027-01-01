@@ -12465,6 +12465,39 @@ def latin_manners():
           said(runs['tango']))
     d_db = lv['bossa'][0] - lv['off'][0]
     check('latin manners: the bossa nova is sung 5 to 14 dB under the default manner', -14 <= d_db <= -5, f'{d_db:+.1f} dB')
+    # a portamento goes one way: a tenor's and a mezzo's bolero with every slide taken; how far the pitch goes back on its way to the next
+    # note, from 0.2 s before its vowel to 0.12 s after (3-norm: 96 and 107 c, 250 and 408 with the slide laid over the line's own step)
+    import numpy as np
+    for who, up in (('tenor', 0), ('mezzo', 9)):
+        keys, steps, notes = [up + k for k in (54, 58, 54, 59, 54, 61, 54, 57, 52, 59, 52, 54)], 'C0 C1 D0 E-1 E0 F0 F1 G0 A-1 A0 B-1 B0'.split(), ''
+        for k, w in zip(keys, 'la ma da lo mo do le me de la ma lo'.split()):
+            notes += (f'<note><pitch><step>{steps[k % 12][0]}</step><alter>{steps[k % 12][1:]}</alter><octave>{k // 12 - 1}</octave></pitch><duration>2</duration><voice>1</voice>'
+                      f'<lyric number="1"><syllabic>single</syllabic><text xml:lang="es">{w}</text></lyric></note>')
+        with tempfile.TemporaryDirectory() as d:
+            path, dump = os.path.join(d, 'slides.musicxml'), os.path.join(d, 'slides.f32')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>'
+                        '<part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>12</beats><beat-type>4</beat-type></time></attributes>'
+                        '<direction><sound tempo="80" dynamics="80"/></direction>' + notes + '</measure></part></score-partwise>\n')
+            r = run(['-play', path, '-room', 'dry', '-o', os.path.join(d, 'slides.wav')],
+                    env={'PJ_PLAY_RINGOUT': '0', 'PJ_SINGER_DUMP': dump, 'PJ_SINGER_VOICE': who, 'PJ_SINGER_LANG': 'es', 'PJ_SINGER_LANDMARKS': '1', 'PJ_ORNAMENTS': '0',
+                         'PJ_SINGER_MANNER': 'bolero', 'PJ_LATAM_GESTURES': '9', 'PJ_LATAM_VIB': '0'})
+            x = np.fromfile(dump, '<f4').astype(float) if os.path.exists(dump) else np.zeros(1)
+        sung = sorted((float(t), int(k)) for t, k in re.findall(r'landkey \d+ (\S+) (\d+)', r.stderr))
+        back = []
+        for (_, k0), (t, k1) in zip(sung, sung[1:]):
+            lo, hi = (440 * 2 ** ((k - 69) / 12) for k in (min(k0, k1) - 3, max(k0, k1) + 3))
+            n, lags, line = int(3 * 48000 / math.sqrt(lo * hi)), np.arange(int(48000 / hi), int(48000 / lo) + 1), []
+            for u in np.arange(-0.2, 0.12, 0.005):
+                a = int((t + u) * 48000) - n
+                q = np.array([x[a:a + n] @ x[a + l:a + l + n] / math.sqrt((x[a:a + n] @ x[a:a + n]) * (x[a + l:a + l + n] @ x[a + l:a + l + n]) + 1e-20) for l in lags])
+                if q.max() > 0.75:
+                    line.append(1200 * math.log2(48000 / lags[int(np.argmax(q))]) * (1 if k1 > k0 else -1))
+            if len(line) > 20:
+                line = np.convolve(np.pad(line, 1, 'edge'), [1 / 3] * 3, 'valid')
+                back.append(float((np.maximum.accumulate(line) - line).max()))
+        pooled = float(np.mean(np.power(back, 3)) ** (1 / 3)) if back else 1e3
+        check(f'latin manners: a {who}\'s slide goes one way to the next note (back on itself within 160 c)', '11 portamenti' in r.stderr and len(back) >= 9 and pooled <= 160, f'{pooled:.0f} c over {len(back)} slides')
 
 def words_ahead():
     """The singer's words printed under -play a line at a time before they are heard (src/singwords.h, PJ_PLAY_WORDS;
@@ -13977,6 +14010,31 @@ def soul_manner():
           not re.search(r'sung in the \w+ manner', runs['off'].stderr) and not re.search(r'sung in the \w+ manner', runs['german'].stderr) and 'sung in the gospel manner (PJ_SINGER_MANNER)' in runs['forced'].stderr,
           f"off: {bool(re.search(r'sung in the \w+ manner', runs['off'].stderr))}, german: {bool(re.search(r'sung in the \w+ manner', runs['german'].stderr))}, forced: {'gospel manner' in runs['forced'].stderr}")
 
+    # (the words of a slow line joined: word_gap_most_ms in singer/styles/jazz.style and ballad.style, 2027-01-01)
+    import numpy as np
+    line = [(2, 52, 'When'), (2, 56, 'the'), (3, 59, 'rain'), (2, 61, 'is'), (3, 56, 'gone'), (2, 59, 'and'), (2, 61, 'the'), (4, 68, 'moon'), (2, 59, 'is'), (3, 54, 'low'), (2, 56, 'I'), (2, 61, 'will'), (3, 59, 'walk')]
+    names = ('C 0', 'C 1', 'D 0', 'E -1', 'E 0', 'F 0', 'F 1', 'G 0', 'A -1', 'A 0', 'B -1', 'B 0')
+    body = ''
+    for dur, key, word in line:
+        step, alter = names[key % 12].split()
+        body += (f'<note><pitch><step>{step}</step><alter>{alter}</alter><octave>{key // 12 - 1}</octave></pitch><duration>{dur}</duration><voice>1</voice>'
+                 f'<lyric number="1"><syllabic>single</syllabic><text xml:lang="en">{word}</text></lyric></note>')
+    low = {}
+    with tempfile.TemporaryDirectory() as d:
+        src, raw = os.path.join(d, 's.musicxml'), os.path.join(d, 's.f32')
+        open(src, 'w').write('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list><score-part id="P1"><part-name>Voice</part-name></score-part></part-list>'
+                             f'<part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>{sum(n[0] for n in line)}</beats><beat-type>8</beat-type></time></attributes>'
+                             '<direction><sound tempo="76" dynamics="80"/></direction>' + body + '</measure></part></score-partwise>')
+        r = run(['-play', src, '-o', os.path.join(d, 's.wav')], env={'PJ_SINGER_VOICE': 'tenor', 'PJ_SINGER_LANG': 'en', 'PJ_SINGER_LANDMARKS': '1', 'PJ_SINGER_MANNER': 'soul', 'PJ_SINGER_DUMP': raw})
+        x = np.fromfile(raw, '<f4').astype(float) if os.path.exists(raw) else np.zeros(1)
+        on = [float(a) for a in re.findall(r'landkey \d+ (\S+) \d+', r.stderr)]
+    if len(on) == len(line) and len(x) > on[-1] * 48000:
+        level = lambda a: 20 * math.log10(math.sqrt(np.mean(x[int(a * 48000):int((a + .02) * 48000)] ** 2)) + 1e-6)
+        for a, (_, _, word) in zip(on, line):
+            if word in ('rain', 'moon', 'will'): low[word] = min(level(a - .25 + .01 * i) for i in range(23)) - 20 * math.log10(math.sqrt(np.mean(x ** 2)) + 1e-9)
+    check('soul manner: the voice flows on into "rain", "moon" and "will" (never 20 dB under the line; 30 and more with a tenth of the note silent)',
+          len(low) == 3 and min(low.values()) > -20, ', '.join(f'{w} {v:.0f} dB' for w, v in low.items()) or 'not sung')
+
 
 def mandarin_lyrics():
     """Mandarin sung (src/lyrics_zh.h, src/sing_zh.h; the owner, 2026-12-08: Chinese singing): Chinese characters by
@@ -14359,6 +14417,31 @@ def singer_consonants():
     check('singer consonants: the breath before the second phrase heard, 15 to 42 dB under its vowel', -42 <= breath <= -15, f'{breath:.0f} dB')
     seat = re.findall(r'slot2 (-?\d+)', r.stderr)
     check('singer consonants: a lone singer heard from one place', bool(seat) and set(seat) == {'-1'}, ', '.join(sorted(set(seat))))
+    # (held "ee" in a soft line, its pitch a third to a half octave under the vowel's first resonance: PJ_SINGER_NEAR_UNDER)
+    line = [(0, 1, 69, 'so'), (1, 1, 68, 'le'), (2, 2, 66, 'mi'), (4, 1, 67, 're'), (5, 2, 71, 'gi'), (7, 1, 67, 'do'), (8, 2, 64, 'bi'), (10, 1, 62, 'no')]
+    body = ''
+    for _, beats, key, word in line:
+        step, alter = names[key % 12].split()
+        body += (f'<note><pitch><step>{step}</step><alter>{alter}</alter><octave>{key // 12 - 1}</octave></pitch><duration>{beats}</duration><voice>1</voice>'
+                 f'<lyric number="1"><syllabic>single</syllabic><text xml:lang="la">{word}</text></lyric></note>')
+    head = xml[:xml.index('<note>')].replace('<beats>21<', '<beats>11<').replace('<p/>', '<pp/>').replace('tempo="132" dynamics="50"', 'tempo="72" dynamics="30"')
+    with tempfile.TemporaryDirectory() as d:
+        src, wav, raw = (os.path.join(d, f) for f in ('s.musicxml', 's.wav', 's.f32'))
+        open(src, 'w').write(head + body + '</measure></part></score-partwise>')
+        run(['-play', src, '-o', wav], env={'PJ_SINGER_VOICE': 'mezzo', 'PJ_SINGER_LANG': 'la', 'PJ_SINGER_DUMP': raw, 'PJ_THREADS': '1'})
+        x = np.fromfile(raw, '<f4').astype(float) if os.path.exists(raw) else np.zeros(1)
+    held = []
+    for i, beats, key, word in line:
+        if beats < 2: continue
+        hz, off = 440 * 2 ** ((key - 69) / 12), []
+        for a in np.arange(.4, 1.2, .1):
+            s = x[int((i * 60 / 72 + a) * fs):int((i * 60 / 72 + a + .12) * fs)]
+            if len(s) < .12 * fs: continue
+            sp = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 17))
+            db, c = np.log(sp + sp.max() * 3e-3), np.arange(-450, 451, 10)
+            off.append(abs(int(c[np.argmax([np.mean([db[int(round(h * hz * 2 ** (q / 1200) / fr))] for h in range(1, 7)]) for q in c])])))
+        held.append((sorted(off)[len(off) // 2] if off else 999, word))
+    check('singer consonants: a held "ee" stays in tune (within 40 c)', max(held)[0] <= 40, ', '.join(f'{w} {c} c' for c, w in held))
 
 
 def lead_singer():

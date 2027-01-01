@@ -196,7 +196,7 @@ void LatamPlan::vib(size_t i, double len, double* depth, double* delay, double* 
   *hz *= vibHz[i];
 }
 
-void planLatam(LatamPlan* plan, std::vector<SungNote>* notesIn, const std::vector<int>& first, const std::vector<float>& weight, uint32_t singer) {
+void planLatam(LatamPlan* plan, std::vector<SungNote>* notesIn, const std::vector<int>& first, const std::vector<float>& weight, uint32_t singer, bool woman) {
   std::vector<SungNote>& nt = *notesIn;
   const int n = int(nt.size());
   plan->clock.assign(size_t(n), 0.0f);
@@ -404,10 +404,22 @@ void planLatam(LatamPlan* plan, std::vector<SungNote>* notesIn, const std::vecto
     auto porta = [&](double ms, double share, double chance, int least, int mostSt) {
       if (!joinedNext || std::abs(toNext) < least || std::abs(toNext) > mostSt || len < 0.28 || g0 >= chance * kGest) return;
       const double t = std::min(1e-3 * ms, 0.4 * len), cents = 100.0 * toNext;
-      bump(plan, {{s.off - t, 0.0f}, {s.off - 0.5 * t, float(0.25 * share * cents)}, {s.off, float(share * cents)}});
-      // (the next note begun short of its pitch by the rest, and home in 70 ms)
       const SungNote& nx = nt[size_t(i + 1)];
-      bump(plan, {{s.off + 1e-4, float(-(1 - share) * cents)}, {nx.on + std::min(0.07, 0.3 * (nx.off - nx.on)), 0.0f}});
+      static const double kOnce = knob("PJ_LATAM_PORTA_ONCE", 1), kLeadM = knob("PJ_LATAM_PORTA_LEAD", 0.03), kTailM = knob("PJ_LATAM_PORTA_TAIL", 0.03),
+                          kLeadW = knob("PJ_LATAM_PORTA_LEAD_W", 0.07), kTailW = knob("PJ_LATAM_PORTA_TAIL_W", -0.02);
+      const double kLead = woman ? kLeadW : kLeadM, kTail = woman ? kTailW : kTailM;
+      if (kOnce > 0) {
+        // (one slide: the pitch line under it makes the step itself, in the consonant or over a melisma's 100 ms, so the
+        // lean towards the next note is let go as that step is made, from PJ_LATAM_PORTA_LEAD, s, before the next note
+        // to PJ_LATAM_PORTA_TAIL after its beginning (_W: the women's, whose line has made its step before the note:
+        // measured, each of three men and three women best at their own). Before (PJ_LATAM_PORTA_ONCE=0) the line was taken for a jump: the
+        // next note was begun short on top of the glide, and the pitch went past it, back 100 to 350 cents, and up again.)
+        bump(plan, {{s.off - kLead - t, 0.0f}, {s.off - kLead - 0.5 * t, float(0.25 * share * cents)}, {s.off - kLead, float(share * cents)}, {nx.on + std::min(kTail, 0.3 * (nx.off - nx.on)), 0.0f}});
+      } else {
+        bump(plan, {{s.off - t, 0.0f}, {s.off - 0.5 * t, float(0.25 * share * cents)}, {s.off, float(share * cents)}});
+        // (the next note begun short of its pitch by the rest, and home in 70 ms)
+        bump(plan, {{s.off + 1e-4, float(-(1 - share) * cents)}, {nx.on + std::min(0.07, 0.3 * (nx.off - nx.on)), 0.0f}});
+      }
       ++portamenti;
     };
     auto scoop = [&](double cents, double ms, double chance) {
