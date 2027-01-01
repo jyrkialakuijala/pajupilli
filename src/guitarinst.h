@@ -325,6 +325,7 @@ class GuitarPlayer : public Performer, public PluckingHands {
   int lastFinger_ = 0;
   int tremFinger_[Guitar::kStrings] = {};  // the finger that plucked each string last (a tremolo's turn)
   bool scaleRun_ = false;                  // the note before belonged to a quick scale
+  int tremRound_ = 0, tremBefore_ = 0;      // (a tremolo's notes since the thumb's bass, and in the round before)
   double tremDrift_[4] = {};               // (dB: each finger's strength as it drifts in a tremolo or a scale)
   // The joins (the plan's): the strings that sound on past their keys (s yet), the fingers sliding.
   const JazzStroke* planned(int key);

@@ -941,7 +941,13 @@ void GuitarPlayer::play() {
     // ring and the middle, and the colours of any repeated note, as before 2026-12-31).
     static const double kTrem = std::clamp(knob("PJ_GUITAR_TREMOLO", 1.0), 0.0, 3.0);
     const bool trem = kTrem > 0 && fing > 0 && count == 1 && !electric_ && !steel_ && fretOf_[best] == fret && tremFinger_[best] > 0 && age_[best] < (lastFinger_ == 0 ? 0.32 : 0.17);
-    if (trem) fing = lastFinger_ == 0 ? 3 : tremFinger_[best] == 1 ? 3 : tremFinger_[best] - 1;
+    // (Four notes after the bass, not three, are flamenco's: the thumb, then index, ring, middle, index. The round before tells.)
+    static const bool kFour = knob("PJ_GUITAR_TREMOLO4", 1) > 0;
+    if (trem) {
+      if (lastFinger_ == 0) tremBefore_ = tremRound_, tremRound_ = 0;
+      fing = lastFinger_ == 0 ? (kFour && tremBefore_ == 4 ? 1 : 3) : tremFinger_[best] == 1 ? 3 : tremFinger_[best] - 1;
+      ++tremRound_;
+    } else if (fing > 0) tremRound_ = 1;
     // A quick scale: a step (a third once it runs) from the note before, on the same string or the next, within 0.2 s: the index
     // and the middle in strict turn, whatever the string, each with its own touch as in a tremolo, milder (PJ_GUITAR_SCALEHAND, x
     // their differences; 0: the nearest free finger, mostly the ring and the middle, even the ring twice running, as before 2026-12-31).

@@ -2504,6 +2504,8 @@ flat; the wheel's down half is not followed), as on the steel-string; open strin
   finger, the middle and the index in turn, each its own: the index round, on the flesh, further from the bridge and a few
   milliseconds late; the middle the strongest; the ring finger nail first, nearer the bridge, bright. Each finger's strength
   drifts slowly by itself. `PJ_GUITAR_TREMOLO` (x their differences, 1; 0: the ring and the middle alone, as before).
+  Four notes after each bass, not three, are flamenco's tremolo: the index first, then ring, middle and index; the round
+  before tells which it is, whatever the piece (`PJ_GUITAR_TREMOLO4`, 1; 0: the ring finger first there too).
 - **A quick scale** (steps within 0.2 s of each other, on one string or the next) is the index and the middle in strict turn,
   on every string, with the same characters, a little milder; a slurred note is the left hand's and takes no finger's turn.
   Arpeggios keep the thumb, index, middle and ring on their strings. `PJ_GUITAR_SCALEHAND` (x their differences, 0.8; 0: the
