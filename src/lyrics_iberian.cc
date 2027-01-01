@@ -782,6 +782,7 @@ bool soundOf(const std::string& ipa, Sound* out) {
     if (!r.synth) {
       r.synth = std::make_unique<puhuja::Synth>(48000.0f);
       if (const puhuja::Language* L = puhuja::findLanguage("fr")) puhuja::languageSetup(*L, *r.synth);
+      r.synth->setIpaReadings({});  // (not the close e, o, ø of French)
       r.synth->setIpaIberian(true);
     }
     it = r.known.emplace(ipa, r.synth->ipaSounds(ipa)).first;
@@ -1039,6 +1040,7 @@ std::string lyricLanguageWhy(const std::vector<std::string>& texts, LyricLang la
 
 void iberianSetup(LyricLang lang, puhuja::Synth& synth) {
   if (const puhuja::Language* L = puhuja::findLanguage("fr")) puhuja::languageSetup(*L, synth);  // (p t k without a breath puff, a clear l)
+  synth.setIpaReadings({});  // (not the close e, o, ø of French)
   synth.setIpaIberian(true);
   // (Portugal's l is dark in every place)
   static const bool kDarkL = knob("PJ_LYRICS_PT_DARK_L", 1) > 0;

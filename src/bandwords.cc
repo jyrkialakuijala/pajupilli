@@ -83,6 +83,7 @@ SpokenCall speakCall(CallWord w, int who, double strength, std::uint64_t seed) {
   s.setFricationGain(4.5f);
   s.setDarkL(true);
   s.setAspiration(true);
+  s.setEnglish(true);
   s.setAspirationGain(50, 20);
   s.setVoicedHNoise(0.4f, 0.17f);
   s.setHTakesVowel(true);

@@ -644,6 +644,9 @@ class Synth {
   // English: voiceless plosives before a vowel or approximant are
   // aspirated (the glottis closes slowly after the release), except after s.
   void setAspiration(bool on) { aspirate_ = on, english_ = false; }  // (every reader calls it: the English one then calls setEnglish)
+  // (pajupilli, singing: CHANGES.md 2027-01-01) The phrase about to be pushed is sung: the consonants before its first vowel are
+  // a sung phrase's too (sungPhrase_ is otherwise learnt from the last vowel).
+  void setSungPhrase(bool on) { sungPhrase_ = sungAlways_ = on; }
   void setEnglish(bool on) { english_ = on; }  // the sounds tuned for English only (LINE_EN_*); aspiration is on in other languages too
   // h between voiced sounds: extra breath noise (x the h gain).
   void setVoicedHNoise(float g, float ag = 0.125f) { voicedHNoise_ = g; voicedHAg_ = ag; }
@@ -1198,6 +1201,7 @@ class Synth {
   // onset envelope (1 at the resume, decaying while voicing), their shaped values, the phrase start (samples).
   bool endOpened_ = false;   // the last phrase ended with an opening glottis (LINE_END_OPEN)
   float endOpenPressMs_ = 0;  // ... and its breath ran out over this long
+  bool sungAlways_ = false;  // (pajupilli: setSungPhrase; a vowel without a note of its own, the end of "Sonne" on one note, is sung too)
   bool sungPhrase_ = false;  // the last vowel was a sung note: its phrase keeps its tone to the end (no creak, breath or easing)
   float endTarget_ = 0, endNow_ = 0, endStep_ = 0, onNow_ = 0, endE_ = 0, onO_ = 0;
   double phraseStart_ = 0; int phraseWord_ = 0; bool lastPhraseLong_ = false;

@@ -650,6 +650,7 @@ bool baseSound(const std::string& ipa, Sound* out) {
     if (!r.synth) {
       r.synth = std::make_unique<puhuja::Synth>(48000.0f);
       if (const puhuja::Language* L = puhuja::findLanguage("fr")) puhuja::languageSetup(*L, *r.synth);
+      r.synth->setIpaReadings({});  // (not the close e, o, ø of French)
       r.synth->setIpaIberian(true);
     }
     it = r.known.emplace(ipa, r.synth->ipaSounds(ipa)).first;
@@ -934,6 +935,7 @@ std::string arabicWhy(const std::vector<std::string>& texts, LyricLang lang) {
 
 void arabicSetup(LyricLang, puhuja::Synth& synth) {
   if (const puhuja::Language* L = puhuja::findLanguage("fr")) puhuja::languageSetup(*L, synth);  // (a clear l; p t k without a strong breath puff)
+  synth.setIpaReadings({});  // (not the close e, o, ø of French)
   synth.setIpaIberian(true);  // (the one tap of r)
 }
 

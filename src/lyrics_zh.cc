@@ -545,6 +545,7 @@ std::string mandarinReading(const std::string& text, bool* known) {
 
 void mandarinSetup(puhuja::Synth& synth) {
   if (const puhuja::Language* L = puhuja::findLanguage("fr")) puhuja::languageSetup(*L, synth);  // (a clear l; p t k without a breath puff)
+  synth.setIpaReadings({});  // (not the close e, o, ø of French)
   if (stopsByVoice()) synth.setAspiration(true);
 }
 

@@ -84,7 +84,7 @@ void Crier::plan(const std::vector<Tone>& tones, const std::vector<double>& give
   // (as ../src/bandwords.cc has its shouters)
   if (who_.woman != 0) s.setVoiceBlend(who_.woman);
   s.setCarrier(puhuja::Carrier::String), s.setFormantMotion(puhuja::FormantMotion::Planned), s.setTract(puhuja::Tract::Line);
-  s.setSpellingRules(false), s.setFricationGain(4.5f), s.setDarkL(true), s.setAspiration(true), s.setAspirationGain(50, 20);
+  s.setSpellingRules(false), s.setFricationGain(4.5f), s.setDarkL(true), s.setAspiration(true), s.setEnglish(true), s.setAspirationGain(50, 20);
   s.setVoicedHNoise(0.4f, 0.17f), s.setHTakesVowel(true), s.setPitchControl(0.3f, 3), s.setPitchFlowMin(5);
   s.setLarynx(who_.tract - 0.4f, 0.5f), s.setFoldMass(who_.mass, who_.knee, 2, who_.knee2, 1.5f), s.setPlainClosure(true);
   s.setBaseF0(float(who_.hz * std::exp2((0.8 * rng.sym() - 2) / 12)));

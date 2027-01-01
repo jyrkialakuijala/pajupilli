@@ -260,6 +260,8 @@ void voice(Synth& s, const VoiceType& vt, const std::vector<float>* map, float l
   s.setFricationGain(4.5f);
   s.setDarkL(true);
   s.setAspiration(true);
+  s.setEnglish(true);  // (the English vowels and consonants, also for a bare vowel; another language's words: off, where its settings are put)
+  s.setSungPhrase(true);
   // (the ear: 0.2 of the error a cycle, learning wherever the folds swing at all; the speaker's
   // 98 cm^3/s never engaged at sung pitches. It was 0.6: in running notes that overshot after
   // every change of note; measured on a soprano line 2026-11-26, the median miss 20 c at 0.6,
@@ -4874,6 +4876,8 @@ std::vector<float> JazzSinger::take(const Phrase& p, const std::vector<double>& 
                  throat(), noseOpen() + (reg_ ? reg_->dNose : 0.0f), reg_ && reg_->dTwang > 0 ? (twang() > 0 ? std::min(twang(), double(reg_->dTwang)) : double(reg_->dTwang)) : twang());  // (twang: an area, the narrower wins)
   // (a delivery's growl: the false folds' swing at half the pitch, as alternate cycles strong and weak: src/sing_registers.h)
   if (!gVoiceTry && reg_ && reg_->dGrit > 0) s.setDiplo(float(subOf(kVoices[voice_]) + reg_->dGrit));
+  // (another language: a phrase is sung from its first vowel on, as puhuja learns it)
+  if (!lyr_.empty() && lang_ != LyricLang::kEnglish) s.setEnglish(false), s.setSungPhrase(false);
   if (earOff_) s.setPitchControl(0.0f, 0.5f);  // (the intonation practice: nothing corrected by ear)
   if (fmt_ && (fmt_->force || fmt_->record)) s.setShapeProbe(&fmt_->probe);  // (the resonance aims' practice: src/sing_formant.h)
   // (words read by puhuja's German or Italian reader, src/lyrics.h: the language's own settings on the voice, as

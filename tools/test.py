@@ -12359,12 +12359,12 @@ def latin_diction():
              'christe': "'k.r*.[i] s.t.[E]", 'laudamus': "l.[a u^] 'd.[a] m.[u].s", 'benedictus': "b.[E] n.[E] 'd.[i] k.t.[u].s",
              'ecclesia': "[E].k 'k.l.[E] z.[i] [a]", 'sabaoth': "'s.[a] b.[a] [O].t", 'kyrie': "'k.[i] r*.[i] [E]",
              'eleison': "[E] 'l.[E] [i] z.[O].n", 'euge': "'[E u^] dZ.[E]"}
-    german = {'coeli': "'t.s.[oe] l.[i]", 'excelsis': "[E].k.s 't.s.[E].l z.[I].s", 'regina': "r*.[e] 'g.[i] n.[a]", 'agnus': "'[a] g.n.[U].s",
-              'gratia': "'g.r*.[a] t.s.[i] [a]", 'jesu': "'j.[e] z.[u]", 'mihi': "'m.[i] h.[i]", 'sanctus': "'z.[a].N k.t.[U].s",
-              'quoniam': "'k.vv.[o] n.[i] [a].m", 'pacem': "'p.[a] t.s.[E].m", 'suscipe': "'z.[U] s.t.s.[i] p.[E]", 'deus': "'d.[e] [U].s",
-              'christe': "'k.r*.[I] s.t.[E]", 'laudamus': "l.[a U^] 'd.[a] m.[U].s", 'benedictus': "b.[e] n.[e] 'd.[I] k.t.[U].s",
-              'ecclesia': "[E].k 'k.l.[e] z.[i] [a]", 'sabaoth': "'z.[a] b.[a] [O].t", 'kyrie': "'k.[y~i] r*.[i] [E]",
-              'eleison': "[e] 'l.[e] [i] z.[O].n", 'euge': "'[O y~oe^] g.[E]"}
+    german = {'coeli': "'t.s.[oe~y] l.[i]", 'excelsis': "[E].k.s 't.s.[E].l z.[I].s", 'regina': "r*.[e~i] 'g.[i] n.[a]", 'agnus': "'[a] g.n.[U].s",
+              'gratia': "'g.r*.[a] t.s.[i] [a]", 'jesu': "'j.[e~i] z.[u]", 'mihi': "'m.[i] h.[i]", 'sanctus': "'z.[a].N k.t.[U].s",
+              'quoniam': "'k.vv.[o~u] n.[i] [a].m", 'pacem': "'p.[a] t.s.[E].m", 'suscipe': "'z.[U] s.t.s.[i] p.[E]", 'deus': "'d.[e~i] [U].s",
+              'christe': "'k.r*.[I] s.t.[E]", 'laudamus': "l.[a U^] 'd.[a] m.[U].s", 'benedictus': "b.[e~i] n.[e~i] 'd.[I] k.t.[U].s",
+              'ecclesia': "[E].k 'k.l.[e~i] z.[i] [a]", 'sabaoth': "'z.[a] b.[a] [O].t", 'kyrie': "'k.[y~i] r*.[i] [E]",
+              'eleison': "[e~i] 'l.[e~i] [i] z.[O].n", 'euge': "'[O y~oe^] g.[E]"}
     def score(text, composer):
         notes = ''
         for w in text.split():

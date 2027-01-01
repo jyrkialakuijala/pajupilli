@@ -9162,7 +9162,7 @@ void Synth::emit(const Token& tok, const Ph* next) {
       // placed the vowel's first keyframe itself, Shape::heldFrom.)
       static const bool kSungKnots = param("SUNG_PITCH_KNOTS", 1.0f) > 0;
       const bool isSungVowel = pitched && tok.pitchEnd != kNoPitch && tok.shape.sungAt >= 0;
-      sungPhrase_ = isSungVowel;
+      sungPhrase_ = isSungVowel || sungAlways_;
       if (kSungKnots && isSungVowel && tok.shape.heldFrom < 0) insertKnot(t0 + tok.shape.sungAt * dur);
       if (isSungVowel)
         for (Keyframe& kf : k_)

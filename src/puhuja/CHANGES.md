@@ -1583,6 +1583,21 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
   (src/singer_data.h and the others of 2026-12-30) were learned on 54d4cd2's throat and vowels.
 - For puhuja: there already.
 
+### 2027-01-01: the English sounds for those who sing and shout English; the French e and o only in French
+- Motivation: two faults after the move to 05bee80. setAspiration now turns the English sounds off, and only puhuja's own English reader turns them on
+  again: the English singers, the band's calls and Swing's shouters had lost them. And the French settings, which pajupilli borrows for eight more
+  families of languages, now raise e, o and ø as French has them (2ae22b9): Spanish "fe" went toward "fi", "no" toward "nu".
+- Change: puhuja.h, setSungPhrase(true): every phrase of this Synth is sung (sungAlways_); puhuja.cc, sungPhrase_ then stays on. puhuja learns from
+  each vowel whether a phrase is sung, so an English phrase's first consonants, and those after a vowel without a note of its own, would be the
+  spoken ones. Speech, which does not call it: as before. Outside this directory: setEnglish(true) and setSungPhrase(true) in src/jazzsinger.cc for
+  English words and for a bare vowel, setEnglish(true) in src/bandwords.cc and swing/crier.cc; the readings cleared after the French settings, for the
+  voice and for the reader of the words, in src/lyrics_arabic.cc, _bantu, _hindi, _iberian, _ja, _russian, _westafrican and _zh.
+- Judged by: a mezzo's line with the fixes and without, by language: German, Latin, Italian and Wolof the same to the sample, Spanish too in words
+  without e and o; English and the Spanish e and o differ. The band's 28 calls: the same lengths and beats as on 54d4cd2, the level within 3.3 dB. Swing's 62 sayings:
+  swing/crier_test.cc, none fails. 38 singer, choir, lyrics and band groups of
+  tools/test.py: 292 checks; one fails, as it did before this change: lead_singer, soft against loud (3.0 dB, at least 4 wanted). The singers' practised tables are still those of 2026-12-30.
+- For puhuja: setSungPhrase as it is.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title
