@@ -9822,6 +9822,26 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* as
           notes[k].key = ed.key, notes[k].on = ed.on, notes[k].off = ed.off;
         }
       }
+      // How the players agreed to bow each note (CC 85: a stroke of src/bassinst.cc kBowStrokes + 16 x (8 x its depth - 1); CC 83: the energy, 64 none).
+      {
+        std::map<long, int> asked[2];
+        for (const Event& e : song.ev)
+          if (e.status == (0xb0 | ch) && (e.a == 85 || e.a == 83)) asked[e.a == 83][long(e.tick)] = e.b;
+        if (!asked[0].empty() || !asked[1].empty())
+          for (size_t k = 0; k < notes.size(); ++k) {
+            const long tk = long(song.ev[at[k].first].tick);
+            auto now = [&](int q, int none) { auto it = asked[q].upper_bound(tk); return it == asked[q].begin() ? none : std::prev(it)->second; };
+            p.bowAsked[{notes[k].key, tk}] = {now(0, 0), float(now(1, 64) - 64) / 63.0f};
+            // (bariolage, stroke 12: the same bow goes on, the note before held until this one sounds)
+            if (k > 0 && (now(0, 0) & 15) == 12 && at[k - 1].second != size_t(-1) && notes[k].on - notes[k - 1].on < 0.3)
+              song.ev[at[k - 1].second].t = song.ev[at[k].first].t + 0.005, moved = true;
+            // (portato, stroke 10: the same bow goes on, so the note before is not let go)
+            if (k > 0 && (now(0, 0) & 15) == 10 && notes[k - 1].key == notes[k].key && at[k - 1].second != size_t(-1)) {
+              song.ev[at[k - 1].second].skip = true;
+              song.ev[at[k].first].t -= 0.1, moved = true;  // (the arm eases before the beat, and leans in on it)
+            }
+          }
+      }
       // One string for a singing phrase (sul G, sul D ...: src/fingering.h), the director's by the era or the score's
       // (CC 82 on the channel): each such note's string and its slide, for every player of the part (BowPlayer::sulNext).
       {
@@ -13659,6 +13679,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* as
           if (!it->second.bowHints.empty() && it->second.ens->size() > 0)  // (a bowed part's chord: src/director.h planBowedChords)
             if (auto bh = it->second.bowHints.find({e.a, long(e.tick)}); bh != it->second.bowHints.end())
               if (auto* bp = dynamic_cast<BowPlayer*>(&it->second.ens->player(0))) bp->planNext(bh->second.first, bh->second.second);
+          if (!it->second.bowAsked.empty())  // (how to bow it: every player of the part, by the key)
+            if (auto ba = it->second.bowAsked.find({e.a, long(e.tick)}); ba != it->second.bowAsked.end())
+              it->second.ens->eachPlayer([&](Performer& pf) {
+                if (auto* bp = dynamic_cast<BowPlayer*>(&pf)) bp->strokeNext(e.a, ba->second.first & 15, float((ba->second.first >> 4) + 1) / 8, ba->second.second);
+              });
           if (!it->second.bowSul.empty())  // (one string for a phrase: every player of the part, by the key; src/fingering.h)
             if (auto bs = it->second.bowSul.find({e.a, long(e.tick)}); bs != it->second.bowSul.end())
               it->second.ens->eachPlayer([&](Performer& pf) {

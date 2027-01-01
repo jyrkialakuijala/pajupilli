@@ -743,6 +743,12 @@ void Ensemble::keyOn(int key, int velocity) {
   }
   if (key < 0 || key > 127) return;
   if (offs_ > 0 && offAt_[key] >= 0) { offAt_[key] = -1; --offs_; }  // (struck again: let go for it)
+  if (owner_[key] >= 0)
+    if (auto* bow = dynamic_cast<BowPlayer*>(&f_[size_t(owner_[key])].v->player()); bow && bow->portatoWaits(pitch_[key])) {  // (the same bow goes on: not let go)
+      bow->noteOn(pitch_[key], velocity);
+      vel_[key] = velocity, pressT_[key] = now_;
+      return;
+    }
   if (owner_[key] >= 0) release(key);
   bool chord = false;
   for (int k = 0; k < 128; ++k)

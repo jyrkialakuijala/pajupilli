@@ -109,6 +109,14 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
   violins, violas and cellos are on gut, and all the bowed strings are played with a Baroque bow: narrower, shorter and lighter, held a little up the
   stick, so that each stroke begins more softly and loud notes are pressed less (the owner chose the stronger of two holds, 2026-12-31). How much the
   hold does is an estimate, tuned by ear, not measured from players.
+- The strings phrase with the bow (`bows()` in `players.js`): in each phrase all share one line of energy, thrown in at the beginning, gathering into a climax they agree on,
+  let go to a short fading end; on it each note has a stroke (a technique and its expression: martele thrown, detache lance ringing, marcato pressing, grand detache growing,
+  brushed and lifted, flautando whispered, detache fading, tenuto still), a movement of the bow's speed, weight and
+  nearness to the bridge (`kBowStrokes` in `../src/bassinst.cc`; the controllers 85 and 83 in the music). In quick movements the gestures are smaller and most notes are held, so
+  that the few stand out (the owner, 2027-01-01: the Largo of BWV 1043 "is great", its finale "ok").
+- Portato: where two or more string parts repeat notes together in a slow movement, the notes of half a bar go under one bow, which goes on and only leans in on each
+  (Brandenburg 1, Adagio). Bariolage: quick figures that rock across an open string are slurred in fours, the two strings ringing into each other (the storm of
+  Vivaldi's Summer). `portato: 0` and `bariolage: 0` in `players.js` turn them off (the owner, 2027-01-01: "B are good in both").
 - A chorus is single voices. The singers' words are guessed to be English or Latin from their spelling.
 - Notes outside an instrument's compass are shown on its card.
 

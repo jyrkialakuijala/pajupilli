@@ -124,6 +124,13 @@ function withContinuo(song, bassName, keyboard, chords = true) {
 // --- MIDI files.
 const channelOf = k => k < 9 ? k : k + 1;  // (the tenth is the drums')
 const MOST = 15;
+// How each note is bowed, where the players have agreed on it (n.bow: one of BOWS, n.depth: how much of it, 1/8 .. 1, n.energy: -1 .. 1), as the controllers 85 and 83 the bow player reads.
+const BOWS = ["own", "grand detache, growing", "detache lance, ringing", "martele, thrown", "brushed, lifted", "flautando, whispered", "detache, fading", "marcato, pressing", "tenuto, still", "portato, leading", "portato, pulsed", "bariolage, leading", "bariolage, rocking"];  // (a technique and its expression: the owner, 2027-01-01)
+function bowing(notes) {
+  const out = [], was = { 85: 0, 83: 64 }; if (!notes.some(n => n.bow || n.energy)) return out;
+  for (const n of notes) for (const [number, v] of [[85, BOWS.indexOf(n.bow) > 0 ? BOWS.indexOf(n.bow) + 16 * Math.max(0, Math.min(7, Math.round(8 * (n.depth ?? 1)) - 1)) : 0], [83, 64 + Math.round(63 * Math.max(-1, Math.min(1, n.energy || 0)))]]) if (was[number] !== v) out.push([n.on, number, was[number] = v]);
+  return out;
+}
 function writeMidi(song, speed = 1) {
   const bytes = [], text = t => [...new TextEncoder().encode(t)].slice(0, 120), length = v => { const o = [v & 127]; while (v >>= 7) o.unshift(v & 127 | 128); return o; };
   const track = events => { const o = []; let at = 0; events.sort((a, b) => a[0] - b[0] || a[1] - b[1]); for (const [t, , ...e] of events) o.push(...length(t - at), ...e), at = t; o.push(0, 255, 47, 0); bytes.push(77, 84, 114, 107, o.length >>> 24, o.length >> 16 & 255, o.length >> 8 & 255, o.length & 255); for (const b of o) bytes.push(b); };
@@ -135,6 +142,7 @@ function writeMidi(song, speed = 1) {
   parts.forEach((p, k) => { const c = channelOf(k), name = text(p.name), { voice } = instrument(p.instrument), who = voice ? text("pajupilli voice: " + voice) : [], wordless = !p.notes.some(n => n.word); let end = -1e9;
     const lyrics = !voice ? [] : p.notes.flatMap(n => { const w = wordless ? n.on - end > TICKS / 4 ? "ah" : "" : n.word; end = n.on + n.length; if (!w) return []; const b = text(w); return [[n.on, 4.5, 255, 5, b.length, ...b]]; });
     track([[0, 0, 255, 3, name.length, ...name], ...(voice ? [[0, 0, 255, 1, who.length, ...who]] : []), ...lyrics, [0, 1, 0xc0 | c, instrument(p.instrument).program], [0, 2, 0xb0 | c, 7, 100], ...(p.swell || []).map(([at, v]) => [at, 3, 0xb0 | c, 7, v]),
+      ...bowing(p.notes).map(([at, number, v]) => [at, 3, 0xb0 | c, number, v]),  // (how the strings bow it)
       ...p.notes.flatMap(n => [[n.on, 5, 0x90 | c, n.key, n.velocity || 80], [n.on + n.length, 4, 0x80 | c, n.key, 0]])]); });
   return new Uint8Array(bytes);
 }
@@ -185,4 +193,4 @@ function unpack(piece, k) {
 }
 // Seconds at a tick by the written tempo.
 function clock(tempo, speed = 1) { return tick => { const q = tick / TICKS; let s = 0; for (let k = 0; k < tempo.length && tempo[k][0] < q; ++k) s += (Math.min(q, k + 1 < tempo.length ? tempo[k + 1][0] : q) - tempo[k][0]) * 60 / tempo[k][1] / speed; return s; }; }
-if (typeof module !== "undefined") module.exports = { KNOBS, continuoOf, suspensions, TICKS, INSTRUMENTS, instrument, realise, withContinuo, writeMidi, readMidi, unpack, clock, rules, channelOf, beatsOf };
+if (typeof module !== "undefined") module.exports = { KNOBS, BOWS, continuoOf, suspensions, TICKS, INSTRUMENTS, instrument, realise, withContinuo, writeMidi, readMidi, unpack, clock, rules, channelOf, beatsOf };

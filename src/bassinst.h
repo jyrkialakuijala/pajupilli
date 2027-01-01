@@ -379,6 +379,17 @@ class BowPlayer : public BassPlayer {
     for (Sul& q : sul_)
       if (q.age > 0.6 || q.key == key) { q = {key, s, slide, 0}; return; }
   }
+  // (-play) How the key, when it comes, is to be bowed (CC 85 and CC 83 on the channel, for the notes at their tick and after): a stroke of
+  // kBowStrokes (0: the player's own), how deep (0 .. 1: a small gesture or the whole of it) and the phrase's energy there, -1 (spent, far from the bridge) .. 1 (its climax, near it, all the arm).
+  bool portatoWaits(int key) const {  // (that key asked for as portato's next pulse, and still held)
+    for (const Asked& q : asked_)
+      if (q.key == key && q.stroke == 10) return key >= 0 && key < 128 && down_[key];
+    return false;
+  }
+  void strokeNext(int key, int stroke, float depth, float energy) {
+    for (Asked& q : asked_)
+      if (q.age > 0.6 || q.key == key) { q = {key, stroke, depth, energy, 0}; return; }
+  }
   // (-play) The next key is bent by the file's wheel while it sounds (read ahead: src/midifile.cc):
   // not on an open string, which no wheel bends (PJ_BOW_STOPOPEN).
   void bentNext() { bentNext_ = true; }
@@ -400,6 +411,11 @@ class BowPlayer : public BassPlayer {
   // (sulNext: the planned keys waiting, by age in s; a slide under way on string slideS_: its time and length)
   struct Sul { int key = -1, s = -1; float slide = 0; double age = 1e9; };
   Sul sul_[8];
+  // (strokeNext: the strokes waiting; the one in the hand and the energy, eased in; where the bow stands for them, octaves towards the bridge)
+  struct Asked { int key = -1, stroke = 0; float depth = 1, energy = 0; double age = 1e9; };
+  Asked asked_[8];
+  int askedStroke_ = 0, stroke_ = 0;
+  double askedEnergy_ = 0, energy_ = 0, strokePlace_ = 0, askedDepth_ = 1, depth_ = 1;
   int slideS_ = -1;
   double slideT_ = 1e9, slideDur_ = 0;
   bool turnAfterSlide_ = false;
@@ -537,6 +553,7 @@ class BowPlayer : public BassPlayer {
   // pressure and place at the change; a crossing's overlap and the new string's pick-up).
   bool slurWay(int from, int to, int velocity, double sounded);
   SlurGesture gesture_;
+  double pulseDepth_ = 0;    // (an asked portato's, 0: the director's)
   double sincePulse_ = 1e9;  // s since a portato's pulse (the same stroke, eased and leaned on again)
   // The strokes of 2026-12-07 (research/bow_landing.md): each string's stroke shape (1 detache lance, 2 porte) over its
   // note's length; s since a key was let go; the last note's own length; col legno; the keys before (fingered tremolo,
