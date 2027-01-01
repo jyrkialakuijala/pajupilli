@@ -150,6 +150,10 @@ void itSetup(Synth& s) {
   s.setAspiration(kAsp > 0);  // unaspirated p t k
   static const float kFric = param("LANG_FRIC_GAIN", 4.5f);  // the frication level the English reader uses
   s.setFricationGain(kFric);
+  Synth::IpaReadings r;
+  r.closeMid = true;  // close e o, beside ɛ ɔ
+  r.closeE = 0.5f;    // raised as far as the German e, final e is heard as i ("matrice" as "matrici")
+  s.setIpaReadings(r);
 }
 
 // -------------------------------- German
@@ -262,6 +266,11 @@ void deSetup(Synth& s) {
   s.setFricationGain(kFric);
   static const float kYI = param("DE_Y_I_MIX", 0.35f);  // ü's tongue toward i's
   s.setFrontRoundedI(kYI);
+  Synth::IpaReadings r;
+  r.closeMid = true;
+  r.germanShort = true;  // ɔ ʊ ɛ
+  r.germanSch = true;  // ʃ: LINE_DE_SH_LOWER, LINE_DE_SH_FORWARD
+  s.setIpaReadings(r);
 }
 
 // -------------------------------- French
@@ -422,6 +431,9 @@ void frSetup(Synth& s) {
   s.setAspiration(kAsp > 0);
   static const float kFric = param("LANG_FRIC_GAIN", 4.5f);  // the frication level the English reader uses
   s.setFricationGain(kFric);
+  Synth::IpaReadings r;
+  r.closeMid = true;  // close o ø; e is said as ɪ (FR_VOWELS)
+  s.setIpaReadings(r);
 }
 
 const Language kLanguages[] = {

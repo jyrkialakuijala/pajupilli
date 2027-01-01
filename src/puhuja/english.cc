@@ -417,6 +417,7 @@ EnglishReader::EnglishReader(Synth& synth) : synth_(synth) {
   // (Formant ranges, setFormantRanges(true): even narrow F2/F3 bands cost
   // intelligibility, 13.5% -> 18.2% in the round trip; off.)
   synth_.setAspiration(true);
+  synth_.setEnglish(true);
   // English h and aspiration are breathier than Finnish h. With the default
   // gain a phrase-initial h was 22 dB under its vowel (0.5-4 kHz; real ~12)
   // and "He" was heard as "They" (tools/roundtrip.py); aspiration x4 puts
@@ -720,6 +721,16 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
         // vowels run 16-25 % under their primaries, puhuja's 5-7 % over.
         { static const float kSecLen = param("EN_SEC_VOWEL_LEN", 0.55f);
           if (kSecLen != 1.0f && phrase_[w].accent && name[strlen(name) - 1] == '2' && !phraseFinal) whole *= kSecLen; }
+        // A stressed ɪ before a fricative or l in the phrase's last word x EN_IH_END_LEN (1: as before): the lengthening at a
+        // phrase's end drew it out, and it was heard ɛ or eɪ. With LINE_EN_IH_PREF_I
+        // 0.25, word error before a fricative -3.8 / -3.3 % (female / male, +- 3.2 / 2.2, 96 words), before l -2.5 / -5.6 %
+        // (+- 2.4 / 2.5, 60 words); before a nasal or a plosive nothing. Not inside a phrase: 24 sentences gained nothing.
+        { static const VoiceKnob kIhEndLen("EN_IH_END_LEN", 0.65f);
+          if (b == "IH" && name[strlen(name) - 1] != '0' && static_cast<int>(w) == lastWordWithVowel && i + 1 < tok.size()) {
+            const std::string n = baseName(tok[i + 1]);
+            if (n == "L" || n == "S" || n == "Z" || n == "F" || n == "V" || n == "TH" || n == "DH" || n == "SH" || n == "ZH")
+              whole *= kIhEndLen(synth_.female());
+          } }
         // (1: as before) the whole duration x EN_FUNC_STR_LEN for a stressed vowel of an unaccented word inside the phrase,
         // x EN_PINIT_VOWEL_LEN for the phrase's first vowel (a phrase of 2+ vowels), x EN_SCHWA_LEN for an unstressed ʌ / ɝ
         // (schwa, ɚ). With the rest held (OLS over Kennedy, both sides CTC-aligned, 2026-12-14), against comparable vowels:
@@ -1402,7 +1413,7 @@ std::vector<std::vector<float>> EnglishReader::durations() const {
               baseName(tok[i + 1]) == "T" && (i + 2 == tok.size() || (i + 3 == tok.size() && baseName(tok[i + 2]) == "S")))
             whole *= kPreTSonLen;
         }  // the k's own length (K lab 2026-11-10; 1: unchanged)  // the p's own length (P lab 2026-11-10; 1: unchanged)  // the v's own length (lab 2026-11-09; 1: unchanged)  // the ʒ's own length (2026-11-09: 50 ms against the reference's ~100)
-        { static const float kThLen = param("EN_TH_LEN", 0.59969075f), kDhLen = param("EN_DH_LEN", 1.08f); if (b == "TH") whole *= kThLen; else if (b == "DH") whole *= kDhLen; }
+        { static const float kThLen = param("EN_TH_LEN", 0.59969075f), kDhLen = param("EN_DH_LEN", 1.08f), kThWordLen = param("EN_TH_WORD_LEN", 1.0f); if (b == "TH") whole *= i == 0 ? kThWordLen : kThLen; else if (b == "DH") whole *= kDhLen; }
         // (EN_DH_LEN 0.85 -> 1.08, 2026-12-22: at 48 ms the initial ð was deleted by the word test, This -> is,
         // These -> is, They -> a; at 1.08 the DH-initial list went 5/11 -> 8/11 male, 8/11 female, the top-100
         // control unchanged, and the Kennedy reading lengthens 0.68 % (1.15 and 1.35 scored no better).)
@@ -1969,6 +1980,12 @@ void EnglishReader::addWord(const std::string& raw) {
   std::vector<uint8_t> t;
   const bool given = userPronunciation(w, &t);  // [[ARPAbet]] in the text or a -dict entry
   if (!given) t = pronounce(w);
+  // The prefix "un-" is a full ʌ with a secondary stress ("unfair", "unable"), not the ə that most of CMUdict's entries
+  // have: a short ə before n was heard as "an-". Not "until", "unless", whose first vowel is weak.
+  static const bool kUnPrefix = param("EN_UN_PREFIX", 1.0f) > 0;
+  if (kUnPrefix && !given && t.size() >= 4 && w.compare(0, 2, "un") == 0 && w != "until" && w != "unless" &&
+      t[0] == tokenCode("AH0") && t[1] == tokenCode("N"))
+    t[0] = tokenCode("AH2");
   // Long phrases are split at a seam (before a conjunction, a relative word
   // or a preposition) once they have kSplitSyllables syllables, and at
   // kForceSplitWords words anyway: a light break with a continuation pitch.
@@ -4150,10 +4167,12 @@ void EnglishReader::sayPhrase(char end) {
       // 3: ɪ); its share EN_ER_MED_SHARE (< 0: as before), the token x EN_ER_MED_LEN, the ɹ part x EN_ER_MED_R_LEN,
       // levels + EN_ER_MED_DB / _R_DB, the first part's pitch x EN_ER_MED_PITCH and voice quality x EN_ER_MED_PRESS;
       // the line shapes them as Shape::erctx 3 / 4 (LINE_ERM_*).
-      static const int kErMed = static_cast<int>(param("EN_ER_MED", 3.0f)), kErMedPh = static_cast<int>(param("EN_ER_MED_PH", 2.0f));
-      static const float kErMedShare = param("EN_ER_MED_SHARE", -1.0f), kErMedLen = param("EN_ER_MED_LEN", 1.0003866f),
+      // One r-coloured vowel nearly to its end (0, 0.9, 0 dB) since 2026-12-31: as ʌ + ɹ its ɹ lasted 25 ms, a tap, heard as l, ɡ or ɾ
+      // ("quivering", "currents"); on 150 unseen words the sounds' errors fell from 26 to 11 % (his) and 23 to 11 % (hers).
+      static const int kErMed = static_cast<int>(param("EN_ER_MED", 3.0f)), kErMedPh = static_cast<int>(param("EN_ER_MED_PH", 0.0f));
+      static const float kErMedShare = param("EN_ER_MED_SHARE", 0.9f), kErMedLen = param("EN_ER_MED_LEN", 1.0003866f),
                          kErMedRLen = param("EN_ER_MED_R_LEN", 1.0f), kErMedDb = param("EN_ER_MED_DB", 0.0f),
-                         kErMedRDb = param("EN_ER_MED_R_DB", -4.6021004f), kErMedPitch = param("EN_ER_MED_PITCH", 0.9974227f),
+                         kErMedRDb = param("EN_ER_MED_R_DB", 0.0f), kErMedPitch = param("EN_ER_MED_PITCH", 0.9974227f),
                          kErMedPress = param("EN_ER_MED_PRESS", 1.0025773f);
       bool erMed = false;
       if (kErMed > 0 && i > 0 && i + 1 < tokens.size() && s.n == 2 && s.ph[0] == Ph::ER && s.ph[1] == Ph::RR &&
@@ -4270,7 +4289,7 @@ void EnglishReader::sayPhrase(char end) {
         static const float kEyClosedLen = param("EN_EY_CLOSED_LEN", 1.0f), kEyClosedShare = param("EN_EY_CLOSED_SHARE", -1.0f),
                            kEyInitLen = param("EN_EY_INIT_LEN", 0.99974227f);
         const bool eyClosed = ey && i + 1 < tokens.size() && !isVowelToken(tokens[i + 1]);
-        if (ey) shape.eyctx = (eyClosed ? 1 : 0) | (eyClosed && isNasal(baseName(tokens[i + 1])) ? 2 : 0) | (i == 0 ? 4 : 0);
+        if (ey) shape.eyctx = (eyClosed ? 1 : 0) | (eyClosed && isNasal(baseName(tokens[i + 1])) ? 2 : 0) | (i == 0 ? 4 : 0) | (eyClosed && baseName(tokens[i + 1]) == "L" ? 8 : 0);
         // ɜ+ɹ: the vowel's share (EN_ER_SHARE), the whole ɜ x EN_ER_LEN, a stressed one x EN_ER_LONG_LEN as well (ER agent
         // 2026-11-11 lab knobs; 0.8 / 1 / 1 as before).
         static const float kErShare = param("EN_ER_SHARE", 0.735048504f), kErLen = param("EN_ER_LEN", 1.0f), kErLongLen = param("EN_ER_LONG_LEN", 1.0f);
@@ -4328,18 +4347,28 @@ void EnglishReader::sayPhrase(char end) {
           // (DUR agent33 round AE, lab knobs; < 0: off) in connected speech (phrases of 2+ words) the first part's share
           // of aʊ / oʊ / eɪ / aɪ: DUR_CS_AW_SHARE, DUR_CS_OW_SHARE, DUR_CS_EY_SHARE, DUR_CS_AY_SHARE (against the reference readings
           // Kennedy, deployed167 male: the first parts a / o / e ran +0 / +26 / +56 cents too long, the ʊ -88).
+          // oʊ's 0.412 was too little of the open part: "tone", "coat" were heard as "toon", "cot" (2026-12-30: 0.65).
           {
-            static const float kCsAw = param("DUR_CS_AW_SHARE", 0.45069586f), kCsOw = param("DUR_CS_OW_SHARE", 0.412f),
+            static const float kCsAw = param("DUR_CS_AW_SHARE", 0.45069586f), kCsOw = param("DUR_CS_OW_SHARE", 0.65f),
                                kCsEy = param("DUR_CS_EY_SHARE", 0.48662344f), kCsAy = param("DUR_CS_AY_SHARE", -1.0f);
             if (s.n == 2 && phrase_.size() > 1 && (kCsAw > 0 || kCsOw > 0 || kCsEy > 0 || kCsAy > 0)) {
               const bool aw = s.ph[0] == Ph::A && s.ph[1] == Ph::UH, ay = s.ph[0] == Ph::A && s.ph[1] == Ph::IH;
-              const float want = aw ? kCsAw : ow ? kCsOw : ey ? kCsEy : ay ? kCsAy : -1.0f;
+              // Her aʊ holds the open part longer (DUR_CS_AW_SHARE_F).
+              static const float kCsAwF = param("DUR_CS_AW_SHARE_F", 0.6f);
+              const float want = aw ? (synth_.female() ? kCsAwF : kCsAw) : ow ? kCsOw : ey ? kCsEy : ay ? kCsAy : -1.0f;
               float have = firstShare;
               if (ow) {
                 const float sh0 = (shape.owctx & 4) ? kOwlShare : (shape.owctx & 8) ? kOwhShare : kOwShare;
                 if (sh0 > 0 && sh0 < 1) have = sh0;
               }
               if (want > 0 && want < 1) shape.ms *= (k == 0 ? want : 1.0f - want) / (k == 0 ? have : 1.0f - have);
+              // A stressed oʊ's whole length there before a consonant of its word other than l (EN_OW_CS_LEN): before a stop it
+              // lasted 0.115 s, 0.16 s in natural readings; word-final, weak and pre-l ones are long enough.
+              static const float kCsOwLen = param("EN_OW_CS_LEN", 1.25f);
+              if (ow && !(shape.owctx & (4 | 8 | 16 | 32))) shape.ms *= kCsOwLen;
+              // The same for a stressed eɪ (EN_EY_CS_LEN; 0.105 s, 0.15 s in natural readings).
+              static const float kCsEyLen = param("EN_EY_CS_LEN", 1.25f);
+              if (eyClosed && nb != "L" && tn[strlen(tn) - 1] != '0') shape.ms *= kCsEyLen;
             }
           }
         }
@@ -4489,8 +4518,9 @@ void EnglishReader::sayPhrase(char end) {
         // its word, 2 before s z, 3 at the word's end after a nasal or l, 4 at the word's end after a vowel, 5 before
         // ɹ, 6 at the word's start before a vowel, 7 between l and an unstressed vowel ("builder"). EN_FLAP_D 1: a d in context 1 is a tap (kFlapMs, as kFlapping 1
         // but the t keeps its full closure: the t / d contrast is then tap against stop).
-        // The g's context for the line's initial-g knobs (G-INITIAL agent14 round M): 1 at the word's start before a vowel.
-        if (baseName(tokens[i]) == "G" && i == 0 && i + 1 < tokens.size() && isVowelToken(tokens[i + 1])) shape.gctx = 1;
+        // The g's context for the line's initial-g knobs (G-INITIAL agent14 round M): 1 at the word's start before a vowel, 2 inside a word before a vowel, 3 inside a word before l ɹ.
+        if (baseName(tokens[i]) == "G" && i + 1 < tokens.size() && isVowelToken(tokens[i + 1])) shape.gctx = i == 0 ? 1 : 2;
+        if (baseName(tokens[i]) == "G" && i > 0 && i + 1 < tokens.size() && (baseName(tokens[i + 1]) == "L" || baseName(tokens[i + 1]) == "R")) shape.gctx = 3;
         // A b d g after a primary-stressed vowel right before the word's final z (Shape::bzFinal; BDG-Z agent20 round R,
         // the line's LINE_BZ_* knobs): "tubes", "besides"; not "episodes", "methods" (the lab: their -ədz / -ɪdz lost
         // with the knobs, 14-23 more errors over ~40 such words on one draw).
@@ -4797,6 +4827,11 @@ void EnglishReader::sayPhrase(char end) {
           } }
         // (REDUCE agent34 round AF) a vowel of an unaccented word from a phrase's 2nd word on (puhuja.cc RED_FN)
         if (vowel && phrase_.size() > 1 && w >= 1 && !phrase_[w].accent) shape.redFn = true;
+        // A v that opens the phrase lasts at least EN_V_START_MIN_MS (0: as before): in single words the female's ran 51-62 ms
+        // and was heard b (59 of 150). With a narrower slit (LINE_EN_V_AC_START 0.7) 150 words 12.53 -> 11.00 % (+- 1.32), v right
+        // f 47 -> 85, m 95 -> 131 of 150. A minimum, not a factor: in sentences it runs 83-98 ms already, and longer is heard f.
+        { static const VoiceKnob kVStartMin("EN_V_START_MIN_MS", 95.0f);
+          if (s.ph[k] == Ph::VV && w == 0 && i == 0) shape.ms = std::max(shape.ms, kVStartMin(synth_.female())); }
         synth_.shapeNext(shape);
         if (first) synth_.setWord(phrase_[w].source), lastSourceWord_ = phrase_[w].source;
         if (first) synth_.setPhraseLeft(static_cast<int>(phrase_.size() - w));  // (CSW agent32: CSW_FIRST's lookahead)

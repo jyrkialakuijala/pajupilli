@@ -1570,6 +1570,19 @@ its end within 1.5 dB (was a 6 dB step down at 0.67 of the note). Listening pair
 - Judged by: eight voices, the breath before a soft phrase 22-38 dB under its first vowel (nothing before). tools/test.py singer_consonants.
 - For puhuja: harmless there; nothing calls setFirstBreath.
 
+### 2027-01-01: brought up to date with puhuja's main 05bee80
+- Motivation: the owner: "bring latest ~/puhuja changes in pajupilli". Upstream's 99 commits after 54d4cd2. What can reach a singer: one throat for
+  every vowel, with a second piriform fossa and the valleculae, and the vowels fitted again in it (41c8ad7); the folds feel the pressures without the
+  source's shelves (LARYNX_SRC_SHELF_BACK 1); a new nose that closes sooner (ddd30dd, 3d9e096, e2b77ab); the breath follows the folds' own opening
+  (338ce6c); the rolled r a mass on a spring (c3dfb6f); close e, o, ö in German, Italian and French (c15ecef, 2ae22b9), German's short vowels
+  (d78abca); a consonant's hiss as a force outside English (531d3d2). The rest: English consonants and word ends, most of them in spoken sentences.
+- Change: block.cc, english.cc, grid.cc, lang_zh.cc, langreader.cc, larynx.cc/.h, line.cc/.h, params.h, prosody.cc, puhuja.cc/.h, string.cc/.h,
+  tuned_defaults.h, merged three ways from 54d4cd2 without a conflict; every value is upstream's. Upstream's uncommitted work (puhuja.cc) was not taken.
+  Kept different as before: LARYNX_CYCLE_JITTER and _SHIMMER, line.h's nose seed, the phrase draws by Rng, a given first breath heard.
+- Judged by: it builds. Taken before the singers were measured or heard with it (the owner: "I'm willing to risk it"). Their practised tables
+  (src/singer_data.h and the others of 2026-12-30) were learned on 54d4cd2's throat and vowels.
+- For puhuja: there already.
+
 ## The form of an entry
 
     ### YYYY-MM-DD: a short title

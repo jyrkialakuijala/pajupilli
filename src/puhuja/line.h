@@ -215,11 +215,12 @@ class TransmissionLine {
   void disableSinus(int slot);
   void retuneSinus(int i, float volume, float neckArea, float neckLength, float q);  // (NASAL2 agent33) keeps its state
   void retuneSinusChoked(int slot, int k, float volume, float hz, float q, float openness);
-  void moveSinus(int i, int k) { if (i >= 0 && i < nSinus_) { sinus_[i].k = k; moveSlot_ = i; } }  // (slides there: LINE_SINUS_MOVE_MS)
-  void clearSinuses() { for (int i = 0; i < 4; ++i) { sinus_[i].k = -1; sinus_[i].u = sinus_[i].p = 0; } nSinus_ = 0; }  // (init runs more than once: without this the slots filled up and later sets were dropped)
+  void moveSinus(int i, int k) { if (i >= 0 && i < nSinus_) { sinus_[i].k = k; moves_[i] = true; } }  // (slides there: LINE_SINUS_MOVE_MS)
+  void clearSinuses() { for (int i = 0; i < kMaxSinus; ++i) { sinus_[i].k = -1; sinus_[i].u = sinus_[i].p = 0; } nSinus_ = 0; }  // (init runs more than once: without this the slots filled up and later sets were dropped)
   void sinusFlows();      // before substep: the neck flows from the old pressures
   void sinusPressures();  // after substep: the volumes and the sections move with them
-  Sinus sinus_[4]; int nSinus_ = 0;  // (4, not 3: the members after keep their 64-byte phase, the sound stays bit-exact)
+  static constexpr int kMaxSinus = 6;
+  Sinus sinus_[kMaxSinus]; int nSinus_ = 0;  // (6 of 32 bytes, an even number: the members after keep their 64-byte phase, the sound stays bit-exact)
 
  private:
   float lungDc_ = 0;  // the slow part of the lung-to-trachea pressure difference (driven through kLungR)
@@ -254,7 +255,7 @@ class TransmissionLine {
   bool hasTeeth_ = false;
   bool oralWallProfile_ = false;
   float wallSurfScale_ = 1.0f;
-  int moveSlot_ = -1; float movePos_ = -1.0f;  // the side branch that moves with the tract's length, and where it stands in sections (LINE_SINUS_MOVE_MS)
+  bool moves_[kMaxSinus] = {}; float movePos_[kMaxSinus] = {-1, -1, -1, -1, -1, -1};  // the side branches that move with the tract's length, and where each stands in sections (LINE_SINUS_MOVE_MS)
 };
 
 }  // namespace puhuja
@@ -300,6 +301,8 @@ class VocalTractLine {
   // the rounding of ʃ. Set before setShape.
   void setConstriction(float halfWidth, float lipCap) { humpHw_ = halfWidth; lipCap_ = lipCap; }
   void setHumpNorm(float k) { humpNorm_ = k; }
+  void setExpandRadiate(float gain) { expandRad_ = gain; }  // added to LINE_EXPAND_RADIATE (eased over 5 ms)
+  void setNoiseForce(bool on) { noiseForce_ = on; }  // the jet noise as a force (LINE_NOISE_FORCE_HZ)
   void setExpandLp(float hz) { expandLpHz_ = hz; }  // LINE_EXPAND_LP for now (< 0: LINE_EXPAND_LP; BDG-Z agent20, LINE_BZ_EXPAND_LP)  // LINE_HUMP_NORM's power for now (< 0: LINE_HUMP_NORM; P agent 10, LINE_P_LIQ_NORM)
   // The frication jet's thickness for its Strouhal noise corner (cm; 0: the
   // slit's height, area / LINE_SLIT_W). f's air leaks through a few wider
@@ -383,6 +386,9 @@ class VocalTractLine {
   void setNoise(float fricGain, float aspGain, float glottalArea);
   void setNoiseAreaRef(float a) { noiseAreaRef_ = a; }
   void setGlottalArea(float a) { glotArea_ = std::max(a, 0.002f); }  // the folds' instantaneous area, per substep
+  // The air's own flow through the folds (cm^3/s, before the source's gain and shelves) and the opening it goes through (cm^2, with
+  // the chink): what makes the hiss at the glottis (LINE_ASP_JET).
+  void setGlottalJet(float flow, float area) { jetFlow_ = flow; jetArea_ = std::max(area, 0.002f); }
   float substep(float u0);  // -> the pressure above the glottis
   // The lung pressure for the trachea (dyn/cm^2, per output sample), and the
   // pressure just below the folds after the last substep (the trachea's
@@ -405,7 +411,7 @@ class VocalTractLine {
   // The nose trees' unevenness drawn on this seed (default 2; 0: the fixed one before 2026-12-10), now if the line is built, else when it is. Not
   // the frication noise's reseed: a nose is redrawn only between sounds (from pajupilli's copy, 2026-12-07).
   void setNoseSeed(uint64_t s) { noseSeed_ = s; if (nTree_) ntreeInit(); }
-  void reseed(uint64_t s) { rng_.reseed(s); }  // PUHUJA_SEED: the frication noise starts over from s
+  void reseed(uint64_t s) { rng_.reseed(s); rngG_.reseed(s ^ kGlottisStream); }  // PUHUJA_SEED: the frication noise starts over from s
 
  private:
   float noise();
@@ -415,6 +421,7 @@ class VocalTractLine {
   float humpHw_ = 1.0f, lipCap_ = -1.0f;
   float lipCapLn_ = 2.9957323f;  // (LINE_LIP_CAP_GLIDE_MS: the rounding now, ln cm^2; ln 20: none)
   float humpNorm_ = -1.0f;  // (setHumpNorm)
+  float expandRad_ = 0.0f, expandRadNow_ = 0.0f;  // (setExpandRadiate)
   float expandLpHz_ = -1.0f;  // (setExpandLp)
   float jetD_ = 0, jetMix_ = 1, slitScale_ = 1, jetSmoothMs_ = -1, jetFcMin_ = 0, jetFcMax_ = 0;
   float fricLpr_ = 0;
@@ -447,7 +454,7 @@ class VocalTractLine {
   // interval before), instead of stepping at each (every 4th sample)
   float anT_ = -1, anStep_ = 0;
   int subSinceShape_ = 0;
-  float fricGain_ = 0, aspGain_ = 0, glotArea_ = 0.05f;
+  float fricGain_ = 0, aspGain_ = 0, glotArea_ = 0.05f, jetFlow_ = 0, jetArea_ = 0.05f;
   int lastNoiseK_ = -1, moveFromK_ = -1; float moveW_ = 0;
   float reLp_ = 0;  // LINE_NOISE_RE_MS: the jet's Reynolds number, low-passed
   float reMsNow_ = 0, reKNow_ = -1;  // GAP agent29 (setReMs)
@@ -461,7 +468,7 @@ class VocalTractLine {
   float reMean_ = 0;  // LINE_NOISE_RE_ENV_MS: ... its mean over about a pitch period, which the lag acts on
   float reA_ = 0; int reK_ = -1;  // ... the constriction's area and place a substep ago (an opening one does not lag)  // LINE_NOISE_MOVE_MS: the source fading out of its old place
   float aaNoiseDef_ = 0;
-  float out_ = 0, aaNoise_ = 0, lpNoise_ = 0, lpNoise2_ = 0;
+  float out_ = 0, aaNoise_ = 0, lpNoise_ = 0, lpNoise2_ = 0, lpNoiseG_ = 0, lpNoiseG2_ = 0;
   float aspHpState_ = 0, aspHpA_ = 0, aspHpBaseA_ = 0;
   int aspHpPolesNow_ = 0;  // 0: LINE_ASP_HP_POLES
   float aspHpMore_[4] = {0, 0, 0, 0};  // LINE_ASP_HP_POLES' extra stages
@@ -494,6 +501,8 @@ class VocalTractLine {
   float reK0_ = 0, reEnvK_ = 0, softReK_ = 0, softAttK_ = 0, softRelAttK_ = 0, softDecK_ = 0, softTroughUp_ = 0;
   int winBlk_ = 1, winNb_ = 1;
   float softA_ = -1.0f; int softK_ = -1;  // the area and place a substep ago (is the constriction opening?)
+  static constexpr uint64_t kGlottisStream = 0x676c6f74746973ull;
+  Rng rngG_{1611686018427387904ull ^ kGlottisStream};  // the glottal jet's own generator (LINE_NOISE_OWN_G)
   Rng rng_{1611686018427387904ull};  // the frication noise's generator (rng.h), uniform in [-1, 1)
   // LINE_NASAL_SPLIT (owner 2026-12-03: "the nose has many resonances ... it likely will improve the 'ng' sound and 'n'
   // and 'm'"): the septum splits the nose at the choanae into two passages that are never quite alike (Dang & Honda
@@ -544,13 +553,16 @@ class VocalTractLine {
   float brOriFwd_ = 0, brOriRev_ = 0;  // directional Borda-Carnot loss at the choanal split junction
   float piriformAtCm_ = -1.0f;         // physical distance of piriform branch above glottis (tracks oral_.setLength)
   void setSubglottalGeom(bool female);  // 18 cm (male) / 15.6 cm (female) trachea + flaring bronchi on sub_
-  static constexpr int kPiriformSlot = 0, kVestibuleSlot = 1, kLateralSlot = 2, kSublingualSlot = 3;
+  static constexpr int kPiriformSlot = 0, kVestibuleSlot = 1, kLateralSlot = 2, kSublingualSlot = 3, kPiriform2Slot = 4, kValleculaSlot = 5;
+  bool piriformTwo_ = false, valleculaOn_ = false; float valleculaLn_ = 0.0f;  // the right piriform recess apart; the valleculae and their size (ln)
   bool piriformOn_ = false, vestibuleOn_ = false, lateralOn_ = false, sublingualOn_ = false;
   float tractScale_ = 1.0f;            // speaker axial scale (1 / tractDiv) for dental arch & vestibule geometry
   float falseFoldConstr_ = 0.0f;       // dynamic false-vocal-fold narrowing [0, 1] (Expr::grit / effort)
   float lateralTarget_ = 0.0f, lateralEnv_ = 0.0f;         // smoothed lateral pocket opening
   float sublingualTarget_ = 0.0f, sublingualEnv_ = 0.0f;   // smoothed sublingual cavity opening
   int teethObsK_ = -1;                                     // downstream incisor edge interface (LINE_TEETH_OBSTACLE)
+  bool noiseForce_ = false;  // (setNoiseForce)
+  float forceInt_ = 0.0f;  // ... its leaky integrator
   float teethObsOn_ = 0.0f, obsHp_ = 0.0f, obsHpA_ = 0.0f; // Shadle dental obstacle dipole state
   int nasValveKL_ = -1, nasValveKR_ = -1;                  // internal nasal valve interfaces (LINE_NASAL_NOISE)
   float nasNoiseEnv_ = 0.0f;                               // smoothed velopharyngeal/nasal-valve turbulence envelope

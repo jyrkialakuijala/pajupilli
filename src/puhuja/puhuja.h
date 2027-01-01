@@ -153,7 +153,9 @@ struct Event {
   // the stop is planned: the planner runs ahead of the sound by as much as the input allows, and the flag set at plan
   // time belonged to whichever stop was planned last (fed 7 bytes at a time, other samples: chunk invariance, 2026-12-10)
   int8_t lineExpOffFric = -1;
+  float lineExpandRad = -1;  // how much of the flow into the yielding wall behind a closure radiates (< 0: unchanged; LINE_EN_VD_RADIATE)
   float lineExpandLp = -2;  // the voiced closure's expansion low-pass (Hz; -1: LINE_EXPAND_LP again; < -1: unchanged; BDG-Z agent20)
+  float lineNoiseForce = -1;  // the jet noise as a force (LINE_NOISE_FORCE_HZ; 1: on, 0: off; < 0: unchanged)
   float lineHumpNorm = -2;  // the hump's sampling norm power on the line (-1: LINE_HUMP_NORM again; < -1: unchanged; P agent 10)
   float linePuffLpr = -1;  // the glottal noise low-pass ratio on the line during a stop's puff (0: off; < 0: unchanged)
   float lineFricFade = -1;  // the frication source's fade-out areas x this (voiced fricatives; < 0: unchanged)
@@ -516,6 +518,12 @@ class Synth {
     // ɤ: Mandarin's e (ʌ toward the neutral vowel, LINE_BACK_UNROUNDED_MIX); true: Estonian õ (o toward it,
     // LINE_RAMSHORN_MIX).
     bool estonianO = false;
+    // ʃ: German's sch, the tongue lower and further forward (LINE_DE_SH_LOWER, LINE_DE_SH_FORWARD).
+    bool germanSch = false;
+    bool germanShort = false;  // short ɔ ʊ darker, ɛ less open than the English ones (LINE_DE_AO_*, LINE_DE_UH_*, LINE_DE_EH_APH)
+    // e o ø: the close vowels of German, French, Italian (LINE_CLOSE_E_MIX, _O_, _OE_); false: the rows, e and o as English begins eɪ and oʊ.
+    bool closeMid = false;
+    float closeE = 1.0f;  // closeMid: the share of LINE_CLOSE_E_MIX that e is raised
   };
   void setIpaReadings(const IpaReadings& r) { ipaReadings_ = r; }
 
@@ -539,12 +547,13 @@ class Synth {
     float prosody = 1;  // the prosodic part of the level alone (arc, accent, stress, function word): the line's lung-pressure factor
     float ms = 0;      // absolute duration (plosives: closure), 0 = table
     float wordMs = 0;  // the planned total of the word's tokens (same units; the reference profile's word rhythm, 0 unknown)
+    float ag = -1;     // the glottal opening of the sound (cm^2; < 0: its phoneme's own)
     float press = 1;   // vowels: glottal opening multiplier (< 1 pressed, > 1 lax)
     bool flap = false;  // a d said as a tap (English t/d between vowels)
     bool longL = false;  // the long l of "trouble" (a syllable without a vowel): LINE_L_SYL_REL_AC, LINE_L_SYL_LLIP
     unsigned char dctx = 0;  // a d's context for the line's d knobs (english.cc, D agent9 round J; 0: none)
     bool tMed = false;  // a t between a vowel and an unstressed vowel of its word (english.cc; TD-MED agent27: LINE_TM_*)
-    unsigned char eyctx = 0;  // eɪ's context bits for the line's eɪ knobs (english.cc, EY agent10 round K): 1 closed
+    unsigned char eyctx = 0;  // eɪ's context bits for the line's eɪ knobs (english.cc, EY agent10 round K): 8 before an l, 1 closed
                               // syllable (a consonant follows in the word), 2 that consonant a nasal, 4 word-initial
     unsigned char nctx = 0;  // the line's final-n knobs (english.cc, N agent13 round L): 1 an unstressed vowel right before
                              // its word's final n, 2 that final n; 4 (BDG-Z agent20 round R) an n or m right before
@@ -564,7 +573,7 @@ class Synth {
     bool bzFinal = false;  // a b d g right before its word's final z ("tubes", "sides", "dogs"; english.cc, BDG-Z agent20
                            // round R: the line's LINE_BZ_* knobs; not the medial ɪgz of "example")
     unsigned char gctx = 0;  // the line's initial-g knobs (english.cc, G-INITIAL agent14 round M): 1 a word-initial g
-                             // before a vowel (LINE_GI_*)
+                             // before a vowel (LINE_GI_*), 2 a g inside a word before a vowel (LINE_GM_X), 3 before l ɹ (LINE_G_LIQ_MEDIAL)
     unsigned char axctx = 0;  // an unstressed ə before a nasal of its word, not word-initial (english.cc, AX-NASAL agent14
                               // round M): 1 always; 2 it is the word's first vowel after one consonant ("Commands"),
                               // 4 after t or d ("Sutton", "Garden"), 8 after a vowel ("Lions", "Ian")
@@ -634,7 +643,8 @@ class Synth {
   void setDarkL(bool on) { darkL_ = on; }
   // English: voiceless plosives before a vowel or approximant are
   // aspirated (the glottis closes slowly after the release), except after s.
-  void setAspiration(bool on) { aspirate_ = on; }
+  void setAspiration(bool on) { aspirate_ = on, english_ = false; }  // (every reader calls it: the English one then calls setEnglish)
+  void setEnglish(bool on) { english_ = on; }  // the sounds tuned for English only (LINE_EN_*); aspiration is on in other languages too
   // h between voiced sounds: extra breath noise (x the h gain).
   void setVoicedHNoise(float g, float ag = 0.125f) { voicedHNoise_ = g; voicedHAg_ = ag; }
   // h takes the next vowel's formants early (the vowel whispered).
@@ -893,6 +903,7 @@ class Synth {
   bool prevWasPlosive_ = false;
   bool vlInitPrev_ = false;  // the last plosive was a word-initial k / g before l ɹ (LINE_VL_*, VELAR-L agent15 round N)
   Ph lastPlosivePh_ = Ph::Stop;  // the last plosive emitted (LINE_RB_*: an ɹ after b d g, R-L agent19 round Q)
+  bool enDwPrev_ = false;  // the last plosive was an English word-initial d before w (LINE_EN_DW_W_*)
   bool twInitPrev_ = false;  // ... a word-initial t / k before w (LINE_TW_W_*)
   bool tdkgMedialPrev_ = false;  // the last plosive was a t d k g inside a word, not after an s (LINE_R_STOP_MED_LIPA)
   bool trInitPrev_ = false;  // the last plosive was a word-initial t / d before ɹ (LINE_TR_*, CL-INIT agent20 round R)
@@ -947,6 +958,9 @@ class Synth {
   bool lineXShutGo_ = false;
   float lineXEaseFrom_ = 0, lineXEaseTo_ = -1.0f; double lineXEaseT_ = 0;  // the place on its way from one closure to the next (LINE_X_ARTIC_SHUT_EASE_MS)
   bool lineXShutEv_ = false;  // the last place event may move its closure while shut  // a shut closure is on its way to another articulator (LINE_X_ARTIC_SHUT_MS)  // a final affricate's hiss fades until here (samples; LINE_FRIC_PAUSE_FADE_MS)
+  bool wordStressed_ = false;  // the word being spoken has had a stressed syllable (LINE_EN_Z_LINK_*)
+  bool jhOut_ = false;  // ... before a consonant (LINE_EN_JH_OUT_*)
+  bool jhLink_ = false;  // an English ʤ that ends a word before a vowel, in sentences (LINE_EN_JH_LINK_RADIATE)
   float jhRelFric_ = -1;  // the ʤ release's hiss gain (LINE_JH_RAMP_MS, LINE_JH_DECAY)
   int afterJh_ = -1;  // the sound after a ʤ: its jhPos_ (-1: not after a ʤ; LINE_JH_OFF_MS, LINE_JH_ADDUCT_*, LINE_JH_ONSET_DIP)
   float lastJhFric_ = -1;  // the last ʤ release's hiss gain (LINE_JH_TAIL_MS)
@@ -1021,7 +1035,8 @@ class Synth {
   float trillPhase_ = 0;
   float trillAmp_ = 0;    // current trill depth (follows the airflow)
   float lineTrill_ = 0;   // Event::lineTrill: how far each tap of the trill closes the line's constriction
-  float lineTrillAmp_ = 0, lineTrillPhase_ = 0;  // ... its depth now (smoothed) and its own cycle
+  float lineTrillAmp_ = 0;  // ... how far that has come (smoothed)
+  float tipH_ = 0, tipV_ = 0;  // the tongue tip's distance from the ridge (m) and its speed (m/s) in a trill
   bool lineTrillSet_ = false;  // the last token set it (the next one opens it again)
   bool lineLateralSet_ = false, lineSublingualSet_ = false;
   float kTrillDecay_ = 0, kTrillAttack_ = 0;
@@ -1050,6 +1065,7 @@ class Synth {
   bool thPauseLpr_ = false;  // the pause after a θ is low-passed (LINE_TH_PAUSE_LPR)
   float thCarry_ = -1.0f;  // the θ's hiss gain carried into the next token / pause (LINE_TH_FRIC_CARRY; < 0: none)
   bool lineHSpec_ = false;  // an h set its own breath colour / gain / press (LINE_H_GFC, LINE_H_BREATH, LINE_H_LPR, LINE_H_PRESS): the next sound resets them
+  bool noiseForce_ = false;  // the plan's lineNoiseForce
   bool lineHAsp_ = false;  // a voiceless h set lineAspMul: the next sound resets it
   float lineLevel_ = 1.0f, lineLevelTarget_ = 1.0f;  // the prosodic level (shape.level) as a lung-pressure factor on the line
   float lineLevelPowIn_ = std::numeric_limits<float>::quiet_NaN(), lineLevelPow_ = 1;  // pow(lineLevel_, kLineLevelExp), cached
@@ -1073,6 +1089,7 @@ class Synth {
   double relaxAt_ = -1;  // when the current pause's mouth relaxes (samples; -1: none due)
   bool pauseAfterM_ = false;  // an m came before the current pause (LINE_REOPEN_MS)
   double pauseEventT_ = -1;  // the current pause's first event (samples)
+  double endHoldT_ = -1;  // (LINE_EN_END_HOLD_MS) the mouth keeps a final vowel's shape until this time
   Event pendingKick_{0};  // the glottis closing back after a voiced stop's release kick
   bool hasPendingKick_ = false;
   // Per-instance fs_-dependent filter coefficients (computed from fs_ in Synth::Synth / lazily on first use).
@@ -1125,6 +1142,7 @@ class Synth {
   float fricationGain_ = 1;
   bool darkL_ = false;
   bool aspirate_ = false;
+  bool english_ = false;
   float voicedHNoise_ = 1, voicedHAg_ = 0.125f;  // h between voiced sounds: noise, glottis
   bool hTakesVowel_ = false;
   bool formantRanges_ = false;

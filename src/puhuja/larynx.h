@@ -193,6 +193,7 @@ class FoldCore {
   virtual float step(float dt, const VocalFolds::Input& in) = 0;
   virtual float flow() const = 0;
   virtual float area() const = 0;
+  virtual float airArea() const { return area(); }  // with the posterior chink, where the folds carry it (StringFolds)
   virtual bool closedNow() const = 0;
   virtual float closeFraction() const = 0;
   // The model places the posterior chink itself (gets it in Input::gap
@@ -207,6 +208,9 @@ class CoreOf : public FoldCore {
   float step(float dt, const VocalFolds::Input& in) override { return f_.step(dt, in); }
   float flow() const override { return f_.flow(); }
   float area() const override { return f_.area(); }
+  float airArea() const override { return airAreaOf(f_, 0); }
+  template <class G> static auto airAreaOf(const G& f, int) -> decltype(f.airArea()) { return f.airArea(); }
+  template <class G> static float airAreaOf(const G& f, long) { return f.area(); }
   bool closedNow() const override { return f_.closedNow(); }
   float closeFraction() const override { return f_.closeFraction(); }
   bool ownChink() const override { return F::kOwnChink; }
@@ -265,6 +269,7 @@ class FoldLarynx : public Larynx {
   float srcLpG_ = 0, p1LpG_ = 0, psLpG_ = 0, kSrcGainLp_ = 0;  // LARYNX_SRC_GAIN_DB: the low-passed parts of the flow and of the pressures on the folds
   float srcLpT_ = 0;  // (LarynxControl::tiltDb: the flow's low-passed part)
   float srcLp_ = 0, srcLp2_ = 0;  // LARYNX_SRC_SHELF*_*: the flow's low-passed parts
+  float shK1_ = 0, shK2_ = 0, shA1_ = 1, shA2_ = 1, p1Sh1_ = 0, p1Sh2_ = 0, psSh1_ = 0, psSh2_ = 0;  // LARYNX_SRC_SHELF_BACK: the shelves' step gains and the undoing's low-passes
   float dipZ1_ = 0, dipZ2_ = 0;  // LARYNX_SRC_DIP_*: the peaking filter's state (round AA VQ2)
   // The source filters' gains and coefficients, recomputed only when their argument changes (the same expressions,
   // so bit-identical; per oversampled step they cost two pow and four exp).
