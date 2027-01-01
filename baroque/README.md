@@ -99,7 +99,10 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
 - Each worker hears only its own parts: the winds do not adjust their intonation to players in another worker, and the parts' sums are not
   passed through the program's own master limiter but the page's.
 - One player to a part, also in the concertos.
-- There is no lute, theorbo or viola da gamba, and the bowed strings are pajupilli's usual ones, not gut-strung.
+- There is no lute, theorbo or viola da gamba, and the violone is a modern double bass on softer strings. The
+  violins, violas and cellos are on gut, and all the bowed strings are played with a Baroque bow: narrower, shorter and lighter, held a little up the
+  stick, so that each stroke begins more softly and loud notes are pressed less (the owner chose the stronger of two holds, 2026-12-31). How much the
+  hold does is an estimate, tuned by ear, not measured from players.
 - A chorus is single voices. The singers' words are guessed to be English or Latin from their spelling.
 - Notes outside an instrument's compass are shown on its card.
 

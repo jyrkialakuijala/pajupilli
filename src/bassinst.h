@@ -493,6 +493,7 @@ class BowPlayer : public BassPlayer {
   // (a Baroque bow, the director's era: its stroke's time and length, for the stroke's fall (PJ_BAROQUE_FALL); bowed so)
   double fallT_ = 1e9, fallLen_ = 0.5;
   bool baroqueBow_ = false;
+  double baroqueHold() const;  // (how much of the Baroque hold: PJ_BAROQUE_HOLD on the Baroque bow, else 0)
   double bell_ = 0, strokeBell_ = 0;  // (strokeBell_: this stroke's, less under a slur: PJ_BELL_SLUR)
   double bellOld_ = 0;  // (the stroke's bell shape by the era: 1 Baroque, PJ_BELL_CLASSICAL Classical, 0 else)
   double handVib_[4] = {}, offT_[4] = {}, aimBase_[4] = {}; double handSince_ = 1e9;  // (each string's vibrato depth, s since its bow left, its pitch

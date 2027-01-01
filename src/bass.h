@@ -297,6 +297,10 @@ class Bass {
   void setBowAt(double fromFrog);
   double bowAt() const { return bowAt_; }
   double hairLength() const { return hairLen_; }
+  double hairWidth() const { return kHair; }
+  double strokeLength() const { return bowLen_; }  // (the hair's length used in a stroke, m)
+  // A Baroque bow in the hand (its size against the modern one's; bass.cc). Before the first note.
+  void takeBaroqueBow();
   // (stage 2: the bow thrown at string s, spiccato: the stick lands so that the hair presses at most
   // about `peak` x the force the stroke asks (Bass::bow), the arm pressing `arm` x it meanwhile and
   // the hand easing (BowPlayer); once the hair is off the string again, the hand holds it off)
@@ -617,7 +621,7 @@ class Bass {
   // contact, a step's velocity per newton per second).
   static constexpr int kHairModes = 6;
   int elastic_ = 0;  // (0 off; 1 stage 1; 2 stages 1 and 2)
-  double hairLen_ = 0.65, bowAt_ = -1;
+  double bowLen_ = 0.60, hairLen_ = 0.65, bowAt_ = -1;
   float hq_[kHairModes] = {}, hv_[kHairModes] = {}, hw_[kHairModes] = {}, hcs_[kHairModes] = {}, hsn_[kHairModes] = {};
   float hdec_[kHairModes] = {}, hsh_[kHairModes] = {};
   float hInvM_ = 0, hY_ = 0;
@@ -637,6 +641,7 @@ class Bass {
   // periods each caught once, released within 10 % of a period of the last)
   double atkOn_[kStrings] = {}, atkLast_[kStrings] = {}, atkFirst_[kStrings] = {}, atkT_[kStrings] = {};
   int atkGood_[kStrings] = {};
+  void hairSpring();
   void hairModes();  // (the hair's modes and the stick at the contact's place)
   // (stage 2: one step of the stick across the stroke at string si, the string moving vy, vz under
   // the hair; the hair's force on it)

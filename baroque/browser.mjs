@@ -25,7 +25,7 @@ try {
   await run(`document.querySelector("#whole").focus(), document.querySelector("#whole").onkeydown({ key: "End", preventDefault() {} })`); check(await until(`document.querySelector("#play").textContent === "Play"`, 60000), "it ends, and is ready to begin again");
   check(/^[1-9]\d* ornaments/.test(await text("#learnedsays")), "learned ornaments: " + await text("#learnedsays")); await run(`{ const e = document.querySelector("#plays0"); e.value = "flute"; e.onchange(); }`); check(await run(`document.querySelector("#plays0").value === "flute" && document.querySelector("#learned").checked`), "and another instrument with them"); await click("#play"); await plays("and they play"); await picture("learned", true); await click("#learned"); check(await text("#learnedsays") === "", "and off");
   }
-  if (part("friends")) {
+  if (part("friends")) { if (!await run(`document.querySelector("#learned").checked`)) await click("#learned");
   await click("#m9-0"); await plays("Vivaldi's storm plays"); check(/storm/.test(await text("#friendsays")), "the friends: " + await text("#friendsays")); await wait(8000); { const t = await seconds(); await wait(6000); check(await seconds() - t > 4.5, "without a gap: " + await text("#load")); }
   await run(`document.querySelector("#friends").click()`); check(await text("#friendsays") === "", "and each for himself"); await plays("it plays without them too");
   }

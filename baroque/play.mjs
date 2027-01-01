@@ -10,7 +10,7 @@ const gain = Object.fromEntries(o.levels.split(",").filter(Boolean).map(x => x.s
 const m = await make({ wasmBinary: fs.readFileSync(new URL("engine.wasm", dir)), noInitialRun: true, print: t => said.push(t), printErr: t => said.push(t),
   preRun: [m => { Object.assign(m.ENV, { PJ_THREADS: "1", PJ_ORGAN_THREADS: "1", PJ_ORGAN_RENDER_THREADS: "1", PJ_PLAY_UNTIL: String(+o.start + +o.until), HOME: "/home", ...knobs }); }],
   onNote: (t, c, k, v) => { notes += v > 0; }, onReady: s => { ready = now(); }, onSound: (c, k, a) => { if (gain[c] !== undefined) a = a.map(v => v * gain[c]); power[c] = (power[c] || 0) + a.reduce((s, v) => s + v * v, 0); if (sound[k]) a.forEach((v, i) => { sound[k][i] += v; }); else sound[k] = a.slice(); } });
-const t1 = now(); m.FS.mkdirTree("/cal"); if (fs.existsSync(new URL("cal/", dir))) for (const f of fs.readdirSync(new URL("cal/", dir))) m.FS.writeFile("/cal/" + f, fs.readFileSync(new URL("cal/" + f, dir)));
+const t1 = now(); m.FS.mkdirTree("/cal"); if (fs.existsSync(new URL("cal/", import.meta.url))) for (const f of fs.readdirSync(new URL("cal/", import.meta.url))) m.FS.writeFile("/cal/" + f, fs.readFileSync(new URL("cal/" + f, import.meta.url)));
 m.FS.writeFile("/song", fs.readFileSync(src)); let r;
 try { r = m.ccall("br_play", "number", ["string", "string", "string", "string", "string", "number", "number"], ["/song", o.only, o.instruments, o.room, o.style, +o.start, +o.pitch]); } catch (e) { r = e?.stack || JSON.stringify(e); }
 const t2 = now(), n = sound.reduce((s, a) => s + a.length, 0) / 2, pcm = Buffer.alloc(44 + n * 8); let peak = 0, at = 44;

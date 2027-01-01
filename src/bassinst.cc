@@ -470,6 +470,9 @@ BassModel::BassModel(const Instrument& inst) : Tube(inst), bass_(inst.fs, specOf
   static const int kGut = int(knob("PJ_GUT_STRINGS", -1));
   if (bowed_ && (kGut > 0 || (kGut < 0 && pieceEra() == 1)))
     if (const BassString* g = baroqueGutStrings(bass_.spec())) bass_.restring(g, true);
+  // ... and every bowed string's Baroque bow (Bass::takeBaroqueBow). PJ_BAROQUE_BOW: -1 by the era, 0 never, 1 always.
+  static const int kOldBow = int(knob("PJ_BAROQUE_BOW", -1));
+  if (bowed_ && (kOldBow > 0 || (kOldBow < 0 && pieceEra() == 1))) bass_.takeBaroqueBow();
 }
 
 void BassModel::resetAir() {
@@ -1216,6 +1219,11 @@ double BowPlayer::rideDrop(double db) const {
   return t[i] + (t[i + 1] - t[i]) * (x - i);
 }
 
+double BowPlayer::baroqueHold() const {
+  static const double kHold = knob("PJ_BAROQUE_HOLD", 1);
+  return baroqueBow_ ? std::clamp(kHold, 0.0, 2.0) : 0.0;
+}
+
 void BowPlayer::setLevelRide(double db) {
   static const double kShare = knob("PJ_BOW_RIDE", 0.6);
   static const bool kComp = knob("PJ_BOW_RIDE_COMP", 1) > 0;
@@ -1281,7 +1289,7 @@ void BowPlayer::vary(unsigned seat) {
   seatSpeed_ = 1 + 0.1 * u();
   seatPress_ = 0.1 * u();
   seatBow_ = 0.85 + 0.15 * u();  // (70 to 100 % of the hair)
-  travel_ = 0.5 * (1 + u()) * seatBow_ * m_.bass().spec().bowLength;
+  travel_ = 0.5 * (1 + u()) * seatBow_ * m_.bass().strokeLength();
   dir_ = u() > 0 ? 1 : -1;
   seated_ = true;
   seatRng_ = r;  // (its strokes go on drawing from the seat's stream)
@@ -1424,7 +1432,9 @@ void BowPlayer::start(int s, int midi, int stopNote, int harmonic, int velocity,
     const double v = velocity / 127.0, attack = std::clamp((0.14 - 0.13 * v) * b.spec().attackScale / hardness_, 0.006, 0.25);
     static const double kArrive = knob("PJ_BOW_LAND_ARRIVE", 0);
     static const double kLandMs = knob("PJ_BOW_LAND_MS", 0);  // (a fixed landing, ms; 0: by the stroke's ease-in)
-    landed_[s] = kLandMs > 0 ? 1e-3 * kLandMs : std::clamp(kLand * attack, 0.015, 0.08);
+    // (the Baroque hold, the hand a few centimetres up the stick and little weight behind it: the stroke begins with "a small softness", Leopold Mozart
+    // 1756; PJ_BAROQUE_HOLD, 1: its landing twice as long, and below the first finger's lever shorter: less weight to press with)
+    landed_[s] = kLandMs > 0 ? 1e-3 * kLandMs : std::clamp(kLand * attack * (1 + baroqueHold()), 0.015, 0.1);
     b.landNext(s, landed_[s], kArrive);
     if (std::getenv("PJ_JOIN_LOG"))
       std::fprintf(stderr, "land key %d %.0f ms own %.3f s since-off %.3f s\n", midi, 1e3 * landed_[s], cued_ ? double(cue_.v[kCueOwnLen]) : -1.0, sinceOff_);
@@ -3555,7 +3565,7 @@ void BowPlayer::strike(int midi, int velocity) {
       // stand together; PJ_BOW_STAGGER 0: each anywhere, drawn anew each stroke, as before 2026-12-11)
       static const bool kStagger = knob("PJ_BOW_STAGGER", 1) > 0;
       const double at = kStagger && standPhase_ >= 0 ? standPhase_ + 0.04 * seatRng_.sym() : x;
-      travel_ = 0.75 * (at - std::floor(at)) * seatBow_ * m_.bass().spec().bowLength;
+      travel_ = 0.75 * (at - std::floor(at)) * seatBow_ * m_.bass().strokeLength();
       if (rested && x >= 0.5 && !planned) dir_ = -1;
     }
     // Where on the hair (the elastic bow): the bow goes on from where the last stroke left it; after
@@ -3987,7 +3997,7 @@ void BowPlayer::render(float* out, int n) {
         if (kSave > 0 && saveLen_ >= 1.5 && speed > 1e-3 && !trem && legno_ == 0) {
           const double per = std::max(1.0, kSaveSecs - 2.5 * std::clamp(v, 0.0, 1.0));  // (a bow's seconds at this level)
           const double bows = std::max(1.0, std::ceil(saveLen_ / per - 0.15));
-          const double want = saveLen_ / bows, now = seatBow_ * b.spec().bowLength / speed;
+          const double want = saveLen_ / bows, now = seatBow_ * b.strokeLength() / speed;
           if (want > now) saveF = std::max(kSaveMin, std::pow(now / want, kSave));
         }
       }
@@ -4073,6 +4083,10 @@ void BowPlayer::render(float* out, int n) {
         const double hiV = std::clamp((v - 0.65) / 0.35, 0.0, 1.0);
         speed *= 1.0 + 0.15 * lowC * hiV;
       }
+      // (the Baroque bow's narrower hair damps a short string less: against the modern bow, single notes came out 0 dB louder up to eight semitones
+      // over the lowest string, then more by 0.13 dB a semitone (violin F6 3.8, viola F5 3.0, cello F4 1.4 .. 2.9). The player gives less bow there.)
+      static const double kHighEven = knob("PJ_BAROQUE_BOW_EVEN", 0.13);
+      if (baroqueBow_) speed *= fastPow(10.0, -kHighEven * std::clamp(key_[s] - open_[0] - 8, 0, 30) / 20);
       // A key the plan put on a lower string than its own (sulNext: sul G, sul D ...): the string's own sound there
       // against the key's own string's, measured on single notes (tools/sullevels.py), evened by ear with the bow
       // (PJ_SUL_EVEN of it, 0.7; at most PJ_SUL_EVEN_MAX dB, 12): the player keeping the line one voice as it goes up the
@@ -4146,7 +4160,7 @@ void BowPlayer::render(float* out, int n) {
       // player keeps the touching hair's half-width within PJ_BOW_BAND_NEAR (0.3) of the distance, as a violinist moves
       // the bow out on a high note that crunches; 0.3: the open strings' ff place (18 mm, +-27 %) is kept as it was)
       static const double kNear = knob("PJ_BOW_BAND_NEAR", 0.3);
-      const double nearest = std::max(0.75 * b.spec().hair, b.bowBands() > 1 && kNear > 0 ? 0.5 * b.spec().hair * (1 - 0.6 * tiltOwn) / kNear : 0.0);
+      const double nearest = std::max(0.75 * b.hairWidth(), b.bowBands() > 1 && kNear > 0 ? 0.5 * b.hairWidth() * (1 - 0.6 * tiltOwn) / kNear : 0.0);
       double dist = std::clamp(beta * place * wander * hue * (1 + graceDist_[s] * graceLeft) * b.length(s) / harmN_[s], std::min(nearest, 0.5 * b.spec().boardEnd),
                                0.95 * b.spec().boardEnd);
       // Its pressure, the air knob; a hard key bites at the start (martele);
@@ -4166,6 +4180,7 @@ void BowPlayer::render(float* out, int n) {
       static const double kTipLight = knob("PJ_BAROQUE_BOW_TIP", 0.3);
       if (baroqueBow_ && kTipLight > 0 && bowAt_ >= 0 && legno_ == 0)
         pressure -= kTipLight * std::pow(std::clamp(bowAt_ / b.hairLength(), 0.0, 1.0), 1.5);
+      pressure -= 0.24 * baroqueHold() * std::clamp((vel_[s] - 40) / 60.0, 0.0, 1.0);  // (the hold: the louder, the more is missing; the owner chose this much, twice the first try, 2026-12-31)
       static const double kBellPress = knob("PJ_BELL_PRESS", 0.25);
       pressure -= kBellPress * fallBy;
       // Bow-economy arm-weight compensation (PJ_BOW_SAVE_WEIGHT=1, OrchestraReview Violin & viola #4):
@@ -4502,7 +4517,7 @@ void BowPlayer::render(float* out, int n) {
     // so they still turn apart.
     static const bool kShare = knob("PJ_BOW_SHARE", 1) > 0;
     bowSpeed_ += (fastest - bowSpeed_) * std::min(1.0, bdt / 0.1);
-    double turnAt = seatBow_ * b.spec().bowLength;
+    double turnAt = seatBow_ * b.strokeLength();
     if (kShare && bowLeft_ >= 0) {
       const double total = travel_ + bowSpeed_ * bowLeft_;
       const double parts = std::max(1.0, std::ceil(total / turnAt - 1e-9));
@@ -4519,7 +4534,7 @@ void BowPlayer::render(float* out, int n) {
     if (turnNow && kStaggerOn && board_ && standIdx_ >= 0) {
       static const double kGap = knob("PJ_BOW_STAGGER_GAP", 0.04), kStand = knob("PJ_BOW_STAGGER_STAND", 0.15),
                           kSlack = knob("PJ_BOW_STAGGER_SLACK", 0.12);
-      const bool hard = travel_ > turnAt * (1 + kSlack) || travel_ > 0.98 * b.spec().bowLength;
+      const bool hard = travel_ > turnAt * (1 + kSlack) || travel_ > 0.98 * b.strokeLength();
       bool busy = false;
       for (size_t j = 0; j < board_->last.size() && !busy; ++j) {
         if (int(j) == standIdx_) continue;

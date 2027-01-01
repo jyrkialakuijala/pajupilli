@@ -13,7 +13,7 @@ const INSTRUMENTS = [
   { key: "clarinet", name: "Classical clarinet", plays: "classical-clarinet", program: 71, takes: "clarinet", low: 50, high: 91, work: 0.35, colour: "#cda6d6" },
   { key: "bassoon", name: "Bassoon", plays: "bassoon", program: 70, takes: "bassoon", low: 34, high: 72, work: 0.4, colour: "#b98a5c" },
   { key: "trumpet", name: "Trumpet", plays: "trumpet", program: 56, takes: "trumpet", low: 52, high: 86, work: 0.5, colour: "#f2ac2e" },
-  { key: "horn", name: "Horn", plays: "horn", program: 60, takes: "horn", low: 34, high: 79, work: 0.5, colour: "#d9a02a" },
+  { key: "horn", name: "Horn", plays: "horn", program: 60, takes: "horn", low: 41, high: 79, work: 0.5, colour: "#d9a02a" },
   { key: "violin", name: "Violin", plays: "violin", program: 40, takes: "violin", low: 55, high: 100, work: 0.6, colour: "#a3cdea" },
   { key: "viola", name: "Viola", plays: "viola", program: 41, takes: "viola", low: 48, high: 91, work: 0.6, colour: "#74a6dc" },
   { key: "cello", name: "Cello", plays: "cello", program: 42, takes: "cello", low: 36, high: 81, work: 0.6, colour: "#5a86d6" },

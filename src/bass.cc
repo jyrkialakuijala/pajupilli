@@ -447,17 +447,8 @@ Bass::Bass(double fs, const BassSpec& sp)
   kCordK = float(sp.cordK);
   kCordC = float(sp.cordC);
   kHair = sp.hair;
-  {
-    // The bow's hair along the stroke (shareBow): the ribbon's section by its width (a violin bow's
-    // 10 mm: ~160 hairs of 0.15 mm, 2.8e-6 m2), horsehair's E 6 GPa and density 1250 kg/m3, the hair
-    // 5 cm longer than the stroke uses, the contact in its middle.
-    static const double kOn = knob("PJ_BOW_HAIR", 1), kQ = std::max(0.5, knob("PJ_BOW_HAIR_Q", 5));
-    const double area = 2.83e-6 * sp.hair / 0.010, len = sp.bowLength + 0.05;
-    const double k = 4 * 6e9 * area / len, m = 1250 * area * len / 3;
-    hairK_ = float(kOn > 0 ? k : 0);
-    hairM_ = float(m);
-    hairC_ = float(std::sqrt(k * m) / kQ);
-  }
+  bowLen_ = sp.bowLength;
+  hairSpring();
   {
     // The elastic bow (PJ_BOW_ELASTIC: 0 the bow rigid, as before; 1 stage 1, the hair's give along
     // the stroke on every bowed note; 2 stages 1 and 2, its give across too, and the stick's weight).
@@ -495,7 +486,7 @@ Bass::Bass(double fs, const BassSpec& sp)
     // keep the rigid bow until heard; PJ_BOW_ELASTIC 0/1/2 sets every bow.)
     static const int kElastic = int(knob("PJ_BOW_ELASTIC", -1));
     elastic_ = kElastic < 0 ? (&sp == &kCelloSpec ? 1 : 0) : std::clamp(kElastic, 0, 2);
-    hairLen_ = sp.bowLength + 0.05;
+    hairLen_ = bowLen_ + 0.05;
     // The bows (research/cello.md 6.1): violin 60 g, balance 19 cm, hair 60 N [KnutBow]; viola ~70 g
     // (dealers' 68 .. 74), its balance and hair a guess between; cello 80 g (78 .. 83), hair 70 N
     // [Mansour2], balance a guess; bass (French) ~135 g (125 .. 140), hair a guess. The stick's bending
@@ -1589,10 +1580,38 @@ void Bass::setBowAt(double fromFrog) {
   hairModes();
 }
 
+void Bass::hairSpring() {
+  // The bow's hair along the stroke (shareBow): the ribbon's section by its width (a violin bow's
+  // 10 mm: ~160 hairs of 0.15 mm, 2.8e-6 m2), horsehair's E 6 GPa and density 1250 kg/m3, the hair
+  // 5 cm longer than the stroke uses, the contact in its middle.
+  static const double kOn = knob("PJ_BOW_HAIR", 1), kQ = std::max(0.5, knob("PJ_BOW_HAIR_Q", 5));
+  const double area = 2.83e-6 * kHair / 0.010, len = bowLen_ + 0.05;
+  const double k = 4 * 6e9 * area / len, m = 1250 * area * len / 3;
+  hairK_ = float(kOn > 0 ? k : 0);
+  hairM_ = float(m);
+  hairC_ = float(std::sqrt(k * m) / kQ);
+}
+
+// The Baroque bow. Period bows and their copies (dealers', makers' and museums' figures): a violin's 63.5 .. 70 cm long, 48 .. 53 g, 58 .. 61 cm of
+// hair, against 74 .. 75 cm, 57 .. 63 g and 65 cm; the ribbon narrower, on a cello's 8 mm at the frog against this one's 12. So every bow here has
+// 0.68 x the hair's width (the violin's 6.8 mm) and 0.94 x its length, is 0.87 x as heavy, its hair 0.8 x as tight (a guess: the stick bent outwards
+// gives with it). A narrower ribbon slips less under its edges: the tone clearer, the attack lighter.
+void Bass::takeBaroqueBow() {
+  static const double kWidth = knob("PJ_BAROQUE_BOW_WIDTH", 0.68), kLength = knob("PJ_BAROQUE_BOW_LENGTH", 0.94);
+  kHair *= kWidth;
+  hairLen_ *= kLength;
+  bowLen_ = hairLen_ - 0.05;
+  bowMass_ *= 0.87;
+  stickTip_ *= 0.87;
+  hairT_ *= 0.8;
+  hairSpring();
+  hairModes();
+}
+
 // The elastic bow's constants at the contact's place (Bass::Bass, stage 1 and 2).
 void Bass::hairModes() {
   static const double kE = knob("PJ_BOW_HAIR_E", 6e9), kRho = 1300, kQ = std::max(1.0, knob("PJ_BOW_ELASTIC_Q", 10));
-  const double area = 175 * M_PI * 1e-4 * 1e-4 * spec_.hair / 0.010, c = std::sqrt(kE / kRho), L = hairLen_;
+  const double area = 175 * M_PI * 1e-4 * 1e-4 * kHair / 0.010, c = std::sqrt(kE / kRho), L = hairLen_;
   const double x = bowAt_ > 0 ? bowAt_ : 0.5 * L;
   hInvM_ = float(2 / (kRho * area * L));
   double y = 0;
@@ -1665,7 +1684,7 @@ float Bass::normalForce(int si, const Str& s, float vy, float vz, float turnK, f
       // the string's place through a low-pass at the corner where the two are equal, K / 2 pi R
       // (a violin's ~45 Hz at the middle), and the resistance its speed, taken at once with the
       // string's own give across (the string's one-step admittance there: stable at any R).)
-      const double area = 175 * M_PI * 1e-4 * 1e-4 * spec_.hair / 0.010;
+      const double area = 175 * M_PI * 1e-4 * 1e-4 * kHair / 0.010;
       const float R = float(2 * std::sqrt(hairT_ * 1300 * area));
       const float corner = nK_ / R;  // (rad/s)
       nLine_[si] += std::min(1.0f, corner * dt) * ((nYs_[si] - yp) - nLine_[si]);
