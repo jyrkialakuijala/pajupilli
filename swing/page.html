@@ -29,7 +29,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--brass);outline-
 .seat.off .who{background:var(--deep);color:var(--soft);text-decoration:line-through}
 .seat .alone{border:0;font-size:14px;padding:4px;width:100%}
 .seat .alone[aria-pressed=true]{color:var(--brass);font-weight:700}
-#seat17 .key{font-size:clamp(14px,2.2vw,22px);line-height:1.9}
+#seat22 .key{font-size:clamp(14px,2.2vw,22px);line-height:1.9}
 #opening,#ending{width:100%;margin:14px 0 0;border:0;background:var(--deep);color:var(--soft)}
 #ending{margin:8px 0 0}
 #opening.now,#ending.now{background:var(--brass);color:var(--ink);font-weight:700}
@@ -55,7 +55,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--brass);margin:0}
 <body>
 <main>
 <header><h1>Pajupilli swing</h1><button id="play">Play</button></header>
-<p id="note" role="status">Five reeds, a rhythm section, a whistler, five singers, a trumpet for the last word and a drummer's table of traps, every one a physical model.</p>
+<p id="note" role="status">Five reeds, a rhythm section, a whistler, five singers, three trumpets, three trombones and a drummer's table of traps, every one a physical model.</p>
 <section id="stand" aria-label="The bandstand"><div class="row back" id="back"></div><div class="row" id="front"></div><div class="row" id="mouths"></div></section>
 <div id="floor"></div>
 <button id="opening" title="Play the song from its opening">Opening</button>
@@ -270,14 +270,14 @@ const bars = Array.from({ length: 32 }, (_, k) => {
 });
 $("opening").onclick = () => { asked(false); tell({ from: -1 }); };
 // Asked for, the ending comes after the next A part; then the band rests until Play.
-let ending = false, barWas = 0;
+let ending = false, barWas = 0, awaits = false, missed = false, when = "";
 function asked(on) { ending = on; $("ending").setAttribute("aria-pressed", String(on)); $("ending").textContent = on ? "The band ends after this part" : "End the song"; }
 $("ending").onclick = () => { if (playing && barWas < 96) asked(!ending), tell({ end: ending }); };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 function show(d) { heard = d.keys; draw();
   const closes = playing && d.bar >= 96 && d.bar < 128, between = playing && d.bar >= 32 && d.bar < 96;
   if (playing && d.bar === 128 && barWas >= 96 && barWas < 128) { playing = false; $("play").textContent = "Play"; asked(false); tell({ play: false }); say("The song is over. Play begins the next one, as it is set now."); }
-  barWas = d.bar; $("ending").classList.toggle("now", closes); if (closes) $("ending").textContent = "The ending";
+  barWas = d.bar; comes(d.bar); $("ending").classList.toggle("now", closes); if (closes) $("ending").textContent = "The ending";
   $("opening").classList.toggle("now", between); $("opening").textContent = between && d.bar >= 64 ? "Between the choruses" : "Opening";
   if (!calm.matches) for (let k = 0; k < 6; ++k) { const [side, down, up] = d.poses.slice(3 * k); seats[k].box.style.transform = `translate(${(side * 26).toFixed(1)}px,${(down * 14 - up * 22).toFixed(1)}px) rotate(${(side * 9).toFixed(1)}deg)`; } bars.forEach((b, k) => b.classList.toggle("now", playing && k === d.bar)); }
 const ways = WAYS.map(([name], k) => { const b = make("button", { id: "way" + k, textContent: name }); b.onclick = () => { set[8] = k; tell({ set: [8, k] }); drawWay(); draw(); }; $("ways").append(b); return b; });
@@ -291,8 +291,16 @@ for (const [i, name, min, max, step, , text] of KNOBS) {
   $("knobs").append(make("label", {}, value, name, input));
 }
 // The song. What energy and humour make of the other settings the engine itself says (song.h), in a copy of it that plays nothing.
-const places = PLACES.map(([name], k) => { const b = make("button", { id: "place" + k, textContent: name }); b.onclick = () => { set[16] = k; tell({ set: [16, k] }); drawPlace(); }; $("places").append(b); return b; });
-function drawPlace() { places.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[16]))); $("placed").textContent = PLACES[set[16]][1]; }
+const places = PLACES.map(([name], k) => { const b = make("button", { id: "place" + k, textContent: name }); b.onclick = () => { set[16] = k; tell({ set: [16, k] }); awaits = playing; missed = barWas >= 30; comes(barWas); drawPlace(); }; $("places").append(b); return b; });
+function drawPlace() { places.forEach((b, k) => b.setAttribute("aria-pressed", String(k === set[16]))); $("placed").textContent = PLACES[set[16]][1] + when; }
+// When a place chosen while the band plays will be heard: between the choruses at the latest. The band is written two bars ahead: after that, one chorus later.
+function comes(bar) {
+  if (bar < 30) missed = false;
+  if (!playing || bar >= 96 || (bar >= 32 && !missed)) awaits = false;
+  const was = when;
+  when = !awaits || ending || set[17] !== 1 ? "" : missed ? " It is heard after the next chorus. Opening starts the song there now." : ` It is heard in ${Math.round((32 - bar) * 240 / set[0])} s at the latest. Opening starts the song there now.`;
+  if (when !== was) drawPlace();
+}
 let manner, engine; const any = new Proxy({}, { get: () => () => 0 });
 WebAssembly.instantiate(Uint8Array.from(atob(wasm), c => c.charCodeAt(0)), { env: any, wasi_snapshot_preview1: any }).then(m => { m.instance.exports._initialize?.(); engine = m.instance.exports; manner = (k, energy, humour) => { engine.sw_set(18, set[18]); return engine.sw_manner(k, energy, humour); }; }, () => {});
 function mannered() { if (manner) for (const [k, , , , , , text] of KNOBS) if (k < 14 && k !== 6 && k !== 7) { set[k] = manner(k, set[14], set[15]); $("knob" + k).value = set[k]; $("knob" + k).parentNode.firstChild.textContent = text(k === 0 ? Math.round(set[k]) : set[k]); } }

@@ -62,25 +62,40 @@ inline Six held(Chord c, std::array<int, 3>& at) {
 // What the brass says in one part: the lead's notes, from the part's first beat, and how loud each eight is.
 //   weight  dB over a soft answer's level
 struct Say { double at, len; int key; double weight; };
+// Three arrangements, so that no chorus answers as the one before it: short words; one long breath at a time; one riff, said again over every chord.
+constexpr int kCharts = 3;
+// (never the same twice running, round and round; and when all take turns, everyone gets another one the next time)
+inline int chartOf(int chorus) { static constexpr int k[6] = {0, 1, 2, 1, 2, 1}; return k[chorus % 6]; }
 // behind: the trombones alone under a whistler or singers.
-inline const std::vector<Say>& sayingOf(int eight, bool behind = false) {
+inline const std::vector<Say>& sayingOf(int eight, bool behind = false, int chart = 0) {
   // (written in E flat over the tune's chords; two notes, "du-dat", the first full, the second short (kDat) and heavier, are the band's word)
-  static const std::vector<Say> kNone, kAnswers = {
-      {6.5, 0.5, 79, -1}, {7, 0.5, 82, 1},                          // E dim
-      {13, 0.5, 80, -1}, {13.5, 0.75, 77, 1},                       // B flat 7
-      {23, 0.5, 77, -1}, {23.5, 0.5, 80, 1},                        // B flat 7
-      {25.5, 0.5, 75, -1}, {26, 0.5, 79, 0}, {26.5, 1.25, 77, 2}};  // E flat 6, C minor 7: home
-  static const std::vector<Say> kShout = {
-      {2.5, 0.5, 79, 5},                                            // with the tune's push
-      {6.5, 0.5, 79, 3}, {7, 0.5, 82, 5},
-      {10.5, 0.5, 80, 5},
-      {13, 0.5, 80, 3}, {13.5, 0.75, 82, 6},
-      {17.5, 0.5, 79, 5}, {19.5, 0.5, 79, 5},
-      {21.5, 0.5, 80, 6}, {23.5, 0.5, 82, 6},
-      {25.5, 0.5, 79, 5}, {26, 0.5, 82, 6}, {26.5, 1.5, 84, 7}};
+  static const std::vector<Say> kNone, kAnswers[kCharts] = {
+      {{6.5, 0.5, 79, -1}, {7, 0.5, 82, 1},                          // E dim
+       {13, 0.5, 80, -1}, {13.5, 0.75, 77, 1},                       // B flat 7
+       {23, 0.5, 77, -1}, {23.5, 0.5, 80, 1},                        // B flat 7
+       {25.5, 0.5, 75, -1}, {26, 0.5, 79, 0}, {26.5, 1.25, 77, 2}},  // E flat 6, C minor 7: home
+      {{6.5, 1.25, 79, 0}, {12.5, 1.5, 80, 0}, {22.5, 1.25, 77, 0}, {25, 1, 79, 0}, {26.5, 1.25, 75, 1}},
+      {{3, 0.5, 75, -1}, {3.5, 0.5, 79, 1}, {7, 0.5, 76, -1}, {7.5, 0.5, 79, 1}, {11, 0.5, 77, -1}, {11.5, 0.5, 80, 1},
+       {25, 0.5, 75, -1}, {25.5, 0.5, 79, 1}, {26.5, 1.25, 82, 2}}};
+  static const std::vector<Say> kShout[kCharts] = {
+      {{2.5, 0.5, 79, 5},                                            // with the tune's push
+       {6.5, 0.5, 79, 3}, {7, 0.5, 82, 5},
+       {10.5, 0.5, 80, 5},
+       {13, 0.5, 80, 3}, {13.5, 0.75, 82, 6},
+       {17.5, 0.5, 79, 5}, {19.5, 0.5, 79, 5},
+       {21.5, 0.5, 80, 6}, {23.5, 0.5, 82, 6},
+       {25.5, 0.5, 79, 5}, {26, 0.5, 82, 6}, {26.5, 1.5, 84, 7}},
+      {{2.5, 1.25, 82, 5}, {6.5, 0.5, 82, 3}, {7, 0.5, 79, 5}, {10.5, 1.25, 84, 5}, {13, 0.5, 80, 3}, {13.5, 0.75, 77, 5},
+       {17.5, 0.5, 82, 5}, {19.5, 0.5, 79, 5}, {21.5, 0.5, 77, 6}, {22.5, 0.5, 77, 3}, {23, 0.5, 80, 4}, {23.5, 0.5, 82, 6},
+       {25.5, 0.5, 79, 5}, {26.5, 1.5, 84, 7}},
+      {{2.5, 0.5, 79, 5}, {3.5, 0.5, 75, 4}, {6.5, 0.5, 79, 5}, {7.5, 0.5, 76, 4}, {10.5, 0.5, 80, 5}, {11.5, 0.5, 77, 4}, {12.5, 1.5, 82, 6},
+       {17.5, 0.5, 82, 5}, {19.5, 0.5, 79, 5}, {21.5, 0.5, 84, 6}, {23.5, 0.5, 80, 6}, {25.5, 0.5, 82, 6}, {26.5, 1.5, 84, 7}}};
   // (in the last A they stay under the singers' tune, an octave down, and begin where it holds)
-  static const std::vector<Say> kUnder = {{6.5, 1.25, 79, -2}, {12.5, 1.75, 74, -1}, {25, 2.5, 72, 0}};
-  return eight == 1 ? kAnswers : eight == 3 ? (behind ? kUnder : kShout) : kNone;
+  static const std::vector<Say> kUnder[kCharts] = {
+      {{6.5, 1.25, 79, -2}, {12.5, 1.75, 74, -1}, {25, 2.5, 72, 0}},
+      {{2.5, 1.25, 75, -2}, {10.5, 1.25, 77, -1}, {25, 2.5, 75, 0}},
+      {{6, 1.75, 76, -2}, {12.5, 1.75, 77, -1}, {22.5, 1.25, 74, -1}, {25, 2.5, 72, 0}}};
+  return eight == 1 ? kAnswers[chart] : eight == 3 ? (behind ? kUnder : kShout)[chart] : kNone;
 }
 constexpr double kDat = 0.36;  // (beats a short last note sounds)
 inline bool isStab(const Say& s) { return s.len < 0.8; }
@@ -89,12 +104,12 @@ inline bool isStab(const Say& s) { return s.len < 0.8; }
 struct Hit { double at, snare, hat, kick; };
 // The accents he plays with the brass in this bar of the chorus and what he does before them; heard: does the brass play its part (else only the fills);
 // which: 0 .. 1, his choice of fill.
-inline std::vector<Hit> hitsOf(int bar, bool heard, double which) {
+inline std::vector<Hit> hitsOf(int bar, bool heard, double which, int chart = 0) {
   std::vector<Hit> out;
   const int eight = (bar >> 3) & 3;
   const double from = 4 * (bar & 7);
   if (heard)
-    for (const Say& s : sayingOf(eight)) {
+    for (const Say& s : sayingOf(eight, false, chart)) {
       if (s.at < from || s.at >= from + 4 || s.weight < (eight == 3 ? 5 : 1)) continue;
       const double b = s.at - from, hard = eight == 3 ? 0.70 + 0.04 * (s.weight - 5) : 0.35;
       const bool off = b - std::floor(b) > 0.25;

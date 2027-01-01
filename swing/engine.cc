@@ -43,6 +43,7 @@
 #include "shout.h"
 #include "tune.h"
 #include "voices.h"
+#include "vary.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -446,6 +447,7 @@ class Band {
       if (part_ & 1) placeHand(s, true);
     }
     shout_.reseed(root.next());
+    ways_.reseed(root.next());
     static constexpr struct { int seat; double cm; bool woman; double hz; } kShouters[] = {  // (the singers, the rhythm section, the trombones: the reeds have the next pickup, the trumpets rest their lips)
         {kMezzo, 15.2, true, 370}, {kTenorMan, 16.3, false, 240}, {kMainMan, 17.0, false, 215}, {kBaritoneMan, 17.3, false, 190}, {kBassMan, 18.0, false, 165},
         {kBass, 17.5, false, 180}, {kGuitar, 16.9, false, 205}, {kKick, 17.2, false, 225}, {kTrumpet + kTromboneOne, 17.1, false, 210}, {kTrumpet + kTromboneTwo, 16.6, false, 230}, {kTrumpet + kTromboneThree, 17.8, false, 175}};
@@ -646,7 +648,18 @@ class Band {
   Passage glimpse_;
 
   // The tune's notes from beat lo_ to hi_, and the chords behind them.
-  template <class Time> void melody(const Time& time) { reeds(time), solo(time), whistle(time), sing(time); }
+  template <class Time> void melody(const Time& time) {
+    if (own_.empty() || bar_ == 0) own_ = varied(tune_, chorus_ > 0, [&](double at) { return alone(at); }, ways_);
+    reeds(time), solo(time), whistle(time), sing(time);
+  }
+  std::vector<Note> own_;  // (the tune as the whistler and the mezzo say it in this chorus: vary.h)
+  Rng ways_;
+  const std::vector<Note>& heardTune(double beat) const {
+    return frontAt(beat) == kImproviser ? solo_ : alone(beat) ? own_ : tune_;
+  }
+  bool alone(double beat) const { const Front f = frontAt(beat); return f == kWhistled || (f == kDuet && hers(beat)); }
+  static int turnAt(double beat) { return int((beat + 2) / 16) & 7; }  // (the singers' four bars, each with its pickup)
+  static bool hers(double beat) { return turnAt(beat) < 6 && (turnAt(beat) & 1); }  // (the mezzo's)
 
   // The band shouts in the last bar of the first A and of the last, where the tune rests: everybody hits its first beat and stops, the line is heard alone, and the
   // rhythm section and the snapping fingers are back on three and four. (The second A's last bar is the place's, and the bar before the last A is
@@ -728,12 +741,12 @@ class Band {
       for (int b = 0; b < (whole || lifts ? 2 : 4); b += 2) {
         const Six s = held(chordAt(from + b), slides_);
         const double on = time(b), end = time(b + (whole && !lifts ? 3.6 : 1.8));
-        for (int p = kTromboneOne; p < kBrassMen; ++p) blow(p, on, end, s[size_t(p)], level - 3.5 + songAt(from + b) + kGivesWay * (roomIn(tune_, from + b, from + b + (whole && !lifts ? 3.6 : 1.8)) - 0.5), 3, false, 6, false, bar == 7 ? 5 : 3);  // (each into the next, the last into everyone)
+        for (int p = kTromboneOne; p < kBrassMen; ++p) blow(p, on, end, s[size_t(p)], level - 3.5 + songAt(from + b) + kGivesWay * (roomIn(heardTune(from + b), from + b, from + b + (whole && !lifts ? 3.6 : 1.8)) - 0.5), 3, false, 6, false, bar == 7 ? 5 : 3);  // (each into the next, the last into everyone)
       }
       return;
     }
     if (!brassHeard()) return;
-    const std::vector<Say>& says = sayingOf(eight, behind);
+    const std::vector<Say>& says = sayingOf(eight, behind, chartOf(chorus_));
     for (size_t i = 0; i < says.size(); ++i) {
       const Say& y = says[i];
       if (y.at < 4 * bar || y.at >= 4 * bar + 4) continue;
@@ -862,7 +875,8 @@ class Band {
     return c == 1 && eight == 2 ? kReedsLead : Front(c);
   }
   static bool leads(int seat, Front f) { return f == kReedsLead || (f == kImproviser && seat == kClarinet); }  // (who stands up)
-  double phraseOf(size_t i) const { while (i > 0 && !tune_[i].first) --i; return tune_[i].at; }
+  static double phraseOf(const std::vector<Note>& line, size_t i) { while (i > 0 && !line[i].first) --i; return line[i].at; }
+  double phraseOf(size_t i) const { return phraseOf(tune_, i); }
 
   // Behind someone else's tune the reeds hold soft chords, their top note moving as little as it can, and lift before the next.
   template <class Time> void pads(const Time& time) {
@@ -890,17 +904,17 @@ class Band {
       for (int p = 0; p < kReeds; ++p) {
         if (s[p] < 0) continue;
         const double ms = loose * (0.012 * band_[p].late + 0.010 * feel_.sym() + 0.006);
-        hold(on + ms, end + ms, p, s[p], float(-13 + songAt(from + b) + kGivesWay * (roomIn(f == kImproviser ? solo_ : tune_, from + b, from + b + (whole && !lifts ? 3.5 : 1.75)) - 0.5) - (f == kImproviser ? 2 : 0)), 5, float(3 * gParam[kPhrasing]));  // (towards the next chord)
+        hold(on + ms, end + ms, p, s[p], float(-13 + songAt(from + b) + kGivesWay * (roomIn(heardTune(from + b), from + b, from + b + (whole && !lifts ? 3.5 : 1.75)) - 0.5) - (f == kImproviser ? 2 : 0)), 5, float(3 * gParam[kPhrasing]));  // (towards the next chord)
       }
     }
   }
 
   template <class Time> void whistle(const Time& time) {
     const double from = 4.0 * bar_;
-    for (size_t i = 0; i < tune_.size(); ++i) {
-      const Note& n = tune_[i];
-      if (n.at < lo_ || n.at >= hi_ || frontAt(phraseOf(i)) != kWhistled) continue;
-      say(time, tune_, i, from, kWhistle, n.key + 12, 0.75, 0, 1, kDoo);
+    for (size_t i = 0; i < own_.size(); ++i) {
+      const Note& n = own_[i];
+      if (n.at < lo_ || n.at >= hi_ || frontAt(phraseOf(own_, i)) != kWhistled) continue;
+      say(time, own_, i, from, kWhistle, n.key + 12, 0.75, 0, 1, kDoo);
     }
   }
 
@@ -933,18 +947,22 @@ class Band {
   template <class Time> void sing(const Time& time) {
     const double from = 4.0 * bar_;
     static constexpr int kSeat[kMen] = {kTenorMan, kMainMan, kBaritoneMan, kBassMan};
+    const auto howOf = [&](const std::vector<Note>& line, size_t i) {
+      const Note& n = line[i];
+      const bool off = n.at - std::floor(n.at) > 0.25, tied = !n.first && i > 0 && touchOf(line, i - 1, 0.5 * gParam[kBounce], gParam[kConnect]).keep > 0.97;
+      return n.len > 1 ? kWah : tied ? kGoesOn : n.len > 0.5 || off ? kBah : kDoo;
+    };
+    for (size_t i = 0; i < own_.size(); ++i) {
+      const double at = own_[i].at, begins = phraseOf(own_, i);
+      if (at >= lo_ && at < hi_ && frontAt(begins) == kDuet && hers(begins)) say(time, own_, i, from, kMezzo, own_[i].key - 12, 0.55, 0, 1, howOf(own_, i));
+    }
     for (size_t i = 0; i < tune_.size(); ++i) {
       const Note& n = tune_[i];
-      if (n.at < lo_ || n.at >= hi_) continue;
       const double begins = phraseOf(i);
-      if (frontAt(begins) != kDuet) continue;
-      const int turn = int((begins + 2) / 16) & 7;
-      const bool both = turn >= 6, hers = !both && (turn & 1), off = n.at - std::floor(n.at) > 0.25;
-      const bool tied = !n.first && i > 0 && touchOf(tune_, i - 1, 0.5 * gParam[kBounce], gParam[kConnect]).keep > 0.97;
-      const Syllable how = n.len > 1 ? kWah : tied ? kGoesOn : n.len > 0.5 || off ? kBah : kDoo;
+      if (n.at < lo_ || n.at >= hi_ || frontAt(begins) != kDuet || hers(begins)) continue;
+      const Syllable how = howOf(tune_, i);
       const Ring q = barbershop(n.key - 12, chordAt(n.at), lowAt_);
-      if (hers) say(time, tune_, i, from, kMezzo, n.key - 12, 0.55, 0, 1, how);
-      else if (both) say(time, tune_, i, from, kMainMan, n.key - 12, 0.55, 0, 1, how), say(time, tune_, i, from, kMezzo, q.key[kTopTenor], 0.42, 0, 0.8, how);
+      if (turnAt(begins) >= 6) say(time, tune_, i, from, kMainMan, n.key - 12, 0.55, 0, 1, how), say(time, tune_, i, from, kMezzo, q.key[kTopTenor], 0.42, 0, 0.8, how);
       else {
         lowAt_ = q.key[kLowMan];
         for (int m = 0; m < kMen; ++m) say(time, tune_, i, from, kSeat[m], q.key[size_t(m)], m == kLeadMan ? 0.55 : 0.42, q.cents[size_t(m)], m == kLeadMan ? 0.8 : 1, how);
@@ -974,13 +992,13 @@ class Band {
   static constexpr double kGivesWay = 4;  // (dB: how much softer a chord behind the tune is where the tune moves than where it rests)
   // The note as the whole line plans it (phrasing.h). The chorus follows the song's plan (brass.h), and its own pushes are heavier where the brass is on them.
   Touch planned(const std::vector<Note>& line, size_t i, double bounce) const {
-    const bool chorus = &line == &tune_;
+    const bool chorus = &line == &tune_ || &line == &own_;
     return plannedOf(line, i, bounce, gParam[kConnect], [&](double at) {
       if (&line == &solo_) return songAt(at + 128);
       if (!chorus) return 0.0;
       double db = songAt(at);
       if (brassHeard() && frontAt(at) == kReedsLead)
-        for (const Say& s : sayingOf(int(at) / 32)) if (s.weight >= 5 && std::abs(s.at - std::fmod(at, 32)) < 0.01) db += gParam[kBrassPlays];
+        for (const Say& s : sayingOf(int(at) / 32, false, chartOf(chorus_))) if (s.weight >= 5 && std::abs(s.at - std::fmod(at, 32)) < 0.01) db += gParam[kBrassPlays];
       return db;
     });
   }
@@ -1059,7 +1077,7 @@ class Band {
     const double listens = ballad ? 0 : gParam[kDrummer];
     const double choice = drum_.unit();
     std::vector<Hit> hits;
-    if (bar >= 0 && listens > 0) hits = hitsOf(bar, brassHeard() && !comesHome(bar) && frontAt(4.0 * bar) == kReedsLead, choice);
+    if (bar >= 0 && listens > 0) hits = hitsOf(bar, brassHeard() && !comesHome(bar) && frontAt(4.0 * bar) == kReedsLead, choice, chartOf(chorus_));
     const Lean lean = bar >= 0 ? leanOf(bar >> 3, gParam[kEnergy]) : Lean{0, 0};
     // The drummer swings wider than the reeds, whose eights lie against his: by up to 0.025 s, less in a fast song; none where they are even.
     const double share = (time(0.5) - time(0)) / beat, most = std::max(share, 0.86 - 0.00125 * 60 / beat);

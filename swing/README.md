@@ -21,6 +21,8 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
   standing up and sitting down (the trombones' figures wait there for the brass).
 - `solo.h`: the clarinet's own sixteen bars in place of the first two A's, every second time the reeds have a chorus: improvised as they come, planned from the
   breaths to the rhythm to the notes. `solo_test.cc` holds a thousand of them against the rules; `render OUT.wav 36 front=0 bar=32` plays one, `seed=` another.
+- `vary.h`: the tune as the whistler and the mezzo say it when it comes back: late, early, a note said twice, or a turn on a long one, and the same again
+  where the figure returns. The quartet's notes stay as arranged. `vary_test.cc` holds ten thousand choruses against the rules.
 - `barbershop.h`: four men's notes, in pure tuning. `voices.h`: the whistler (a mouth's resonance driven by its jet) and the singers (`../src/singer.h`'s
   tract and folds, with syllables, lungs and vibrato of their own here).
 - `snap.h`: the singers' finger snaps, off as the page starts: the finger thrown at the palm, and the hollow it shuts. `snap_test.cc` checks each hand. Who snaps when is
@@ -41,7 +43,7 @@ what is needed otherwise than pajupilli has it is made here (`registry.cc`, `por
 - `song.h`: energy and humour, and what they make of the band's manner (tempo, swing, bounce, vibrato ..). `scenes.h`: the places (27: train, station,
   office, cars, weather, animals, dance floor, chaos .. ; `render.cc` lists their numbers), as an opening, returns between choruses and glimpses in the tune's holes; the engine knows only `Passage`s. A new
   place is one case in each of four functions there. `scenes_test.cc` holds every one of them against the rules.
-- `brass.h`: what the brass says to the reeds' tune (nothing in the first A, soft answers in the second, held trombones in the bridge, everyone in the last;
+- `brass.h`: what the brass says to the reeds' tune (nothing in the first A, soft answers in the second, held trombones in the bridge, everyone in the last; three arrangements, by the chorus: `chartOf`;
   the trombones alone, softly, behind a whistler or singers, in the last A with a background of their own), and the drummer who hears it: set-ups, accents, fills, eights that grow, and who of bass and drums is ahead.
   `brass_test.cc` holds it against its rules. The page starts with both at 60 %, by ear: all of it was "a bit overwhelming" (2026-12-30).
 - `endings.h`: how a song ends, 20 ways, calmer than the openings: short, softer and softer, home to the tune's first chord, one sound of the place far away, and

@@ -17,9 +17,9 @@ int main(int argc, char**) {
       if (k < (p < kTromboneOne ? kTrumpetLeast : kTromboneLeast) || k > (p < kTromboneOne ? kTrumpetMost : kTromboneMost)) fail("out of range", eight, at, k);
     }
   };
-  for (int eight = 0; eight < 5; ++eight) {  // (4: the last A behind singers)
+  for (int chart = 0; chart < kCharts; ++chart) for (int eight = 0; eight < 5; ++eight) {  // (4: the last A behind singers)
     double end = -1;
-    for (const Say& y : sayingOf(std::min(eight, 3), eight == 4)) {
+    for (const Say& y : sayingOf(std::min(eight, 3), eight == 4, chart)) {
       const Chord c = chordAt(32 * std::min(eight, 3) + y.at);
       const Six s = tutti(y.key + kKey, c);
       if (argc > 1) std::printf("eight %d beat %4.1f len %.2f: %d %d %d | %d %d %d\n", eight, y.at, y.len, s[0], s[1], s[2], s[3], s[4], s[5]);
@@ -36,6 +36,7 @@ int main(int argc, char**) {
       if (!chordal && !(c.quality == kMinorSeven && (y.key + kKey - c.root + 48) % 12 == 5)) fail("not a note of the chord", eight, y.at, y.key + kKey);
     }
   }
+  for (int c = 0; c < 12; ++c) if (chartOf(c) == chartOf(c + 1) || chartOf(c) == chartOf(c + 3)) fail("the same arrangement again", 0, c, chartOf(c));
   std::array<int, 3> at{60, 56, 51};
   for (int turn = 0; turn < 3; ++turn)
     for (int half = 0; half < 16; ++half) {
@@ -48,8 +49,8 @@ int main(int argc, char**) {
     }
   for (int bar = 0; bar < kBars; ++bar)
     for (double which : {0.1, 0.5, 0.9})
-      for (bool heard : {false, true}) {
-        const auto hits = hitsOf(bar, heard, which);
+      for (bool heard : {false, true}) for (int chart = 0; chart < kCharts; ++chart) {
+        const auto hits = hitsOf(bar, heard, which, chart);
         for (size_t i = 0; i < hits.size(); ++i) {
           const Hit& h = hits[i];
           if (h.at < 0 || h.at >= 4 || std::max({h.snare, h.hat, h.kick}) > 1) fail("a stroke's place or strength", bar >> 3, h.at, bar);
