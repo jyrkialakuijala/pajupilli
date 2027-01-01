@@ -1,4 +1,5 @@
 #include "midifile.h"
+#include "playsong.h"
 #include "keysvideo.h"
 
 #include <array>
@@ -122,6 +123,8 @@
 #include "busylight.h"
 
 namespace pajupilli {
+
+using namespace playsong;
 
 namespace {
 
@@ -251,81 +254,6 @@ double windBreathShare(const char* inst) {
   return 1;
 }
 
-struct Event {
-  double t;      // seconds
-  int order;     // (ties: in the file's order)
-  uint8_t status, a, b;
-  int track = 0;       // (the file's track: an organ part's manuals)
-  uint64_t tick = 0;
-  float touch = 0;     // (an organ note-on's finger: 0 normal .. 1 the softest, a long high note)
-  bool trill = false;  // (an organ note-on in a trill: kept legato, not articulated)
-  int cue = -1;        // (a note-on: the director's cue for it, an index into Direction::cues)
-  bool skip = false;   // (-start_time: a note over before the start)
-  uint8_t foot = 0;    // (the pianist's body: the foot 1 a tap, 2 a stamp, 3 a ball, 4 a heel; a breath 5 in, 6 out, a its length / 20 ms; status 0xa0, b the strength; a trumpeter's 7, 8 the nose: a / 100 s, b / 25 l)
-  uint8_t body = 0;    // (a held part's note-on: the velocity its body keeps, Direction::bodyVel; 0: the key's)
-  int8_t hand = -1;    // (a harpsichord's note-on: 1 the melody's hand, 0 the accompaniment's; -1 one line: harpsichordHands)
-  BodyCourse course{};  // (... and its course over the note, from it: src/bodycourse.h, the busy texture's bell shapes)
-  uint8_t air = 0, airLitres = 0;  // (a trumpet's note-on: the breath before it, / 100 s (128: the nose), / 25 l: src/breathplan.h)
-  float tight = 0;     // (a hand drum's stroke held tighter: the second closing dum)
-  bool dead = false;   // (a bass's dead note: planBassChoices)
-  bool cymRoll = false;  // (a crash's stroke in a written-out swell: a mallet's)
-  int8_t slap = 0;     // (a conga's stroke: 1 the tumbao's slap, -1 no slap: planHandAccents)
-  bool thump = false;  // (a bass's dead note that is a thump on its body)
-  bool addedDead = false;  // (a dead note the bassist put in)
-  bool shout = false;  // (a brass section's note, or one of three horns' together, written at velocity 100 or over, before the director's hand on its keys)
-  float gather = 0;    // (a hand clap with a snare's stroke: s it comes early, the last hands on the snare; tight: how together)
-  float ahead = 0;     // (a note-on: s it was moved early to be heard on the beat: noteAhead)
-  float hat = -1;      // (a hi-hat stroke: the drummer's foot for it, src/hatplan.h; -1: as written)
-  bool stop = false;   // (a tubular bell's note-off: the felt fully down, a clashing harmony comes)
-  int lyric = -1;      // (a note-on: its lyric syllable, an index into Song::lyrics; -1: none)
-  float sfzLift = 0, sfzHold = 0, sfzTau = 0;  // (a note-on: the conductor's sforzando, dB over its body, s, s: src/sforzando.h)
-  bool sfzBite = false;  // (... a bowed part's, its level the ride's: the stroke bites, Performer::sforzandoBite)
-};
-
-// The pitch wheel's range as a file sets it, channel by channel (RPN 0, 0: CC 101 and 100 select it,
-// CC 6 its semitones, CC 38 its cents; an NRPN's selection or a reset of the controllers takes the
-// data entry away from it); -1 until it does: each instrument's own (Performer::bendCents).
-// With it the channel's fine tuning (RPN 0, 1: CC 6 and 38 a 14-bit value, 8192 none, +-100 c at its
-// ends): the part tuned so many cents off the others, as a sound module tunes it, a constant under the
-// wheel (wheel() adds it). 17 files of ~/midifiles set it; past none, Iggy Pop's In the Deathcar detunes
-// its parts +1.6 .. +12.5 c against each other, the Beatles' I Will two by -6 c. PJ_FINE_TUNE=0: unread, as
-// before 2026-12-05.
-struct BendRanges {
-  double cents[16];
-  double fine[16] = {};
-  int fineRaw[16];
-  int rpn[16];
-  BendRanges() {
-    std::fill(cents, cents + 16, -1.0);
-    std::fill(rpn, rpn + 16, 0x3fff);
-    std::fill(fineRaw, fineRaw + 16, 8192);
-  }
-  // True if the event changed the channel's fine tuning.
-  bool see(const Event& e) {
-    if ((e.status & 0xf0) != 0xb0) return false;
-    const int ch = e.status & 15;
-    if (e.a == 101) rpn[ch] = (rpn[ch] & 0x7f) | e.b << 7;
-    else if (e.a == 100) rpn[ch] = (rpn[ch] & 0x3f80) | e.b;
-    else if (e.a == 99 || e.a == 98 || e.a == 121) rpn[ch] = 0x3fff;
-    else if ((e.a == 6 || e.a == 38) && rpn[ch] == 0) {
-      const double c = std::max(0.0, cents[ch]);
-      cents[ch] = e.a == 6 ? 100.0 * e.b + std::fmod(c, 100.0) : 100.0 * std::floor(c / 100) + std::min(int(e.b), 99);
-    } else if ((e.a == 6 || e.a == 38) && rpn[ch] == 1 && ch != 9) {
-      static const bool kFine = knob("PJ_FINE_TUNE", 1) > 0;
-      if (!kFine) return false;
-      // (the MSB alone sets the coarse half and clears the fine, as the modules take it; the LSB the fine)
-      fineRaw[ch] = e.a == 6 ? e.b << 7 : (fineRaw[ch] & 0x3f80) | e.b;
-      const double was = fine[ch];
-      fine[ch] = (fineRaw[ch] - 8192) * 100.0 / 8192;
-      return fine[ch] != was;
-    }
-    return false;
-  }
-  // The channel's wheel (-1 .. 1 as the file's 14 bits) in cents, its fine tuning added (range: the
-  // wheel's when the file set none).
-  double wheel(int ch, double b, double range) const { return b * range + fine[ch]; }
-};
-
 // Who falls (or doits) all the way at a phrase's end where the wheel does: the brass section and the saxophones.
 bool fallsTogether(const Instrument& in) { return brassSectionInstrument(in) || std::strcmp(in.family, "sax") == 0; }
 
@@ -382,39 +310,6 @@ bool ripsInto(uint64_t tick) {
   return rng.unit() < kShare;
 }
 
-struct Song {
-  std::vector<Event> ev;
-  std::string title;
-  std::string composer;  // a score's (its first text in the first track; -out_mp4's title card)
-  std::string names;   // every track name and text (for the director: what the piece is called)
-  std::vector<std::string> trackName;  // each track's own name (meta event 3; "": none)
-  int tonic = -1;      // the key's tonic, a pitch class (-1: not known)
-  bool minor = false, keySigned = false;
-  int notesTonic = -1;  // the key its notes fit best, whatever its signature: the fit and how far before the next
-  bool notesMinor = false;
-  double notesFit = 0, notesLead = 0;
-  bool gs = false;  // a GS or General MIDI 2 file (else the drum keys below 35 are XG's)
-  bool xg = false;  // an XG system-on (the keys below 35 XG's, said)
-  std::string drumWhy;  // (how the drum channel was found, when not as written: printed)
-  // The tempo map: from `t` seconds on (at `beat` quarter notes), a quarter lasts `len` s.
-  struct Tempo { double t, beat, len; };
-  std::vector<Tempo> tempo;
-  int div = 480;       // ticks a quarter
-  long barTicks = 0;   // a bar (the first time signature; 0: none given, 4/4 taken)
-  int compoundSig = -1;  // (the first time signature: 1 compound (6/8, 9/8, 12/8, 6/16 ...), 0 simple, -1 none given)
-  std::vector<std::pair<uint64_t, long>> meters;  // every time signature: its tick, a bar's ticks (readers sort it)
-  bool regridded = false;  // (its beats found from its notes and its ticks written on them: regridSong; the time its own)
-  // The lyrics (meta event 5: a syllable at its note, "-" after it when the word goes on), each on its track.
-  struct Lyric { uint64_t tick; int track; std::string text; bool lent = false; };  // (lent: a score's line singing another's words, src/musicxml.cc)
-  std::vector<Lyric> lyrics;
-  bool score = false;  // (read from a MusicXML score: src/musicxml.h)
-  // Who sings a track's part, as the score says (src/musicxml.h: "pajupilli voice: baritone; octave down"): the voice
-  // ("": the singer's choice) and an octave under the written notes.
-  struct VoiceHint { std::string voice; bool octaveDown = false; bool choirSection = false; };
-  std::map<std::pair<int, uint64_t>, int> hairpinEnd;  // (track, tick) -> the velocity a hairpin reaches at a sung note's end (src/musicxml.cc)
-  std::map<int, VoiceHint> voiceHint;
-};
-
 // A large change that no sounding note is held through belongs to the note that follows: taken at once, its new value there with
 // the attack (ControlLine's break). Every other one is moved to.
 ControlLine::Manner wheelManner() {
@@ -446,9 +341,6 @@ std::vector<std::pair<double, float>> bendPoints(const std::vector<std::pair<dou
   return out;
 }
 
-// Each channel's volume (CC 7), expression (CC 11), wheel (-1 .. 1), mod wheel (CC 1), key pressure, breath controller (CC 2) and
-// a synthesizer's cutoff and resonance (CC 74, 71: 0 .. 127) as lines without steps.
-struct ControlLines { ControlLine vol[16], expr[16], wheel[16], mod[16], press[16], arm[16], cut[16], res[16]; };
 void controlLines(const Song& song, ControlLines* lines) {
   auto& [vol, expr, wheel, mod, press, arm, cut, res] = *lines;
   static const double kTau = knob("PJ_FADER_TAU", 0.012);
@@ -1795,93 +1687,6 @@ bool setReinstrument(const std::string& spec) {
 
 namespace {
 
-// One player of the song: a channel's instrument (or a drum's), as a pool.
-struct Part {
-  const Instrument* inst;
-  std::unique_ptr<Ensemble> ens;
-  std::unique_ptr<SteelPlate> plate, live;  // (the riff guitarist's)
-  std::vector<RiffNear> nearer;             // (... and where it is exposed, heard nearer: src/riffplan.h)
-  size_t nearNext = 0;
-  float nearGain = -1, lowMix = -1;         // (its level; its low end's share, when alone)
-  double lowX[2][2] = {}, lowY[2][2] = {};
-  std::unique_ptr<LeadEcho> echo;           // (a lead synth's, if asked for: src/leadecho.h)
-  double echoBeats = 0;
-  double under = -1;                        // (a bass under it: Performer::setBassUnder; < 0: not yet set)
-  size_t underNext = 0;
-  std::vector<SettledNote> settled;         // (its notes' vibrato by the harmony)
-  size_t settledNext = 0;
-  float gmGain = 1;  // the program's level at the fader (src/gmlevels_data.h)
-  // (a floating part (the choir, the strings, the pads in a pop record's larger room): sung in hairpins, its keys at one
-  // velocity, the part's median, by its share of the larger room; its line deeper; the file's fader rides eased)
-  int hairpinVel = 0;
-  double hairpinShare = 0, volS = -1;
-  double lineA = -1e9, lineB = 0, lineGain = -1e9, lineAcc = 0, lineAccNow = 0;  // (the volume line: the body's lag, the gain now, dB)
-  bool breathLed = false;  // (its breath given by a volume line, block by block)
-  float dirGain = 1;  // (a wind: the director's level as the player's loudness, PJ_DIRECTOR_WINDDB)
-  // The guard (PJ_PART_CEIL): the part blew up (its air to be reset; it stays silent until its
-  // room is quiet, then fades back in), how often, its largest sample so far.
-  bool blown = false, resetNow = false;
-  int wantsAir = -1;  // (it has a piano the others' sound pushes: Ensemble::wantsOutside; -1 not asked yet)
-  int blowups = 0;
-  std::vector<std::pair<size_t, size_t>> blownSpans;  // (frames: each blow-up, from 250 ms before the guard caught it)
-  float fadeIn = 1, maxPeak = 0;
-  float faderG = -1;  // (the fader's gain at the end of the last block: it glides from there; -1 none yet)
-  // An organ played by a plan (organ-plan: src/organplan.h): its tracks to
-  // the Pedal and the manuals, its registration by the bar.
-  std::unique_ptr<OrganPlan> plan;
-  size_t planNext = 0;
-  std::map<int, int> manualOf;               // track -> division
-  std::map<int, std::pair<int, int>> organKey;  // channel * 128 + key -> (division, key)
-  std::set<int> organExpr;                   // (the channels whose expression, CC 11, moves: the swell box follows it)
-  std::map<int, int> pedalUp;                // track (channel * 1000 + track) -> octaves the Pedal raises it (once a piece)
-  struct TremAt { long tick; double sw, pos; };
-  std::vector<TremAt> trem;                  // (the tremulants' rates by the beat, from a tick on: PJ_TREM_SYNC)
-  size_t tremNext = 0;
-  // A Tonewheel by its plan (src/tonewheelplan.h): each note's division, the drawbars for the piece.
-  std::unique_ptr<TonewheelPlan> hplan;
-  // The brass section (src/brasssect.h): the section the part stands for, the song's harmony per onset.
-  std::unique_ptr<BrassPlan> bplan;
-  // The plucked double bass: the notes (key, tick) the bassist slaps (bassinst.h: planBassSlaps).
-  std::set<std::pair<int, long>> slaps;
-  // The grand's strike place per note (key, tick) -> 1/n (src/pianostrike.h, PJ_PIANO_STRIKENOTE).
-  std::map<std::pair<int, long>, float> strikes;
-  std::map<std::pair<int, long>, char> strikeWhy;  // (why each has its place: NoteStrikes::why, for the strike log)
-  // A bass's left hand (bassplan.h): how it plays a note (key, tick).
-  std::map<std::pair<int, long>, BassStroke> bassStrokes;
-  // A solo bowed part (violin, viola, cello, contrabass, fiddle) read by the director (src/director.h
-  // bowedVoices): one instrument (its double stops planned: planBowedChords, each chord note's string
-  // and its joining, by (key, tick)), a few players or a section (src/stringsect.cc initBowed).
-  BowedChoice bowed;
-  bool bowedRead = false;
-  std::map<std::pair<int, long>, std::pair<int, bool>> bowHints;
-  std::map<std::pair<int, long>, std::pair<int, float>> bowSul;  // (one string for a phrase: src/fingering.h; the string, the slide into it)
-  std::set<std::pair<int, long>> bowBent;  // (its notes the file bends while they sound, by (key, tick): BowPlayer::bentNext)
-  int bowMoved = 0, bowDropped = 0;
-  // The lead voice's singer, who reads the part ahead and sings it (src/jazzsinger.h): the part's
-  // keys do not go to its ensemble, the singer's sound is heard from a place in it.
-  std::unique_ptr<JazzSinger> singer;
-  // ... and its harmony singers: the part's chords' lower voices, one singer a line (PJ_SINGER_HARMONY).
-  std::vector<std::unique_ptr<JazzSinger>> harmony;
-  float singerSide = 0;  // where it stands, -1 .. 1 of the stage's half width
-  std::map<int, int> tonewheelDiv;             // channel * 128 + key -> division (held notes)
-  size_t rotaryNext = 0;                     // the plan's next Rotary change
-  size_t lvibNext = 0;                       // the plan's next lower vibrato tab switch
-  size_t percNext = 0;                       // the plan's next percussion switch
-  size_t regNext = 0;                        // the plan's next re-registration
-  size_t boostNext = 0;                      // the plan's next Rotary nudge
-  size_t thinNext = 0;                       // the plan's next trill thinning
-  size_t runNext = 0, swellNext = 0;         // the plan's next run switch, expression shape point
-  // The plan's added notes (a glissando's) as events (tick, on, pitch, velocity, division), and
-  // the next of them; the notes let go early for the percussion (tick, channel * 128 + key).
-  std::vector<std::tuple<long, int, int, int, int>> hx;
-  size_t hxNext = 0;
-  std::vector<std::pair<long, int>> hrel;
-  std::map<int, int> tonewheelChans;           // channel -> its notes (a Tonewheel playing several)
-  int maxPoly = 1, maxHeld = 1, played = 0;  // (voices: notes held at once, their tails counted)
-  double vol = 100 / 127.0, expr = 1;
-  std::vector<float> l, r;
-};
-
 }  // namespace
 
 // The lines playing with the church organ (src/organplan.h: is it their continuo, and how large are they).
@@ -2259,10 +2064,13 @@ static int pedalLands(const Parts& parts, int ch) {
   return 64;
 }
 
-int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* room, const std::string& device,
+int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* askedRoom, const std::string& device,
                  bool verbose, bool roomGiven) {
   std::fill(gRecorderSlot, gRecorderSlot + 128, nullptr);
-  Song song;
+  PlaySong play;  // (what the steps below share: src/playsong.h)
+  play.room = askedRoom;
+  auto& room = play.room;
+  auto& song = play.song;
   std::string err;
   if (!readSong(path, &song, &err)) { std::fprintf(stderr, "-play: %s\n", err.c_str()); return 1; }
   if (song.ev.empty()) { std::fprintf(stderr, "-play: no events in %s\n", path.c_str()); return 1; }
@@ -2300,7 +2108,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // (the file's median velocity as written: the scaling of a hot file, below, and the room it makes for a doubled piano)
   static const double kMedian = std::getenv("PJ_PLAY_VELMEDIAN") ? std::atof(std::getenv("PJ_PLAY_VELMEDIAN")) : 96;
-  int med = 0;
+  auto& med = play.med;
   {
     std::vector<int> v;
     for (const Event& e : song.ev)
@@ -2402,7 +2210,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     for (Event& e : song.ev) e.shout = (e.status & 0xf0) == 0x90 && (e.status & 15) != 9 && e.b >= 100;
   };
   tellShouts();
-  bool wroteAlike[16] = {};  // (a channel all but written at one velocity: the three commonest cover 80 % of its notes)
+  auto& wroteAlike = play.wroteAlike;
   {
     std::map<int, int> vel[16];
     for (const Event& e : song.ev)
@@ -2449,8 +2257,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     std::fprintf(stderr, "velocities: median %d, scaled by %.2f (%.1f dB)\n", med, k, 33.3 * std::log10(k));
   }
   // First pass: which parts there are, and how many notes each holds at once.
-  std::map<int, Part> parts;  // key: channel * 128 + program (channel 9: 9 * 128 + drum instrument index)
-  std::vector<std::string> drumNames;
+  auto& parts = play.parts;
+  auto& drumNames = play.drumNames;
   auto drumIndex = [&](const char* nm) {
     for (size_t i = 0; i < drumNames.size(); ++i)
       if (drumNames[i] == nm) return int(i);
@@ -2502,10 +2310,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // at velocity 100 or over) gets sticks: under eight brass the brushes were not heard, and the band had no drummer. So does one
   // written a part to a horn: four horns' channels or more (56 .. 71), where three or more strike together, by the same rule.
   ScopedJazzBandFile scopedJazz(false, false);
-  bool jazzBand = false, shouts = false, hornsShout = false;  // (hornsShout: told by single horns' parts, not a brass section's)
+  auto& jazzBand = play.jazzBand; auto& shouts = play.shouts; auto& hornsShout = play.hornsShout;
   if (med > kMedian && kMedian > 0) tellShouts();
-  double breathAt = 1e18;  // (s: a jazz band's breath before its final note)
-  float drumsGain = 1;  // the drums' fader: up in a big band that shouts
+  auto& breathAt = play.breathAt;
+  auto& drumsGain = play.drumsGain;
   {
     int pr[16] = {}, brass = 0, loud = 0;
     bool piano = false, upright = false, drums = false, other = false;
@@ -3452,10 +3260,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // ritardando, the fermatas) and every event's time found again from its tick; the notes'
   // releases are moved for the articulation; each note-on is given its cue; the instruments
   // whose loudness is their key velocity (a piano, a pluck) get the level and the emphasis there.
-  Direction dir;
-  int ownCueFrom = 1 << 30;  // (the cues the file player adds of its own, from here: applied whatever the director does)
-  std::vector<std::pair<double, float>> dirLevel[16];  // each channel's level curve, in seconds
-  std::vector<std::pair<double, float>> ownLevel[16];  // (a wind's or a string's long notes shaped by its player: added to it)
+  auto& dir = play.dir;
+  auto& ownCueFrom = play.ownCueFrom;
+  auto& dirLevel = play.dirLevel;
+  auto& ownLevel = play.ownLevel;
   {
     DirInput di;
     di.div = song.div;
@@ -4586,9 +4394,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // The bars of a file that changes its time signature, for these players, who count from beat 0 in bars of one length: that of most of
   // the piece; after a bar of another length the count goes on at the next whole bar, so that 1 is 1 again and a lone odd bar is one bar
   // of its phrase (a pick-up bar too). Until the end of their plans song.tempo has these beats. PJ_BAR_MAP 0: bars of the first signature.
-  std::vector<std::pair<double, double>> barJumps;  // (a beat so counted, how far it is ahead of the file's)
-  const std::vector<Song::Tempo> fileTempo = song.tempo;
-  const long fileBar = song.barTicks;
+  auto& barJumps = play.barJumps;
+  const auto& fileTempo = play.fileTempo = song.tempo;
+  const long fileBar = play.fileBar = song.barTicks;
   const auto fileBeat = [&](double b) {
     double by = 0;
     for (const auto& [from, x] : barJumps) by = from <= b + 1e-9 ? x : by;
@@ -4641,18 +4449,18 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::fprintf(stderr, "  (time signatures change: the rhythm section's bars of %g beats, the count set right at %d places)\n", bar, int(barJumps.size()));
     }
   }
-  bool drumsGridded = false, jazzTime = false, straightTime = false;  // (straightTime: a pop, rock or soul backbeat on the grid)
-  BandBeat bandOff;  // (where the band's beat is against the tempo map)
-  Grooves grooves;  // (a jazz piece's, by the phrase: planGrooves; and the tune's form: findForm)
+  auto& drumsGridded = play.drumsGridded; auto& jazzTime = play.jazzTime; auto& straightTime = play.straightTime;
+  auto& bandOff = play.bandOff;
+  auto& grooves = play.grooves;
   grooves.form.bar = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
-  std::string groovesSaid;
-  BandLevel bandLoud;  // (a jazz piece's: how loud the band is, by the beat; the drummer and the bassist go with it)
-  std::vector<double> swingDepth;  // (the rhythm section's swing course by the beat, where it is swung)
-  JazzTime jazzClock;              // (what the jazz guitarist's time leans on: the pocket's course)
-  std::map<std::pair<int, uint64_t>, double> jazzLag;  // (a jazz guitar's note: how far behind it the drummer's swing would put it, s)
-  int bassChannel = -1;
-  bool latinPiece = false;
-  bool bassPocketed = false, bassMannered = false;  // (the bass's lean, its quarters' lengths already planned: planPocket, chooseBassManner)
+  auto& groovesSaid = play.groovesSaid;
+  auto& bandLoud = play.bandLoud;
+  auto& swingDepth = play.swingDepth;
+  auto& jazzClock = play.jazzClock;
+  auto& jazzLag = play.jazzLag;
+  auto& bassChannel = play.bassChannel;
+  auto& latinPiece = play.latinPiece;
+  auto& bassPocketed = play.bassPocketed; auto& bassMannered = play.bassMannered;
   {
     auto beatAt = [&](double t) {
       if (song.tempo.empty()) return t / 0.5;
@@ -8548,10 +8356,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // piece (its tempo, phrasing and dynamics as with every part). A note-on decides; its note-off
   // and aftertouch follow it.
   // (The drummer's snare and hi-hat, for the riff guitarist (src/riffplan.h): also when -only leaves them out.)
-  std::vector<RiffHit> riffHits;
+  auto& riffHits = play.riffHits;
   // (... and what every channel plays, for its ear for the harmony.)
-  struct RiffHeard { int ch; RiffBand n; };
-  std::vector<RiffHeard> riffHeard;
+  auto& riffHeard = play.riffHeard;
   {
     std::map<int, size_t> down;
     for (const Event& e : song.ev) {
@@ -8793,8 +8600,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
     }
   }
-  int prog[16] = {};
-  std::map<int, int> sounding;  // part -> notes down now
+  auto& prog = play.prog;
+  auto& sounding = play.sounding;
   // The recorders (src/recorders.h): a recorder part on the soprano, alto, tenor or bass, a channel
   // of several by its whole compass, one alone phrase by phrase. Each has a program of its own from
   // here on, one the file does not use (PJ_RECORDERS=0: the alto for everything, folded by octaves).
@@ -8916,7 +8723,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
     if (n) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
   }
-  std::map<int, int> noteOwner;  // channel * 128 + key -> part
+  auto& noteOwner = play.noteOwner;
   // Each note keeps its voice past its key's release while it dies away:
   // the voices a part needs are the notes sounding at once with their tails.
   static const double kTail = std::getenv("PJ_PLAY_TAIL") ? std::atof(std::getenv("PJ_PLAY_TAIL")) : 1.5;  // s
@@ -8930,20 +8737,20 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     const char* fam = pi->second.inst->family;
     return std::strcmp(fam, "pad") == 0 || std::strcmp(fam, "fx") == 0 ? kPadTail : kTail;
   };
-  std::map<int, std::vector<BassNote>> bassPart;  // (a synth bass's notes, for the director)
-  std::map<int, std::vector<BassNote>> windPart;  // (... a wind's)
-  std::map<int, std::vector<BassNote>> synthPart;  // (... a synth lead's, brass's or voice's: one line, one seat?)
+  auto& bassPart = play.bassPart;
+  auto& windPart = play.windPart;
+  auto& synthPart = play.synthPart;
   auto synthSeated = [](const Instrument& in) {
     return in.circuit() && (std::strcmp(in.family, "lead") == 0 || std::strcmp(in.family, "brass") == 0 || std::strcmp(in.family, "voice") == 0);
   };
-  std::map<int, std::vector<std::pair<double, int>>> busy;  // part -> (time, +1 on / -1 tail's end)
-  int skipped = 0, unbuilt = 0;
+  auto& busy = play.busy;
+  auto& skipped = play.skipped; auto& unbuilt = play.unbuilt;
   // (every channel played on the organ by a plan joins one organ part: its
   // lines are the channels' tracks, the plan gives them their manuals)
-  int organPart = -1;
+  auto& organPart = play.organPart;
   // (and every channel on one Tonewheel program joins one Tonewheel: both hands and the pedals on one
   // organ through one Rotary, the channels its lines)
-  int tonewheelPart = -1;  // (one organ: every channel of the Tonewheel family, whatever its program or remap)
+  auto& tonewheelPart = play.tonewheelPart;
   auto partOf = [&](int ch, int key, int* playKey) -> int {
     if (ch != 9) {
       const Instrument* in = forProgram(prog[ch]);
@@ -9052,8 +8859,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     }
   // A string band (country, bluegrass): the banjo and the fiddle at least a tenth of the notes, with the acoustic
   // guitars a quarter, and hardly any of an orchestra, brass or distortion guitars. Without drums: bluegrass.
-  bool stringBand = false, bluegrass = false;
-  double bandPicked = 0;
+  auto& stringBand = play.stringBand; auto& bluegrass = play.bluegrass;
+  auto& bandPicked = play.bandPicked;
   {
     int pg[16] = {};
     double all = 0, picked = 0, guitars = 0, others = 0, drums = 0;
@@ -9079,8 +8886,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     bandPicked = all > 0 ? 100 * picked / all : 0;
   }
   // The director's share of free playing (src/freeplan.h): a half in bluegrass, for its tradition; all of it elsewhere.
-  FreePlan freePlan;
-  double tuneFrom = -1;
+  auto& freePlan = play.freePlan;
+  auto& tuneFrom = play.tuneFrom;
   if (song.div > 0) {
     const double share = std::clamp(knob("PJ_DIRECTOR_FREE", bluegrass ? 0.5 : 1.0), 0.0, 1.0);
     const double bar = song.barTicks > 0 ? std::max(1.0, double(song.barTicks) / song.div) : 4.0;
@@ -9104,8 +8911,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // An organ plays in a church, unless -room said otherwise. The timpani belong to a symphony hall
   // (research/timpani.md 12.8b): a piece with timpani plays there, and its organ is then a concert
   // hall's organ, not the timpani brought into a church.
-  BandRoom recordRoom;  // (a rock, pop or electronic piece's room)
-  RoomSpec jazzRoom;  // (a room between two, by a jazz piece's or a ballad's tempo; below)
+  auto& recordRoom = play.recordRoom;
+  auto& jazzRoom = play.jazzRoom;
   if (!roomGiven) {
     bool organ = false, timpani = false;
     for (auto& [id, p] : parts) {
@@ -9262,10 +9069,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // The guitars' tunings and capos, once a part for the piece (src/gtrtune.h, research/guitar_tuning_capo.md): the director's
   // choice from the style, the key and its mode, the mood, the complexity (the priors) and the notes (the open strings against
   // the piece's sound, the part on the strings). PJ_GTR_TUNING, PJ_GTR_CAPO, PJ_GTR_RULE. Standard without a capo: nothing changes.
-  std::map<int, GuitarTuning> guitarTunings;
+  auto& guitarTunings = play.guitarTunings;
   // The electric basses' tunings, once a part for the piece (src/basstune.h): standard, drop D, or the five-string, from the part's
   // notes under E1 and the style. PJ_EBASS_TUNING. Standard: nothing changes.
-  std::map<int, BassTuning> bassTunings;
+  auto& bassTunings = play.bassTunings;
   {
     std::vector<TuneNote> all;
     std::map<int, std::vector<TuneNote>> byPart;
@@ -9393,7 +9200,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // An overdriven or distortion guitar's part read for a riff (src/riffplan.h): bare fingers into the
   // cocked wah, or the pick and the stack.
-  std::map<int, RiffPlan> riffPlans;
+  auto& riffPlans = play.riffPlans;
   for (auto& [id, p] : parts) {
     const PlanTuning tunedRiff(tuningOf(id));
     const bool od = std::strcmp(p.inst->name, "overdriven-guitar") == 0, dist = std::strcmp(p.inst->name, "distortion-guitar") == 0;
@@ -9447,7 +9254,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (plan.riff) riffPlans[id] = std::move(plan);
   }
   // A part written for another instrument, laid out on a guitar (src/guitarfit.h): what is left out, what is let go early.
-  std::map<int, std::vector<FitPlace>> guitarPlaces;
+  auto& guitarPlaces = play.guitarPlaces;
   for (auto& [id, p] : parts) {
     const PlanTuning tunedFit(tuningOf(id));
     static const bool kFit = knob("PJ_FIT", 1) > 0;
@@ -9560,7 +9367,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // The jazz guitarist's reading of its part (src/jazzplan.h): its moves and added notes into the events,
   // its touch to the player.
-  std::map<int, JazzPlan> jazzPlans;
+  auto& jazzPlans = play.jazzPlans;
   for (auto& [id, p] : parts) {
     // (The other guitarists: the joins and the pick's way alone, lineManner(); not the riff's, which has its own plan.)
     const bool jazzGuitar = std::strcmp(p.inst->name, "jazz-guitar") == 0;
@@ -9663,7 +9470,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // beat, or, after two bars, a stroke half as long again as its usual ones. The first stroke PJ_BANJO_EARLY ms
   // early, the last PJ_BANJO_LATE .. twice that late (the most before a silence); their neighbours lean 0.3 as far.
   // A part on the grid only: one played in has its own phrasing. PJ_BANJO_PHRASE scales it (0: none).
-  std::map<int, std::vector<BanjoSlur>> banjoSlurs;
+  auto& banjoSlurs = play.banjoSlurs;
   const double banjoPhrase = knob("PJ_BANJO_PHRASE", 1);
   for (auto& [id, p] : parts) {
     if (id / 128 == 9 || (popPiece() && !stringBand) || (banjoPhrase <= 0 && knob("PJ_BANJO_TIME", 1) <= 0 && knob("PJ_BANJO_SLUR", 1) <= 0) || song.div <= 0 || std::strcmp(p.inst->name, "banjo") != 0) continue;
@@ -9771,9 +9578,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
   }
   // The bassist's left hand (src/bassplan.h): jazz or a blues, by the piece.
-  std::map<int, std::vector<BassOrn>> bassOrns;
-  std::vector<std::pair<int, std::vector<BassOrnNote>>> bassLines;  // (the lines planned, by channel)
-  bool bluesRead = false;  // (the bass's blues reading: the guitars' blue third, their slide)
+  auto& bassOrns = play.bassOrns;
+  auto& bassLines = play.bassLines;
+  auto& bluesRead = play.bluesRead;
   if (knob("PJ_BASS_ORN", 1) > 0 && song.div > 0 && !song.tempo.empty())
     for (auto& [id, p] : parts) {
       const bool upright = std::strcmp(p.inst->name, "double-bass") == 0, electric = std::strcmp(p.inst->name, "electric-bass") == 0 || std::strcmp(p.inst->name, "pick-bass") == 0;
@@ -10042,7 +9849,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // (Bluegrass keeps the plain picking from before the hand: the owner, 2026-12-01, of Wabash, "the more usual
   // picking that we had before can be more authentic". PJ_GUITAR_BLUEGRASS=0: the hand there too.)
   const bool plainPicking = bluegrass && knob("PJ_GUITAR_BLUEGRASS", 1) > 0;
-  std::map<int, HandPlan> handPlans;
+  auto& handPlans = play.handPlans;
   for (auto& [id, p] : parts) {
     if (plainPicking || id / 128 == 9 || song.tempo.empty() || !guitarInstrument(*p.inst) || guitarHarmonics(*p.inst) || riffPlans.count(id) || std::strcmp(p.inst->name, "jazz-guitar") == 0) continue;
     const int ch = id / 128, prog = id % 128;
@@ -10177,8 +9984,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   // piano which is already a bit distanced"): the kit stands PJ_DRUM_BACK m behind the band's line,
   // its share of direct sound down with the distance, its loudness kept, and the grand's room
   // microphones (PJ_ROOM_AMB) hear it. Other kits stay close. PJ_DRUM_BACK=0: as before.
-  RoomSpec drumRoom;
-  bool drumsBack = false;
+  auto& drumRoom = play.drumRoom;
+  auto& drumsBack = play.drumsBack;
   if (room && room->volume >= 500 && room->gate == 0 && knob("PJ_DRUM_BACK", 1.5) > 0) {  // (500: the small hall too)
     bool grand = false, brushed = false;
     for (auto& [id, p] : parts) {
@@ -10192,12 +9999,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       drumsBack = true;
     }
   }
-  std::map<const Instrument*, std::unique_ptr<Calibration>> cals;
-  bool saidBack = false;
+  auto& cals = play.cals;
+  auto& saidBack = play.saidBack;
   // The file's own wet and dry staging of its synthesizers (CC 91; PJ_CC91, 1; 0: not read): each channel's send, the median over
   // its notes, about General MIDI's 40, half its dB (-4.5 .. +3), on the part's room beside its direct sound. A file whose
   // channels all say one value says nothing.
-  std::map<int, double> fileWet;
+  auto& fileWet = play.fileWet;
   if (knob("PJ_CC91", 1) > 0) {
     int send[16];
     std::fill(send, send + 16, -1);
@@ -10221,7 +10028,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
   }
   // ... and its chorus send (CC 93; PJ_CC93, 1; 0: not read): the median over the channel's notes, on the synth circuits but
   // the basses and drums. (102 of 250 of the owner's files with synths send above 0, 2026-12-30.)
-  std::map<int, double> fileChorus;
+  auto& fileChorus = play.fileChorus;
   if (knob("PJ_CC93", 1) > 0) {
     int send[16] = {};
     std::vector<int> at[16];
