@@ -146,8 +146,9 @@ double kickLengthNow(const char* inst) {
   return p.beats * beat;
 }
 
-void KickHand::plan(double len, double alpha, double fs) {
-  if (len <= 0) { t = -1; return; }
+void KickHand::plan(double len, double loss, double rate) {
+  alpha = loss, fs = rate, relaxFrom = relax;
+  if (len <= 0) { t = -1; relax = 1; return; }
   static const double kFade = knob("PJ_KICK_LEN_FADE", 12) * 1e-3, kDepth = knob("PJ_KICK_LEN_DEPTH", 43);
   static const double kHold = std::clamp(knob("PJ_KICK_LEN_HOLD", 1), 0.0, 1.0), kHz = knob("PJ_KICK_LEN_HOLDHZ", 150);
   hold = kHold;
@@ -166,6 +167,11 @@ void KickHand::plan(double len, double alpha, double fs) {
 void KickHand::step(double* x, double* xLow, int n) {
   if (t < 0) { *x = *xLow = 1; return; }
   t += n;
+  static const bool kGlide = knob("PJ_KICK_LEN_GLIDE", 1) > 0;
+  if (kGlide && hold > 0) {
+    const double ease = 0.002 * fs;
+    relax = t < ease ? relaxFrom + (1 - relaxFrom) * double(t) / ease : std::exp(-2 * hold * alpha * (double(t) - ease) / fs);
+  }
   const double s = t <= from ? 0 : t >= to ? 1 : 0.5 * (1 - std::cos(kPi * double(t - from) / double(to - from)));
   *x = 1 + (top - 1) * s;
   *xLow = (1 - hold) + (top - (1 - hold)) * s;

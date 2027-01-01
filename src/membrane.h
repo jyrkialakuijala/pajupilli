@@ -72,6 +72,7 @@ class Membrane : public Surface {
   void setDamping(double x);
   // ... the modes under lowHz (Hz) x xLow instead (the magical kick's hand holding the body, src/kicklength.h).
   void setDamping(double x, double xLow, double lowHz);
+  void setStretch(double x) { stretchNow_ = float(x); }  // (the tension's rise x this: 1 as the film has it)
   // Per-mode damping pad weights (nullptr: uniform; when set, damping scale is 1 + (damp - 1) * w[k]).
   void setPadWeights(const float* w);
   // Every mode at `ratio` x its frequency now set (the tension x ratio^2: the air's load is the same,
@@ -90,7 +91,7 @@ class Membrane : public Surface {
   std::vector<float> q_, v_, f_, vol_, w2_;
   std::vector<float> a11_, a12_, a21_, a22_, alpha_, padW_;
   int maxM_ = 0;
-  float stretchK_ = 0, stretchE_ = 0;
+  float stretchK_ = 0, stretchE_ = 0, stretchNow_ = 1;
   bool dirtyF_ = false, stretchValid_ = true;
   double damp_ = 1, pitch_ = 1, dampLow_ = 1, lowHz_ = 0;
   void coefs();

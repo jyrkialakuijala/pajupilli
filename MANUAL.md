@@ -1759,7 +1759,9 @@ sixteenths and on the grid); congas and bongos written all at one velocity get t
 A tom fill typed at one velocity grows by 5 dB into what follows, or falls by 4 where the band is softer there (`PJ_FILL_SHAPE`, 1; 0: as typed). A cowbell that keeps a
 time-line (the 12/8 bell, the claves, the tresillo) plays it even and open, only the bar's first on the mouth (`PJ_COWBELL_TIMELINE` 0: ranked by the beats). A quarter the walking bassist leaves out is never at the drummer's accent or fill, the feathered bass drum is 6 dB softer there and
 a snare ghost answers every other one (`PJ_BASS_HOLES` 0: neither hears the other). The drummer adds no ghosts
-under a bass solo (`PJ_GHOST_HUSH` 0: does). The surdo's mallet stays in one area of the head (`PJ_SURDO_AREA`, 0.15 rad either way). Bongos beside congas in an Arabic piece
+under a bass solo (`PJ_GHOST_HUSH` 0: does). The studio kick held to its length still falls to its note (`PJ_KICK_LEN_GLIDE` 0: stays sharp). A taiko's
+accents fall near the middle of the skin, its soft strokes farther out (`PJ_TAIKO_PLACE`, 1). The riqq weaves each phrase a little otherwise (`PJ_RIQQ_VARY` 0: the cycle's row every
+time). The surdo's mallet stays in one area of the head (`PJ_SURDO_AREA`, 0.15 rad either way). Bongos beside congas in an Arabic piece
 play their low drum as a high voice (`PJ_BONGO_HIGH` 0: as a second dum).
 Outside jazz a clap written with the snare gathers into it, its last hands on the stroke (`PJ_CLAP_GATHER`, 0.010 s; 0: after it). The limbs' own places against the ride shrink with the beat over 130 a minute and vanish at the end (`PJ_POCKET_LIMBS` 0: fixed). The hi-hat's accent stroke is told by the velocities written (`PJ_HIHAT_WRITTEN` 0: by the calibrated ones).
 

@@ -7324,6 +7324,27 @@ def band_level():
     check('a quarter the bassist leaves out: not at an accent, the bass drum softer, some answered',
           len(holes) >= 3 and not any(b % 16 == 7 for b in holes) and max(softer) < -8 < min(before) and 0 < sum(answer) < len(answer),
           f'{len(holes)} left out, the bass drum {max(softer):+.0f} velocity at the least (deaf: {min(before):+.0f} at the most), {sum(answer)} answered')
+    # A hard studio kick held to its note's length falls to its note as the unheld drum does.
+    def fall(**env):
+        from scipy.signal import butter, hilbert, sosfiltfilt
+        notes = [(9, 42, 60, b / 2, 0.1) for b in range(72)] + [(9, 38 if b & 1 else 36, 60 if b & 1 else 120, b, 0.1) for b in range(36)]
+        notes += [(1, 33, 80, b / 2, 0.4) for b in range(72)] + [(0, k, 60, b, 0.9) for b in range(36) for k in (57, 60, 64)]
+        x, _ = played([(0, 4), (1, 33), (9, 0)], notes, 84, hear=9, PJ_PLAY_UNTIL='11', **env)
+        h = np.unwrap(np.angle(hilbert(sosfiltfilt(butter(3, [35, 110], 'band', fs=48000, output='sos'), x.sum(axis=1) if x.ndim > 1 else x))))
+        at = lambda t: (h[int((t + 0.012) * 48000)] - h[int((t - 0.012) * 48000)]) / 0.024 / 2 / np.pi
+        return mid([at(b * 60 / 84 + 0.12) for b in (6, 8, 10, 12, 14)])
+    now, was, free = fall(), fall(PJ_KICK_LEN_GLIDE='0'), fall(PJ_KICK_LEN='0')
+    check('a hard kick held to its length falls to its note', abs(12 * np.log2(now / free)) < 0.35 < 12 * np.log2(was / free), f'{now:.1f} Hz after 0.12 s, the unheld drum {free:.1f}, its sharpness held {was:.1f}')
+    # The riqq's light strokes: a row repeated, or woven anew by the phrase; the cycle's own strokes are the same.
+    def riqq(**env):
+        tune, strokes = (62, 63, 66, 67, 69, 67, 66, 63), ((0, 64), (0.5, 63), (1.5, 63), (2, 64), (3, 63))
+        notes = [(9, k, 92, 4 * b + x, 0.2) for b in range(32) for x, k in strokes] + [(9, 54, 88, 4 * b + x, 0.1) for b in range(32) for x, _ in strokes]
+        notes += [(0, tune[(q + 3 * b) & 7], 70, 4 * b + q, 0.9) for b in range(32) for q in range(4)] + [(1, 38, 70, 4 * b, 3.8) for b in range(32)]
+        got = [round(n[0] * 96 / 60 * 8) / 8 for n in played([(0, 24), (1, 48), (9, 0)], notes, 96, title='maqam hijaz', **env)[0] if n[2] == 10 and n[3] == 54]
+        bars = [frozenset(q - 4 * b for q in got if 4 * b <= q < 4 * b + 4) for b in range(1, 31)]
+        return len(set(bars)), sum({0, 0.5, 1.5, 2, 3} <= b for b in bars)
+    (now, own), (was, same) = riqq(), riqq(PJ_RIQQ_VARY='0')
+    check("the riqq weaves its light strokes anew, the cycle's own kept", now >= 5 and was <= 3 and own == same >= 24, f'{now} different bars of 30 (the row every time: {was}); the cycle whole in {own} (a finger roll in the others), {same} before')
     # A samba's sixteenths squeezed as the singer's, the surdo on the beat; the same file under another name as written.
     def sixteenths(title):
         notes = [(9, 70, 80, q / 4, 0.1) for q in range(256)] + [(9, 87, 90, b, 0.4) for b in range(64)]

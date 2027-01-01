@@ -307,6 +307,7 @@ class ModalPlayer : public Performer, public PluckingHands, public StrikingHands
   int bowKey_ = -1;   // the fiddle: the key under the bow
   double bowDir_ = 1, bowClock_ = 0, bowTarget_ = 0;
   Rng rng_{4711};
+  double taikoMean_ = -1, taikoWander_ = 0;  // (the strokes' running mean velocity; where the bachi has wandered, -1 .. 1)
   double urand() { return rng_.sym(); }  // -1 .. 1
   // The steel pan's roll on a long note (src/roll.h): its first stroke's velocity (0 .. 1).
   std::vector<RevSwell> revPlan_;

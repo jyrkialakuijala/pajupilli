@@ -54,8 +54,12 @@ double kickLengthNow(const char* inst);
 struct KickHand {
   long t = -1, from = 0, to = 0;  // samples since the stroke (-1: no hand), the drop's start and end
   double top = 1, hold = 0, holdHz = 150;
+  // How much of the heads' stretch is left (x their tension's rise): the held body keeps its level, and the stroke's sharpness with it, so
+  // the stretch relaxes here at the pace of the unheld drum's loss and the note still falls; 1 at a stroke, eased from where it was over
+  // 2 ms. PJ_KICK_LEN_GLIDE 0: always 1, the pitch held too.
+  double relax = 1, relaxFrom = 1, alpha = 0, fs = 48000;
   // A stroke (len: s; 0: no hand) on a drum whose slowest low mode loses `alpha` nepers a second.
-  void plan(double len, double alpha, double fs);
+  void plan(double len, double loss, double rate);
   // n samples on: the loss's factor above holdHz and under it (1, 1: free).
   void step(double* x, double* xLow, int n = 1);
   bool on() const { return t >= 0; }

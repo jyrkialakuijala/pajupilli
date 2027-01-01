@@ -2736,6 +2736,19 @@ void ModalPlayer::noteOn(int midi, int velocity) {
           std::copy(kTaikoT60, kTaikoT60 + 9, t60);
           if (kRecipe) t60[0] = 2.5f, t60[1] = 1.35f;
           struckDef(d, {9, kTaikoRatio, t60, kTaikoAmp, 0.0f, 100, 0.002f}, hz(midi), mass, rng_.next());
+          // Where the bachi falls, a share of the radius from the middle: 0.1 for a usual stroke, half as far for one 16 over the player's
+          // running mean, twice for one 16 under it, and a slow wander. The table is taken to be at 0.1; the modes' shares go by J_m(j r / R),
+          // so an accent is round and deep, a soft filling stroke leaner and more pitched. PJ_TAIKO_PLACE: how much (1; 0: one place).
+          static const double kPlace = std::clamp(knob("PJ_TAIKO_PLACE", 1), 0.0, 2.0);
+          if (kPlace > 0) {
+            static const struct { int m; double j; } kMode[9] = {{0, 2.405}, {0, 2.405}, {1, 3.832}, {2, 5.136}, {0, 5.520}, {3, 6.380}, {1, 7.016}, {4, 7.588}, {2, 8.417}};
+            if (taikoMean_ < 0) taikoMean_ = velocity;
+            taikoWander_ = 0.8 * taikoWander_ + 0.2 * rng_.sym();
+            const double r = std::clamp(0.1 * std::exp2(kPlace * (std::clamp((taikoMean_ - velocity) / 16.0, -1.5, 1.0) + 0.6 * taikoWander_)), 0.03, 0.25);
+            taikoMean_ += 0.15 * (velocity - taikoMean_);
+            for (int k = 0; k < 9; ++k)
+              d.exc[k] *= float(std::clamp(std::cyl_bessel_j(double(kMode[k].m), kMode[k].j * r) / std::cyl_bessel_j(double(kMode[k].m), kMode[k].j * 0.1), 0.2, 2.5));
+          }
           // Hard-stroke bachi head tension glide (PJ_TAIKO_GLIDE=1, OrchestraReview World #10):
           // calibrate glideRef to the v120 modal displacement (~0.8 mm) so a fortissimo don starts
           // ~45-55 c sharp and settles over ~0.25 s instead of 7-8 c; 0 restores 3e-3f.

@@ -7,6 +7,8 @@
 #include <cstring>
 
 #include "knob.h"
+#include "rng.h"
+#include "streams.h"
 
 namespace pajupilli {
 
@@ -565,9 +567,33 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
       }
       // The ghosts and shakes between. What other quick voices already fill (hi-hat, shakers on
       // sixteenths) is left to them, but for the kas into a tek or dum; a busy tune keeps the small shakes out.
+      // No two phrases alike: bare (only the kas into a stroke of the cycle), the row, or a thicker one, by how loud the band is and
+      // by chance; in the third cycle one light stroke left out or turned to the other kind; the last one thickened where no roll leads on;
+      // the whole a little louder or softer by the phrase. PJ_RIQQ_VARY 0: the row in every cycle.
+      static const bool kVary = knob("PJ_RIQQ_VARY", 1) > 0;
+      Rng own(streamSeed(Stream::kRiqqFill, uint64_t(std::max(0L, ph + 1))));
+      const double from = shiftQ + double(ph) * phraseQ, mood = (meanVel(timeAt(from), timeAt(from + phraseQ)) - songBand) / 8 + own.sym(),
+                   ghosts = kVary ? std::pow(10.0, 1.5 * own.sym() / 20) : 1.0;
+      int dense = !kVary ? 1 : mood < -0.35 ? 0 : mood > 0.35 ? 2 : 1;
+      const long inPhrase = ((cy % perPhrase) + perPhrase) % perPhrase;
+      bool led = false;
+      for (const auto& [a, e] : rolls) led |= e > t0 && a < t1 + 0.05;
+      if (kVary && endOfPhrase && perPhrase > 1 && !led) dense = 2;
+      std::vector<int> light;
+      for (int i = 0; i < 2 * iq.n; ++i)
+        if (const char c = riqqRow(q0 + i * h); c == 'k' || c == 's') light.push_back(i);
+      const int pick = int(own.unit() * double(light.size()));
+      const int changed = kVary && perPhrase > 2 && inPhrase == std::min(2, perPhrase - 1) && !light.empty() ? light[size_t(pick) % light.size()] : -1;
+      const bool leftOut = own.unit() < 0.7;
       for (int i = 0; i < 2 * iq.n; ++i) {
         const double q = q0 + i * h, t = timeAt(q);
-        const char c = riqqRow(q);
+        char c = riqqRow(q);
+        if (i == changed) c = leftOut ? '-' : c == 'k' ? 's' : 'k';
+        if (dense == 0 && c == 's') c = '-';
+        if (dense == 0 && c == 'k' && !std::strchr("DdTtX", riqqRow(q + h))) c = '-';
+        // (thick: the kas split, or, where that is too quick for a finger, a lighter ka in the row's empty places)
+        const bool between = dense == 2 && c == '-' && (i & 1) && i != changed && 0.5 * h * beatLen(t) < 0.085;
+        if (between) c = 'k';
         if (c == '-' || c == 'r' || c == 'D' || c == 'T' || c == 'X') continue;  // (the strong strokes are the file's to write)
         if (t < first || t > endT) continue;
         const double lean = iq.lean(q) * beatLen(t);
@@ -582,9 +608,16 @@ std::vector<TambPlanned> planTambourine(const std::vector<DrumPlanNote>& notes, 
         double v = std::clamp(bandVel(t) - 8, 35.0, 100.0);
         riqqGesture(a.g, c, p, v, true, kFillKnob * riqqMain(q, v));
         a.g.push = float(lean);
+        v *= ghosts * (between ? 0.75 : 1.0);
         a.velocity = int(std::clamp(std::lround(v), 6L, 127L));
         added.push_back(a);
         ++nFill;
+        if (const double half = 0.5 * h * beatLen(t); dense == 2 && c == 'k' && half >= 0.085 && !near(tt, t + half, 0.06, 0.06)) {  // (the ka split)
+          a.t += half;
+          a.velocity = std::max(6, int(0.8 * a.velocity));
+          added.push_back(a);
+          ++nFill;
+        }
       }
     }
   }

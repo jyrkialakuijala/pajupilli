@@ -241,7 +241,7 @@ void Membrane::step() {
       stretchE_ = e;
       stretchValid_ = true;
     }
-    const float gdt = dt * stretchK_ * stretchE_;  // the tension's rise, as a share, times dt
+    const float gdt = dt * stretchK_ * stretchNow_ * stretchE_;  // the tension's rise, as a share, times dt
     float eNext = 0;
     if (dirtyF_) {
       for (int k = 0; k < n; ++k) {

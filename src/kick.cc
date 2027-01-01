@@ -328,6 +328,8 @@ void Kick::hand(double len) {
   // (lifted as the foot strikes: the body held from now, if the hand is to come)
   double x = 1, xl = 1;
   if (hand_.on()) hand_.step(&x, &xl, 0);
+  bat_.setStretch(hand_.relax);
+  res_.setStretch(hand_.relax);
   // (a hand lifted off a head still sounding: its loss gone in one sample is a step in the sound. The stroke is to have the
   // whole head, so the old ring's wave goes on from where it was, and what is missing dies over PJ_KICK_JOINMS)
   static const double kJoin = knob("PJ_KICK_JOINMS", 2) * 1e-3;
@@ -444,6 +446,8 @@ float Kick::sample() {
   if (hand_.on() && hand_.t <= hand_.to) {
     double x, xl;
     hand_.step(&x, &xl);
+    bat_.setStretch(hand_.relax);
+    res_.setStretch(hand_.relax);
     if ((x != handX_ || xl != handXl_) && ((hand_.t & 3) == 0 || hand_.t >= hand_.to)) {
       handX_ = x;
       handXl_ = xl;
