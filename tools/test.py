@@ -15358,6 +15358,19 @@ def nylon_attack():
             return np.mean([u[3:][j::3].std() for j in range(3)])
         now, old = spread({}), spread({'PJ_NYLON_LAND': '0', 'PJ_NYLON_SMOOTH': '0'})
         check('nylon guitar: attacks alike, no stray high tones', now < 2.5 and now < old - 3, f'over 6 kHz sd {now:.1f} dB (without PJ_NYLON_LAND and PJ_NYLON_SMOOTH {old:.1f})')
+        def tick(env):  # (a still string: what the braking fingertip adds of its own over 6 kHz, dB of the note)
+            wav = os.path.join(d, 'k.wav')
+            run(['-inst', 'nylon-guitar', '-room', 'dry', '-seq', ' '.join('on 76 45 wait 0.5 off 76 wait 1.0' for _ in range(5)), '-o', wav], env=env)
+            fs, x = wavfile.read(wav)
+            x = x.astype(float).mean(1) if x.ndim > 1 else x.astype(float)
+            u = []
+            for i in range(1, 5):
+                s = x[int((i * 1.5 + 0.012) * fs):int((i * 1.5 + 0.042) * fs)]
+                X, f = np.abs(np.fft.rfft(s * np.hanning(len(s)), 4096)) ** 2, np.fft.rfftfreq(4096, 1 / fs)
+                u.append(10 * np.log10(X[f > 6000].sum() / (X[f > 60].sum() + 1e-20) + 1e-12))
+            return np.mean(u)
+        now, old = tick({}), tick({'PJ_NYLON_LAND': '0'})
+        check('nylon guitar: the braking fingertip has no tick of its own', now < old + 3, f'over 6 kHz {now:.0f} dB of the note (without PJ_NYLON_LAND {old:.0f})')
 
 def ocarina_starts():
     """An ocarina's breath is its pitch: quick notes are in tune from their start (PJ_OCARINA_SURE, PJ_OCARINA_RISE,

@@ -1082,6 +1082,7 @@ void Guitar::hold(int s, double hz, double level, double rate) {
 void Guitar::pluckPad(int s, double depth, double fromBridge, double angle, double width, double rise, double slip) {
   depth *= s_.give[s];  // (a slacker string than the spec's: wider for the same hand, gtrtune.h)
   Str& st = str_[s];
+  st.landing = false;
   st.plant = std::clamp(rise, 0.0005, 0.01);
   st.flesh = std::clamp(slip, 0.0002, 0.006);
   st.nailSlip = 0.0001;
@@ -1563,8 +1564,8 @@ float Guitar::run() {
     }
     if (st.landing && st.clock < st.plant && kLand > 0) {
       // The fingertip lands on a string that may still sound: it brakes its motion (not the bend it pulls it into), the high
-      // partials the most, in within half a millisecond.
-      const float g = float(kLand * dt_ * std::min(1.0, st.clock / 0.0005));
+      // partials the most; eased in and out (let go at once, the brake was a tick of its own over 6 kHz).
+      const float g = float(kLand * dt_ * (1 - std::cos(2 * kPi * st.clock / st.plant)));
       for (int i = 0; i < st.n; ++i) {
         const float k = 1 / (1 + g * (600 + 0.25f * st.w[0][i]));
         st.v[0][i] *= k;
