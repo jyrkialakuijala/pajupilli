@@ -6,8 +6,11 @@ each note, "-" after it when the word goes on, nothing where the last one is hel
   sonatas/  sNN_MM.midi: github.com/Zipheir/purcell-12-sonatas and purcell-10-sonatas (CC0), each \\score given a \\midi { } and run through LilyPond.
 Only the notes and the words are taken. The works, voices, instruments and tempos are listed in purcell_works.py. A keyboard part that an editor has written out is left out: its
 lowest line is the bass, and the page's own continuo player makes the chords; it stays where it is Dido's own transcription or has an anthem's symphonies."""
-import json, pathlib, re, statistics, struct, sys
+import importlib.util, json, pathlib, re, statistics, struct, sys
 
+spec = importlib.util.spec_from_file_location("straighten", pathlib.Path(__file__).resolve().parent / "straighten.py")  # (so that python3 -I finds it)
+straighten = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(straighten)
 root = pathlib.Path(sys.argv[1])
 CC0, PD, BY2 = "CC0", "public domain", "CC BY 2.0"
 Q = 480
@@ -104,9 +107,10 @@ def unique(points):
 STRINGS = {"violin": (55, 100), "viola": (48, 91), "cello": (36, 81), "violone": (28, 67)}
 
 
-def score(file, tempo=None, last=None, names=None, players=None, sung=None, keys=None, ups=None, men=False, say=None, hand="harpsichord"):
-    """One movement of a PDMX score. names, players, ups (semitones): by the tracks' order; sung: names of the sung ones in theirs; men: a catch, an octave down when it is written high; say: the sung parts' lost words; hand: the keyboard."""
+def score(file, tempo=None, last=None, names=None, players=None, sung=None, keys=None, ups=None, men=False, say=None, hand="harpsichord", opens=None, bar=None, order=None, moves=()):
+    """One movement of a PDMX score. names, players, ups (semitones): by the tracks' order; sung: names of the sung ones in theirs; men: a catch, an octave down when it is written high; opens: the first metre [beats, unit] where the typesetter's is wrong; bar, order, moves: straighten.py's; say: the sung parts' lost words; hand: the keyboard."""
     d = json.loads((root / "pdmx" / (file + ".json")).read_text())
+    d = straighten.in_order(d, bar, order) if order else straighten.by_ear(straighten.moved(straighten.straight(d, bar=bar), moves))  # (its parts put back in step)
     k = d["resolution"] / Q
     out, bass, seen = [], None, {}
     hands, voices = [], 0
@@ -173,9 +177,11 @@ def score(file, tempo=None, last=None, names=None, players=None, sung=None, keys
     meters = [[round(m["time"] / k) / Q, m["numerator"], m["denominator"]] for m in d["time_signatures"]]
     if not meters or meters[0][0] > 0:
         bars = [b["time"] / k for b in d["barlines"]]
-        steps = [round(b - a) for a, b in zip(bars, bars[1:]) if b > a]
+        steps = [round(b - a) for a, b in zip(bars, bars[1:]) if b > a and (not meters or a < meters[0][0] * Q)]  # (the opening's bars, not the whole piece's)
         one = statistics.mode(steps) if steps else 4 * Q
         meters.insert(0, [0, round(one / Q / 2), 2] if one % (2 * Q) == 0 and one > 4 * Q else [0, max(1, round(one / Q)), 4])
+    if opens:
+        meters[0] = [0, *opens]
     if tempo is None:
         tempos = [[round(t["time"] / k) / Q, round(t["qpm"], 2)] for t in d["tempos"]] or [[0, 100]]
     else:

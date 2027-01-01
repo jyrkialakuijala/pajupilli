@@ -38,8 +38,8 @@ run along the foot. All of it but the two paintings is CSS and SVG in `page.html
 ## Unequal notes
 
 `inequality()` in `players.js`: notes written equal are played in pairs, long and short, by everybody alike, singers and continuo too, on the tempo map the friends
-share. Which notes depends on the metre (semiquavers in common time, quavers in 3/4 and alla breve, crotchets in 3/2); how much, on the steps (none in leaps and repeated
-notes) and the speed. The page's Manner sets the most: English about 60:40 where somebody sings (the owner, 2026-12-31: "more interesting")
+share. Which notes depends on the metre (semiquavers in common time, quavers in 3/4 and alla breve, crotchets in 3/2, or its quavers where they are the running notes, as in the Rondeau from Abdelazer, whose own bars of three minims are "better" than bars counted in fours: the owner, 2027-01-01); how much, on the steps (none in leaps and repeated
+notes) and the speed. The page's Manner sets the most: English about 60:40 where somebody sings (the owner, 2026-12-31: "more interesting"; 2027-01-01, in "Ye gentle spirits of the air" with its bass back in step: "better" than equal)
 and 55:45 where nobody does ("B is better", in the Rondeau from Abdelazer; Purcell, but not his sonatas, which imitate the Italians), French about 60:40, Italian and
 German none. Where the friends are off, French is the director's own, quavers only.
 
@@ -67,6 +67,12 @@ lines, only the cadence's trill is added (the Largo of BWV 1043: 171 ornaments b
 - `scores/pieces.json`, made by `pieces.py` from the Mutopia Project's MIDI files. Tempos are set there: most of the files have their
   typesetting program's default.
 - `scores/purcell.json`, made by `purcell.py` from the list in `purcell_works.py` (87 pieces, 255 movements, 369 sung parts).
+- `straighten.py`, used by `purcell.py`: puts the parts of the PDMX scores back in step. In that dataset a second voice in a bar is written after the first instead of beside it, and a
+  whole bar's rest is always four crotchets long, so in 78 of Purcell's movements parts ran beside each other (the strings of Dido's lament ten crotchets early; mended, "better": the owner, 2027-01-01). Each part's clock is
+  followed through the bars its notes say they stand in. How much the parts clash, which knows nothing of bars, decides whether the file or the mended score is kept, and moves a
+  part by whole crotchets where it lies beside the others for twelve bars or more. `purcell_works.py` gives what was found by hand: the bars of three marches (`order`), and slips in the
+  Te Deum, Benedictus, Benedicite and "With drooping wings" (`moves`), placed where both the harmony and the shared rhythm of the parts say so. `python3 straighten.py` tests it. A canon
+  also fits itself some bars later: that is Purcell's, and left. Not mended: short stretches in some anthems, and the organ of "Man that is born of a woman", which is left out.
 - `singer_sources.py`: makes the one source of the speech synthesizer that Emscripten's compiler does not take as it is.
 - `players.js`, `befriend()`: the band as close friends (the owner, 2026-12-31): one tempo map that breathes before each beginning they make together, flows
   through the phrase and rests at its end; one who has the word and others who make room; ornaments given together in thirds and sixths and answered
@@ -86,7 +92,7 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
 
 ## Tests
 
-    node music_test.cjs                    # the pieces, MIDI out and in, the continuo's chords; a second
+    node music_test.cjs [-step]            # the pieces, MIDI out and in, the continuo's chords, the parts in step; a second
     node players_test.cjs [-all]           # the learned ornaments
     node marching.cjs [-windows]           # do the parts talk, or step together? by movement and by eight bars, from the velocities
     node check.mjs [instrument ...]        # each instrument sounds, is finite, and is faster than it is heard
