@@ -1756,6 +1756,11 @@ fades. A bar of 5, 7, 9, 11, 13 or 15 eighths is leaned on by its groups of two 
 chords (`PJ_METRE` 0: counted in quarters). A swell written out as fast strokes on a crash (six or more, rising or soft) is rolled with two yarn mallets (`PJ_CYM_ROLLS` 0: the sticks). In the phrases the director mutes in a slow piece the drums and the plucked bass, where written all at one velocity, play softer too and the
 bass drum and toms are half damped (`PJ_HUSH`, 1). A samba by a word in its name has its sixteenths squeezed as the singer's are, a bossa by half (`PJ_SAMBA`, 1; only what is written in
 sixteenths and on the grid); congas and bongos written all at one velocity get the slap on 2 and the bar's accents (`PJ_HAND_ACCENTS`, 1).
+A tom fill typed at one velocity grows by 5 dB into what follows, or falls by 4 where the band is softer there (`PJ_FILL_SHAPE`, 1; 0: as typed). A cowbell that keeps a
+time-line (the 12/8 bell, the claves, the tresillo) plays it even and open, only the bar's first on the mouth (`PJ_COWBELL_TIMELINE` 0: ranked by the beats). A quarter the walking bassist leaves out is never at the drummer's accent or fill, the feathered bass drum is 6 dB softer there and
+a snare ghost answers every other one (`PJ_BASS_HOLES` 0: neither hears the other). The drummer adds no ghosts
+under a bass solo (`PJ_GHOST_HUSH` 0: does). The surdo's mallet stays in one area of the head (`PJ_SURDO_AREA`, 0.15 rad either way). Bongos beside congas in an Arabic piece
+play their low drum as a high voice (`PJ_BONGO_HIGH` 0: as a second dum).
 Outside jazz a clap written with the snare gathers into it, its last hands on the stroke (`PJ_CLAP_GATHER`, 0.010 s; 0: after it). The limbs' own places against the ride shrink with the beat over 130 a minute and vanish at the end (`PJ_POCKET_LIMBS` 0: fixed). The hi-hat's accent stroke is told by the velocities written (`PJ_HIHAT_WRITTEN` 0: by the calibrated ones).
 
 **The drummer and the bassist in straight time** (a pop, rock, funk or soul backbeat in 4/4 that was put on a grid; not a drum machine's kit,

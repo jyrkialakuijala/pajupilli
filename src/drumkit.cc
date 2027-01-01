@@ -779,22 +779,44 @@ struct DrumCalState {
         if (!found) gain[g].push_back(a);  // (a drum with no key of this kit but those that give up, or not by kit)
       }
     }
+    // The strokes (1 .. 127) for the file's velocities, in a kit with gain g.
+    const auto strokes = [&](const DrumCal& c, double g, unsigned char* out) {
+      // (what the hardest stroke cannot reach, given up evenly in dB over the fonts' dynamics)
+      const double over = target(c, 127) - g - own(c, 127), range = target(c, 127) - target(c, 1);
+      int u = 1;
+      for (int v = 1; v < 128; ++v) {
+        double want = target(c, v) - g;
+        if (over > 0 && range > 1) want -= std::min(over, 0.9 * range) * (target(c, v) - target(c, 1)) / range;
+        while (u < 127 && own(c, u) < want) ++u;
+        out[v] = (unsigned char)u;
+      }
+    };
+    // (the bongos' and the open congas' rows are of single strokes, which chance made jump 4 to 8 dB from one point to the next and then
+    // fall: a file's 96 to 127 gave 1 to 2.8 dB for the fonts' 4.3. Their curves by 10 strokes a point at 16 and 32 and 16 over them, averaged
+    // in power (tools/handcal.py, 2026-12-31), each hung on the stroke its old row gives for 96, so that the drums keep their level in the
+    // band. PJ_HD_ROWS 0: the rows as they are)
+    if (newDrumTable() && knob("PJ_HD_ROWS", 1) > 0) {
+      struct Curve { int key; float own[kDrumCalGridN]; };
+      static const Curve kCurves[] = {{60, {-56.4f, -46.4f, -36.4f, -20.4f, -11.7f, -6.2f, -2.3f, 0.7f, 3.3f, 5.4f}},
+                                      {61, {-43.0f, -33.0f, -23.0f, -10.6f, -3.9f, 0.9f, 4.4f, 7.1f, 9.2f, 11.0f}},
+                                      {63, {-51.1f, -41.1f, -31.1f, -19.6f, -13.6f, -8.9f, -5.6f, -2.9f, 0.0f, 2.0f}},
+                                      {64, {-49.6f, -39.6f, -29.6f, -19.3f, -14.0f, -10.3f, -7.0f, -4.3f, -1.9f, 0.0f}}};
+      for (DrumCal& c : rows)
+        for (const Curve& m : kCurves)
+          if (const Drum d = calDrumFor(c.key, kKits[c.kit]); c.key == m.key && d.inst) {
+            unsigned char was[128];
+            strokes(c, gainOf(d.inst, c.kit), was);
+            const double at = own(c, was[96]);
+            std::copy(std::begin(m.own), std::end(m.own), std::begin(c.own));
+            const float by = float(at - own(c, was[96]));
+            for (float& o : c.own) o += by;
+          }
+    }
     for (const DrumCal& c : rows) {
       const Drum d = calDrumFor(c.key, kKits[c.kit]);
       if (!d.inst) continue;
       has[c.kit][c.key] = true;
-      for (int gk = 0; gk < 3; ++gk) {
-        const double g = gainOf(d.inst, gk);
-        // (what the hardest stroke cannot reach, given up evenly in dB over the fonts' dynamics)
-        const double over = target(c, 127) - g - own(c, 127), range = target(c, 127) - target(c, 1);
-        int u = 1;
-        for (int v = 1; v < 128; ++v) {
-          double want = target(c, v) - g;
-          if (over > 0 && range > 1) want -= std::min(over, 0.9 * range) * (target(c, v) - target(c, 1)) / range;
-          while (u < 127 && own(c, u) < want) ++u;
-          map[gk][c.kit][c.key][v] = (unsigned char)u;
-        }
-      }
+      for (int gk = 0; gk < 3; ++gk) strokes(c, gainOf(d.inst, gk), map[gk][c.kit][c.key]);
     }
   }
 };

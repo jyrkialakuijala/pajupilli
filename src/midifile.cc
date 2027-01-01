@@ -4857,6 +4857,24 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           std::fclose(o);
         }
     }
+    std::map<std::pair<uint64_t, int>, double> fillDb;  // (tick, key: dB)
+    if (jazzTime || straightTime) {  // (a fill typed at one velocity: planFills. Found as it is typed, shaped after planStraight)
+      std::vector<DrumPlanNote> dn;
+      std::vector<size_t> at;
+      for (size_t i = 0; i < song.ev.size(); ++i) {
+        const Event& e = song.ev[i];
+        if (e.status != 0x99 || e.b == 0 || e.skip) continue;
+        dn.push_back({e.t, e.a, e.b, true, Kit::kStandard});
+        at.push_back(i);
+      }
+      std::vector<DrumTempo> tm;
+      for (const Song::Tempo& x : song.tempo) tm.push_back({x.t, x.beat, x.len});
+      std::string said;
+      const std::vector<double> v = planFills(dn, tm, grooves.form, bandLoud, &said);
+      for (size_t k = 0; k < at.size(); ++k)
+        if (v[k] != 0) fillDb[{song.ev[at[k]].tick, song.ev[at[k]].a}] = v[k];
+      if (!said.empty()) std::fprintf(stderr, "  (%s)\n", said.c_str());
+    }
     if (straightTime) {  // (the drummer and the bassist outside jazz: planStraight)
       std::vector<StraightNote> sn;
       std::vector<std::pair<size_t, size_t>> at;  // (its note-on, its note-off)
@@ -4922,6 +4940,9 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       grooves.form.bar = song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0;
       bandLoud = BandLevel{};
     }
+    for (Event& e : song.ev)
+      if (e.status == 0x99 && e.b > 0 && !e.skip)
+        if (const auto f = fillDb.find({e.tick, e.a}); f != fillDb.end()) e.b = uint8_t(drumVelocity(e.a, e.b, f->second));
     if (jazzTime && !latinPiece) {  // (the foot the file left out: planFeet; here, before the ride goes to the snare in the quiet phrases)
       int pr9 = 0;
       std::vector<DrumPlanNote> dn;
@@ -5670,6 +5691,7 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
     if (moved) std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
     if (!groovesSaid.empty()) std::fprintf(stderr, "  (%s)\n", groovesSaid.c_str());
     if (!said.empty()) std::fprintf(stderr, "  (%s)\n", said.c_str());
+    std::vector<long> holes;  // (the beats the bassist leaves out: the drummer's feathered bass drum there 6 dB softer, a ghost after every other one)
     std::set<std::tuple<int, long, int>> addedDead;  // (channel, tick, key: the dead notes added)
     // Who lies on the grid: nine of ten of a channel's notes on a beat's 8ths or 12ths.
     int gridN[16] = {}, allN[16] = {};
@@ -5712,8 +5734,33 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         const double activity = bandNotes / std::max(8.0, playedBeats);
         for (const Event& e : song.ev)
           if ((e.status & 0xff) == 0x99 && e.b > 0 && !e.skip && (e.a == 51 || e.a == 59)) rides.push_back(e.t);
+        static const bool kHear = knob("PJ_BASS_HOLES", 1) > 0;  // (0: neither player hears the other there)
+        std::vector<int> kicks, snares;
+        for (const Event& e : song.ev)
+          if (e.status == 0x99 && e.b > 0 && !e.skip) {
+            if (e.a == 35 || e.a == 36) kicks.push_back(e.b);
+            if (e.a == 38 || e.a == 40) snares.push_back(e.b);
+          }
+        const auto middle = [](std::vector<int>& v) {
+          if (v.empty()) return 127;
+          std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end());
+          return v[v.size() / 2];
+        };
+        const int kick = middle(kicks), snare = middle(snares);
+        std::vector<double> strong;
+        for (const Event& e : song.ev)
+          if (kHear && e.status == 0x99 && e.b > 0 && !e.skip &&
+              (((e.a == 35 || e.a == 36) && e.b >= kick + 12) || ((e.a == 38 || e.a == 40) && e.b >= snare + 18) || e.a == 41 || e.a == 43 || e.a == 45 || e.a == 47 || e.a == 48 || e.a == 50))
+            strong.push_back(e.t);
         const std::vector<BassChoice> choices = planBassChoices(bn, rides, activity, gridN[bch] >= 0.9 * allN[bch], tm, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0,
-                                                                grooves, swingDepth, &said);
+                                                                grooves, swingDepth, strong, &said);
+        for (const BassChoice& x : choices)
+          if (kHear && x.kind == BassChoice::kOmit) {
+            holes.push_back(std::lround(drumBeatAt(tm, bn[x.note].t)));
+            for (Event& e : song.ev)
+              if (e.status == 0x99 && (e.a == 35 || e.a == 36) && e.b > 0 && !e.skip && std::fabs(e.t - bn[x.note].t) < 0.04) e.b = uint8_t(drumVelocity(e.a, e.b, -6));
+          }
+        std::sort(holes.begin(), holes.end());
         std::vector<Event> add;
         for (const BassChoice& x : choices) {
           Event& to = song.ev[at[x.note]];
@@ -5900,8 +5947,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (auto o = open.find(ch * 128 + e.a); o != open.end()) { sung.push_back({o->second, e.t}); open.erase(o); }
         if (on && !e.skip) pn.push_back({e.t, e.a, e.b, ch == 9 ? PocketNote::kDrum : PocketNote::kOther, ch == 9 && kit == 40, false});
       }
+      if (static const bool kHushed = knob("PJ_GHOST_HUSH", 1) > 0; kHushed)  // (nor under a bass solo)
+        for (const SongClock::TapCue& c : SongClock::get().tapCues)
+          if (c.kind == SongClock::kTapHush) sung.push_back({drumTimeAt(tm, c.b0), drumTimeAt(tm, c.b1)});
       std::string ghosts;
-      const std::vector<SnareGhost> gh = planSnareGhosts(pn, sung, tm, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, grooves, swingDepth, &ghosts);
+      const std::vector<SnareGhost> gh = planSnareGhosts(pn, sung, tm, song.barTicks > 0 ? double(song.barTicks) / song.div : 4.0, grooves, swingDepth, holes, &ghosts);
       for (const SnareGhost& g : gh) {
         Event e{g.t, 0, uint8_t(0x99), uint8_t(38), uint8_t(g.velocity)};
         e.tick = uint64_t(std::max(0.0, fileBeat(g.beat + 1 / 3.0) * song.div));

@@ -90,6 +90,31 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
   const bool triplets = trip > 0.3 * n;
   const bool transcription = flat && offGrid > 0.35 * n;
 
+  // A time-line, the asymmetric cycle a whole ensemble hangs on (the 12/8 bell and its five-stroke clave, the son and the rumba
+  // clave, the tresillo, the cinquillo; from any of its strokes): even, open and at one place, only the bar's first on the mouth.
+  // PJ_COWBELL_TIMELINE 0: ranked by the bar's beats, as any bell.
+  bool timeline = false;
+  if (static const bool kLine = knob("PJ_COWBELL_TIMELINE", 1) > 0; kLine && !transcription) {
+    static const std::vector<std::vector<int>> kLines = {{2, 2, 1, 2, 2, 2, 1}, {2, 2, 3, 2, 3}, {3, 3, 4, 2, 4}, {3, 4, 3, 2, 4}, {3, 3, 2}, {2, 1, 2, 1, 2}};
+    for (const double step : {1 / 4.0, 1 / 3.0, 1 / 2.0})
+      for (const std::vector<int>& line : kLines) {
+        const int m = int(line.size());
+        std::vector<int> gap;  // (in steps; 0: off them)
+        for (int j = 1; j < n; ++j) {
+          const double g = (beat[j] - beat[j - 1]) / step;
+          gap.push_back(std::fabs(g - std::round(g)) < 0.2 && g < 9 ? int(std::lround(g)) : 0);
+        }
+        std::vector<char> in(gap.size(), 0);
+        for (int j = 0; j + m <= int(gap.size()); ++j)
+          for (int r = 0; r < m; ++r) {
+            bool same = true;
+            for (int i = 0; i < m && same; ++i) same = gap[j + i] == line[(r + i) % m];
+            if (same) std::fill(in.begin() + j, in.begin() + j + m, 1);
+          }
+        timeline |= int(gap.size()) >= 4 * m && std::count(in.begin(), in.end(), 1) >= 0.7 * gap.size();
+      }
+  }
+
   // Two notes within 25 ms: a doubled note is played once, the louder of the two (of equals the first); a softer note
   // before a louder one, where the velocities say something, is a flam's grace, and both are played.
   std::vector<char> drop(n, 0), grace(n, 0);
@@ -213,6 +238,7 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
     int mute;
     if (latin) mute = score >= 0.72 || gap >= 0.9 ? 0 : gap <= 0.55 && score < 0.55 ? 2 : 1;
     else mute = place >= 2 ? 1 : 0;
+    if (timeline && !grace[j]) mute = 0, place = sub[j] == 0 && beatInBar[j] == 0 ? 0 : 1;
     if (gap > 1.9) { mute = 0; ++rings; }  // (a tenth of a beat's room: a hand's timing, a sum's rounding)
     // The level: the file's own where it says something; else the stroke's role, near the band's.
     if (flat) {
@@ -220,9 +246,9 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
       // (and with the band as it grows and falls, half its way. PJ_COWBELL_FOLLOW 0: only not over it, as before)
       static const double kFollow = knob("PJ_COWBELL_FOLLOW", 0.5);
       const double band = bandVel(t);
-      vel = std::min(vel + kFollow * (band - usual), band + 25) * kRole[place];
+      vel = std::min(vel + kFollow * (band - usual), band + 25) * (timeline ? 1.0 : kRole[place]);
       if (place == 0 && sub[j] == 0 && beatInBar[j] == 0 && !transcription) vel *= 1.06;
-      if (onSnare) vel *= 0.92;
+      if (onSnare && !timeline) vel *= 0.92;
     }
     o.velocity = std::clamp(int(std::lround(vel)), 1, 127);
     o.key = (latin ? kKeyCowbellStroke0 : kKeyCowbellMounted0) + 4 * place + mute;
@@ -232,9 +258,9 @@ std::vector<CowbellStroke> planCowbell(const std::vector<DrumPlanNote>& notes, c
   if (summary) {
     char buf[400];
     std::snprintf(buf, sizeof buf,
-                  "  (the cowbell: %d notes, %s, %s%s%s; mouth %d, lip %d, body %d, crown %d; %d muted (%s), %d left to ring, %d skipped)",
+                  "  (the cowbell: %d notes, %s, %s%s%s%s; mouth %d, lip %d, body %d, crown %d; %d muted (%s), %d left to ring, %d skipped)",
                   n, latin ? "held in the hand (a Latin band)" : "mounted on the kit", flat ? "flat velocities" : "the file's velocities as its accents",
-                  transcription ? ", a transcription (off the grid)" : "", triplets ? ", on triplets" : "", count[0], count[1], count[2], count[3],
+                  transcription ? ", a transcription (off the grid)" : "", triplets ? ", on triplets" : "", timeline ? ", a time-line" : "", count[0], count[1], count[2], count[3],
                   muted, latin ? "the hand" : "the tape inside", rings, skipped);
     *summary = buf;
   }

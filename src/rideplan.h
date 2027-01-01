@@ -286,18 +286,19 @@ struct BassChoice {
 };
 std::vector<BassChoice> planBassChoices(const std::vector<BassPlayed>& bass, const std::vector<double>& ride, double activity, bool onGrid, const std::vector<DrumTempo>& tempo,
                                         double beatsPerBar, const Grooves& grooves, const std::vector<double>& depth,
-                                        std::string* summary);
+                                        const std::vector<double>& strong, std::string* summary);  // (strong: the drummer's accents and fills, s, sorted: no quarter left out within half a beat of one)
 
 // The snare's ghosts on the beat's middle partial, the chatter felt rather than heard (the owner, 2026-11-29: "add
 // for drums: snare ghosts on the middle partial, unless the file has them"; Pocket.md 1.3). By 8 bars, where
 // the file's drummer has fewer than two soft strokes there of his own and the ride or the hat keeps the time: eight
 // in the pocket, four in a grounded phrase or a shout (PJ_SNARE_GHOSTS scales; 0: none), on beats 1 and 3
 // rather, very soft (0.35 of the ride's velocity, 14 .. 30), 70 .. 220 a minute. None under a singer, on
-// another snare stroke, under three onsets of the band, in a straight passage or the last two bars.
+// another snare stroke, under three onsets of the band, in a straight passage or the last two bars. `holes`: the beats the bassist left
+// out: every other one is answered rather, the others stay open.
 struct SnareGhost { double t; long beat; int velocity; };
 std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, const std::vector<std::pair<double, double>>& sung,
                                         const std::vector<DrumTempo>& tempo, double beatsPerBar, const Grooves& grooves,
-                                        const std::vector<double>& depth, std::string* summary);
+                                        const std::vector<double>& depth, const std::vector<long>& holes, std::string* summary);
 
 // The set-ups: a big band's drummer leads into the brass's loud figures and lands under them. A figure: the horns' loud onsets
 // (`HornNote::loud`) less than a beat apart, after two beats or more in which no horn or other lead plays (never under a soloist); one in
@@ -306,6 +307,12 @@ std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, co
 // stroke; one off the beat: a single stroke, the snare's or the bass drum's, on the beat before it. Under its first and last onsets the bass drum, 15 under
 // the brass; where the file has a bass drum or a snare within 40 ms of one, that 2.5 dB up instead (velocity 0: raise what is there).
 // PJ_SETUPS: the share of the figures (1; 0: as written).
+// A tom fill typed at one velocity (its strokes within 6) is shaped: it grows by 5 dB into what follows, or falls by 4 where the band is
+// softer there, the beats a little over the strokes between. A fill: three strokes or more on toms and snare, two of them on toms, half a
+// beat apart at the most, no longer than a bar and ending within a beat of a bar line; not where toms are the groove (a third of the bars
+// or more). Returns dB by note, 0 where nothing is changed. PJ_FILL_SHAPE: how much (1; 0: as typed).
+std::vector<double> planFills(const std::vector<DrumPlanNote>& drums, const std::vector<DrumTempo>& tempo, const SongForm& form, const BandLevel& loud,
+                           std::string* summary);
 struct HornNote { double t, off; int velocity; bool loud; };  // (the horns' and the other leads', by time)
 struct SetupStroke { double t, beat; int key, velocity; };
 std::vector<SetupStroke> planSetups(const std::vector<HornNote>& horns, const std::vector<DrumPlanNote>& drums, const std::vector<DrumTempo>& tempo,

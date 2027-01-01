@@ -1246,7 +1246,7 @@ PocketPlan planPocket(const std::vector<PocketNote>& written, const std::vector<
 
 std::vector<BassChoice> planBassChoices(const std::vector<BassPlayed>& bass, const std::vector<double>& ride, double activity, bool onGrid, const std::vector<DrumTempo>& tempo,
                                         double bpb, const Grooves& grooves, const std::vector<double>& depth,
-                                        std::string* summary) {
+                                        const std::vector<double>& strong, std::string* summary) {
   std::vector<BassChoice> out;
   static const double kAdd = knob("PJ_BASS_SKIPS", 1), kOwn = knob("PJ_BASS_OWNDEAD", 1), kDead = knob("PJ_BASS_DEADS", 1),
                       kOmit = knob("PJ_BASS_OMIT", 1);
@@ -1318,7 +1318,8 @@ std::vector<BassChoice> planBassChoices(const std::vector<BassPlayed>& bass, con
     }
     if (onGrid && kind != 's' && rng.unit() < 0.5 * kOmit)
       for (const Cand& x : weak)
-        if (!near(x.i, 4)) { out.push_back({BassChoice::kOmit, x.i, 0, 0}); taken.push_back(at[x.i]); ++omitted; break; }
+        if (const double half = 0.5 * tempoAt(bass[x.i].t).len; !near(x.i, 4) && std::upper_bound(strong.begin(), strong.end(), bass[x.i].t + half) ==
+                                                                                     std::lower_bound(strong.begin(), strong.end(), bass[x.i].t - half)) { out.push_back({BassChoice::kOmit, x.i, 0, 0}); taken.push_back(at[x.i]); ++omitted; break; }
     if (kind == 'g' || his.size() >= 3) continue;
     const double share = std::clamp(barShare * (kind == 's' ? 1.4 : 1.0), 0.0, 0.8);
     // (walked through in order: a beat's chance by the bars' share, its weight and what was just played)
@@ -1451,6 +1452,57 @@ std::vector<AddedFoot> planFeet(const std::vector<DrumPlanNote>& notes, const st
   for (const auto& [bar, n] : rides)
     if (n >= 3 && bar >= 0 && bar < last)
       for (int q : {1, 3}) out.push_back({drumTimeAt(tempo, bar * bpb + q), bar * bpb + q, velocity});
+  return out;
+}
+
+std::vector<double> planFills(const std::vector<DrumPlanNote>& drums, const std::vector<DrumTempo>& tempo, const SongForm& form, const BandLevel& loud,
+                           std::string* summary) {
+  std::vector<double> out(drums.size(), 0.0);
+  static const double kShape = std::clamp(knob("PJ_FILL_SHAPE", 1), 0.0, 2.0);
+  const double bpb = form.bar;
+  if (kShape <= 0 || !(bpb > 0)) return out;
+  const auto isTom = [](int k) { return k == 41 || k == 43 || k == 45 || k == 47 || k == 48 || k == 50; };
+  std::vector<std::pair<double, size_t>> run;  // (beat, note)
+  double end = 0;
+  for (size_t i = 0; i < drums.size(); ++i) {
+    const double b = drumBeatAt(tempo, drums[i].t);
+    if (!std::isfinite(b) || !(std::fabs(b) < kMaxPlanBeats)) return out;
+    end = std::max(end, b);
+    if (drums[i].drum && drums[i].velocity > 0 && (isTom(drums[i].key) || drums[i].key == 38 || drums[i].key == 40)) run.push_back({b, i});
+  }
+  std::stable_sort(run.begin(), run.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  struct Fill { size_t a, z; double line; };
+  std::vector<Fill> fills;
+  std::set<long> tomBars;
+  for (const auto& [b, i] : run)
+    if (isTom(drums[i].key)) tomBars.insert(long(std::floor(b / bpb + 1e-6)));
+  if (tomBars.size() > 2 && tomBars.size() * 3.0 >= end / bpb) return out;  // (the groove's own drums)
+  for (size_t a = 0; a < run.size();) {
+    size_t z = a;
+    while (z + 1 < run.size() && run[z + 1].first - run[z].first < 0.55) ++z;
+    int toms = 0, lo = 127, hi = 0, strokes = 1;
+    for (size_t k = a; k <= z; ++k) {
+      const DrumPlanNote& d = drums[run[k].second];
+      toms += isTom(d.key);
+      lo = std::min(lo, d.velocity), hi = std::max(hi, d.velocity);
+      strokes += k > a && run[k].first - run[k - 1].first > 0.05;
+    }
+    const double line = std::ceil(run[z].first / bpb - 0.02) * bpb;  // (the bar line it leads to)
+    if (strokes >= 3 && toms >= 2 && hi - lo <= 6 && run[z].first - run[a].first <= bpb + 0.1 && line - run[z].first <= 1.05) fills.push_back({a, z, line});
+    a = z + 1;
+  }
+  int up = 0, down = 0;
+  for (const Fill& f : fills) {
+    const bool softer = loud.turn(f.line, bpb) < -0.3;
+    ++(softer ? down : up);
+    const double b0 = run[f.a].first, b1 = run[f.z].first;
+    for (size_t k = f.a; k <= f.z; ++k) {
+      const auto& [b, i] = run[k];
+      const double u = (b - b0) / std::max(0.1, b1 - b0), beat = std::fabs(b - std::round(b)) < 0.06 ? 1.0 : -1.0;
+      out[i] = kShape * ((softer ? -4 * u : 5 * u - 4) + beat);
+    }
+  }
+  if (summary && up + down > 0) *summary = "tom fills shaped: " + std::to_string(up) + " grow into what follows, " + std::to_string(down) + " fall into it";
   return out;
 }
 
@@ -1658,7 +1710,7 @@ std::vector<SetupStroke> planSetups(const std::vector<HornNote>& horns, const st
 
 std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, const std::vector<std::pair<double, double>>& sung,
                                         const std::vector<DrumTempo>& tempo, double bpb, const Grooves& grooves,
-                                        const std::vector<double>& depth, std::string* summary) {
+                                        const std::vector<double>& depth, const std::vector<long>& holes, std::string* summary) {
   std::vector<SnareGhost> out;
   static const double kOn = knob("PJ_SNARE_GHOSTS", 1);
   if (kOn <= 0 || !(bpb > 0 && std::isfinite(bpb))) return out;
@@ -1723,7 +1775,8 @@ std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, co
       for (auto& [a, z] : sung) voice |= t > a - 0.1 && t < z + 0.1;
       if (voice) continue;
       const long in = long(std::floor(q - bpb * std::floor(q / bpb) + 1e-6));
-      cand.push_back({t, q, rng.unit() + (in % 2 ? 0.0 : 0.4)});
+      const auto hole = std::find(holes.begin(), holes.end(), q);
+      cand.push_back({t, q, rng.unit() + (in % 2 ? 0.0 : 0.4) + (hole != holes.end() ? ((hole - holes.begin()) & 1 ? -2 : 1) : 0)});
     }
     if (cand.empty()) continue;
     std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });

@@ -749,12 +749,17 @@ void HandDrumPlayer::noteOn(int midi, int velocity) {
     stroke = kTone;
     const SongClock& clk = SongClock::get();
     const Iqa::Role role = clk.valid && clk.playing ? iq.at(clk.beat) : Iqa::kNone;
-    const bool dum = drum == 1 ? role != Iqa::kTek : false;
+    // (bongos beside congas: their low drum is a high voice, as the cycle's reader counts it, and no second dum. PJ_BONGO_HIGH 0: a dum)
+    static const bool kHigh = knob("PJ_BONGO_HIGH", 1) > 0;
+    const bool dum = drum == 1 && role != Iqa::kTek && !(kHigh && m_.kind() == 1 && iq.congas);
     partner = false;
     partnerSpeed = 1;
     if (dum && role != Iqa::kBetween) {
       if (m_.kind() == 0) stroke = kBass;
-      else r -= 0.22 + 0.08 * ur();
+      else {
+        r -= 0.22 + 0.08 * ur();
+        if (kHigh) aimDr = r - rHand, aimW = 0.5;  // (the louder head nearer the middle taken back)
+      }
     } else if (role == Iqa::kBetween && !(velocity >= 105 && velocity >= velMean_[drum] + 12)) {
       ka = true;
     } else if (role == Iqa::kTek && velocity >= velMean_[drum] - 6 && ur() < 0.2) {

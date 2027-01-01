@@ -124,7 +124,10 @@ void SurdoPlayer::noteOn(int midi, int velocity) {
   muteIn_ = (midi == 86 || midi == 13) ? 0.015 : -1.0;
   // Near the middle, a little elsewhere each time (a surdo is struck
   // a third of the way out for its fullest tone).
-  const double r = 0.3 + 0.1 * (ur() - 0.5), th = 2 * kPi * ur();
+  // The mallet keeps to one side of the head, a hand's width about the place it hangs over (PJ_SURDO_AREA, rad either way; 3.15:
+  // anywhere round the head, as before: the overtone over the boom jumped from side to side).
+  static const double kArea = std::clamp(knob("PJ_SURDO_AREA", 0.15), 0.0, kPi);
+  const double r = 0.3 + 0.1 * (ur() - 0.5), th = -0.6 + kArea * (2 * ur() - 1);
   m_.drum().stick(malletSpeed(velocity, dyn_) * (1 + 0.04 * (ur() - 0.5)), r, th);
 }
 

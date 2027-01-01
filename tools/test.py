@@ -7281,6 +7281,49 @@ def band_level():
     with_, alone = [x for x in lead if abs(x) < 60], [x for x in lead if abs(x) >= 60]
     check('a clap with the snare gathers into it, a clap alone stays', len(with_) == 32 and all(abs(x - 10) < 1 for x in with_) and len(alone) == 16,
           f'{len(with_)} with it, {min(with_):.1f} .. {max(with_):.1f} ms before; {len(alone)} alone')
+    # A tom fill typed at one velocity grows into the louder chorus and falls into the soft verse; what is not a fill stays.
+    def fills(**env):
+        notes = []
+        for b in range(24):
+            loud, fill = b // 8 == 1, b in (7, 15)
+            notes += [(9, 42, 80, 4 * b + x / 2, 0.1) for x in range(4 if fill else 8)] + [(9, 36, 100, 4 * b, 0.1), (9, 38, 100, 4 * b + 1, 0.1)]
+            notes += [(9, k, 96, 4 * b + 2 + i / 4, 0.1) for i, k in enumerate((38, 38, 50, 50, 48, 48, 43, 43))] if fill else [(9, 38, 100, 4 * b + 3, 0.1)]
+            notes += [(1, 33, 92, 4 * b + x / 2, 0.45) for x in range(8)] + [(0, k, 84 if loud else 58, 4 * b + q, 0.9) for q in range(4) for k in (57, 60, 64)]
+            notes += [(2, k + 12, 100, 4 * b + x, 1.8) for x in (0, 2) for k in (57, 60, 64)] if loud else []
+        got = [n for n in played([(0, 0), (1, 33), (2, 29), (9, 0)], notes, 112, **env)[0] if n[2] == 10]
+        return [(round(n[0] * 112 / 60 * 4) / 4, n[3], n[4]) for n in got]
+    now, was = fills(), fills(PJ_FILL_SHAPE='0')
+    at = lambda got, b, key: next(v for t, k, v in got if t == b and k == key)
+    in_fill = lambda t: any(4 * b + 2 <= t < 4 * b + 4 for b in (7, 15))
+    up, down = (at(now, b + 3.75, 43) - at(was, b + 3.75, 43) - at(now, b + 2.5, 50) + at(was, b + 2.5, 50) for b in (28, 60))
+    check('a tom fill typed flat grows into the chorus and falls into the verse, the rest as it was',
+          up > 8 and down < -5 and [n for n in now if not in_fill(n[0])] == [n for n in was if not in_fill(n[0])],
+          f'its last stroke {up:+.0f} velocity against its third into the chorus, {down:+.0f} into the verse')
+    # The 12/8 bell is a time-line, even and open, a bell in quarters is not; and in 4/4 triplets it is found too.
+    def bell(line, step, bars=8, bpb=6, **kw):
+        notes = [(9, 56, 90, bpb * b + x * step, 0.1) for b in range(bars) for x in line] + [(1, 40, 80, q, 0.9) for q in range(bpb * bars)]
+        got = [n for n in played([(1, 33), (9, 0)], notes, 170, **kw)[0] if n[2] == 10 and n[3] not in (35, 36)]
+        return [n[3] for n in got], [n[4] for n in got]
+    line = (0, 2, 4, 5, 7, 9, 11)
+    (k1, v1), (k0, _), (k2, _) = bell(line, 0.5, meters=[(0, 12, 3)]), bell(line, 0.5, meters=[(0, 12, 3)], PJ_COWBELL_TIMELINE='0'), bell(line, 1 / 3, bpb=4)
+    plain = [bell(range(4), 1, bpb=4, PJ_COWBELL_TIMELINE=x) for x in '01']
+    check('a 12/8 bell is even and open, a bell in quarters as before', len(set(k1)) == 2 and len(set(k0)) > 2 and len(set(k2)) == 2 and max(v1) - min(v1) <= 8 and plain[0] == plain[1],
+          f'{len(set(k1))} kinds of stroke ({len(set(k0))} ranked by the beats), {max(v1) - min(v1)} velocity apart')
+    # The bassist leaves out a quarter: never at a snare accent of the drummer's, whose feathered bass drum is softer there; every other hole is answered.
+    def walking(**env):
+        notes = [(9, 51, 80, b, 0.1) for b in range(256)] + [(9, 51, 66, b + 2 / 3, 0.1) for b in range(1, 256, 2)] + [(9, 44, 70, b, 0.1) for b in range(1, 256, 2)]
+        notes += [(9, 36, 50, b, 0.1) for b in range(256)] + [(9, 38, 60, b, 0.1) for b in range(2, 256, 16)] + [(9, 38, 100, b, 0.1) for b in range(7, 256, 16)]
+        notes += [(1, walk[(b + b // 8) & 7], 80, b, 0.9) for b in range(256)] + [(0, k, 60, 4 * b + 5 / 3, 0.5) for b in range(64) for k in (60, 64, 69)]
+        got = played([(0, 0), (1, 32), (9, 0)], notes, 140, **env)[0]
+        on = lambda ch, key: {round(n[0] * 140 / 60): n[4] for n in got if n[2] == ch and (key is None or n[3] == key) and abs(n[0] * 140 / 60 - round(n[0] * 140 / 60)) < 0.12}
+        bass, kick = on(2, None), on(10, 36)
+        answered = {int(n[0] * 140 / 60) for n in got if n[2] == 10 and n[3] == 38 and 0.2 < n[0] * 140 / 60 % 1 < 0.6}
+        holes = [b for b in range(250) if b not in bass]  # (not the ending's)
+        return holes, [kick.get(b, 0) - mid([kick.get(b + d, 0) for d in (-3, -2, -1, 1, 2, 3)]) for b in holes], [b in answered for b in holes]
+    (holes, softer, answer), (_, before, _) = walking(), walking(PJ_BASS_HOLES='0')
+    check('a quarter the bassist leaves out: not at an accent, the bass drum softer, some answered',
+          len(holes) >= 3 and not any(b % 16 == 7 for b in holes) and max(softer) < -8 < min(before) and 0 < sum(answer) < len(answer),
+          f'{len(holes)} left out, the bass drum {max(softer):+.0f} velocity at the least (deaf: {min(before):+.0f} at the most), {sum(answer)} answered')
     # A samba's sixteenths squeezed as the singer's, the surdo on the beat; the same file under another name as written.
     def sixteenths(title):
         notes = [(9, 70, 80, q / 4, 0.1) for q in range(256)] + [(9, 87, 90, b, 0.4) for b in range(64)]
