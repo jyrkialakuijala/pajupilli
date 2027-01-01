@@ -7257,6 +7257,19 @@ def band_level():
     toms, ghosts = [n[0] for n in drums if n[3] == 47], [n[0] for n in drums if n[3] == 38 and n[4] < 40]
     close = [g for g in ghosts if min(abs(g - t) for t in toms) < 0.29 * beat]
     check("the added ghosts keep off the drummer's toms", len(ghosts) > 4 and not close, f'{len(ghosts)} ghosts, {len(close)} on a tom')
+    # ... and they are a figure: the phrase's first two bars said again in the next two, and no fewer in the last two.
+    def figure(**env):
+        notes = [(1, (38, 41, 43, 45, 36, 40, 43, 38)[(b >> 2) & 7] + (0, 4, 7, 9)[b & 3], 80, b, 0.45) for b in range(256)]
+        notes += [(9, 51, 84, b, 0.1) for b in range(256)] + [x for b in range(1, 256, 2) for x in ((9, 51, 70, b + 0.5, 0.1), (9, 44, 70, b, 0.1))]
+        notes += [(0, k + ((b >> 2) & 3), 60, b + x, 0.3) for b in range(0, 256, 4) for k in (64, 67, 71) for x in (0, 1.5)]
+        got = played([(0, 0), (1, 32), (9, 0)], notes, 132, PJ_SNARE_RIDEON='0', **env)[0]
+        ghosts = {int(n[0] * 132 / 60 + 0.1) for n in got if n[2] == 10 and n[3] == 38 and n[4] < 40}
+        part = lambda p, u: {q - 32 * p - 8 * u for q in ghosts if 32 * p + 8 * u <= q < 32 * p + 8 * u + 8}
+        phrases = [p for p in range(7) if part(p, 0) or part(p, 1)]
+        return sum(part(p, 0) == part(p, 1) for p in phrases), len(phrases), sum(len(part(p, 3)) for p in phrases) - sum(len(part(p, 0)) for p in phrases), len(ghosts)
+    (same, of, more, n), (lot, of_lot, _, n_lot) = figure(), figure(PJ_GHOST_FIGURE='0')
+    check('the added ghosts are a figure, said twice', of >= 4 and 3 * same >= 2 * of and same > lot and more >= 0 and n == n_lot,
+          f'{same} of {of} phrases say it twice (by lot {lot} of {of_lot}), {more:+d} in the last two bars; {n} ghosts ({n_lot})')
     def feet(bpm):
         drums, _, beat = hands(bpm=bpm)
         rides = [n[0] for n in drums if n[3] == 51]

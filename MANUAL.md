@@ -1739,7 +1739,8 @@ pocket, the brushes' turns, the bassist's and the snare's additions) is counted 
 is most often a count-off or an intro. The chorus is 12, 16 or 32 bars, by which distance the bass's notes on 1 and 3 come back at (a
 fifth clearer than at the others: a vamp comes back at every one and has none); its first bar is where they begin to, and where the melody's
 phrases, the crashes and the players' entries fall on the tops. Bar 1 is kept unless another is plainly better. The phrases are of 8 bars; a blues' of
-its 12. A swung eighth written in triplets goes
+its 12. The ghosts the drummer adds on the snare are a small figure,
+said twice and thickened toward the next eight bars (`PJ_GHOST_FIGURE` 0: places by lot). A swung eighth written in triplets goes
 by the tempo's ratio as one written straight does, a full triplet stays (`PJ_SWING_WRITTEN` 0: as written); a hit off the beat with the drummer's crash,
 bass drum or snare is struck as one (`PJ_SWING_HITS` 0: each at its own ratio). The drummer's float before a chorus top (`PJ_SWING_FLOAT`) needs a chorus found. The log says it: "the grooves by 12 bars from bar 5, the
 chorus 12". `PJ_FORM` 0: eights from bar 1.

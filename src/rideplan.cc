@@ -1758,7 +1758,7 @@ std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, co
       mine += b >= from && b < to && f > 0.24 && f < 0.45 && v <= softest;
     }
     if (mine >= 2) { ++own; continue; }
-    struct Cand { double t; long q; double score; };
+    struct Cand { double t; long q; double score; int hole; };  // (hole: beside a quarter the bassist leaves out, 1 to answer it, -2 to keep it clear)
     std::vector<Cand> cand;
     for (long q = long(from); q < long(to) && q < last - 2 * bpb; ++q) {
       const double deep = size_t(q) < depth.size() ? depth[q] : 1.0;
@@ -1776,14 +1776,42 @@ std::vector<SnareGhost> planSnareGhosts(const std::vector<PocketNote>& notes, co
       if (voice) continue;
       const long in = long(std::floor(q - bpb * std::floor(q / bpb) + 1e-6));
       const auto hole = std::find(holes.begin(), holes.end(), q);
-      cand.push_back({t, q, rng.unit() + (in % 2 ? 0.0 : 0.4) + (hole != holes.end() ? ((hole - holes.begin()) & 1 ? -2 : 1) : 0)});
+      const int beside = hole != holes.end() ? ((hole - holes.begin()) & 1 ? -2 : 1) : 0;
+      cand.push_back({t, q, rng.unit() + (in % 2 ? 0.0 : 0.4) + beside, beside});
     }
     if (cand.empty()) continue;
-    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
     const char kind = grooves.kindAt(from);
     const Feel feel = grooves.feelAt(0.5 * (from + to));
     const double some = std::max(0.0, 1 - feel.sorrow - 0.5 * feel.tender - 0.4 * feel.menace + 0.3 * feel.joy);
     const size_t want = size_t(std::max(0L, std::lround(some * kOn * (to - from) / (8 * bpb) * ((kind == 'p' ? 8 : 4) + 1.5 * rng.sym()))));
+    // A figure, not places by lot: one or two places of a two-bar cell (those most often free), in the phrase's first two bars
+    // and again in the next two, then more toward the next phrase's top, then the cell between. PJ_GHOST_FIGURE 0: by lot.
+    static const bool kFigure = knob("PJ_GHOST_FIGURE", 1) > 0;
+    const long cell = std::lround(2 * bpb), cells = cell > 0 ? std::lround((to - from) / (2 * bpb)) : 0;
+    if (kFigure && cells >= 2) {
+      const auto place = [&](const Cand& c) { return std::pair<long, long>((c.q - long(from)) / cell, (c.q - long(from)) % cell); };
+      std::vector<double> often(size_t(cell), 0.0);
+      Rng draw(streamSeed(Stream::kGhostFigure, uint64_t(k)));
+      for (double& o : often) o = draw.unit();
+      for (const Cand& c : cand)
+        if (const auto [u, p] = place(c); u < cells - 1 || cells == 2) often[size_t(p)] += 1 + (u < 2) + (std::fmod(double(p), bpb) < 0.5 || std::fabs(std::fmod(double(p), bpb) - 2) < 0.5 ? 0.15 : 0.0);
+      std::vector<long> order(size_t(cell), 0);
+      for (size_t i = 0; i < order.size(); ++i) order[i] = long(i);
+      std::sort(order.begin(), order.end(), [&](long a, long b) { return often[size_t(a)] > often[size_t(b)]; });
+      // (two places where there are strokes for them, not the same beat of both bars: that is one tap a bar, no figure)
+      const auto other = std::find_if(order.begin() + 1, order.end(), [&](long p) { return 2 * std::labs(p - order[0]) != cell; });
+      const long second = want >= 6 && other != order.end() ? *other : -1;
+      std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
+      long late = std::lround(0.4 * want);  // (how many of them in the last two bars)
+      for (Cand& c : cand) {
+        const auto [u, p] = place(c);
+        const bool in = p == order[0] || p == second;
+        c.score = 0.3 * c.score + 5 * c.hole;  // (the bassist's holes, answered or kept clear, go before the figure)
+        if (u >= cells - 1 && cells > 2) c.score += late-- > 0 ? 2 : 0;
+        else if (in) c.score += u < 2 ? 3 : 1;
+      }
+    }
+    std::sort(cand.begin(), cand.end(), [](const Cand& a, const Cand& b) { return a.score > b.score; });
     for (size_t j = 0; j < cand.size() && j < want; ++j)
       out.push_back({cand[j].t, cand[j].q, std::clamp(int(std::lround(0.35 * rideMed + 3 * rng.sym())), 14, 30)});
     phrases += want > 0;

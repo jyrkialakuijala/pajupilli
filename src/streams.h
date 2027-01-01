@@ -333,7 +333,8 @@ enum class Stream : uint16_t {
   kDrumSetup = 319,  // rideplan.cc planSetups (how a drummer leads into the brass's figures, one plan a render)
   kStraightTime = 320,  // rideplan.cc planStraight (the drift and the chances of a drummer and a bassist in straight time, one plan a render)
   kRiqqFill = 321,  // tambplan.cc (the riqq's weaving between the cycle's strokes: how dense, what is left out, by the phrase)
-  kLastStream = kRiqqFill,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
+  kGhostFigure = 322,  // rideplan.cc (the added snare ghosts' two-bar figure, by the phrase)
+  kLastStream = kGhostFigure,  // (not a stream: the last entry's number, for the check below; move it with each new entry)
 };
 // (a seed carries 15 bits of the number: an entry over 32767 would share a seed with another, without a word)
 static_assert(static_cast<unsigned>(Stream::kLastStream) <= 32767, "streams.h: an entry's number is over 32767");
