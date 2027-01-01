@@ -155,12 +155,12 @@ static float leadBassSend(const Instrument& in, const Room& room, double g, floa
   return float(std::sqrt(r1 / r0));
 }
 
-// The cymbals' and the hi-hat's sound sent into the room more, PJ_CYM_REVERB (0: as before; 1: their
+// The cymbals' and the hi-hat's sound sent into the room more, PJ_CYM_REVERB 0.5 (0: as before; 1: their
 // trim up over the grand's made up in full). They are trimmed up to be heard (the crash +27 dB, the
 // hi-hat +20, the ride +11..16, the grand +12), and the room gets each sound without its trim: a
 // crash's reverberation stands 15 dB under the grand's, against its direct sound.
 static float cymbalSend(const Instrument& in) {
-  static const double k = knob("PJ_CYM_REVERB", 0);
+  static const double k = knob("PJ_CYM_REVERB", 0.5);
   if (k <= 0 || (!std::strstr(in.name, "cymbal") && !std::strstr(in.name, "hi-hat"))) return 1;
   static const double grand = levelTrim(*findInstrument("grand-piano"));
   return float(fastPow(std::max(1.0, levelTrim(in) / grand), k));
