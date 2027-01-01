@@ -452,6 +452,24 @@ keyboardist's expression pedal would: louder and brighter into a phrase's crest,
 (`PJ_LINE_SYNTHS`, 1; `PJ_LINE_SYNTHCUT`, 10 semitones a unit). The synth strings and brass, the saw lead and the
 polysynth, warm and new-age pads also have their filter ridden over the sections, as the lead basses do
 (`PJ_KNOBRIDE_PADS`, 1).
+The leads' filter goes further, `PJ_LINE_LEADCUT` (22 semitones a unit, the loudness that adds given back; 10: as the
+others), and closes `PJ_LINE_ENDCUT` (6) semitones over the last 60 % of a phrase's long last note. The vibrato grows and
+calms with the line (`PJ_LINE_VIB`, 1; not the mod wheel's), and so do the charang's overdrive and the calliope's steam
+and wave (`PJ_LINE_DRIVE`, 1). A file's own swell on CC 11 moves the filter with all of its fall, 0.45 semitones a dB to
+-14, and 0.8 a dB up (`PJ_RIDE_CUT`, 1; 0: it stopped 8 dB under the usual).
+The held synths but the leads also grow wider with the line and the knob ride: the two cores' detuning, and the chorus's
+or the ensemble's share (`PJ_LINE_SYNTHWIDTH`, 1). A slow pad's or the synth strings' short note (under 0.8 s, wholly at
+0.2 s) speaks at once and is not begun early (`PJ_PAD_STAB`, 1; 0: the patch's slow attack whatever the length).
+The lead's echo goes from side to side repeat by repeat, two lines feeding each other (`PJ_LEAD_ECHO_SIDES`, 1; 0: one line swung by a clock).
+In an electronic piece played as set, the synths' notes are plain: vibrato only at the melody's long phrase ends (`PJ_MACHINE_VIB`, 0; 1: a player's on every note) and where the file turns the wheel.
+The synth strings' keys have no vibrato of their own under the ensemble: the player's wish deepens the ensemble's fast sweep (`PJ_ENS_VIB`, 1), and the pulse's width moves at 0.37 Hz, off the ensemble's 0.62 (`PJ_ENS_PWM_HZ`; 0.6 and `PJ_ENS_VIB=0`: as before).
+Pads and synth strings give their low end (one pole at 180 Hz, the octave below to a third) to a bass sounding under them, and have it whole again when it rests for a bar (`PJ_PAD_UNDER`, 1; 0: always whole).
+A lead's program that plays mostly chords of three keys or more has the pads' room, not the soloist's (`PJ_LEAD_CHORDS`, 1).
+A synth's note bent into its pitch by the wheel arrives straight, its vibrato after it (`PJ_VIB_AFTER_BEND`, 1).
+A key that two chords of a pad or the synth strings share stays down over the change (`PJ_PAD_TIE`, 1; 0: struck again).
+A held lead's line breathes at a phrase's end once it has run `PJ_LEAD_BREATH` s (4; 0: never) without air: its last note
+let go 0.22 s early, a quarter of it at most; not in a Baroque reading. A shuffle on a drum machine's kit, on the grid and
+with no walking bass, is not read as jazz (`PJ_MACHINE_TIME`, 1).
 
 **Reverse cymbal swells are timed** (`Phrasing.md` 3.1 item 10). Each swell peaks and is cut on what it leads into:
 the note's written end where it falls on a beat, else the nearest bar line where the band strikes, the swell starting

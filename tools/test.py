@@ -1367,6 +1367,71 @@ def synth_lines():
         midi(mid, 93)
         r = run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_LINE_LOG='1'))
         check('synth lines: the metallic pad not on it', 'holds its tone' not in r.stdout + r.stderr)
+        # A swell drawn in the file (CC 11, 100 down to 30 under held chords): the warm pad and the synth strings darker
+        # at its foot than the same as a fader's (PJ_RIDE_CUT=0), their level the same.
+        for prog, name in ((89, 'warm pad'), (50, 'synth strings 1')):
+            ev, h = [(0, 0, bytes([0xc0, prog]))], 960
+            for i, ch in enumerate(CH):
+                for k in ch:
+                    ev += [(i * h, 2, bytes([0x90, k, 72])), (i * h + h - 20, 1, bytes([0x80, k, 0]))]
+                foot = 30 if i % 4 in (1, 2) else 100
+                was = 30 if i % 4 in (2, 3) else 100
+                ev += [(i * h + 30 * j, 3, bytes([0xb0, 11, was + (foot - was) * j // 8])) for j in range(1, 9)]
+            ev.sort(key=lambda x: x[:2])
+            last, o = 0, b'\x00\xff\x51\x03\x0b\x71\xb0'
+            for t, _, e in ev:
+                o += vl(t - last) + e
+                last = t
+            o += b'\x00\xff\x2f\x00'
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(o)) + o)
+            got = {}
+            for v in ('0', '1'):
+                run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_RIDE_CUT=v, PJ_KNOBRIDE_PADS='0'))
+                got[v] = chords(wav)
+            foot = [i for i in range(16) if i % 4 in (1, 2)]
+            dl, dc = (got['1'][0] - got['0'][0])[foot].mean(), (got['1'][1] / got['0'][1])[foot].mean()
+            check(f'synth lines: the {name} under a drawn swell', dc < 0.95 and abs(dl) < 1.5, f'at its foot centroid x{dc:.2f}, level {dl:+.1f} dB')
+
+def pad_stabs():
+    """A slow pad's short stab speaks on its beat (src/lead.cc, PJ_PAD_STAB 1): nine 125 ms chords after rests on the warm pad and
+    the synth strings 1 reach 6 dB under their peak within 30 ms of the beat, and are not begun before it; with the knob at 0
+    they swell in early."""
+    import struct, tempfile
+    import numpy as np
+    from scipy.io import wavfile
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+        for prog, name in ((89, 'warm pad'), (50, 'synth strings 1')):
+            ev = [(0, bytes([0xc0, prog]))]
+            for i in range(9):  # 120 a minute: 960 ticks a second
+                t = 1200 + 2400 * i
+                ev += [(t, bytes([0x90, k, 80])) for k in (60, 64, 67)] + [(t + 120, bytes([0x80, k, 0])) for k in (60, 64, 67)]
+            last, o = 0, b'\x00\xff\x51\x03\x07\xa1\x20'
+            for t, e in ev:
+                o += vl(t - last) + e
+                last = t
+            o += b'\x00\xff\x2f\x00'
+            open(mid, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(o)) + o)
+            at = {}
+            for v in ('0', '1'):
+                run(['-room', 'dry', '-play', mid, '-o', wav], env=dict(PJ_PAD_STAB=v, PJ_KNOBRIDE='0'))
+                fs, x = wavfile.read(wav)
+                x = x.astype(float).mean(1)
+                e = np.sqrt(np.convolve(x * x, np.ones(fs // 100) / (fs // 100), 'same'))
+                got = []
+                for i in range(2, 8):
+                    s = e[int((1.25 + 2.5 * i - 0.4) * fs):int((1.25 + 2.5 * i + 0.25) * fs)]
+                    got.append([1000 * (np.argmax(s > g * s.max()) / fs - 0.4) for g in (0.1, 0.5)])
+                at[v] = np.median(np.array(got), 0)
+            check(f'pad stabs: the {name} on its beat', at['1'][0] > -15 and -15 < at['1'][1] < 30 and at['0'][0] < -80,
+                  f'-20 dB at {at["1"][0]:.0f} ms, -6 dB at {at["1"][1]:.0f} ms ({at["0"][0]:.0f} and {at["0"][1]:.0f} with the knob at 0)')
 
 def bowing():
     """A string player's bowing planned (src/bowing.h, Phrasing.md 3.1 item 4; PJ_BOWING 1): a line of slurs and
@@ -15723,7 +15788,7 @@ def no_clicks():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, ocarina_starts, harp_loud, nylon_release, nylon_tremolo, nylon_scale, nylon_attack, flamenco_tremolo, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, singer_consonants, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, pad_stabs, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, singer_consonants, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

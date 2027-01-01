@@ -735,6 +735,7 @@ Lead::Lead(const Instrument& inst, bool isolated) : Tube(inst) {
     echoLpA_ = 1 - std::exp(-2 * M_PI * 3500 / fs_);  // the BBD's clock filter
     xfA_ = 1 - std::exp(-2 * M_PI * 25 / fs_);         // the transformer's magnetizing corner
     hpA_ = 1 - std::exp(-2 * M_PI * std::max(P.hpf, 1.0) / fsC_);
+    underA_ = 1 - std::exp(-2 * M_PI * 180 / fsC_);
     // Precompute invariant wooden-body formants (pad-bowed) once instead of every 16-sample block.
     if (P.formants > 0 && P.body > 0 && P.scat == 0) {
       static constexpr double F[4] = {280, 460, 1150, 2700}, q[4] = {5, 7, 6, 4}, G[4] = {1.0, 0.8, 0.6, 0.45};
@@ -858,6 +859,8 @@ void Lead::seed(unsigned s) {
     C2_ = nominal ? 1e-9 : 1e-9 * (1 + 0.05 * urand());
     static const bool kSqSym = knob("PJ_LEAD_SQ_SYM", 1) > 0;
     pwmPh_ = nominal ? (kSqSym && std::strcmp(patch_->name, "lead-square") == 0 ? 0.5 * M_PI : 0.0) : M_PI * urand();
+    // (a pulse under the ensemble: its width off the ensemble's own 0.62 Hz sweep, each voice's a little its own, by its phase)
+    if (static const double kEnsPwm = knob("PJ_ENS_PWM_HZ", 0.37); patch_->ensemble > 0 && kEnsPwm > 0) pwmHz_ = kEnsPwm * (1 + 0.1 * pwmPh_ / M_PI);
   }
   // Reset persistent per-voice modulation/hammer/bow/strike state so re-seeding matches a fresh voice.
   gHomeX_[0] = gHomeX_[1] = gHomeY_[0] = gHomeY_[1] = -1;
@@ -1186,7 +1189,13 @@ void Lead::controlStep() {
     noteW += patch_->wobble / 100 * wob2_;
   }
   // (the two cores' detuning, semitones, scaled by every unison's PJ_DETUNE: src/detune.h, Detuning.md 9.2)
-  const double det = simple_ ? 0.0 : patch_->detune * detuneAll();
+  // (and by the width: half an octave of it a unit, about the note; the wet's share of the chorus or the ensemble with it,
+  // the dry giving way so that the level stands)
+  width_ += (1 - std::exp(-blockDt / 0.05)) * (ctl_.width - width_);
+  const double det = simple_ ? 0.0 : patch_->detune * detuneAll() * (std::fabs(width_) > 1e-6 ? std::exp2(0.5 * width_) : 1.0);
+  wetMul_ = 1 + 0.35 * width_;
+  ensDepth_ += (1 - std::exp(-blockDt / 0.5)) * (ctl_.ensDepth - ensDepth_);
+  dryMul_ = std::sqrt(std::max(0.1, 1 - (patch_->ensemble > 0 ? 0.6 : 0.35) * (wetMul_ * wetMul_ - 1)));
   if (!simple_) noteW -= det / 2;
   const double drift1 = coreDrift(0, blockDt);
   noteW += drift1;
@@ -1235,12 +1244,24 @@ void Lead::controlStep() {
       bsG_ = std::pow(10.0, -3.0 / (2.0 * fNowC));
       bowStep(0, blockDt);
     }
-    if (P.pwm > 0) {  // the width's own triangle, ~0.6 Hz
-      pwmPh_ += 2 * M_PI * 0.6 * blockDt;
+    if (P.pwm > 0) {  // the width's own triangle, ~0.6 Hz (pwmHz_)
+      pwmPh_ += 2 * M_PI * pwmHz_ * blockDt;
       if (pwmPh_ > M_PI) pwmPh_ -= 2 * M_PI;
       pw_ = P.pw + P.pwm * (2 * std::fabs(pwmPh_) / M_PI - 1);
     } else {
       pw_ = P.pw;
+    }
+    // The line on the exciters: steam and wave (velShape), overdrive. (Its level moves under 0.6 dB with it. Not the fifths'
+    // folder: deeper, it rounds the ramp, duller by 1.5 semitones of centroid, the wrong way for a crescendo.)
+    blow_ += (1 - std::exp(-blockDt / 0.03)) * (ctl_.blow - blow_);
+    {
+      if (P.drive > 0) grit_ = std::exp2(1.2 * std::clamp(blow_, -1.4, 0.6));
+      static const double kVelShape = knob("PJ_CALLIOPE_VEL", 1);
+      // (The pair rounds the triangle nearest a sine at a drive of 1.6, its third -32 dB; harder it squares
+      // it: 2.2 -21, 2.8 -17 dB. So a key over 0.4 drives it past the sine, a soft one stays there.)
+      const double v = std::clamp(strikeVel_ + 0.4 * blow_, 0.0, 1.0);
+      sineKT_ = 1.6 + P.velShape * kVelShape * std::max(0.0, v - 0.4);
+      breathVel_ = std::max(0.2, 1 + P.velShape * kVelShape * (v - 0.6));
     }
     // (the pair's drive slides to the new key's in ~20 ms: no step in a running wave on a slur)
     sineK_ += (1 - std::exp(-blockDt / 0.02)) * (sineKT_ - sineK_);
@@ -1250,12 +1271,7 @@ void Lead::controlStep() {
       {
         // The key's speed into the sine's pair and the breath (velShape; PJ_CALLIOPE_VEL x it, 0 the old:
         // velocity moved the calliope's level only, its spectrum's centre within 5 % at C3, C4, C5).
-        static const double kVelShape = knob("PJ_CALLIOPE_VEL", 1);
-        // (The pair rounds the triangle nearest a sine at a drive of 1.6, its third -32 dB; harder it squares
-        // it: 2.2 -21, 2.8 -17 dB. So a key over 0.4 drives it past the sine, a soft one stays there.)
-        const double v = std::clamp(ctl_.vel, 0.0, 1.0), u = P.velShape * kVelShape * (v - 0.6);
-        sineKT_ = 1.6 + P.velShape * kVelShape * std::max(0.0, v - 0.4);
-        breathVel_ = std::max(0.2, 1 + u);
+        strikeVel_ = std::clamp(ctl_.vel, 0.0, 1.0);  // (used above, with the line)
       }
       if (bowString_) {
         bowStart(0);
@@ -1781,7 +1797,7 @@ double Lead::sound(double saw) {
       const double tri = 2 * std::fabs(vLate_ - mid) / half - 1;
       m += P.sine * half * tableTanh(sineK_ * tri) / sineTanhK_;
     }
-    if (P.sub > 0) m += P.sub * half * ff1Out_;
+    if (P.sub > 0) m += P.sub * (1 - 0.67 * bassUnder_) * half * ff1Out_;
     if (P.sub2 > 0) m += P.sub2 * half * ff2Out_;
     if (P.ring > 0) m += P.ring * r * ff1Out_;
     if (P.second > 0) m += P.second * (out2_ - mid - (P.syncWin >= 1 ? syncMean_ * (vhiNow_ - vloNow_) : 0.0));
@@ -1794,6 +1810,10 @@ double Lead::sound(double saw) {
       const double w = std::max(0.0, (ph - 0.8) / 0.2);
       m += P.bow * half * 0.6 * w * w * noiseOs_ * whiteNoise();
     }
+  }
+  if (P.hpf <= 0) {  // (a bass under it: one pole at 180 Hz let in, by its share; a patch with a high-pass has that one raised)
+    underLp_ += underA_ * (m - underLp_);
+    m -= bassUnder_ * underLp_;
   }
   if (!shaped_) return m;  // (none of the shapers below: the strings, most pads)
   if (P.scat > 0) {
@@ -1844,7 +1864,7 @@ double Lead::sound(double saw) {
   if (P.drive > 0) {
     // The overdrive: a preamp's gain into an asymmetric diode pair (a soft
     // knee one way, harder the other), then the mid scoop.
-    const double x = (1 + 7 * P.drive) * m / half;
+    const double x = (1 + 7 * P.drive) * grit_ * m / half;
     const double y = x > 0 ? tableTanh(x + 0.2) - tableTanh(0.2)
                            : x / fastPow(1 + (-x) * (-x) * std::sqrt(-x), 0.4);
     m = 0.8 * half * y;
@@ -1858,7 +1878,7 @@ double Lead::sound(double saw) {
   }
   if (P.fold > 0) m = half * std::sin(P.fold * 1.4 * m / half);
   if (P.hpf > 0) {  // the RC high-pass before the ladder
-    hpLp_ += hpA_ * (m - hpLp_);
+    hpLp_ += (hpA_ + bassUnder_ * std::max(0.0, underA_ - hpA_)) * (m - hpLp_);
     m -= hpLp_;
   }
   return m;
@@ -2045,10 +2065,11 @@ double Lead::post(double y) {
     constexpr double kSqrt3Over2 = 0.86602540378443864676;
     const double sS = sinTurn(ensS_), cS = sinTurn(ensS_ >= 0.75 ? ensS_ - 0.75 : ensS_ + 0.25);
     const double sF = sinTurn(ensF_), cF = sinTurn(ensF_ >= 0.75 ? ensF_ - 0.75 : ensF_ + 0.25);
+    const double fast = 0.22 * ensDepth_;
     const double msTab[3] = {
-        5.0 + 1.6 * sS + 0.22 * sF,
-        5.0 + 1.6 * (-0.5 * sS + kSqrt3Over2 * cS) + 0.22 * (-0.5 * sF + kSqrt3Over2 * cF),
-        5.0 + 1.6 * (-0.5 * sS - kSqrt3Over2 * cS) + 0.22 * (-0.5 * sF - kSqrt3Over2 * cF),
+        5.0 + 1.6 * sS + fast * sF,
+        5.0 + 1.6 * (-0.5 * sS + kSqrt3Over2 * cS) + fast * (-0.5 * sF + kSqrt3Over2 * cF),
+        5.0 + 1.6 * (-0.5 * sS - kSqrt3Over2 * cS) + fast * (-0.5 * sF - kSqrt3Over2 * cF),
     };
     const float* line = bbd_.data();
     const double msToSamples = 1e-3 * fs_;
@@ -2065,14 +2086,14 @@ double Lead::post(double y) {
     // (x1.24: as loud as the chorus it replaces on the strings, C3..C5 within 1 dB;
     // PJ_ENS_STEREO=1 puts the 120-degree quadrature difference (tap[1] - tap[2]) into the sides
     // with the mono sum unchanged.)
-    if (ensStereo_) chSide_ = 0.5 * 1.24 * P.ensemble * 0.35 * (tap[1] - tap[2]);
-    y = 1.24 * (0.5 * y + P.ensemble * 0.35 * w);
+    if (ensStereo_) chSide_ = 0.5 * 1.24 * P.ensemble * wetMul_ * 0.35 * (tap[1] - tap[2]);
+    y = 1.24 * (0.5 * dryMul_ * y + P.ensemble * wetMul_ * 0.35 * w);
   } else if (chorusPair_) {
     static const double kPairHz = knob("PJ_CHORUS_HZ", 0), kPairMono = knob("PJ_CHORUS_MONO", 0.5), kPairWet = knob("PJ_CHORUS_WET", 0.6);
     double wetSide = 0;
-    const double mid = pair_.step(y, fs_, kPairHz > 0 ? kPairHz : P.chorusHz, &wetSide), g = kPairWet * P.chorus;
+    const double mid = pair_.step(y, fs_, kPairHz > 0 ? kPairHz : P.chorusHz, &wetSide), g = kPairWet * P.chorus * wetMul_;
     chSide_ = g * wetSide;
-    y = 0.7 * y + kPairMono * g * mid;
+    y = 0.7 * dryMul_ * y + kPairMono * g * mid;
   } else if (P.chorus > 0 && !bbd_.empty()) {
     // A bucket-brigade line, two taps swept by their own LFOs (0.6, 0.83 Hz)
     // around 7 and 11 ms, its clock's low-pass; mixed with the dry.
@@ -2760,12 +2781,22 @@ void LeadPlayer::gate(bool on, bool retrigger) {
   if (on && (retrigger || !gate_)) {
     amp_.attack = flt_.attack = true;
     fltPeak_ = flt_.v;  // (the phaser's depth: from where the filter is, opening again)
-    sinceOnClock_ = 0;
+    sinceOnClock_ = vibT_ = 0;
+    bendSlow_ = 2 * roll_;
     ++strike_;
     // Each attacked note its own vibrato: deeper or shallower, and its own
     // rotation speed, uniform within 15 % of the setting (a slurred note
     // keeps its predecessor's). The LFO's slow phase noise comes on top.
     noteVibDepth_ = 1 + 0.35 * urand();
+    // (A slow pad's or the synth strings' short stab speaks at once, as one with the slow attack turned down for it: by the
+    // note's own length, 0.2 s wholly a stab, from 0.8 s as the patch is. PJ_PAD_STAB=0: always the patch's.)
+    static const double kStab = knob("PJ_PAD_STAB", 1);
+    const char* fam = lead_.instrument().family;
+    held_ = 1;
+    if (kStab > 0 && cued_ && cue_.v[kCueNoteLen] > 0 && SongClock::get().playing && (std::strcmp(fam, "pad") == 0 || std::strcmp(fam, "strings") == 0)) {
+      const double u = std::clamp((cue_.v[kCueNoteLen] - 0.2) / 0.6, 0.0, 1.0);
+      held_ = 1 - kStab * (1 - u * u * (3 - 2 * u));
+    }
     static const double kSpread = knob("PJ_VIBSPREAD", 0.15);
     noteVibRate_ = 1 + kSpread * urand();
     // ... and its own onset, a random path: plain at first, the vibrato
@@ -2898,6 +2929,12 @@ void LeadPlayer::render(float* out, int n) {
       if (glideTau_ > 0) cv_ += (1 - std::exp(-bdt / glideTau_)) * (target - cv_);
       else cv_ = target;
     }
+    // A note bent up into its pitch arrives straight and only then opens into its vibrato: while the wheel travels (over ~1
+    // semitone a second) before the vibrato has begun, the vibrato's clock waits, 0.18 s short of its beginning.
+    static const bool kAfterBend = knob("PJ_VIB_AFTER_BEND", 1) > 0;
+    vibT_ += bdt;
+    bendSlow_ += (1 - std::exp(-bdt / 0.1)) * (2 * roll_ - bendSlow_);
+    if (kAfterBend && vibT_ < noteBloom_.from && std::fabs(2 * roll_ - bendSlow_) > 0.1) vibT_ = std::min(vibT_, std::max(0.0, noteBloom_.from - 0.18));
     // Envelopes: hardness shortens the attack; the release knob sets the release.
     const double hard = std::max(0.3, hardness_);
     const LeadPatch& P = lead_.patch();
@@ -2908,8 +2945,9 @@ void LeadPlayer::render(float* out, int n) {
     const bool bassAcc = kAccSnap && P.accent >= 1.0 && P.accent < 2.0 && velAmt_ >= 104.5 / 127.0;
     // (a file's attack and release times, CC 73 and 72: x ctlAtk_, x ctlRel_)
     const double dec = ctlDec_ == 1 ? 1.0 : std::sqrt(ctlDec_);  // (CC 75)
-    amp_.step(gate_, P.ampA / hard * ctlAtk_ * capAmp_, P.ampD * dec * capAmp_, P.ampS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_ * capAmp_), bdt);
-    flt_.step(gate_, P.fltA / hard * ctlAtk_ * capFlt_, (acidAcc ? P.fltD * 0.5 : bassAcc ? P.fltD * 0.70 : P.fltD) * ctlDec_ * capFlt_, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_ * capFlt_), bdt);
+    const auto speak = [this](double a, double fast) { return held_ < 1 && a > fast ? fast * std::pow(a / fast, std::max(held_, 0.0)) : a; };
+    amp_.step(gate_, speak(P.ampA, 0.012) / hard * ctlAtk_ * capAmp_, P.ampD * dec * capAmp_, P.ampS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_ * capAmp_), bdt);
+    flt_.step(gate_, speak(P.fltA, 0.02) / hard * ctlAtk_ * capFlt_, (acidAcc ? P.fltD * 0.5 : bassAcc ? P.fltD * 0.70 : P.fltD) * ctlDec_ * capFlt_, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_ * capFlt_), bdt);
     // Vibrato: the voice's own LFO on the CV (in the circuit). None at the
     // attack; after the note's delay it comes in along the note's own path:
     // the depth rising (a smoothstep to a random power), the rate usually
@@ -2923,11 +2961,20 @@ void LeadPlayer::render(float* out, int n) {
       // Live mod wheel (CC 1) engages vibrato immediately without waiting for noteBloom_ or being
       // zeroed by settled_ root/fifth suppression (PJ_SYNTH_MODWHEEL=1; 0: wheel gated by noteBloom_).
       static const bool kModWheel = knob("PJ_SYNTH_MODWHEEL", 1) > 0;
-      const double autoVib = vibDepth_ * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
+      // (the vibrato grows with the volume line and calms with it, a hand's; not the wheel's own: PJ_LINE_VIB)
+      static const double kLineVib = knob("PJ_LINE_VIB", 1);
+      lineVib_ += (1 - std::exp(-bdt / 0.15)) * ((SongClock::get().playing ? kLineVib * std::clamp(breathCtl_, -0.6, 0.6) : 0.0) - lineVib_);
+      // (through a string machine's ensemble no vibrato of each key's own, beating with the ensemble's 6 Hz: the player's wish for
+      // it deepens the ensemble's fast sweep, to 1.3 times; the wheel stays the pitch's. PJ_ENS_VIB=0: each key's own, as before)
+      static const bool kEnsVib = knob("PJ_ENS_VIB", 1) > 0;
+      const bool ens = kEnsVib && lead_.patch().ensemble > 0;
+      if (ens) c.ensDepth = 1 + 0.3 * std::clamp(20 * vibDepth_ * (1 + 1.5 * lineVib_), 0.0, 1.0);
+      const double autoVib = ens ? 0.0 : vibDepth_ * noteVibDepth_ * noteBloom_.envAt(vibT_) * std::clamp(1 + 1.5 * lineVib_, 0.3, 1.8);
       c.vibDepth = kModWheel ? 2 * vibOut() * std::max(autoVib, wheelVib())
-                             : 2 * vibOut() * vibOrWheel() * noteVibDepth_ * noteBloom_.envAt(sinceOnClock_);
-      c.vibRate = vibRate_ * noteVibRate_ * noteBloom_.quickAt(sinceOnClock_);
+                             : 2 * vibOut() * vibOrWheel() * noteVibDepth_ * noteBloom_.envAt(vibT_);
+      c.vibRate = vibRate_ * noteVibRate_ * noteBloom_.quickAt(vibT_) * (1 + 0.1 * lineVib_);
     }
+    double lineGain = 1;
     // The filter, on two knobs of its own (the dynamics knob is the level
     // only):
     //   - cutoff (K2, CC71): from 2 octaves under the note to 5 over it (to
@@ -2952,7 +2999,41 @@ void LeadPlayer::render(float* out, int n) {
       // (a file's volume line, as the breath: the filter opening with it, a swell not a fader's; PJ_LINE_SYNTHCUT
       // semitones a unit of the line, 10: +-4 over its usual +-0.4)
       static const double kLineCut = knob("PJ_LINE_SYNTHCUT", 10);
-      const double lineCut = SongClock::get().playing ? kLineCut * breathCtl_ : 0.0;
+      // (the leads', a soloist's, further: PJ_LINE_LEADCUT; the loudness it adds past the 10 given back)
+      static const double kLeadCut = knob("PJ_LINE_LEADCUT", 22);
+      const bool lead = std::strcmp(lead_.instrument().family, "lead") == 0, playing = SongClock::get().playing;
+      const double reach = lead ? kLeadCut : kLineCut;
+      double lineCut = playing ? reach * breathCtl_ : 0.0, past = playing ? (reach - 10) * breathCtl_ : 0.0;
+      // A file's own ride (CC 11): the breath's share of it stops 8 dB under the usual; the filter goes on down with the
+      // whole of it, 0.45 semitones a dB to -14 (0.8 up), as a swell pedal's player would turn the cutoff (PJ_RIDE_CUT).
+      static const double kRideCut = knob("PJ_RIDE_CUT", 1), kSupport = knob("PJ_LINE_SUPPORT", 0.6);
+      if (rideOn_ && playing && kRideCut > 0) {
+        if (!rideHas_) rideA_ = rideB_ = rideTo_, rideHas_ = true;
+        const double k = 1 - std::exp(-2 * bdt / 0.05);
+        rideA_ += k * (rideTo_ - rideA_);
+        rideB_ += k * (rideA_ - rideB_);
+        const double b = std::clamp(rideB_ / 20, -0.4, 0.3);
+        const double had = reach * (b < 0 ? kSupport * b : b);  // (never less than the breath's own share)
+        const double more = kRideCut * ((rideB_ < 0 ? std::min(had, std::max(-14.0, 0.45 * rideB_)) : std::max(had, 0.8 * rideB_)) - had);
+        lineCut += more;
+        past += 2 * more;  // (the pads and strings lose 0.3 dB a semitone down there, the brass and the saw 0.1)
+      }
+      // The filter closing over the later part of a phrase's long last note, the colour going before the level (PJ_LINE_ENDCUT
+      // semitones, a smoothstep over its last 60 %); opened again by the next note in ~20 ms.
+      static const double kEndCut = knob("PJ_LINE_ENDCUT", 6);
+      double end = 0;
+      if (lead && playing && cued_ && cue_.v[kCuePhraseEnd] > 0.5f && cue_.v[kCueOwnLen] > 0.5f) {
+        const double u = std::clamp((sinceOnClock_ / cue_.v[kCueOwnLen] - 0.4) / 0.6, 0.0, 1.0);
+        end = -kEndCut * u * u * (3 - 2 * u);
+      }
+      endCut_ += (1 - std::exp(-bdt / 0.02)) * (end - endCut_);
+      lineCut += endCut_;
+      lineGain = fastPow(10.0, -0.1 * past / 20);  // (0.1 dB a semitone: the leads then within 1 dB of the 10 a unit)
+      // (the held synths wider with the line, as the filter opens: PJ_LINE_SYNTHWIDTH; not the leads, one voice in the middle)
+      static const double kWidth = knob("PJ_LINE_SYNTHWIDTH", 1);
+      c.width = playing && !lead ? kWidth * std::clamp(breathCtl_ / 0.4, -1.0, 1.0) : 0.0;
+      static const double kLineDrive = knob("PJ_LINE_DRIVE", 1);
+      c.blow = playing && lead ? kLineDrive * std::clamp(breathCtl_ / 0.4, -1.4, 1.4) : 0.0;
       static const double kVelCut = knob("PJ_CALLIOPE_VEL", 1);
       const double velCutScale = P.velShape > 0 ? kVelCut : 1.0;  // PJ_CALLIOPE_VEL applies only to calliope
       static const bool kVelBal = knob("PJ_SYNTH_VELBAL", 1) > 0;
@@ -2982,7 +3063,7 @@ void LeadPlayer::render(float* out, int n) {
                      : (kVelBal && P.velBal) ? 0.28 + 0.72 * velAmt_
                                              : 0.6 + 0.4 * velAmt_;
     static const bool kSynthMute = knob("PJ_SYNTH_MUTE", 1) > 0;
-    c.peak = (0.4 + 0.6 * dyn) * vca * (kSynthMute ? 1.0 - 0.35 * mute_ : 1.0);
+    c.peak = lineGain * (0.4 + 0.6 * dyn) * vca * (kSynthMute ? 1.0 - 0.35 * mute_ : 1.0);
     if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.peak *= P.accent >= 2.0 ? 1.55 : 1.45;
     c.level = amp_.v * c.peak;
     fltPeak_ = std::max(fltPeak_, flt_.v);
@@ -3004,6 +3085,8 @@ void LeadPlayer::render(float* out, int n) {
       c.cutoff += k.cutoff;
       c.res = std::clamp(c.res + k.res, 0.0, 0.92);
       c.detune = k.detune;
+      static const double kRideWidth = knob("PJ_LINE_SYNTHWIDTH", 1);
+      if (std::strcmp(lead_.instrument().family, "lead") != 0) c.width = std::clamp(c.width + 2 * kRideWidth * (k.detune - 1), -1.0, 1.5);
       c.drive = k.drive;
       c.level *= fastPow(10.0, k.gainDb / 20);
       c.peak *= fastPow(10.0, k.gainDb / 20);

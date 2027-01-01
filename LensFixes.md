@@ -3533,5 +3533,36 @@ A held C4 on the polysynth: the left ear's 100 ms levels swing 4.9 dB (8.5 befor
   semitones, 2 16, fifths 14, charang 10, polysynth 8, all of them 22 before; saw, square, bass + lead and the basses keep 22. The velocity gains refitted, the
   velocity counted once: synth brass 1 at velocity 24 was 10 dB under the curve, now 0.8; the voicing's rows (`velresponse_data.h`) too.
 
+- **Tbdd4544d**, **T72458ffe**, **T7f61a01f**, **T7119d811** (in part), **T1c648269** (CC 11) (2026-12-31, "all B are acceptable", 2027-01-01): the synths follow the volume line with more than their level. The leads' filter
+  22 semitones a unit (`PJ_LINE_LEADCUT`; 10 before), the level within 1 dB of before from 0.1 to 0.9; closing 6 semitones over a phrase's long last note (`PJ_LINE_ENDCUT`); the vibrato with the line
+  (`PJ_LINE_VIB`: a saw or square lead +-9.8 c at the crest, 4.1 after it; 7.0 and 6.7 before); the charang's overdrive and the calliope's steam and wave (`PJ_LINE_DRIVE`). A file's CC 11 swell opens the
+  filter over all of its range (`PJ_RIDE_CUT`): the warm pad's and the strings' 1-8 kHz against their low 8 dB lower at CC 11 = 30, the level within 1 dB.
+  Tried and left out: the fifths' folder (deeper is duller), the chiff's breath (no difference measured).
+  Seen, not changed: a ride drawn in steps of 1 is not counted as one (`rideMoves`, src/midifile.cc, wants a jump of 2), for the winds and strings too; CC 7 swells (the rest of T1c648269).
+
+- **T1b89b982** (2026-12-31, "all B are acceptable", 2027-01-01): a slow pad's or the synth strings' short note speaks at once, on its beat (`PJ_PAD_STAB`). A 125 ms stab after a rest, to 6 dB under its peak: the warm pad 64 ms before the beat -> 9 after,
+  the strings 124 before -> 12 after; 20 dB under it ~180 ms before -> on the beat. The warm pad's peak 3.4 dB higher (it now gets there), the strings' 0.8 lower. A note of 0.8 s or more bit for bit as before.
+- **T7fe3c2bd** (2026-12-31, "all B are acceptable", 2027-01-01): the held synths' width with the line (`PJ_LINE_SYNTHWIDTH`). Side against middle from the line at 0.1 to 0.9: strings 1 -8.3 -> -5.7 dB (-6.4 -> -6.9 before), the warm pad -7.2 -> -1.1,
+  the polysynth -6.1 -> +0.3; the level within 1 dB of before.
+- **Tb1dc6bac** (2026-12-31, "all B are acceptable", 2027-01-01): a pad's or the synth strings' common tones stay down over a chord change (`PJ_PAD_TIE`). C4 through 19 changes C-E-G / C-F-A, its first three harmonics' power averaged: the swing 3.8 dB -> 2.0;
+  a chord repeated whole bit for bit as before.
+- **Tf6751e42** (2026-12-31, "all B are acceptable", 2027-01-01): a held lead breathes at a phrase's end after 4 s without air (`PJ_LEAD_BREATH`), not in a Baroque reading. A saw tune with no rests over a rock band: at its 7 phrase ends the sound falls
+  11-15 dB before the next note (1-3 before).
+- **Tf1f1f646** (2026-12-31): a drum machine's shuffle is not planned as jazz (`PJ_MACHINE_TIME`): a 909 kit on the grid, no walking bass: no ghosts, no pocket; the same notes on a standard kit planned as before.
+- **Te53df7b1** (a gate in CC 7 under the 0.3 s easing): already so (`ControlLine::gated()`, src/controlline.h: 8 gate edges or more and the part's fader is not eased); nothing changed.
+- **T0d834312** (2026-12-31): a synth's vibrato waits for the wheel to arrive (`PJ_VIB_AFTER_BEND`; the winds and bows not touched). A saw A4 bent up 2 semitones over 1.25 s: +-5 c just after its arrival, opening to 9-10 within 0.6 s
+  (9-12 at once before); a bend over before the vibrato is due, and a note without one, bit for bit as before.
+- **T798cfd17** (2026-12-31): a lead's program playing chords (over 2.2 notes an onset) in the pads' room, not turned as a singer (`PJ_LEAD_CHORDS`); a single line bit for bit as before.
+- **T55477793** (2026-12-31, "all B are acceptable", 2027-01-01): the lead echo on two lines feeding each other (`PJ_LEAD_ECHO_SIDES`): of a 50 ms tone at eight start times, repeats 1 to 4 always left, right, left, right, 12 dB over, steady through each;
+  before 0 to 6 dB to either side by when the note was played. The repeats' levels and the time as before.
+- **T20d41568** (2026-12-31, "all B are acceptable", 2027-01-01): an electronic piece left as set: its synths' notes without a player's vibrato, but at the melody's phrase ends of 2 beats and more, one beat in (`PJ_MACHINE_VIB`; 1: as before).
+  Eight equal A4 half notes on the saw lead: +-2.1 to 2.3 c on the six inner ones (2.4 to 12.6 before, each its own), 8.6 and 10.2 at the two phrase ends.
+- **T6987232e** (2026-12-31, "all B are acceptable", 2027-01-01): no vibrato of each key's own under the synth strings' ensemble, the player's wish on the ensemble's fast sweep instead, x 1 to 1.3 (`PJ_ENS_VIB`); the pulse's width at 0.37 Hz, off the
+  ensemble's 0.62 (`PJ_ENS_PWM_HZ`). A held A4 without detuning: its movement at 4-5 Hz 3.4 c before, 0.5 (GM 51) and 0.4 (GM 52) now, the bare voices' own 3.7; the level within 0.1 dB. (With the detuning on, the cores' beating hides it.)
+- **Ta46718e0** (2026-12-31, "all B are acceptable", 2027-01-01): pads and synth strings give their low end to a bass sounding under them (`PJ_PAD_UNDER`; one pole at 180 Hz, the octave below to a third), whole again within a second when it rests a bar.
+  C3-G3-C4 over synth-bass eighths on C2: the warm pad -21 dB at 50-90 Hz, -2.9 at 100-250, -0.4 above 300; the bass notes' spread in the mix 1.9 -> 0.7 dB (range 6.5 -> 2.6), under the polysynth 0.9 -> 0.7, under the strings the same
+  (they hold little there). Alone, every pad within 0.11 dB of before.
+- **T05abff16** (the vocal synths' vowel with the line): not built (2026-12-31). A file's GM 86 and 92 are sung by `voice-lead` and `choir-pad` (src/midifile.cc, the program table), not by the circuits `lead-voice` and `pad-choir`; only GM 55 would change.
+
 **Banked:** **Ta7a84bef** (new brass patches by bank select: General MIDI 2 is CC 0 = 121, CC 32 = 1 Synth Brass 3, 2 Analog 1, 3 Jump on 63; 1 Synth Brass 4, 2 Analog 2 on 64;
 the GS numbers not confirmed; 1 of 82 sampled files with synth brass asks for one). The others are not yet looked at.

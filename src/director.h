@@ -117,6 +117,7 @@ struct DirInput {
   bool minor = false;
   bool ridden[16] = {};  // the channel has its own expression (CC 11, 1, 2 or pressure)
   bool wind[16] = {};    // the channel is a wind player's (a flute, a reed, a brass: it speaks and breathes)
+  bool sings[16] = {};   // ... a held synth lead's (no lungs, but its line parts its phrases as a singer's)
   bool pluck[16] = {};   // ... a harpsichord's (a plucked keyboard: its expression is time, not velocity)
   bool cont[16] = {};    // ... an instrument whose level goes on being played through the note (a breath, a bow, a bellows)
   float contSlope[16] = {};  // ... dB an octave it grows by itself going up

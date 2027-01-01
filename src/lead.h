@@ -200,6 +200,9 @@ class Lead : public Tube {
     double vel = 0.5;  // the attacking key's speed 0..1
     double vowel = 2, breath = 0.35;  // singers: the vowel (0 u, 1 o, 2 a, 3 e, 4 i), breathiness 0..1
     double sync = 0;                  // the second core above its interval (semitones: LeadPatch::syncEnv, syncBend)
+    double blow = 0;                  // the volume line on the exciters (-1 .. 1 over its usual +-0.4; PJ_LINE_DRIVE)
+    double width = 0;                 // the cores' detuning and the chorus's or ensemble's share, -1 .. 1.5 (PJ_LINE_SYNTHWIDTH)
+    double ensDepth = 1;              // the ensemble's fast sweep, x its own depth (PJ_ENS_VIB)
     double detune = 1, drive = 1;     // (the knob rider's, on the clock fusion: x its detune, x its mixer)
     double attack = 0;                // the steps' LFOs reach further (src/clockosc.h, setAttack)
     bool shaped = false;              // the wave's knobs turned (src/clockosc.h, Shape)
@@ -209,6 +212,7 @@ class Lead : public Tube {
     double fltOpen = 1;               // the filter envelope's reach in this note, 0..1 (the phaser's depth)
   };
   const LeadPatch& patch() const { return *patch_; }
+  void setBassUnder(double u) { bassUnder_ = u; }  // (0 .. 1, gliding: the mixer's high-pass to 180 Hz, the octave below to a third)
   void setChorusSend(double g) { send_ = g; }  // (0 .. 1: the wet beside the dry; steady through a file)
   int boardIx() const { return boardIx_; }  // (its synthesizer's board, src/lead.cc)
   void setControls(const Controls& c) { ctl_ = c; }
@@ -316,7 +320,9 @@ class Lead : public Tube {
   double post(double y);              // after the ladder (volts): the chiff, the chorus
   void events(double slope, double vStart, double vPre, double d, bool reset);  // pulse, flip-flops
   // Pulse and flip-flops: naive level (+-1), band-limited output.
-  double pw_ = 0.5, pwmPh_ = 0, pulseHi_ = -1, pulseOut_ = 0;
+  double pw_ = 0.5, pwmPh_ = 0, pwmHz_ = 0.6, pulseHi_ = -1, pulseOut_ = 0;
+  double bassUnder_ = 0, underLp_ = 0, underA_ = 0;  // (setBassUnder)
+  double ensDepth_ = 1;  // (Controls::ensDepth, over 0.5 s)
   double ff1_ = 1, ff2_ = 1, ff1Out_ = 0, ff2Out_ = 0;
   // The second core (its own capacitor and trim), soft-synced.
   double C2_ = 1e-9, v2_ = 0.3, dead2_ = 0, slope2_ = 0, out2_ = 0, tune2_[11] = {};
@@ -502,6 +508,8 @@ class Lead : public Tube {
   // The chorus's wet in the sides, the dry in the middle (PJ_CHORUS_STEREO), and the 3-phase
   // string-machine ensemble's quadrature stereo spread (PJ_ENS_STEREO): their side now.
   double sineK_ = 1.6, sineKT_ = 1.6, sineTanhK_ = std::tanh(1.6), breathVel_ = 1;  // (velShape)
+  double strikeVel_ = 0.6, blow_ = 0, grit_ = 1;
+  double width_ = 0, wetMul_ = 1, dryMul_ = 1;  // (Controls::width)  // (Controls::blow)
   bool chorusStereo_ = false, chorusPair_ = false, ensStereo_ = false, xfmrPost_ = false;  // (and the transformer past the amplifier: PJ_XFMR_POST)
   double chSide_ = 0, chEc_ = 0, chEy_ = 0, chEa_ = 0, xfDc_ = 0, xfDcA_ = 0;
   // The ladder's late feedback made up (PJ_LADDER_COMP): its cutoff and resonance placed where an
@@ -623,6 +631,13 @@ class LeadPlayer : public Performer {
   bool shaped_ = false;
   ClockOscBank::Shape shape_;
   KnobRide ride_;
+  void setBassUnder(double u) override { lead_.setBassUnder(u); }
+  void setLevelRide(double db) override { rideTo_ = db; rideOn_ = true; }  // (a file's own CC 11, dB about 100)
+  double rideTo_ = 0, rideA_ = 0, rideB_ = 0;
+  bool rideOn_ = false, rideHas_ = false;
+  double vibT_ = 0, bendSlow_ = 0;  // (the vibrato's clock, held back while the wheel is on its way to the note: PJ_VIB_AFTER_BEND)
+  double held_ = 1;  // (this note's part of a held one, 0 a stab .. 1: PJ_PAD_STAB)
+  double lineVib_ = 0, endCut_ = 0;  // (the line on the vibrato, 150 ms behind; the filter closing over a phrase's last note)
   double ctlCut_ = 0, ctlRes_ = 0, ctlAtk_ = 1, ctlRel_ = 1, ctlDec_ = 1;  // (soundController)
   // This voice's own parts (PJ_VOICE_SPREAD): the filter's trim (semitones), its envelope's reach and its resonance, the
   // filter's and the amplifier's envelope capacitors.

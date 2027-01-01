@@ -26,7 +26,10 @@ inline double echoBeats(double quarter) {
 
 class LeadEcho {
  public:
-  struct Spec { double fs = 48000, sendDb = -6, feedback = 0.38, lowHz = 250, highHz = 3200, duckDb = 11, across = 0.45, vibCents = 0, vibPerQuarter = 2, wander = 0.05, wanderSec = 0.4; unsigned seed = 1; };
+  struct Spec { double fs = 48000, sendDb = -6, feedback = 0.38, lowHz = 250, highHz = 3200, duckDb = 11, across = 0.45, vibCents = 0, vibPerQuarter = 2, wander = 0.05, wanderSec = 0.4; unsigned seed = 1;
+                // Two lines feeding each other, one to each side (0.6 over): every repeat has its own side for all its length. False:
+                // one line, its whole return swung from side to side by a clock, whenever the note was played (until 2026-12-31).
+                bool sides = true; double sidesAcross = 0.6; };
   explicit LeadEcho(const Spec& s) : s_(s) {
     // The wheel (src/vibwheel.h) with a motor's body: its speed wandering, 40 ms of inertia; drawn by the
     // error itself, at once. It counts in the song's time: its rate 1 is vibPerQuarter turns a quarter, rolled
@@ -37,6 +40,7 @@ class LeadEcho {
     vib_.sync.ease = vib_.sync.forget = 0;
     vib_.setSpeed(1);
     line_.assign(size_t(2.0 * s.fs) + 1, 0.0f);
+    if (s.sides) line2_.assign(line_.size(), 0.0f), shortR_.assign(kShort, 0.0f);
     send_ = float(std::pow(10.0, s.sendDb / 20));
     lp_ = float(1 - std::exp(-2 * M_PI * s.highHz / s.fs));
     hp_ = float(1 - std::exp(-2 * M_PI * s.lowHz / s.fs));
@@ -94,6 +98,31 @@ class LeadEcho {
       lpB_ += lp_ * (lpA_ - lpB_);
       hpA_ += hp_ * (lpB_ - hpA_);
       e = lpB_ - hpA_;
+      if (s_.sides) {
+        // (the second line's return, through filters of its own: the first repeat is the first line's, the second this one's)
+        auto tap2 = [&](size_t d) { return line2_[(at_ + size - d) % size]; };
+        float e2 = x_ < 1 ? (1 - x_) * tap2(old_) + x_ * tap2(now_) : tap2(now_);
+        lpA2_ += lp_ * (e2 - lpA2_);
+        lpB2_ += lp_ * (lpA2_ - lpB2_);
+        hpA2_ += hp_ * (lpB2_ - hpA2_);
+        e2 = lpB2_ - hpA2_;
+        line_[at_] = in + fb * e2;
+        line2_[at_] = fb * e;
+        if (++at_ == size) at_ = 0;
+        const float ac = float(s_.sidesAcross), w = send_ * g;
+        float wl = w * (e * (1 + ac) + e2 * (1 - ac)), wr = w * (e * (1 - ac) + e2 * (1 + ac));
+        if (s_.vibCents > 0) {
+          short_[sAt_] = wl, shortR_[sAt_] = wr;
+          const float m = swing();
+          wl = read(short_, float(kShort / 2) + m);
+          wr = read(shortR_, float(kShort / 2) - m);
+          if (++sAt_ == kShort) sAt_ = 0;
+        }
+        vib_.roll(s_.vibPerQuarter * perSample_);
+        l[i] += wl;
+        r[i] += wr;
+        continue;
+      }
       line_[at_] = in + fb * e;
       if (++at_ == size) at_ = 0;
       // (The sides: over to the other every echo time.)
@@ -103,11 +132,9 @@ class LeadEcho {
       float wl = w, wr = w;
       if (s_.vibCents > 0) {
         short_[sAt_] = w;
-        const double cyc = s_.vibPerQuarter * perSample_, amp = s_.vibCents * 5.7762e-4 / (2 * M_PI * cyc);  // (samples of delay)
-        const float depth = float(std::min(amp, double(kShort / 2 - 8))) * (1 - 0.67f * duck_) * (have_ += gVib_ * (want_ - have_));
-        const float m = depth * float(vib_.re()), mid = float(kShort / 2);
-        wl = read(mid + m);
-        wr = read(mid - m);
+        const float m = swing(), mid = float(kShort / 2);
+        wl = read(short_, mid + m);
+        wr = read(short_, mid - m);
         if (++sAt_ == kShort) sAt_ = 0;
       }
       vib_.roll(s_.vibPerQuarter * perSample_);
@@ -118,16 +145,23 @@ class LeadEcho {
 
  private:
   static constexpr int kShort = 256;
+  // (the vibrato's place now, samples of delay about the middle)
+  float swing() {
+    const double cyc = s_.vibPerQuarter * perSample_, amp = s_.vibCents * 5.7762e-4 / (2 * M_PI * cyc);
+    const float depth = float(std::min(amp, double(kShort / 2 - 8))) * (1 - 0.67f * duck_) * (have_ += gVib_ * (want_ - have_));
+    return depth * float(vib_.re());
+  }
   // (`back` samples ago, between samples by a four-point Hermite)
-  float read(float back) const {
+  float read(const std::vector<float>& of, float back) const {
     const int k = int(back);
     const float f = back - float(k);
-    auto at = [&](int j) { return short_[size_t((sAt_ - j + 2 * kShort) % kShort)]; };
+    auto at = [&](int j) { return of[size_t((sAt_ - j + 2 * kShort) % kShort)]; };
     const float a = at(k - 1), b = at(k), c = at(k + 1), d = at(k + 2);
     const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2 * c - 0.5f * d, c3 = 0.5f * (d - a) + 1.5f * (b - c);
     return ((c3 * f + c2) * f + c1) * f + b;
   }
-  std::vector<float> short_;
+  std::vector<float> short_, shortR_, line2_;  // (the last two: Spec::sides)
+  float lpA2_ = 0, lpB2_ = 0, hpA2_ = 0;
   int sAt_ = 0;
   float want_ = 1, have_ = 1, gVib_ = 0;
   double perSample_ = 1e-5;

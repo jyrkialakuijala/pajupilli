@@ -1759,13 +1759,19 @@ static Direction directOwn(const DirInput& in) {
       len = bowSolo(x.ch) ? (std::abs(nt[nx].key - x.key) > 4 || weight(nt[nx].tick) >= 0.6 ? 0.97 : 1.0)  // (on the string)
           : std::abs(nt[nx].key - x.key) > 2 || weight(nt[nx].tick) >= 0.6 ? 0.80 : 0.93;
     // (the volume lines: a bow, and lungs filled not long ago, go on over a join with no rest: no gap)
+    // (a held synth lead's line breathes too: at a phrase's end once it has run PJ_LEAD_BREATH s (4; 0: never, as before
+    // 2026-12-31) since it last had air. Its release fills a wind's 0.12 s, so its gap is longer.)
+    static const double kLeadBreath = knob("PJ_LEAD_BREATH", 4);
+    const bool sings = kLeadBreath > 0 && !baroque && in.sings[x.ch] && !chord;
+    if (sings && (sinceBreath[x.ch] < 0 || pv < 0 || x.tick - nt[pv].tickOff >= div / 8)) sinceBreath[x.ch] = x.tick;
     const double ranOn = sinceBreath[x.ch] < 0 ? 0.0 : double(x.tickOff - sinceBreath[x.ch]) / div * lenAt(in.tempo, double(x.tick) / div);
-    const bool onward = kLinePhrases && in.cont[x.ch] && lastOfPhrase && gapless && (!baroque || (bowSolo(x.ch) && dur < div)) && (!in.wind[x.ch] || ranOn < 3.5);
+    const bool onward = kLinePhrases && in.cont[x.ch] && lastOfPhrase && gapless && (!baroque || (bowSolo(x.ch) && dur < div)) && (!in.wind[x.ch] || ranOn < 3.5) && (!sings || ranOn < kLeadBreath);
     // (a bowed solo: the line goes on over a join in the running notes; a cadence's note, a quarter or longer, still
     // has its lift, the bow's breath)
     if (lastOfPhrase && gapless && !onward && airLen[i] < 0) {  // the breath: ~0.12 s, at most 17 % of the note
-      const double breath = 0.12 / lenAt(in.tempo, double(x.tickOff) / div) * div;
-      len = 1 - std::min(0.17 * dur, breath) / dur;
+      const double breath = (sings ? 0.22 : 0.12) / lenAt(in.tempo, double(x.tickOff) / div) * div;
+      len = 1 - std::min((sings ? 0.25 : 0.17) * dur, breath) / dur;
+      if (sings) sinceBreath[x.ch] = -1;
     }
     if (!lastOfPhrase && dur <= 2 * div) len *= keying(x.tick);
     // A finger legato (Phrasing.md 2.5; PJ_KEYLEGATO, 1): on a piano a line joined note to note is not let up at

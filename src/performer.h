@@ -143,6 +143,8 @@ class Performer {
   // its keys at that level and gives back its own change of level, so the fader's level stays the file's; the rest
   // leave it to the fader.
   virtual void setLevelRide(double /*db*/) {}
+  // A bass sounds under this part: 0 none .. 1 (the held synths give it their low end: src/lead.cc).
+  virtual void setBassUnder(double /*share*/) {}
   // Before each block, one player at a time (the ensemble renders its players side by side after): what a player shows
   // the others of its section for the block to come (the bow's last change: BowPlayer, staggered bowing).
   virtual void blockStart() {}
