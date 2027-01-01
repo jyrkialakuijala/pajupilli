@@ -464,6 +464,7 @@ The lead's echo goes from side to side repeat by repeat, two lines feeding each 
 In an electronic piece played as set, the synths' notes are plain: vibrato only at the melody's long phrase ends (`PJ_MACHINE_VIB`, 0; 1: a player's on every note) and where the file turns the wheel.
 The synth strings' keys have no vibrato of their own under the ensemble: the player's wish deepens the ensemble's fast sweep (`PJ_ENS_VIB`, 1), and the pulse's width moves at 0.37 Hz, off the ensemble's 0.62 (`PJ_ENS_PWM_HZ`; 0.6 and `PJ_ENS_VIB=0`: as before).
 Pads and synth strings give their low end (one pole at 180 Hz, the octave below to a third) to a bass sounding under them, and have it whole again when it rests for a bar (`PJ_PAD_UNDER`, 1; 0: always whole).
+A file's swell drawn in steps of 1 is played as a ride too, if it goes both up and down (`PJ_RIDE_FINE`, 1; 0: only jumps of 2 and more count).
 A lead's program that plays mostly chords of three keys or more has the pads' room, not the soloist's (`PJ_LEAD_CHORDS`, 1).
 A synth's note bent into its pitch by the wheel arrives straight, its vibrato after it (`PJ_VIB_AFTER_BEND`, 1).
 A key that two chords of a pad or the synth strings share stays down over the change (`PJ_PAD_TIE`, 1; 0: struck again).

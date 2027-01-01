@@ -3562,6 +3562,8 @@ A held C4 on the polysynth: the left ear's 100 ms levels swing 4.9 dB (8.5 befor
 - **Ta46718e0** (2026-12-31, "all B are acceptable", 2027-01-01): pads and synth strings give their low end to a bass sounding under them (`PJ_PAD_UNDER`; one pole at 180 Hz, the octave below to a third), whole again within a second when it rests a bar.
   C3-G3-C4 over synth-bass eighths on C2: the warm pad -21 dB at 50-90 Hz, -2.9 at 100-250, -0.4 above 300; the bass notes' spread in the mix 1.9 -> 0.7 dB (range 6.5 -> 2.6), under the polysynth 0.9 -> 0.7, under the strings the same
   (they hold little there). Alone, every pad within 0.11 dB of before.
+- **Fine rides** (2027-01-01, "B are nicer"): a CC 11, CC 2 or pressure swell drawn in steps of 1 counts by its travel, if it goes up and down at least 4 times 2 each (`PJ_RIDE_FINE`), on every instrument; a fade-out alone does not. 18 of 2376 files
+  change. Sibelius 2: the orchestra's seconds -2 to +2 dB; Shine On's lead, a crescendo of 13 dB now 9, by playing. Heard with it and kept: `PJ_VIB_AFTER_BEND`, `PJ_LEAD_CHORDS`, `PJ_MACHINE_TIME`.
 - **T05abff16** (the vocal synths' vowel with the line): not built (2026-12-31). A file's GM 86 and 92 are sung by `voice-lead` and `choir-pad` (src/midifile.cc, the program table), not by the circuits `lead-voice` and `pad-choir`; only GM 55 would change.
 
 **Banked:** **Ta7a84bef** (new brass patches by bank select: General MIDI 2 is CC 0 = 121, CC 32 = 1 Synth Brass 3, 2 Analog 1, 3 Jump on 63; 1 Synth Brass 4, 2 Analog 2 on 64;

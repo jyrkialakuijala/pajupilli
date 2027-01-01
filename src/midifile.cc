@@ -3280,7 +3280,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* as
     std::vector<Span> spans;
     std::map<int, size_t> open;  // channel * 128 + key -> its span
     std::map<int, int> rideVal;
-    int rideMoves[16] = {};
+    int rideMoves[16] = {}, fineUp[16] = {}, fineDown[16] = {};
+    std::map<int, int> fineVal;
     int pr[16] = {};
     for (size_t i = 0; i < song.ev.size(); ++i) {
       const Event& e = song.ev[i];
@@ -3300,6 +3301,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* as
         const auto was = rideVal.find(ch * 128 + wh);
         if (sounding && was != rideVal.end() && std::abs(was->second - val) >= 2) ++rideMoves[ch];
         rideVal[ch * 128 + wh] = val;
+        // (drawn finely, in steps of 1: by its travel, each 2 from where it last counted)
+        if (const auto [at, first] = fineVal.try_emplace(ch * 128 + wh, val); !first && std::abs(val - at->second) >= 2) {
+          if (sounding) ++(val > at->second ? fineUp : fineDown)[ch];
+          at->second = val;
+        }
       }
       if (kind == 0x90 && e.b > 0) {
         if (ch == 9) {
@@ -3375,7 +3381,13 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* as
     {
       int nn[16] = {};
       for (const DirNote& x : di.notes) ++nn[x.ch];
-      for (int c = 0; c < 16; ++c) gExprRides[c] = di.rides[c] = rideMoves[c] >= std::max(4, nn[c] / 10);
+      // (a swell drawn in steps of 1 is a ride too, if it goes both up and down: a song's fade-out is not one. PJ_RIDE_FINE=0:
+      // only jumps of 2 and more count, as before)
+      static const bool kFine = knob("PJ_RIDE_FINE", 1) > 0;
+      for (int c = 0; c < 16; ++c) {
+        const int most = std::max(4, nn[c] / 10);
+        gExprRides[c] = di.rides[c] = rideMoves[c] >= most || (kFine && fineUp[c] + fineDown[c] >= most && std::min(fineUp[c], fineDown[c]) >= 4);
+      }
     }
     {  // (what it is called: the file's name, its folder's, its titles and tracks)
       std::string p = path;
