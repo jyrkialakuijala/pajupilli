@@ -83,9 +83,9 @@ std::vector<double> swingCourse(const std::vector<double>& target, const std::ve
   return x;
 }
 
-double swingWarp(double p, double r) {
+double swingWarp(double p, double r, double at) {
   const double s = r / (1 + r);
-  return p < 0.5 ? p * 2 * s : s + (p - 0.5) * 2 * (1 - s);
+  return p < at ? p * s / at : s + (p - at) * (1 - s) / (1 - at);
 }
 
 namespace {

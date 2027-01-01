@@ -7079,12 +7079,12 @@ def band_level():
     up, down = ([ride.get(b + d, 0) for d in (-8, -7, -2, -1)] for b in (32, 64))
     check('band level: a loud phrase is grown into, a quiet entry eased into', lv[32][2] > lv[24][2] + 1 and lv[64][2] < lv[56][2] - 1 and
           sum(up[2:]) > sum(up[:2]) + 8 and sum(down[2:]) < sum(down[:2]) - 8, f'the ride {up} into the loud, {down} into the quiet')
-    # The hits: a pianist's stab with crash, bass drum and snare, and the bass under it, struck as one; comping keeps its lean.
+    # The hits: a pianist's stab with crash, bass drum and snare, and the bass under it, struck as one; comping keeps its lean (its skips as written here).
     notes = [x for x in time if not (x[1] == 36 and x[0] == 9 and x[3] % 16 == 0)]
     for b in range(0, 128, 16):
         notes += [(9, 36, 105, b, 0.2), (9, 49, 100, b, 1), (9, 38, 110, b, 0.2)] + [(5, k, 105, b, 0.4) for k in (52, 57, 60, 64, 67)]
         notes += [(5, k, 70, b + q, 0.5) for q in (4 + 2 / 3, 6 + 2 / 3, 8 + 2 / 3) for k in (52, 57, 60, 64)]
-    got, _ = played(trio, notes)
+    got, _ = played(trio, notes, PJ_SWING_WRITTEN='0')
     def lean(b, who):  # (s: a moment's strokes against the beat)
         return [n[0] - b * 60 / 140 for n in got if abs(n[0] - b * 60 / 140) < 0.03 and who(n)]
     hits = [lean(16 * h, lambda n: n[2] == 6 or n[2] == 2 or (n[2] == 10 and (n[3] in (36, 49) or n[3] == 38 and n[4] > 80))) for h in range(1, 7)]
@@ -7335,6 +7335,42 @@ def band_level():
         return mid([at(b * 60 / 84 + 0.12) for b in (6, 8, 10, 12, 14)])
     now, was, free = fall(), fall(PJ_KICK_LEN_GLIDE='0'), fall(PJ_KICK_LEN='0')
     check('a hard kick held to its length falls to its note', abs(12 * np.log2(now / free)) < 0.35 < 12 * np.log2(was / free), f'{now:.1f} Hz after 0.12 s, the unheld drum {free:.1f}, its sharpness held {was:.1f}')
+    # One swing however it is written: the ride's skip at 2/3 and the bass's off-beat at the half land together, and a
+    # file wholly in triplets goes by the tempo too; a full triplet stays as written.
+    def skips(bpm, ride, bass, **env):
+        notes = []
+        for b in range(0, 128, 4):
+            r = (38, 41, 43, 45)[(b >> 2) & 3]
+            notes += [(1, r + k, 80, b + q, 0.45) for q, k in enumerate((0, 4, 7, 9))] + [(1, r + 5, 70, b + 3 + bass, 0.2)]
+            notes += [(9, 51, 84, b + q, 0.1) for q in range(4)] + [(9, 51, 70, b + q + ride, 0.1) for q in (1, 3)] + [(9, 44, 70, b + q, 0.1) for q in (1, 3)]
+            notes += [(0, k, 64, b + q + bass, 0.2) for q in (0, 2, 3) for k in (64, 67, 71)] + [(0, 60 + i, 70, b + 1 + i / 3, 0.3) for i in range(3)]
+        got = [(n[2], n[3], n[0] * bpm / 60 % 1) for n in played([(0, 0), (1, 32), (9, 32)], notes, bpm, title='walking', PJ_POCKET='0', PJ_RIDE_PLAN='0', **env)[0] if 8 < n[0] * bpm / 60 < 116]
+        at = lambda c, keys: mid([f for ch, k, f in got if ch == c and k in keys and 0.45 < f < 0.8])
+        return at(10, (51, 59, 38)), at(2, range(128)), mid([f for c, k, f in got if c == 1 and k == 61])
+    off, off_was, ratio, full = 0, 0, 0, 0
+    for bpm in (100, 220):
+        want = 1 + 1.6 / (1 + math.exp(0.025 * (bpm - 175)))
+        for bass in (0.5, 2 / 3):
+            r, b, t = skips(bpm, 2 / 3, bass)
+            off, ratio, full = max(off, abs(r - b) * 60 / bpm), max(ratio, abs(r / (1 - r) - want)), max(full, abs(t - 1 / 3) * 60 / bpm)
+        r, b, _ = skips(bpm, 2 / 3, 0.5, PJ_SWING_WRITTEN='0')
+        off_was = max(off_was, abs(r - b) * 60 / bpm)
+    check('one swing for skips written in triplets and straight, a full triplet as written', off < 0.002 and off_was > 0.015 and ratio < 0.06 and full < 0.012,
+          f'ride and bass {off:.4f} s apart (before {off_was:.4f}), the ratio {ratio:.2f} off the curve, a triplet {full:.4f} s off')
+    # A hit off the beat, the drummer's crash with the piano, a trumpet and the bass: as one, however it is written.
+    def stab(x, **env):
+        notes = []
+        for b in range(0, 128, 4):
+            r = (38, 41, 43, 45)[(b >> 2) & 3]
+            notes += [(1, r + k, 80, b + q, 0.45) for q, k in enumerate((0, 4, 7, 9))] + [(9, 51, 84, b + q, 0.1) for q in range(4)] + [(9, 51, 70, b + q + x, 0.1) for q in (1, 3)]
+            notes += [(9, 44, 70, b + q, 0.1) for q in (1, 3)] + [(0, k, 60, b + x, 0.2) for k in (64, 67, 71)]
+            if b % 16 == 8:
+                notes += [(1, r + 7, 105, b + 3 + x, 0.2)] + [(9, k, 108, b + 3 + x, 0.1) for k in (36, 49)] + [(c, k, 108, b + 3 + x, 0.3) for c, k in ((0, 52), (0, 57), (0, 64), (2, 69), (2, 72))]
+        got = [n for n in played([(0, 0), (1, 32), (2, 56), (9, 32)], notes, 100, title='walking', **env)[0] if n[2] < 4 or n[3] in (36, 49)]
+        hits = [[n[0] for n in got if h + 3.45 < n[0] * 100 / 60 < h + 3.85] for h in range(24, 104, 16)]
+        return max(max(h) - min(h) for h in hits)
+    wide, was = max(stab(0.5), stab(2 / 3)), stab(0.5, PJ_SWING_HITS='0')
+    check('swing: a hit off the beat is struck as one', wide < 0.012 and was > 0.03, f'{wide:.4f} s wide (each at its own ratio: {was:.4f})')
     # The riqq's light strokes: a row repeated, or woven anew by the phrase; the cycle's own strokes are the same.
     def riqq(**env):
         tune, strokes = (62, 63, 66, 67, 69, 67, 66, 63), ((0, 64), (0.5, 63), (1.5, 63), (2, 64), (3, 63))
@@ -7423,7 +7459,7 @@ def band_level():
     chart = [x for x in time if x[1] not in (36, 38)] + comp + [(0, k, 110, b, 0.4) for b in at for k in (60, 64, 67, 72)]
     fill = [(9, 38, 85, math.ceil(b) - 1 + q / 3, 0.1) for b in at for q in (0, 1)]
     for own in (False, True):
-        got, _ = played([(0, 61), (1, 32), (5, 0), (9, 0)], chart + (fill if own else []))
+        got, _ = played([(0, 61), (1, 32), (5, 0), (9, 0)], chart + (fill if own else []), PJ_SWING_WRITTEN='0')  # (the places as written here)
         def drum(b, z, keys):
             return [n for n in got if n[2] == 10 and n[3] in keys and n[4] > 32 and b <= n[0] * 140 / 60 <= z]
         into, under = [len(drum(b - 1.5, b - 0.1, (36, 38))) for b in at], [len(drum(b - 0.1, b + 0.1, (36,))) for b in at]

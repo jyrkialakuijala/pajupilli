@@ -5109,7 +5109,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
         if (!said.empty()) std::fprintf(stderr, "  (the brushes' swirl, a turn by the phrase (e a swung eighth, q a quarter note, h a half note, b a bar): %s)\n", said.c_str());
       }
     }
-    if (jazz && straight && !isLatin && knob("PJ_SWING", 1.0) > 0) {
+    // A skip written in triplets (a note at 2/3 of the beat, none at 1/3 or 1/2) is the same swung eighth as one
+    // written at the half: it goes to the tempo's ratio too, and so does a file written wholly so, on the grid; a full
+    // triplet stays as written. PJ_SWING_WRITTEN 0: every triplet beat at its written 2 : 1.
+    static const bool kWritten = knob("PJ_SWING_WRITTEN", 1) > 0;
+    const bool tripled = kWritten && drumsGridded && third >= 16 && third >= 3 * half && grid >= 0.7 * ons;
+    if (jazz && (straight || tripled) && !isLatin && knob("PJ_SWING", 1.0) > 0) {
       // Where the band plays straight inside the swing (the owner, 2026-11-28: a classic device for
       // 2, 4 or 8 bars; Hihat.md 3.3), per beat, with a beat's ramp into it (back to the swing on
       // the beat itself):
@@ -5128,7 +5133,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       std::map<long, int> rhythmBar, otherBar;
       std::map<int, std::vector<std::pair<double, size_t>>> lines;  // (a part's onsets: beat, event)
       double lastBeat = 0;
-      std::set<std::pair<int, long>> tripletBeat, halfBeat;
+      std::set<std::pair<int, long>> tripletBeat, halfBeat, fullTriplet, offBeat;
+      std::set<long> marked;  // (beats whose skip the drummer marks: a crash, a strong bass drum or snare)
       {
         int pp[16] = {};
         for (size_t i = 0; i < song.ev.size(); ++i) {
@@ -5141,7 +5147,12 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           const long bar = long(std::floor(b / bpb));
           const double f = b - std::floor(b);
           if (std::fabs(f - 1 / 3.0) < 0.02 || std::fabs(f - 2 / 3.0) < 0.02) tripletBeat.insert({ch, long(std::floor(b))});
+          if (std::fabs(f - 1 / 3.0) < 0.02) fullTriplet.insert({ch, long(std::floor(b))});
           if (std::fabs(f - 0.5) < 0.02) halfBeat.insert({ch, long(std::floor(b))});
+          if (std::fabs(f - 0.5) < 0.02 || std::fabs(f - 2 / 3.0) < 0.02) {
+            if (ch != 9) offBeat.insert({ch, long(std::floor(b))});
+            else if (e.a == 49 || e.a == 57 || (e.b >= 96 && (e.a == 35 || e.a == 36 || e.a == 38 || e.a == 40))) marked.insert(long(std::floor(b)));
+          }
           const bool rh = ch == 9 || ch == bassCh || (pp[ch] >= 32 && pp[ch] <= 39);
           ++(rh ? rhythmBar : otherBar)[bar];
           if (!rh) {
@@ -5150,6 +5161,11 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           }
         }
       }
+      // A hit off the beat, two other parts or more with the drummer's mark: struck as one, at the drummer's ratio
+      // (each at its own, the horns were 52 ms before the drums at 100 a minute). PJ_SWING_HITS 0: each at its own.
+      static const bool kHits = knob("PJ_SWING_HITS", 1) > 0;
+      std::map<long, int> struckBy;
+      for (const auto& [ch, q] : offBeat) struckBy[q] += kHits && marked.count(q);
       std::set<long> allStraight, rhythmStraight;  // (beats)
       std::set<std::pair<int, long>> partStraight;
       std::set<size_t> runHeads, runRest;
@@ -5284,21 +5300,26 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
           if (strikes) o = compTick.count({ch, e.tick}) > 0;
           comps = o;
         }
-        const double rr = rhythm || comps ? r : instrumentSwing(bpmAt[q], pg[ch], note ? e.a : 60);
+        const auto by = struckBy.find(q);
+        const bool hit = by != struckBy.end() && by->second >= 2 && offBeat.count({ch, q});
+        const double rr = rhythm || comps || hit ? r : instrumentSwing(bpmAt[q], pg[ch], note ? e.a : 60);
         // (a part's own sixteenth runs: even, with a beat's ramp into them)
         auto run = [&](long k) { return !rhythm && partStraight.count({ch, k}) ? 1.0 : 0.0; };
         // (a beat the part writes in triplets, with nothing at the half, is already swung: left whole,
         // so a note never ends before it begins)
-        const double mix = tripletBeat.count({ch, q}) && !halfBeat.count({ch, q}) ? 1.0 : std::max(run(q), 0.5 * run(q + 1));
-        const double x = (rhythm ? xRh : xAll)[q], dyn = dynAt[q];
+        const bool thirds = tripletBeat.count({ch, q}) && !halfBeat.count({ch, q});
+        const bool skip = kWritten && !fullTriplet.count({ch, q}) && (thirds || (tripled && !halfBeat.count({ch, q})));
+        const double at = skip ? 2.0 / 3 : 0.5;
+        const double mix = thirds && !skip ? 1.0 : std::max(run(q), 0.5 * run(q + 1));
+        const double x = (rhythm || hit ? xRh : xAll)[q], dyn = dynAt[q];
         xlo = std::min(xlo, x); xhi = std::max(xhi, x);
         if (strikes && pg[ch] == 26 && !rhythm && mix == 0)
-          jazzLag[{ch, e.tick}] = (swingWarp(f, 1 + (r - 1) * xRh[q]) - swingWarp(f, 1 + (rr - 1) * x)) * len;
-        e.t += (swingWarp(f, 1 + (rr - 1) * x * (1 - mix)) - f) * len;
+          jazzLag[{ch, e.tick}] = (swingWarp(f, 1 + (r - 1) * xRh[q], at) - swingWarp(f, 1 + (rr - 1) * x, at)) * len;
+        if (!thirds || skip) e.t += (swingWarp(f, 1 + (rr - 1) * x * (1 - mix), at) - f) * len;
         // The horns lay back behind the rhythm section (their swing is in the phrasing, not the gap);
         // soft, they sit on the beat; loud, up to twice as far back.
         static const double kLayback = knob("PJ_SWING_LAYBACK_MS", 8) * 1e-3;
-        if (e.status < 0xf0 && !rhythm && pg[ch] >= 56 && pg[ch] <= 79) e.t += kLayback * std::clamp((dyn - 0.75) / 0.25, 0.0, 2.0);
+        if (e.status < 0xf0 && !rhythm && !hit && pg[ch] >= 56 && pg[ch] <= 79) e.t += kLayback * std::clamp((dyn - 0.75) / 0.25, 0.0, 2.0);
         if (note && (e.status & 0xf0) == 0x90 && e.b > 0) {  // (as played: the tempo's ratio through the course)
           const double played = 1 + (rr - 1) * x * (1 - mix);
           if (rhythm) { rd += played; ++n; }
@@ -5340,8 +5361,8 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* ro
       }
       if (turned) std::fprintf(stderr, "  (the swing: %d notes end before they begin!)\n", turned);
       std::stable_sort(song.ev.begin(), song.ev.end(), [](const Event& a, const Event& b) { return a.t < b.t; });
-      std::fprintf(stderr, "  (swung: the file's eighths written straight (%d at the half beat, %d at two thirds); as played, on average: the drums and bass at %.2f : 1, the others' notes at %.2f (the keyboards by hand, the horns straightest and laid back))\n",
-                   half, third, rd / std::max(1.0, n), rp / std::max(1.0, np));
+      std::fprintf(stderr, "  (swung: the file's eighths written %s (%d at the half beat, %d at two thirds); as played, on average: the drums and bass at %.2f : 1, the others' notes at %.2f (the keyboards by hand, the horns straightest and laid back))\n",
+                   tripled ? "in triplets" : "straight", half, third, rd / std::max(1.0, n), rp / std::max(1.0, np));
       std::fprintf(stderr, "  (played straight inside the swing: %zu beats of a part's even runs (sixteenths, quintolas, septuplets ..; their heads accented), %d ensemble breaks, the drummer's float before %d chorus tops; a breath of %.0f ms before the band comes back in, %zu times)\n",
                    partStraight.size(), breaks, floats, breathMs, breaths.size());
       std::fprintf(stderr, "  (the director's swing course (dx/dt = (T - x) / tau, 60 ms flattening, 300 ms deepening: the groove, the dynamics, the straight passages, the last beats unswung): its depth %.2f .. %.2f; the tempo anticipated %.2f s, %.0f .. %.0f bpm)\n",

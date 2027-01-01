@@ -51,8 +51,9 @@ double partSwing(double bpm);
 //   - the rest (guitars, strings, voices): partSwing.
 double instrumentSwing(double bpm, int program, int key);
 // Where the beat's point p (0 .. 1) goes when the beat is swung at ratio r: the half to r / (1 + r),
-// the beat's two halves stretched and squeezed (a note-off with its note).
-double swingWarp(double p, double r);
+// the beat's two halves stretched and squeezed (a note-off with its note); a skip written at `at` (2/3:
+// in triplets) goes to the same place.
+double swingWarp(double p, double r, double at = 0.5);
 
 // The band's groove, phrase by phrase (8 bars; the owner, 2026-11-28, Hihat.md 3.4): the weight
 // on 1 and 3 or on 2 and 4 and the swing with it, changed only at a phrase's start.
