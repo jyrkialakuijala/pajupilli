@@ -3564,6 +3564,9 @@ A held C4 on the polysynth: the left ear's 100 ms levels swing 4.9 dB (8.5 befor
   (they hold little there). Alone, every pad within 0.11 dB of before.
 - **Fine rides** (2027-01-01, "B are nicer"): a CC 11, CC 2 or pressure swell drawn in steps of 1 counts by its travel, if it goes up and down at least 4 times 2 each (`PJ_RIDE_FINE`), on every instrument; a fade-out alone does not. 18 of 2376 files
   change. Sibelius 2: the orchestra's seconds -2 to +2 dB; Shine On's lead, a crescendo of 13 dB now 9, by playing. Heard with it and kept: `PJ_VIB_AFTER_BEND`, `PJ_LEAD_CHORDS`, `PJ_MACHINE_TIME`.
+- **T3483259b**, **T222a0a60** (2027-01-02, "B is better in every case"): phrase ends that fall. The synth brass goes on down a fifth, or up in a doit, where the wheel leaves
+  a phrase's last note (`PJ_SYNTHBRASS_FALL`; before, the wheel's 2 semitones); a lead without wheel moves of its own falls 3 to 5 semitones at 0.4 of its phrase ends
+  (`PJ_LEAD_FALL`), its release held back until it is down. Love Gun: 38 phrase ends, 8 falls. The falls' draws go on in the voice's own stream, so the vibrato stays as it was.
 - **T05abff16** (the vocal synths' vowel with the line): not built (2026-12-31). A file's GM 86 and 92 are sung by `voice-lead` and `choir-pad` (src/midifile.cc, the program table), not by the circuits `lead-voice` and `pad-choir`; only GM 55 would change.
 
 **Banked:** **Ta7a84bef** (new brass patches by bank select: General MIDI 2 is CC 0 = 121, CC 32 = 1 Synth Brass 3, 2 Analog 1, 3 Jump on 63; 1 Synth Brass 4, 2 Analog 2 on 64;

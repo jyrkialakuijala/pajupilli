@@ -172,8 +172,10 @@ double windBreathShare(const char* inst) {
   return 1;
 }
 
-// Who falls (or doits) all the way at a phrase's end where the wheel does: the brass section and the saxophones.
-bool fallsTogether(const Instrument& in) { return brassSectionInstrument(in) || std::strcmp(in.family, "sax") == 0; }
+// Who falls (or doits) all the way at a phrase's end where the wheel does: the brass section, the saxophones and the synth brass.
+bool fallsTogether(const Instrument& in) {
+  return brassSectionInstrument(in) || std::strcmp(in.family, "sax") == 0 || std::strncmp(in.name, "synth-brass", 11) == 0;
+}
 
 // How long the fall the wheel begins inside the note begun by ev[i] may take, from where it leaves the note to the key's release
 // (s), 0.05 to 0.6; 0: none. (To the wheel's bottom only, the players were down in 0.07 s and held the lower note: heard as a

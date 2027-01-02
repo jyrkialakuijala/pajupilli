@@ -636,6 +636,13 @@ class LeadPlayer : public Performer {
   double rideTo_ = 0, rideA_ = 0, rideB_ = 0;
   bool rideOn_ = false, rideHas_ = false;
   double vibT_ = 0, bendSlow_ = 0;  // (the vibrato's clock, held back while the wheel is on its way to the note: PJ_VIB_AFTER_BEND)
+  // A phrase's end let fall: the wheel's (the synth brass, PJ_SYNTHBRASS_FALL) or a lead's own as its key goes up (PJ_LEAD_FALL).
+  void stepFall(double dt);
+  void fallAtRelease();
+  Rng fallRng_{streamSeed(Stream::kLeadSpread)};  // (the voice's own, from seed())
+  double fallAt_ = -1, fallSecs_ = 0.2, fallTo_ = 0;    // (the time since it began, s, -1: none; how long it takes; how far, semitones)
+  bool fallOwn_ = false, fellLast_ = false, wheelSeen_ = false;  // (a lead's own; its last phrase end fell; the file moves the wheel itself)
+  double fallBend_ = 0, fallCut_ = 0, fallDb_ = 0, fallRoll_ = 0;  // (beside the wheel's bend, semitones; the filter's and the level's share; the wheel a step ago)
   double held_ = 1;  // (this note's part of a held one, 0 a stab .. 1: PJ_PAD_STAB)
   double lineVib_ = 0, endCut_ = 0;  // (the line on the vibrato, 150 ms behind; the filter closing over a phrase's last note)
   double ctlCut_ = 0, ctlRes_ = 0, ctlAtk_ = 1, ctlRel_ = 1, ctlDec_ = 1;  // (soundController)

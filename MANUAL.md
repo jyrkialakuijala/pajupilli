@@ -471,6 +471,11 @@ A key that two chords of a pad or the synth strings share stays down over the ch
 A held lead's line breathes at a phrase's end once it has run `PJ_LEAD_BREATH` s (4; 0: never) without air: its last note
 let go 0.22 s early, a quarter of it at most; not in a Baroque reading. A shuffle on a drum machine's kit, on the grid and
 with no walking bass, is not read as jazz (`PJ_MACHINE_TIME`, 1).
+Phrase ends can fall. Where the wheel bends down the last note of a synth-brass phrase, every key goes on down to a fifth, darker
+and softer, as the horn section does (`PJ_SYNTHBRASS_FALL`, 7 semitones; 0: the wheel's bend alone); where it bends up, a doit. A synth
+lead whose file never moves the wheel drops 3 to 5 semitones off some phrases' last notes as the key goes up (`PJ_LEAD_FALL`, 0.4, the
+chance at each; 0: never): notes of 0.25 s and more, velocity 70 and up, not at the piece's end and not in a Baroque reading.
+`PJ_FALL_LOG=1` prints each of the leads' phrase ends and falls.
 
 **Reverse cymbal swells are timed** (`Phrasing.md` 3.1 item 10). Each swell peaks and is cut on what it leads into:
 the note's written end where it falls on a beat, else the nearest bar line where the band strikes, the swell starting

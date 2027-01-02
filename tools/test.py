@@ -1433,6 +1433,71 @@ def pad_stabs():
             check(f'pad stabs: the {name} on its beat', at['1'][0] > -15 and -15 < at['1'][1] < 30 and at['0'][0] < -80,
                   f'-20 dB at {at["1"][0]:.0f} ms, -6 dB at {at["1"][1]:.0f} ms ({at["0"][0]:.0f} and {at["0"][1]:.0f} with the knob at 0)')
 
+def synth_falls():
+    """Phrase ends that fall (src/lead.cc): a saw lead at every phrase end it may (PJ_LEAD_FALL 1) is 2 semitones or more under
+    its note before it is gone, never with the knob at 0; the synth brass goes on past the wheel's 2 semitones towards a fifth
+    (PJ_SYNTHBRASS_FALL 7), and with the knob at 0 does not."""
+    import re, struct, tempfile
+    import numpy as np
+    from scipy.io import wavfile
+    def vl(n):
+        o = [n & 127]
+        n >>= 7
+        while n:
+            o.append(128 | n & 127)
+            n >>= 7
+        return bytes(reversed(o))
+    def song(path, prog, notes, wheel):  # 16 bars at 120 a minute (960 ticks a second) over drums
+        ev = [(0, bytes([0xc0, prog]))]
+        for p in range(8):
+            for s, d, k in notes:
+                ev += [(960 * 4 * p + round(960 * s), bytes([0x90, k, 110])), (960 * 4 * p + round(960 * (s + d)), bytes([0x80, k, 0]))]
+            if wheel:
+                for i in range(11):
+                    v = 8192 - 8191 * i // 10
+                    ev.append((960 * 4 * p + round(960 * (2.55 + 0.022 * i)), bytes([0xe0, v & 127, v >> 7])))
+                ev.append((960 * 4 * p + 3264, bytes([0xe0, 0, 64])))
+        for b in range(64):
+            for k, at in ((36 if b & 1 == 0 else 38, 0), (42, 0), (42, 240)):
+                ev += [(480 * b + at, bytes([0x99, k, 90])), (480 * b + at + 96, bytes([0x89, k, 0]))]
+        last, o = 0, b'\x00\xff\x51\x03\x07\xa1\x20'
+        for t, e in sorted(ev, key=lambda q: q[0]):
+            o += vl(t - last) + e
+            last = t
+        o += b'\x00\xff\x2f\x00'
+        open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(o)) + o)
+    def lowest(x, fs, t0, t1, key):  # the lowest pitch against the key (semitones) while within 40 dB of the note
+        f0, got, top = 440 * 2 ** ((key - 69) / 12), [], x[int((t0 - 0.3) * fs):int(t0 * fs)].std()
+        for t in np.arange(t0, t1, 0.02):
+            s = x[int((t - 0.025) * fs):int((t + 0.025) * fs)]
+            if s.std() < 0.01 * top:
+                break
+            S = np.abs(np.fft.rfft(s * np.hanning(len(s)), 1 << 16))
+            F = np.arange(len(S)) * fs / 65536
+            w = (F > f0 * 0.62) & (F < f0 * 1.15)
+            got.append(12 * np.log2(F[w][S[w].argmax()] / f0))
+        return min(got) if got else 0.0
+    with tempfile.TemporaryDirectory() as d:
+        mid, wav = os.path.join(d, 's.mid'), os.path.join(d, 's.wav')
+        def play(part, env):
+            r = run(['-room', 'dry', '-only', part, '-play', mid, '-o', wav], env=dict(env, PJ_FALL_LOG='1', PJ_LEAD_ECHO='0'))
+            fs, x = wavfile.read(wav)
+            return r.stderr, fs, x.astype(float).mean(1)
+        song(mid, 81, ((0, .4, 72), (.5, .4, 74), (1, .4, 76), (1.5, .4, 79), (2, .7, 77)), False)
+        log, fs, x = play('lead-saw', {'PJ_LEAD_FALL': '1'})
+        at = [float(t) for t in re.findall(r'lead fall at ([\d.]+) s', log)]
+        on = [lowest(x, fs, t, t + 0.35, 77) for t in at]
+        log0, fs, x = play('lead-saw', {'PJ_LEAD_FALL': '0'})
+        off = [lowest(x, fs, t, t + 0.35, 77) for t in at]
+        check('synth falls: the lead drops off its phrase ends', len(at) >= 3 and max(on) < -2 and min(off) > -1 and 'lead fall' not in log0,
+              f'{len(at)} falls, to {min(on, default=0):.1f} .. {max(on, default=0):.1f} semitones (knob at 0: {min(off, default=0):.1f})')
+        song(mid, 62, ((0, .4, 72), (.5, .4, 74), (1, .9, 71), (2, .8, 72)), True)
+        low = {}
+        for v in ('0', '7'):
+            _, fs, x = play('synth-brass-1', {'PJ_SYNTHBRASS_FALL': v})
+            low[v] = np.median([lowest(x, fs, 4 * p + 2.5, 4 * p + 3.1, 72) for p in range(1, 7)])
+        check('synth falls: the synth brass goes on down', low['7'] < -5 and -2.6 < low['0'] < -1.4, f'{low["7"]:.1f} semitones ({low["0"]:.1f} with the knob at 0)')
+
 def bowing():
     """A string player's bowing planned (src/bowing.h, Phrasing.md 3.1 item 4; PJ_BOWING 1): a line of slurs and
     strokes over seven bars (listen/onward.mid) on the violin and the cello: its strokes' ways printed
@@ -15984,7 +16049,7 @@ def no_clicks():
 
 if __name__ == '__main__':
     GROUPS = (vectorised, ocarina_starts, harp_loud, nylon_release, nylon_tremolo, nylon_scale, nylon_attack, flamenco_tremolo, nan_recovery, table_rows, stream_numbers, tuneup, tuneup_widens, double_stops_held, bagpipe_drone_alone, fuzz, tuning, slur_stability, slurs, register_map, family, polyphony, room, parity,
-              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, pad_stabs, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, singer_consonants, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
+              realtime, passive_vs_tmm, woodwinds, played_notes, shakuhachi_natural, shakuhachi_aim, bassoon_moves, flutes_move, trombone_moves, guitars_move, harp_moves, drums_move, clash_sizes, applause, castanets_turn, bells_move, held_move, held_tiles, freereeds_move, bowed_move, horns_move, voices_move, recorders, volume_lines, conductor, velocity_body, voicing, voicing_all, synth_lines, pad_stabs, synth_falls, bowing, rolls, vib_pedal, revcym_plan, hpsi_agogic, float_rooms, tails, rubato, regrid, onward, key_legato, pad_ahead, joins, brass, brass_played, brass_stability, leads, strings, bowed_body_modes, string_ensembles, pizzicato_section, gran_cassa, hit_decoration, hit_chords, hit_chord_tuning, solo_strings, modals, electric_grand, electric_pianos, piano, upright, bright_piano, clavi, jazz_kick, toms, cymbals, hi_hat, drum_kits, drums_and_director, band_level, brush_swirl, gm2_extras, drum_machines, hand_drums, metal_perc, scrapers, shakers, stick_snare, clap_claves_surdo, celesta, harpsichord, guitars, steel_guitar, guitar_reading, electric_guitars, guitar_harmonics, guitar_tunings, strumming, jazz_guitar, electric_bass, pick_bass, slap_bass, fretless_bass, bass_tunings, bagpipe_drones, organ, organ_stops, organ_air_speech, organ_janakkala, organ_continuo, velocity_reading, accordions, harmonica, reed_organ, tonewheel, honky_tonk, pianist, timpani, harp, choir, voice_oohs, choir_pad, lead_singer, singer_consonants, musicxml, latin_diction, formant_aims, soul_manner, singer_styles, singer_ornament_licence, singer_never_vibrato, singer_origins, singer_turn, singer_chest, singer_ranges, singers_together, registers_mix, registers_yodel, singer_steps, control_steps, whole_sides, no_clicks, iberian_lyrics, arabic_lyrics, finnic_singing, russian_lyrics, african_choral, japanese_lyrics, words_ahead, latin_manners, iberia_manner, every_program, orchestra_hit, brass_section, sci_fi, fx_rain, fx_soundtrack, fx_atmosphere, fx_brightness, fx_goblins, fx_echoes, plucked_nan, vib_wheel, sing_line, file_controllers,
               half_pedal_grand, pianist_rhythm, piano_merged_keys, doubled_piano, two_pianos_no_howl, whistle_hold, synth_strings_attack, tunedperc_keyrows,
               pluck_brightness, west_african, mandarin_lyrics, hindustani)
     sys.exit(main())

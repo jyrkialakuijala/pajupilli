@@ -1,4 +1,6 @@
 #include "lead.h"
+#include "director.h"
+#include "popmode.h"
 #include "vmath.h"
 #include "detune.h"
 
@@ -2682,6 +2684,7 @@ void LeadPlayer::seed(unsigned s) {
   trimRes_ = w * 0.03 * r.sym();
   capFlt_ = std::exp2(w * 0.17 * r.sym());  // (within 12 %)
   capAmp_ = std::exp2(w * 0.17 * r.sym());
+  fallRng_ = r;  // (the falls' chances go on in the same stream: nothing else of the voice moves with them)
 }
 
 void LeadPlayer::setRide(const KnobRide& r) {
@@ -2777,6 +2780,58 @@ void LeadPlayer::setHold(bool h) {
   }
 }
 
+// A phrase's end let fall, a step of dt.
+// The synth brass plays the horn section's part, its falls too: where the wheel leaves a phrase's last note (kCueFall, its time
+// read ahead: src/midifile.cc fallTime) every key goes on down to a fifth (PJ_SYNTHBRASS_FALL, 7 semitones; 0: the wheel's bend
+// alone), or up as far as the section's doit, slow at first, there as the key goes up; darker and softer on the way down.
+void LeadPlayer::stepFall(double dt) {
+  static const double kTo = std::clamp(knob("PJ_SYNTHBRASS_FALL", 7), 0.0, 12.0);
+  constexpr double kOff = 0.02;  // (fallTime's)
+  if (std::fabs(roll_) > kOff) wheelSeen_ = true;
+  if (kTo > 0 && gate_ && cued_ && cue_.v[kCueFall] > 0 && std::strcmp(lead_.instrument().family, "brass") == 0) {
+    const double to = cue_.v[kCueDoit] > 0 ? cue_.v[kCueDoit] : -kTo, way = to > 0 ? 1 : -1;
+    if (way * roll_ > kOff && way * fallRoll_ <= kOff) fallAt_ = 0, fallTo_ = to, fallSecs_ = std::max(0.1, cue_.v[kCueFall] * (way > 0 ? 0.9 : 1.0)), fallOwn_ = false;
+    else if (way * roll_ <= kOff && !fallOwn_) fallAt_ = -1;  // (the wheel back while the key is down)
+  }
+  fallRoll_ = roll_;
+  double bend = 0, cut = 0, db = 0;
+  if (fallAt_ >= 0) {
+    fallAt_ += dt;
+    const double x = std::min(1.0, fallAt_ / fallSecs_), u = fastPow(x, 1.7), at = u * fallTo_, wheel = fallOwn_ ? 0 : 2 * tailRoll(gate_);
+    bend = fallTo_ > 0 ? std::max(0.0, at - wheel) : std::min(0.0, at - wheel);  // (the file's own bend where it is the larger)
+    cut = fallTo_ > 0 ? 0 : (fallOwn_ ? -6 : -20) * u;
+    db = fallOwn_ ? 0 : (fallTo_ > 0 ? -6 : -10) * u;
+    fallBend_ = bend;
+  } else {
+    fallBend_ *= std::exp(-dt / 0.01);
+    if (std::fabs(fallBend_) < 1e-4) fallBend_ = 0;
+  }
+  const double k = 1 - std::exp(-dt / 0.005);
+  fallCut_ = cut == 0 && std::fabs(fallCut_) < 1e-4 ? 0 : fallCut_ + k * (cut - fallCut_);
+  fallDb_ = db == 0 && std::fabs(fallDb_) < 1e-4 ? 0 : fallDb_ + k * (db - fallDb_);
+}
+
+// A lead's phrase thrown away: now and then the pitch drops off its last note as the key goes up, 3 to 5 semitones, a harder key
+// further, in 0.18 to 0.3 s. Not twice running by one voice (a line may take its voices in turn), not at the piece's end, and never where the file moves the wheel itself.
+// PJ_LEAD_FALL: how often (0: never .. 1: at every such end but the next).
+void LeadPlayer::fallAtRelease() {
+  static const double kShare = std::clamp(knob("PJ_LEAD_FALL", 0.4), 0.0, 1.0);
+  if (kShare <= 0 || wheelSeen_ || !cued_ || !SongClock::get().playing || std::strcmp(lead_.instrument().family, "lead") != 0) return;
+  static const bool kShow = knob("PJ_FALL_LOG", 0) > 0;
+  if (kShow && cue_.v[kCuePhraseEnd] > 0.5f)
+    std::fprintf(stderr, "lead end at %.2f s: key %d, held %.2f s (own %.2f), velocity %.0f, end %.0f, era %d\n", SongClock::get().now, note_, sinceOnClock_,
+                 cue_.v[kCueOwnLen], 127 * velAmt_, cue_.v[kCuePhraseEnd], pieceEra());
+  if (pieceEra() == 1) return;  // (the Baroque on a synthesizer: as written; the later eras are read into many a synth song)
+  const double end = cue_.v[kCuePhraseEnd];
+  if (end < 0.5 || end > 1.5 || cue_.v[kCueOwnLen] < 0.25 || sinceOnClock_ < 0.25 || velAmt_ < 69.5 / 127) return;
+  const bool falls = fallRng_.unit() < kShare && !fellLast_;
+  fellLast_ = falls;
+  if (!falls) return;
+  const double hard = std::clamp((velAmt_ * 127 - 70) / 50, 0.0, 1.0);
+  fallAt_ = 0, fallOwn_ = true, fallTo_ = -(3 + 2 * hard), fallSecs_ = 0.18 + 0.12 * fallRng_.unit();
+  if (kShow) std::fprintf(stderr, "lead fall at %.2f s: key %d, %.1f semitones in %.2f s\n", SongClock::get().now, note_, fallTo_, fallSecs_);
+}
+
 void LeadPlayer::gate(bool on, bool retrigger) {
   if (on && (retrigger || !gate_)) {
     amp_.attack = flt_.attack = true;
@@ -2847,6 +2902,7 @@ void LeadPlayer::noteOn(int midi, int velocity) {
   takeHoleGlide();
   const int was = note_;
   note_ = midi;
+  fallAt_ = -1, fallOwn_ = false, fallRoll_ = 0;
   // Legato: the envelopes go on (a slur), or start again from where they are
   // (tongued legato: a harder key re-triggers); a glide slides the CV.
   // (The pads have no portamento: a glide gesture is a plain slur there.)
@@ -2888,6 +2944,7 @@ void LeadPlayer::noteOff(int midi) {
     note_ = stack_[stackTop_ - 1];
     glideTau_ = lead_.patch().glide;
   } else if (!hold_) {
+    fallAtRelease();
     gate(false, false);
     released();
   }
@@ -2918,6 +2975,7 @@ void LeadPlayer::render(float* out, int n) {
     const double bdt = m / fs_;
     tick(bdt);
     sinceOnClock_ += bdt;
+    stepFall(bdt);
     if (note_ >= 0) {
       // The ensemble's tuning (just intonation): taken at once on a note's
       // first 5 ms (the ensemble sets it a block after the key), then slewed
@@ -2925,7 +2983,7 @@ void LeadPlayer::render(float* out, int n) {
       const double tune = ear_ ? earCents_ : 0;
       if (sinceOnClock_ < 0.005) tuneNow_ = tune;
       else tuneNow_ += (1 - std::exp(-bdt / 0.010)) * (tune - tuneNow_);
-      const double target = note_ + (keyCents(note_) + tuneNow_) / 100 + 2 * tailRoll(gate_);
+      const double target = note_ + (keyCents(note_) + tuneNow_) / 100 + 2 * tailRoll(gate_) + fallBend_;
       if (glideTau_ > 0) cv_ += (1 - std::exp(-bdt / glideTau_)) * (target - cv_);
       else cv_ = target;
     }
@@ -2946,7 +3004,10 @@ void LeadPlayer::render(float* out, int n) {
     // (a file's attack and release times, CC 73 and 72: x ctlAtk_, x ctlRel_)
     const double dec = ctlDec_ == 1 ? 1.0 : std::sqrt(ctlDec_);  // (CC 75)
     const auto speak = [this](double a, double fast) { return held_ < 1 && a > fast ? fast * std::pow(a / fast, std::max(held_, 0.0)) : a; };
-    amp_.step(gate_, speak(P.ampA, 0.012) / hard * ctlAtk_ * capAmp_, P.ampD * dec * capAmp_, P.ampS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_ * capAmp_), bdt);
+    // (a lead's own fall is played, the note still sounding: 6 dB down by its end, then the patch's release. Let go at once, it was
+    // 6 dB down after a semitone and the rest was lost in the room's ring of the held note)
+    const double goes = fallOwn_ && fallAt_ >= 0 && fallAt_ < fallSecs_ ? 1.5 * fallSecs_ : 0.01;
+    amp_.step(gate_, speak(P.ampA, 0.012) / hard * ctlAtk_ * capAmp_, P.ampD * dec * capAmp_, P.ampS, std::max(goes, 5 * release_ * P.relMul * ctlRel_ * capAmp_), bdt);
     flt_.step(gate_, speak(P.fltA, 0.02) / hard * ctlAtk_ * capFlt_, (acidAcc ? P.fltD * 0.5 : bassAcc ? P.fltD * 0.70 : P.fltD) * ctlDec_ * capFlt_, P.fltS, std::max(0.01, 5 * release_ * P.relMul * ctlRel_ * capFlt_), bdt);
     // Vibrato: the voice's own LFO on the CV (in the circuit). None at the
     // attack; after the note's delay it comes in along the note's own path:
@@ -3044,7 +3105,7 @@ void LeadPlayer::render(float* out, int n) {
       static const bool kSynthMute = knob("PJ_SYNTH_MUTE", 1) > 0;
       const double muteCut = kSynthMute ? -8.0 * mute_ : 0.0;
       c.cutoff = 69 + 0.5 * (cv_ - 69) + knobSemis + formantNow_ + P.cutoff + velCutScale * velCut * (velAmt_ - 0.6) +
-                 kFltEnv_ * P.fltEnv * trimEnv_ * flt_.v * velAmt_ * velAmt_ + trimCut_ - 7 * kTap * P.tap + ctlCut_ + lineCut + muteCut;
+                 kFltEnv_ * P.fltEnv * trimEnv_ * flt_.v * velAmt_ * velAmt_ + trimCut_ - 7 * kTap * P.tap + ctlCut_ + lineCut + muteCut + fallCut_;
       if (P.syncEnv > 0) c.sync = P.syncEnv * (0.3 + 0.7 * velAmt_) * flt_.v + P.syncBend * (SongClock::get().playing ? breathCtl_ : 0.0);
       if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.cutoff += (P.accent >= 2.0 ? 16.0 : 8.0) * flt_.v;
       // The resonance: the knob, and the key's speed: a fast key rings more
@@ -3065,6 +3126,7 @@ void LeadPlayer::render(float* out, int n) {
     static const bool kSynthMute = knob("PJ_SYNTH_MUTE", 1) > 0;
     c.peak = lineGain * (0.4 + 0.6 * dyn) * vca * (kSynthMute ? 1.0 - 0.35 * mute_ : 1.0);
     if (P.accent > 0 && velAmt_ >= 99.5 / 127.0) c.peak *= P.accent >= 2.0 ? 1.55 : 1.45;
+    if (fallDb_ != 0) c.peak *= fastPow(10.0, fallDb_ / 20);
     c.level = amp_.v * c.peak;
     fltPeak_ = std::max(fltPeak_, flt_.v);
     c.fltOpen = fltPeak_;  // (as far as this note's filter has opened: the phaser stays in as it settles)
