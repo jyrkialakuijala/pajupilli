@@ -392,6 +392,20 @@ function bows(parts, plan, lead, phraseAt, alone, o) {
     const quick = i => l[i + 1].on > l[i].on && l[i + 1].on - l[i].on - l[i].length < 60 && (l[i + 1].on - l[i].on) * plan.quarterAt(l[i].on) / Q < 0.15;
     for (let i = 0; i + 8 < l.length; ++i) { if (!open.includes(l[i].key)) continue; let j = i; while (j + 2 < l.length && quick(j) && quick(j + 1) && l[j + 2].key === l[i].key && Math.abs(l[j + 1].key - l[i].key) >= 3) j += 2;
       if (j - i < 8) continue; for (let m = i; m <= j; ++m) { const b = bars[barOf(l[m].on)], four = n => Math.floor((n.on - b.on) / (4 * (l[i + 1].on - l[i].on))); rocks.set(l[m], m > i && l[m - 1].on >= b.on && four(l[m]) === four(l[m - 1]) ? "bariolage, rocking" : "bariolage, leading"); } i = j; } });
+  // Hooked bowing: a dotted rhythm's long and short note (2.7 to 7.5 to 1) in one bow with a small stop between, so that the next long one has the other way and the weight of the arm;
+  // separate strokes where the music wants them: a storm, and a phrase's first beat and its climax.
+  const hooks = new Map(); if (o.hooked > 0) parts.forEach((p, k) => { if (!strings[k]) return; const l = p.notes;
+    for (let i = 0; i + 2 < l.length; ++i) { const a = l[i], s = l[i + 1], c = l[i + 2], f = phraseAt(a.on), b = bars[barOf(a.on)], q = plan.quarterAt(a.on) / Q, long = s.on - a.on, short = c.on - s.on, near = t => a.on >= t - 1 && a.on < t + b.beat - 1;
+      if (!(short > 0 && long > 2.7 * short && long < 7.5 * short) || long - a.length > 30 || short - s.length > short / 2 || a.join || s.join || a.tied || s.tied || i && (l[i - 1].join || l[i - 1].on + l[i - 1].length > a.on + 30)) continue;
+      if (long * q < 0.2 || long * q > 1.8 || short * q > 0.4 || short * q < 0.06 || (a.on - b.on) % short > 10 && short - (a.on - b.on) % short > 10 || Math.abs(a.key - s.key) > 9 || b.storm > 0.3 || phraseAt(s.on) !== f || near(f.on) || near(f.climax) || b.echo < 0) continue;
+      hooks.set(a, "hooked, leading"), hooks.set(s, "hooked, answering"), a.stop = Math.round(clip(0.18 * long * q, 0.05, 0.12) / q); ++i; } });
+  // Slurred staccato: three to eight even, separate notes going by step one way into a beat's first note, the last beat of a bar or a half bar: in one bow, each pricked, the arrival in the other.
+  if (o.pricked > 0) parts.forEach((p, k) => { if (!strings[k]) return; const l = p.notes, even = (x, y) => y && Math.abs(y.on - x.on - x.length) < 30 && !x.join && !x.tied && !hooks.has(x) && !rocks.has(x);
+    for (let i = 0; i + 3 < l.length; ++i) { const step = l[i + 1].on - l[i].on, way = Math.sign(l[i + 1].key - l[i].key); if (!way || !(step > 0)) continue; let j = i;
+      while (j + 1 < l.length && even(l[j], l[j + 1]) && Math.abs(l[j + 1].on - l[j].on - step) < 20 && Math.sign(l[j + 1].key - l[j].key) === way && Math.abs(l[j + 1].key - l[j].key) < 3) ++j;
+      const end = l[j], b = bars[barOf(end.on)], q = plan.quarterAt(l[i].on) / Q, sec = step * q, first = Math.max(i, j - Math.min(8, Math.round(b.beat / step))), c = bars[barOf(l[first].on)];
+      if (j - first < 3 || sec < 0.1 || sec > 0.34 || c.storm > 0.3 || c.echo < 0 || (end.on - b.on) % (b.length / 2) > 2 || first && l[first - 1].join) { i = Math.max(i, j - 1); continue; }
+      for (let m = first; m < j; ++m) hooks.set(l[m], m > first ? "slurred staccato, pricked" : "hooked, leading"), l[m].stop = Math.round(clip(0.4 * sec, 0.04, 0.11) / q); i = j - 1; } });
   parts.forEach((p, k) => { if (!strings[k]) return; const line = p.notes;
     line.forEach((n, i) => { if (alone(n.on) && p.solo) return; const b = bars[barOf(n.on)], f = phraseAt(n.on), before = line[i - 1], next = line[i + 1], sec = n.length / Q * plan.quarterAt(n.on), x = n.on - b.on, down = x === 0, onBeat = x % b.beat === 0, e = energyAt(n.on);
       const last = !next || next.on >= f.end, rest = !next || next.on - n.on - n.length > b.beat / 2, leap = Math.max(next ? Math.abs(next.key - n.key) : 0, before && !before.join ? Math.abs(n.key - before.key) : 0), slurred = n.join || before && before.join, top = Math.abs(n.on - f.climax) < 1 || n.on < f.climax && n.on + n.length > f.climax;
@@ -403,6 +417,7 @@ function bows(parts, plan, lead, phraseAt, alone, o) {
       if (o.still > 0 && size < 1 && !telling) { n.bow = "tenuto, still"; n.depth = 1; n.energy = 0.4 * energyAt(b.on); }
       n.energy = clip(size * n.energy, -1, 1);
       n.velocity = clip(n.velocity + 12 * n.energy, 30, 122);
+      if (hooks.has(n)) { n.depth = n.bow === "tenuto, still" ? 0.5 : n.depth; n.bow = hooks.get(n); if (n.bow === "slurred staccato, pricked") n.depth = 1, n.velocity = clip(n.velocity + 6, 30, 122); if (n.stop) n.length -= n.stop; delete n.stop; }
       if (rocks.has(n)) n.bow = rocks.get(n), n.depth = 1;
       if (pulse.get(n)) { n.bow = pulse.get(n); n.depth = 1; }
       if (n.bow === "detache, fading" && next && !n.tied && !n.join) n.length = Math.max(1, Math.round(n.length * (1 - n.depth * (sec > 1.2 ? 0.1 : 0.28))));  // (a short end, and the string rings)
@@ -420,7 +435,7 @@ function suspend(parts, kept, o) {
 }
 
 function perform(song, options = {}) {
-  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, friends: 1, bows: 1, brisk: 0.75, still: 1, portato: 1, bariolage: 1, manner: "baroque", ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
+  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, friends: 1, bows: 1, brisk: 0.75, still: 1, portato: 1, bariolage: 1, hooked: 1, pricked: 1, manner: "baroque", ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
   for (const p of parts) p.notes = p.notes.map(n => ({ velocity: 80, ...n }));
   o.uneven = o.friends > 0 ? inequality(song, o) : [];  // (from the written notes, before the ornaments)
   // (the cadenza first: its place is read from the written notes, and its notes take no more ornaments)

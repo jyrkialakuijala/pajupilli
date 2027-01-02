@@ -125,7 +125,7 @@ function withContinuo(song, bassName, keyboard, chords = true) {
 const channelOf = k => k < 9 ? k : k + 1;  // (the tenth is the drums')
 const MOST = 15;
 // How each note is bowed, where the players have agreed on it (n.bow: one of BOWS, n.depth: how much of it, 1/8 .. 1, n.energy: -1 .. 1), as the controllers 85 and 83 the bow player reads.
-const BOWS = ["own", "grand detache, growing", "detache lance, ringing", "martele, thrown", "brushed, lifted", "flautando, whispered", "detache, fading", "marcato, pressing", "tenuto, still", "portato, leading", "portato, pulsed", "bariolage, leading", "bariolage, rocking"];  // (a technique and its expression: the owner, 2027-01-01)
+const BOWS = ["own", "grand detache, growing", "detache lance, ringing", "martele, thrown", "brushed, lifted", "flautando, whispered", "detache, fading", "marcato, pressing", "tenuto, still", "portato, leading", "portato, pulsed", "bariolage, leading", "bariolage, rocking", "hooked, leading", "hooked, answering", "slurred staccato, pricked"];  // (a technique and its expression: the owner, 2027-01-01)
 function bowing(notes) {
   const out = [], was = { 85: 0, 83: 64 }; if (!notes.some(n => n.bow || n.energy)) return out;
   for (const n of notes) for (const [number, v] of [[85, BOWS.indexOf(n.bow) > 0 ? BOWS.indexOf(n.bow) + 16 * Math.max(0, Math.min(7, Math.round(8 * (n.depth ?? 1)) - 1)) : 0], [83, 64 + Math.round(63 * Math.max(-1, Math.min(1, n.energy || 0)))]]) if (was[number] !== v) out.push([n.on, number, was[number] = v]);

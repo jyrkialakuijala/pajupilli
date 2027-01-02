@@ -2403,9 +2403,12 @@ static const BowMove kBowStrokes[] = {
     {1.12, 0.80, 0.05, -0.10, 0.02, -0.05, 2, 0},      // 10 portato, pulsed: the same bow goes on, eased and leaned on again (kPortato)
     {1.10, 1.05, 0.05, 0.05, 0, 0, 0, 0.05},           // 11 bariolage, leading: the first of several under one bow
     {1.10, 1.05, 0.05, 0.05, 0, 0, 0, 0},              // 12 bariolage, rocking: the same bow goes on over two strings, each ringing into the other
+    {1.18, 0.62, 0.08, -0.08, 0.03, -0.06, 2, 0},      // 13 hooked, leading: a dotted rhythm's long note, swelled and eased before the bow stops on the string
+    {0.95, 0.75, 0.05, 0, 0, -0.03, 0, 0},             // 14 hooked, answering: its short one, pinched anew in the same bow (kHooked)
+    {2.00, 0.60, 0.05, -0.05, 0.05, -0.06, 3, 0.15},   // 15 slurred staccato, pricked: one of a run in one bow, each caught and let go
 };
 
-static constexpr int kPortato = 10;
+static constexpr int kPortato = 10, kHooked = 14, kSlurredStaccato = 15;
 
 // The plan's one string for this key (sulNext), taken: false if none waits for it.
 bool BowPlayer::takeSul(int midi, int& s, float& slide) {
@@ -3585,13 +3588,17 @@ void BowPlayer::strike(int midi, int velocity) {
     if (kRico && asks(4) && (grp == 2 || grp == 4 || grp == 5) && ownLen < 0.16 && ioi < 0.11) rico_ = keepBow_ = true;
     else if (kStacc && asks(2) && ownLen < 0.3 && sinceOff_ >= 0.02 && sinceOff_ < 0.12 && lastOwn_ >= 1.8 * ownLen) keepBow_ = true;
   }
+  const bool hookedWas = hooked_;
+  hooked_ = (askedStroke_ == kHooked || askedStroke_ == kSlurredStaccato) && !chord && sounding == 0 && sinceOff_ < 0.25;  // (asked for: strokeNext)
+  if (hooked_) keepBow_ = true, rico_ = false;
   lastOwn_ = ownLen;
   if (!chord) saveLen_ = cued_ && cue_.v[kCueNoteLen] > 0 ? double(cue_.v[kCueNoteLen]) : ownLen;  // (bow economy: the first key's length)
   if (!chord && !keepBow_) {  // a new stroke: the other way (after a rest: a down-bow)
     const bool rested = sinceAny_ > 1.0;
     // (the bowing planned, src/bowing.h: the way the director's cue says, a section's players all alike; the same way
     // again, not after a rest: a retake, the bow lifted and set at the frog or the tip anew)
-    const int planned = cued_ ? int(std::lround(cue_.v[kCueBow])) : 0;
+    // (after a hooked pair the bow turns, whatever the plan, which counted a stroke for each of the two)
+    const int planned = cued_ && !(hookedWas && !rested) ? int(std::lround(cue_.v[kCueBow])) : 0;
     const bool retake = planned != 0 && planned == dir_ && !rested;
     dir_ = planned ? planned : rested ? 1 : -dir_;
     travel_ = 0;

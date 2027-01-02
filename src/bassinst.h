@@ -415,6 +415,7 @@ class BowPlayer : public BassPlayer {
   struct Asked { int key = -1, stroke = 0; float depth = 1, energy = 0; double age = 1e9; };
   Asked asked_[8];
   int askedStroke_ = 0, stroke_ = 0;
+  bool hooked_ = false;  // (the last note was a hooked pair's short one, or of a staccato in one bow)
   double askedEnergy_ = 0, energy_ = 0, strokePlace_ = 0, askedDepth_ = 1, depth_ = 1;
   int slideS_ = -1;
   double slideT_ = 1e9, slideDur_ = 0;

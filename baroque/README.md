@@ -117,6 +117,9 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
 - Portato: where two or more string parts repeat notes together in a slow movement, the notes of half a bar go under one bow, which goes on and only leans in on each
   (Brandenburg 1, Adagio). Bariolage: quick figures that rock across an open string are slurred in fours, the two strings ringing into each other (the storm of
   Vivaldi's Summer). `portato: 0` and `bariolage: 0` in `players.js` turn them off (the owner, 2027-01-01: "B are good in both").
+- Hooked bowing: a dotted rhythm's long and short note go in one bow with a small stop between, and the next pair in the other, but for a phrase's first beat, its climax and storms.
+  Slurred staccato: three or more even notes going by step into a strong beat in one bow, each pricked, the arrival in the other. `hooked: 0` and `pricked: 0` turn them off
+  (the owner, 2027-01-02: "both B are good").
 - A chorus is single voices. The singers' words are guessed to be English or Latin from their spelling.
 - Notes outside an instrument's compass are shown on its card.
 
