@@ -1808,7 +1808,10 @@ int playMidiFile(const std::string& path, const char* outWav, const RoomSpec* as
           if (!it->second.bowAsked.empty())  // (how to bow it: every player of the part, by the key)
             if (auto ba = it->second.bowAsked.find({e.a, long(e.tick)}); ba != it->second.bowAsked.end())
               it->second.ens->eachPlayer([&](Performer& pf) {
-                if (auto* bp = dynamic_cast<BowPlayer*>(&pf)) bp->strokeNext(e.a, ba->second.first & 15, float((ba->second.first >> 4) + 1) / 8, ba->second.second);
+                if (auto* bp = dynamic_cast<BowPlayer*>(&pf)) {
+                  const int v = ba->second.first, low = v & 15, high = v >> 4;  // (low 0: the strokes from 16 on, 15 + high, whole)
+                  low || !high ? bp->strokeNext(e.a, low, float(high + 1) / 8, ba->second.second) : bp->strokeNext(e.a, 15 + high, 1, ba->second.second);
+                }
               });
           if (!it->second.bowSul.empty())  // (one string for a phrase: every player of the part, by the key; src/fingering.h)
             if (auto bs = it->second.bowSul.find({e.a, long(e.tick)}); bs != it->second.bowSul.end())

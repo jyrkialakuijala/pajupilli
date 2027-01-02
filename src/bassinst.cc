@@ -2406,9 +2406,11 @@ static const BowMove kBowStrokes[] = {
     {1.18, 0.62, 0.08, -0.08, 0.03, -0.06, 2, 0},      // 13 hooked, leading: a dotted rhythm's long note, swelled and eased before the bow stops on the string
     {0.95, 0.75, 0.05, 0, 0, -0.03, 0, 0},             // 14 hooked, answering: its short one, pinched anew in the same bow (kHooked)
     {2.00, 0.60, 0.05, -0.05, 0.05, -0.06, 3, 0.15},   // 15 slurred staccato, pricked: one of a run in one bow, each caught and let go
+    {2.0, 1.2, 0.16, 0.08, 0.10, 0.02, 2, 0.15},     // 16 measured tremolo, leaning: a note said again and again, its beat's first stroke
+    {0.80, 0.85, 0.05, 0.05, 0, 0, 0, 0.03},     // 17 measured tremolo, driven: the others, short and close on the string, never off it (kTremolo)
 };
 
-static constexpr int kPortato = 10, kHooked = 14, kSlurredStaccato = 15;
+static constexpr int kPortato = 10, kHooked = 14, kSlurredStaccato = 15, kTremolo = 16;
 
 // The plan's one string for this key (sulNext), taken: false if none waits for it.
 bool BowPlayer::takeSul(int midi, int& s, float& slide) {
@@ -3709,7 +3711,7 @@ void BowPlayer::strike(int midi, int velocity) {
     const double hard = std::clamp((velocity - 60) / 67.0, 0.0, 1.0);
     b.biteNext(s, 1.3 + 0.3 * hard, 0.004, 1.3, 0.002, 0.003, 0.04);
     shape_[s] = 0;
-  } else if (kDrawn && asks(10) && !spicc_ && !chord && !harmonic && sounding == 0 && ioi < kSpIoi) {
+  } else if (kDrawn && asks(10) && askedStroke_ < kTremolo && !spicc_ && !chord && !harmonic && sounding == 0 && ioi < kSpIoi) {
     const double own = cued_ && cue_.v[kCueOwnLen] > 0 ? double(cue_.v[kCueOwnLen]) : prevLen_;
     if (own < kSpLen) {
       bowAt_ = std::clamp(bowAt_, 0.45 * b.hairLength(), 0.6 * b.hairLength());

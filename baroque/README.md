@@ -120,6 +120,8 @@ Dependencies go only from here to `../src`; nothing there needs this directory.
 - Hooked bowing: a dotted rhythm's long and short note go in one bow with a small stop between, and the next pair in the other, but for a phrase's first beat, its climax and storms.
   Slurred staccato: three or more even notes going by step into a strong beat in one bow, each pricked, the arrival in the other. `hooked: 0` and `pricked: 0` turn them off
   (the owner, 2027-01-02: "both B are good").
+- Measured tremolo: a note said again and again, four times or more and quicker than 0.2 s (Summer's storm), in short strokes that stay on the string, the arm leaning on each beat's first,
+  a long run growing where the phrase gathers and falling away where it lets go. `tremolo: 0` turns it off (the owner, 2027-01-02: "B is better").
 - A chorus is single voices. The singers' words are guessed to be English or Latin from their spelling.
 - Notes outside an instrument's compass are shown on its card.
 

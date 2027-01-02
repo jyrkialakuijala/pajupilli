@@ -215,7 +215,7 @@ struct Part {
   BowedChoice bowed;
   bool bowedRead = false;
   std::map<std::pair<int, long>, std::pair<int, bool>> bowHints;
-  std::map<std::pair<int, long>, std::pair<int, float>> bowAsked;  // (how to bow a note: CC 85 its stroke + 16 x (8 x its depth - 1), CC 83 the phrase's energy; BowPlayer::strokeNext)
+  std::map<std::pair<int, long>, std::pair<int, float>> bowAsked;  // (how to bow a note: CC 85 its stroke + 16 x (8 x its depth - 1), or 16 x (its stroke - 15) from stroke 16 on, CC 83 the phrase's energy; BowPlayer::strokeNext)
   std::map<std::pair<int, long>, std::pair<int, float>> bowSul;  // (one string for a phrase: src/fingering.h; the string, the slide into it)
   std::set<std::pair<int, long>> bowBent;  // (its notes the file bends while they sound, by (key, tick): BowPlayer::bentNext)
   int bowMoved = 0, bowDropped = 0;

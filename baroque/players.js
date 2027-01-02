@@ -406,6 +406,12 @@ function bows(parts, plan, lead, phraseAt, alone, o) {
       const end = l[j], b = bars[barOf(end.on)], q = plan.quarterAt(l[i].on) / Q, sec = step * q, first = Math.max(i, j - Math.min(8, Math.round(b.beat / step))), c = bars[barOf(l[first].on)];
       if (j - first < 3 || sec < 0.1 || sec > 0.34 || c.storm > 0.3 || c.echo < 0 || (end.on - b.on) % (b.length / 2) > 2 || first && l[first - 1].join) { i = Math.max(i, j - 1); continue; }
       for (let m = first; m < j; ++m) hooks.set(l[m], m > first ? "slurred staccato, pricked" : "hooked, leading"), l[m].stop = Math.round(clip(0.4 * sec, 0.04, 0.11) / q); i = j - 1; } });
+  // Measured tremolo: a note said again and again, four times or more, quicker than 0.2 s (a storm's, a battle's): short strokes close on the string, never off it, the arm leaning on each beat's
+  // first; and the whole run one gesture, driven on to its end where the phrase gathers, thrown in and let go where it falls.
+  const shakes = new Map(); if (o.tremolo > 0) parts.forEach((p, k) => { if (!strings[k]) return; const l = p.notes, step = i => l[i + 1].on - l[i].on, quick = i => l[i + 1] && l[i + 1].key === l[i].key && step(i) > 0 && step(i) * plan.quarterAt(l[i].on) / Q < 0.2 && !l[i].join && !l[i].tied;
+    for (let i = 0; i < l.length; ++i) { let j = i; while (quick(j)) ++j; if (j - i < 3) { i = j; continue; }
+      const long = clip((j - i - 3) / 8, 0, 1), grows = energyAt(l[j].on) >= energyAt(l[i].on);
+      for (let m = i; m <= j; ++m) { const x = (m - i) / (j - i), b = bars[barOf(l[m].on)], lean = (l[m].on - b.on) % b.beat === 0; shakes.set(l[m], { lean, wave: long * (grows ? 0.95 * x ** 1.5 - 0.4 : 0.4 - 0.8 * x ** 0.7), length: m < j ? Math.round(0.92 * step(m)) : l[m].length }); } i = j; } });
   parts.forEach((p, k) => { if (!strings[k]) return; const line = p.notes;
     line.forEach((n, i) => { if (alone(n.on) && p.solo) return; const b = bars[barOf(n.on)], f = phraseAt(n.on), before = line[i - 1], next = line[i + 1], sec = n.length / Q * plan.quarterAt(n.on), x = n.on - b.on, down = x === 0, onBeat = x % b.beat === 0, e = energyAt(n.on);
       const last = !next || next.on >= f.end, rest = !next || next.on - n.on - n.length > b.beat / 2, leap = Math.max(next ? Math.abs(next.key - n.key) : 0, before && !before.join ? Math.abs(n.key - before.key) : 0), slurred = n.join || before && before.join, top = Math.abs(n.on - f.climax) < 1 || n.on < f.climax && n.on + n.length > f.climax;
@@ -415,6 +421,7 @@ function bows(parts, plan, lead, phraseAt, alone, o) {
       const size = much * Math.max(clip(b.storm, 0, 1), o.brisk + (1 - o.brisk) * clip((b.beat / Q * plan.quarterAt(b.on) - 0.57) / 0.53, 0, 1)); n.depth = Math.min(1, size);
       const near = (a, before, after) => n.on >= a - before - 1 && n.on < a + after - 1, telling = n.bow === "detache, fading" || last || n.bow !== "own" && (near(f.on, 0, b.beat / 2) || near(f.climax, b.beat, b.beat / 2) || onBeat && leap > 7);
       if (o.still > 0 && size < 1 && !telling) { n.bow = "tenuto, still"; n.depth = 1; n.energy = 0.4 * energyAt(b.on); }
+      const shake = b.echo < 0 ? null : shakes.get(n); if (shake) n.bow = shake.lean ? "measured tremolo, leaning" : "measured tremolo, driven", n.depth = 1, n.length = shake.length, n.energy = (0.5 * energyAt(b.on) + shake.wave + (shake.lean ? 0.15 : 0)) / Math.max(0.3, size);
       n.energy = clip(size * n.energy, -1, 1);
       n.velocity = clip(n.velocity + 12 * n.energy, 30, 122);
       if (hooks.has(n)) { n.depth = n.bow === "tenuto, still" ? 0.5 : n.depth; n.bow = hooks.get(n); if (n.bow === "slurred staccato, pricked") n.depth = 1, n.velocity = clip(n.velocity + 6, 30, 122); if (n.stop) n.length -= n.stop; delete n.stop; }
@@ -435,7 +442,7 @@ function suspend(parts, kept, o) {
 }
 
 function perform(song, options = {}) {
-  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, friends: 1, bows: 1, brisk: 0.75, still: 1, portato: 1, bariolage: 1, hooked: 1, pricked: 1, manner: "baroque", ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
+  const o = { seed: 1, ornaments: 1, divisions: 1, cadenza: "auto", slurs: 1, weights: 1, friends: 1, bows: 1, brisk: 0.75, still: 1, portato: 1, bariolage: 1, hooked: 1, pricked: 1, tremolo: 1, manner: "baroque", ...options }, added = [], parts = read({ ...song, parts: song.parts.map(p => ({ ...p, notes: p.notes.slice().sort((a, b) => a.on - b.on || a.key - b.key) })) }); let now = song;
   for (const p of parts) p.notes = p.notes.map(n => ({ velocity: 80, ...n }));
   o.uneven = o.friends > 0 ? inequality(song, o) : [];  // (from the written notes, before the ornaments)
   // (the cadenza first: its place is read from the written notes, and its notes take no more ornaments)
